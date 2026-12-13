@@ -457,7 +457,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (typeof answer?.namedViews !== 'object' || answer.namedViews === null) throw fail('failed', 'Onshape answered without the named views.');
     return answer.namedViews as Record<string, NamedView>;
   }
-  async function showNamedView(args: Any): Promise<unknown> {
+  async function showNamedView(args: Any): Promise<void> {
     if (typeof args.name !== 'string') throw new RangeError('Give showNamedView the name of one of the named views, as namedViews() lists them.');
     const views = await namedViews();
     const view = Object.hasOwn(views, args.name) ? views[args.name]! : undefined;
@@ -476,7 +476,6 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     const m = view.viewMatrix;
     const camera = { eye: m.slice(12, 15), direction: m.slice(8, 11).map((n) => -n), up: m.slice(4, 7), perspective: view.isPerspective === true, height: view.isPerspective === true ? 0 : view.cameraViewport![0]! - view.cameraViewport![1]! };
     if (!(await until(shows(viewer, camera), turnsWithin))) throw fail('failed', `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
-    return { name: args.name };
   }
 
   // Onshape's render modes, by plain names: its view menu offers all but wireframe.
@@ -489,7 +488,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     // Onshape keeps its mode while an analysis needs it, and says why in a notice of its own.
     const now = (use('viewCamera') as Viewer).getRenderingMode();
     if (now !== modes[mode]) throw fail('rejected', `Onshape kept the view ${modeName(now)}, as it does while an analysis such as interference detection is on.`);
-    return { mode };
+    return mode;
   }
 
   function sectionNow() {
@@ -516,7 +515,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     call(sections, 'removeSectionPlanes');
     if (planes.length > 0) call(sections, 'loadSectionPlanesFromParameters', planes, documentController().elementConnection, viewer);
     viewer.requestDraw();
-    return { planes: sectionNow() };
+    return sectionNow();
   }
 
   // What cadflow holds in the view for each caller: each graphics value by its constant, and each part
@@ -719,7 +718,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       watching = { viewer, fn };
     }
   }
-  function setPartLook(args: Any): unknown {
+  function setPartLook(args: Any): void {
     const by = byOf(args);
     const here = place();
     if (here !== 'partStudio' && here !== 'unknown') throw fail('wrong-place', 'view.setPartLook works only in a Part Studio.');
@@ -742,7 +741,6 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       holding(by).looks.set(key, new Map(fields.map(([field, value]) => [field, { value, at: ++setAt }])));
     }
     applyLooks();
-    return {};
   }
 
   // An item a package names: an id in a Part Studio; in an Assembly an instance's id, or a face or
@@ -863,7 +861,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     kit.viewer.requestDraw();
   }
 
-  function isolate(owner: string, args: Record<string, unknown>): { items: Item[] } {
+  function isolate(owner: string, args: Record<string, unknown>): void {
     const given = items(args.items);
     const { opacity, internal, selectable } = args;
     if (opacity !== undefined && (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1))) throw new RangeError('opacity is a number from 0, unseen, to 1, as solid as Onshape allows.');
@@ -875,7 +873,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     // An empty list ends only the caller's own isolate.
     if (given.length === 0) {
       if (isolating?.owner === owner) endIsolate(kit);
-      return { items: [] };
+      return;
     }
     if (isolating && isolating.owner !== owner) throw fail('busy', `${isolating.owner} already isolates parts in this tab. It must end its isolate first.`);
     if (!isolating && kit.isolate.isInIsolateMode()) throw fail('busy', 'The person is isolating parts in this tab. cadflow leaves their isolate alone.');
@@ -922,7 +920,6 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     current.isInPickingMode = kit.preferences.isolateEnableSelectionDesire;
     current.updateActiveModeOpacity();
     kit.viewer.requestDraw();
-    return { items: given };
   }
 
   // Everything the view shows that a picture of `only` leaves out: in a Part Studio its other parts,
@@ -1081,7 +1078,6 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
           else highlighted.delete(owner);
           throw error;
         }
-        return { items: given };
       },
     },
     'view.isolate': { needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
@@ -1090,9 +1086,9 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     'view.setCamera': { needs: ['viewCamera'], run: setCamera },
     'view.namedViews': { needs: ['viewCamera', 'namedViews'], run: async () => Object.keys(await namedViews()) },
     'view.showNamedView': { needs: ['viewCamera', 'namedViews', 'sections'], run: showNamedView },
-    'view.renderMode': { needs: ['viewCamera', 'renderModes'], run: () => ({ mode: modeName((use('viewCamera') as Viewer).getRenderingMode()) }) },
+    'view.renderMode': { needs: ['viewCamera', 'renderModes'], run: () => modeName((use('viewCamera') as Viewer).getRenderingMode()) },
     'view.setRenderMode': { needs: ['viewCamera', 'renderModes'], run: setRenderMode },
-    'view.section': { needs: ['viewCamera', 'sections'], run: () => ({ planes: sectionNow() }) },
+    'view.section': { needs: ['viewCamera', 'sections'], run: sectionNow },
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
     'view.graphics': { needs: ['viewCamera', 'graphics'], run: graphicsNow },
     'view.setGraphics': { needs: ['viewCamera', 'graphics'], run: setGraphics },

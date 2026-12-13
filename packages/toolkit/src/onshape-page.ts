@@ -886,7 +886,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             const parameters = ((get(node, 'featureMsg') as { parameters?: unknown } | undefined)?.parameters ?? []) as { parameterId: string; value?: unknown; expression?: unknown }[];
             const holding = (id: string) => parameters.find((p) => p.parameterId === id);
             const type = String(holding('variableType')?.value ?? '').toLowerCase();
-            return { mode: holding('mode')?.value, name: String(holding('name')?.value ?? ''), type, expression: String(holding(`${type}Value`)?.expression ?? ''), feature: get(node, 'featureId') as string };
+            return { mode: holding('mode')?.value, name: String(holding('name')?.value ?? ''), type, expression: String(holding(`${type}Value`)?.expression ?? ''), description: String(holding('description')?.value ?? ''), feature: get(node, 'featureId') as string };
           })
           .filter(({ mode }) => mode === 'ASSIGNED')
           .map(({ mode: _mode, ...variable }) => variable),
@@ -1316,7 +1316,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
         (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
         const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view];
-        return settle(shown, { view }, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
+        return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
       },
     },
     'view.fit': {
@@ -1324,7 +1324,6 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['viewer', 'zoomFit'],
       run: () => {
         (use('zoomFit') as { zoomFit: () => void }).zoomFit();
-        return {};
       },
     },
   };

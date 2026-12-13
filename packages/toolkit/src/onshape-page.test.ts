@@ -135,7 +135,7 @@ describe('onshapePage', () => {
   it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
     const { root, element } = page();
     // A Variable feature's parameters, as its feature message keeps them.
-    const variable = (featureId: string, mode: string, type: string, name: string, expression: string) =>
+    const variable = (featureId: string, mode: string, type: string, name: string, expression: string, description?: string) =>
       backbone({
         featureId,
         name: `Variable ${featureId}`,
@@ -147,17 +147,18 @@ describe('onshapePage', () => {
             { parameterId: 'mode', value: mode },
             { parameterId: 'variableType', value: type },
             { parameterId: 'name', value: name },
+            ...(description === undefined ? [] : [{ parameterId: 'description', value: description }]),
             { parameterId: 'lengthValue', expression: type === 'LENGTH' ? expression : '0 in' },
             { parameterId: 'numberValue', expression: type === 'NUMBER' ? expression : '0' },
           ],
         },
       });
-    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
+    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm', 'Across the base'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
     element.nodes.splice(4, 0, variable('V3', 'ASSIGNED', 'NUMBER', 'count', '#width / 10 mm'));
     expect(onshapePage({ fail: [] }, root).call('partStudio.variables', {})).toEqual({
       value: [
-        { name: 'width', type: 'length', expression: '40 mm', feature: 'V1' },
-        { name: 'count', type: 'number', expression: '#width / 10 mm', feature: 'V3' },
+        { name: 'width', type: 'length', expression: '40 mm', description: 'Across the base', feature: 'V1' },
+        { name: 'count', type: 'number', expression: '#width / 10 mm', description: '', feature: 'V3' },
       ],
     });
   });
@@ -768,8 +769,8 @@ describe('onshapePage', () => {
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage({ fail: [] }, root);
-    await expect(toolkit.call('view.turnTo', { view: 'top' })).resolves.toEqual({ value: { view: 'top' } });
-    expect(toolkit.call('view.fit', {})).toEqual({ value: {} });
+    await expect(toolkit.call('view.turnTo', { view: 'top' })).resolves.toEqual({ value: undefined });
+    expect(toolkit.call('view.fit', {})).toEqual({ value: undefined });
     expect(turned).toEqual(['XY', 'fit']);
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -829,7 +830,7 @@ describe('onshapePage', () => {
     const toolkit = onshapePage({ fail: [] }, root);
     expect(toolkit.selfTest().find((check) => check.piece === 'zoomFit')).toEqual({ piece: 'zoomFit', ok: false, message: 'Not found on the viewer.' });
     expect(toolkit.call('view.fit', {})).toMatchObject({ error: { code: 'not-available' } });
-    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: { view: 'front' } });
+    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
   });
 
   it('only looks, without turning anything off, while the self-test is not committed', () => {
@@ -841,7 +842,7 @@ describe('onshapePage', () => {
     expect(toolkit.selfTest(false).find((check) => check.piece === 'viewer')?.ok).toBe(false);
     viewers.getActiveViewer = mounted;
     expect(toolkit.selfTest(false).every((check) => check.ok)).toBe(true);
-    expect(toolkit.call('view.fit', {})).toEqual({ value: {} });
+    expect(toolkit.call('view.fit', {})).toEqual({ value: undefined });
   });
 
   it('refuses to report a document without its ids', () => {

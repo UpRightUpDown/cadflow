@@ -307,7 +307,7 @@ export interface NewVariable {
   ref?: string;
 }
 
-/** A variable a Variable feature in the Part Studio on screen sets with an expression. */
+/** A variable set with an expression: by a Variable feature in a Part Studio, or in a Variable Studio's table. */
 export interface Variable {
   /** Its name, without the `#`. */
   name: string;
@@ -315,8 +315,10 @@ export interface Variable {
   type: VariableType;
   /** Its expression, as Onshape keeps it, such as `'40 mm'`. */
   expression: string;
-  /** The id of the Variable feature that sets it. */
-  feature: string;
+  /** Its description, or `''`. */
+  description: string;
+  /** In a Part Studio, the id of the Variable feature that sets it. A Variable Studio's variable has none. */
+  feature?: string;
 }
 
 /**
@@ -1173,7 +1175,7 @@ export interface AssemblyPattern {
   /** Its name, such as `Linear pattern 1`. */
   name: string;
   /** Whether it builds, is suppressed or fails. */
-  state: 'ok' | 'info' | 'warning' | 'error' | 'suppressed';
+  state: FeatureState;
   /** Onshape's message when it has one. */
   message?: string;
 }
@@ -1478,11 +1480,11 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.document.import(file, options)`. */
   'cadflow.document.import': { args: ImportOptions & { file: FileToImport }; result: ImportResult };
   /** The same as `cadflow.variableStudio.variables()`. */
-  'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
+  'cadflow.variableStudio.variables': { args: Record<string, never>; result: Variable[] };
   /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
-  'cadflow.variableStudio.setVariable': { args: { name: string; expression: string }; result: StudioVariable };
+  'cadflow.variableStudio.setVariable': { args: { name: string; expression: string }; result: Variable };
   /** The same as `cadflow.variableStudio.addVariable(name, expression, type)`. */
-  'cadflow.variableStudio.addVariable': { args: { name: string; expression: string; type?: VariableType }; result: StudioVariable };
+  'cadflow.variableStudio.addVariable': { args: { name: string; expression: string; type?: VariableType }; result: Variable };
   /** The same as `cadflow.variableStudio.deleteVariable(name)`. */
   'cadflow.variableStudio.deleteVariable': { args: { name: string }; result: void };
   /** The same as `cadflow.partStudio.features()`. */
@@ -1544,31 +1546,31 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.assembly.export(options)`. */
   'cadflow.assembly.export': { args: ExportOptions; result: ExportedFile };
   /** The same as `cadflow.view.turnTo(view)`. */
-  'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
+  'cadflow.view.turnTo': { args: { view: StandardView }; result: void };
   /** The same as `cadflow.view.fit()`. */
-  'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+  'cadflow.view.fit': { args: Record<string, never>; result: void };
   /** The same as `cadflow.view.camera()`. */
   'cadflow.view.camera': { args: Record<string, never>; result: Camera };
   /** The same as `cadflow.view.setCamera(camera)`. */
-  'cadflow.view.setCamera': { args: { camera: { eye: Point; direction: [number, number, number]; up: [number, number, number]; perspective?: boolean; height?: number | null } }; result: Camera };
+  'cadflow.view.setCamera': { args: { camera: Partial<Pick<Camera, 'perspective' | 'height'>> & Pick<Camera, 'eye' | 'direction' | 'up'> }; result: Camera };
   /** The same as `cadflow.view.namedViews()`. */
   'cadflow.view.namedViews': { args: Record<string, never>; result: string[] };
   /** The same as `cadflow.view.showNamedView(name)`. */
-  'cadflow.view.showNamedView': { args: { name: string }; result: { name: string } };
+  'cadflow.view.showNamedView': { args: { name: string }; result: void };
   /** The same as `cadflow.view.renderMode()`. */
-  'cadflow.view.renderMode': { args: Record<string, never>; result: { mode: RenderMode | 'analysis' } };
+  'cadflow.view.renderMode': { args: Record<string, never>; result: RenderMode | 'analysis' };
   /** The same as `cadflow.view.setRenderMode(mode)`. */
-  'cadflow.view.setRenderMode': { args: { mode: RenderMode }; result: { mode: RenderMode } };
+  'cadflow.view.setRenderMode': { args: { mode: RenderMode }; result: RenderMode };
   /** The same as `cadflow.view.section()`. */
-  'cadflow.view.section': { args: Record<string, never>; result: { planes: SectionPlane[] } };
+  'cadflow.view.section': { args: Record<string, never>; result: SectionPlane[] };
   /** The same as `cadflow.view.setSection(planes)`. */
-  'cadflow.view.setSection': { args: { planes: SectionPlane[] }; result: { planes: SectionPlane[] } };
+  'cadflow.view.setSection': { args: { planes: SectionPlane[] }; result: SectionPlane[] };
   /** The same as `cadflow.view.graphics()`. */
   'cadflow.view.graphics': { args: Record<string, never>; result: Graphics };
   /** The same as `cadflow.view.setGraphics(graphics)`, held for the caller. */
   'cadflow.view.setGraphics': { args: { graphics: Partial<Graphics> | null }; result: Graphics };
   /** The same as `cadflow.view.setPartLook(part, look)`, held for the caller. */
-  'cadflow.view.setPartLook': { args: { part: string; look: PartLook | null }; result: Record<string, never> };
+  'cadflow.view.setPartLook': { args: { part: string; look: PartLook | null }; result: void };
   /** The same as `cadflow.selection.items()`. */
   'cadflow.selection.items': { args: Record<string, never>; result: Selected[] };
   /** The same as `cadflow.selection.pointer()`. */
@@ -1576,9 +1578,9 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.selection.set(ids, { add })`. */
   'cadflow.selection.set': { args: { ids: string[]; add?: boolean }; result: Selected[] };
   /** The same as `cadflow.view.highlight(items, options)`. */
-  'cadflow.view.highlight': { args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } };
+  'cadflow.view.highlight': { args: { items: ViewItem[]; outline?: boolean }; result: void };
   /** The same as `cadflow.view.isolate(items, options)`. */
-  'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } };
+  'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void };
   /** The same as `cadflow.view.picture(options)`. */
   'cadflow.view.picture': { args: PictureOptions; result: Picture };
   /** The same as `cadflow.onshape.commands()`. */
@@ -2012,18 +2014,6 @@ export interface VersionAssembly {
 /** A Part Studio or Assembly in a version of a document. */
 export type VersionTab = VersionPartStudio | VersionAssembly;
 
-/** A variable of a Variable Studio, as its table lists it. */
-export interface StudioVariable {
-  /** Its name, without the `#`. */
-  name: string;
-  /** What it holds, such as `length`, `angle`, `number` or `any`. */
-  type: string;
-  /** Its expression, as Onshape keeps it, such as `'40 mm'`. */
-  expression: string;
-  /** Its description, or `''`. */
-  description: string;
-}
-
 /** Read, set, add and delete the variables of the Variable Studio on screen. */
 export interface VariableStudioTools {
   /**
@@ -2037,7 +2027,7 @@ export interface VariableStudioTools {
    * const variables = await cadflow.variableStudio.variables();
    * cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
    */
-  variables(): Promise<StudioVariable[]>;
+  variables(): Promise<Variable[]>;
   /**
    * Sets a variable of the Variable Studio on screen to an expression, as typing in its table
    * does, and answers it once Onshape shows it and its Variable feature is built with it. It is one
@@ -2055,7 +2045,7 @@ export interface VariableStudioTools {
    * const [first] = await cadflow.variableStudio.variables();
    * if (first) await cadflow.variableStudio.setVariable(first.name, first.expression);
    */
-  setVariable(name: string, expression: string): Promise<StudioVariable>;
+  setVariable(name: string, expression: string): Promise<Variable>;
   /**
    * Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table
    * does, then gives it its type and expression, and answers it once its Variable feature is built
@@ -2076,7 +2066,7 @@ export interface VariableStudioTools {
    * const depth = await cadflow.variableStudio.addVariable('depth', '12 mm');
    * cadflow.log(`#${depth.name} = ${depth.expression}`);
    */
-  addVariable(name: string, expression: string, type?: VariableType): Promise<StudioVariable>;
+  addVariable(name: string, expression: string, type?: VariableType): Promise<Variable>;
   /**
    * Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does,
    * and answers once the table no longer shows it. It is one entry in Onshape's undo list, named by
@@ -2719,10 +2709,9 @@ export interface ViewTools {
    * @throws failed Onshape did not show the view in time, as while it still loads the model.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const shown = await cadflow.view.turnTo('top');
-   * cadflow.log(`Turned to ${shown.view}.`);
+   * await cadflow.view.turnTo('top');
    */
-  turnTo(view: StandardView): Promise<{ view: StandardView }>;
+  turnTo(view: StandardView): Promise<void>;
   /**
    * Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
    * @places partStudio, assembly
@@ -2733,7 +2722,7 @@ export interface ViewTools {
    * @example
    * await cadflow.view.fit();
    */
-  fit(): Promise<Record<string, never>>;
+  fit(): Promise<void>;
   /**
    * Answers where the view looks from.
    * @places partStudio, assembly
@@ -2762,7 +2751,7 @@ export interface ViewTools {
    * await cadflow.view.setCamera({ eye: [0, -300, 0], direction: [0, 1, 0], up: [0, 0, 1], height: 150 });
    * await cadflow.view.setCamera(before);
    */
-  setCamera(camera: { eye: Point; direction: [number, number, number]; up: [number, number, number]; perspective?: boolean; height?: number | null }): Promise<Camera>;
+  setCamera(camera: Partial<Pick<Camera, 'perspective' | 'height'>> & Pick<Camera, 'eye' | 'direction' | 'up'>): Promise<Camera>;
   /**
    * Answers the names of the tab's named views, as Onshape's Named views dialog lists them.
    * @places partStudio, assembly
@@ -2789,7 +2778,7 @@ export interface ViewTools {
    * const [first] = await cadflow.view.namedViews();
    * if (first !== undefined) await cadflow.view.showNamedView(first);
    */
-  showNamedView(name: string): Promise<{ name: string }>;
+  showNamedView(name: string): Promise<void>;
   /**
    * Answers how Onshape draws the model now. `analysis` means one of its analyses, such as zebra
    * stripes, has the view.
@@ -2798,13 +2787,13 @@ export interface ViewTools {
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const { mode } = await cadflow.view.renderMode();
+   * const mode = await cadflow.view.renderMode();
    * cadflow.log(`The view is ${mode}.`);
    */
-  renderMode(): Promise<{ mode: RenderMode | 'analysis' }>;
+  renderMode(): Promise<RenderMode | 'analysis'>;
   /**
    * Draws the model in a render mode, as Onshape's view menu does, without changing the mode the
-   * person set as their default.
+   * person set as their default, and answers the mode the view is drawn in.
    * @places partStudio, assembly
    * @throws invalid-args `mode` is not one of the render modes.
    * @throws rejected Onshape kept its mode, as it does while an analysis such as interference detection is on.
@@ -2815,7 +2804,7 @@ export interface ViewTools {
    * await cadflow.view.setRenderMode('wireframe');
    * await cadflow.view.setRenderMode('shaded');
    */
-  setRenderMode(mode: RenderMode): Promise<{ mode: RenderMode }>;
+  setRenderMode(mode: RenderMode): Promise<RenderMode>;
   /**
    * Answers the planes that cut the view, none when it is not cut.
    * @places partStudio, assembly
@@ -2823,13 +2812,14 @@ export interface ViewTools {
    * @throws not-available Onshape's page has changed and cadflow cannot find its section view.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const { planes } = await cadflow.view.section();
+   * const planes = await cadflow.view.section();
    * cadflow.log(planes.length === 0 ? 'The view is not cut.' : `${planes.length} planes cut the view.`);
    */
-  section(): Promise<{ planes: SectionPlane[] }>;
+  section(): Promise<SectionPlane[]>;
   /**
-   * Cuts the view with planes, as Onshape's section view does, in place of any before. With none,
-   * the view is whole again. Onshape cuts with at most three.
+   * Cuts the view with planes, as Onshape's section view does, in place of any before, and answers
+   * the planes that cut it then, as `section` does. With none, the view is whole again. Onshape cuts
+   * with at most three.
    * @places partStudio, assembly
    * @throws invalid-args There are more planes than Onshape takes, or a normal is `[0, 0, 0]`.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
@@ -2839,7 +2829,7 @@ export interface ViewTools {
    * await cadflow.view.setSection([{ point: [0, 0, 10], normal: [0, 0, -1] }]);
    * await cadflow.view.setSection([]);
    */
-  setSection(planes: SectionPlane[]): Promise<{ planes: SectionPlane[] }>;
+  setSection(planes: SectionPlane[]): Promise<SectionPlane[]>;
   /**
    * Answers the graphics values the view is drawn with.
    * @places partStudio, assembly
@@ -2884,12 +2874,11 @@ export interface ViewTools {
    *   await cadflow.view.setPartLook(part.id, null);
    * }
    */
-  setPartLook(part: string, look: PartLook | null): Promise<Record<string, never>>;
+  setPartLook(part: string, look: PartLook | null): Promise<void>;
   /**
    * Highlights items in the 3D view in Onshape's own highlight, in place of your package's last
    * highlight. It is the blue Onshape uses for a comment's items, apart from the person's selection.
-   * Each package's highlight shows beside the others'. An empty list clears yours. Answers the
-   * items shown.
+   * Each package's highlight shows beside the others'. An empty list clears yours.
    * @places partStudio, assembly
    * @throws invalid-args An item is not one Onshape shows in this tab, or is not in a shape this function takes. Nothing of the call shows.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
@@ -2901,7 +2890,7 @@ export interface ViewTools {
    * cadflow.log(`Outlined ${part.name}.`);
    * await cadflow.view.highlight([]);
    */
-  highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
+  highlight(items: ViewItem[], options?: HighlightOptions): Promise<void>;
   /**
    * Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model
    * fades, with Onshape's Isolate panel open. Give parts in a Part Studio and instances in an
@@ -2920,7 +2909,7 @@ export interface ViewTools {
    * cadflow.log(`Isolated ${part.name}.`);
    * await cadflow.view.isolate([]);
    */
-  isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
+  isolate(items: ViewItem[], options?: IsolateOptions): Promise<void>;
   /**
    * Takes a picture of the model as the view draws it, from a camera of its own and with only some
    * parts or instances, and leaves the view as it is: the person never sees the picture's camera or

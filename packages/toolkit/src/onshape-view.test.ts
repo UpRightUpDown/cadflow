@@ -91,8 +91,8 @@ describe('onshapeView', () => {
   it('sets the render mode by its plain name, and says so when Onshape keeps its own', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    expect(view.call('view.setRenderMode', { mode: 'translucent' })).toEqual({ value: { mode: 'translucent' } });
-    expect(view.call('view.renderMode', {})).toEqual({ value: { mode: 'translucent' } });
+    expect(view.call('view.setRenderMode', { mode: 'translucent' })).toEqual({ value: 'translucent' });
+    expect(view.call('view.renderMode', {})).toEqual({ value: 'translucent' });
     expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
     p.lock();
     expect(view.call('view.setRenderMode', { mode: 'wireframe' })).toMatchObject({ error: { code: 'rejected' } });
@@ -116,7 +116,7 @@ describe('onshapeView', () => {
   it("draws a part's look, puts it back after Onshape draws the part again, and takes it back when the caller lets go", () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#e63c3c', opacity: 0.4, hidden: true } })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#e63c3c', opacity: 0.4, hidden: true } })).toEqual({ value: undefined });
     expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
     p.rebuild();
     p.visibility.JID = 1;
@@ -186,8 +186,8 @@ describe('onshapeView', () => {
   it('shows a named view and answers once Onshape shows it', async () => {
     const view = onshapeView({ fail: [] }, page().root);
     await expect(view.call('view.namedViews', {})).resolves.toEqual({ value: ['Below', 'Wide'] });
-    await expect(view.call('view.showNamedView', { name: 'Wide' })).resolves.toEqual({ value: { name: 'Wide' } });
-    await expect(view.call('view.showNamedView', { name: 'Below' })).resolves.toEqual({ value: { name: 'Below' } });
+    await expect(view.call('view.showNamedView', { name: 'Wide' })).resolves.toEqual({ value: undefined });
+    await expect(view.call('view.showNamedView', { name: 'Below' })).resolves.toEqual({ value: undefined });
     await expect(view.call('view.camera', {})).toMatchObject({ value: { eye: [0, 0, -150], direction: [0, 0, 1], height: 100 } });
   });
 
@@ -207,11 +207,12 @@ describe('onshapeView', () => {
   it('cuts the view with planes given in millimetres, and with none takes the cut away', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] });
+    expect(view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] })).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
+    expect(view.call('view.section', {})).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
     expect(p.sections).toHaveLength(1);
     expect(Array.from((p.sections[0] as { center: Float64Array }).center)).toEqual([0, 0, 0.01]);
     expect(Array.from((p.sections[0] as { normal: Float64Array }).normal)).toEqual([0, 0, -1, 0]);
-    view.call('view.setSection', { planes: [] });
+    expect(view.call('view.setSection', { planes: [] })).toEqual({ value: [] });
     expect(p.sections).toEqual([]);
     expect(view.call('view.setSection', { planes: [{ point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -264,7 +265,7 @@ describe('onshapeView', () => {
     const view = onshapeView({ fail: ['graphics'] }, page().root);
     expect(view.selfTest().find((check) => check.piece === 'graphics')).toMatchObject({ ok: false });
     expect(view.call('view.setGraphics', { owner: 'acme.look', graphics: { lineWidth: 2 } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(view.call('view.setRenderMode', { mode: 'shaded' })).toEqual({ value: { mode: 'shaded' } });
+    expect(view.call('view.setRenderMode', { mode: 'shaded' })).toEqual({ value: 'shaded' });
     const modes = onshapeView({ fail: ['renderModes'] }, page().root);
     modes.selfTest();
     expect(modes.call('view.renderMode', {})).toMatchObject({ error: { code: 'not-available' } });
@@ -400,7 +401,7 @@ function effectsPage(elementType = 0) {
 describe('view.highlight', () => {
   it("shows a package's items in Onshape's comment highlight, and each call replaces the last", () => {
     const { view, shown } = effectsPage();
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD']);
     view.call('view.highlight', { owner: 'acme', items: ['JJD'], outline: true });
     expect(shown()).toEqual(['COMMENT JJD outline']);
@@ -440,8 +441,8 @@ describe('view.highlight', () => {
     expect(shown()).toEqual([]);
     known.add('JKL');
     await vi.advanceTimersByTimeAsync(250);
-    expect(await first).toEqual({ value: { items: ['JKL'] } });
-    expect(await second).toEqual({ value: { items: ['JHD'] } });
+    expect(await first).toEqual({ value: undefined });
+    expect(await second).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD outline']);
   });
 
@@ -449,7 +450,7 @@ describe('view.highlight', () => {
     const { view, shown, known } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHC', 'JHD'] });
     known.delete('JHC');
-    expect(view.call('view.highlight', { owner: 'initech', items: ['JJD'] })).toEqual({ value: { items: ['JJD'] } });
+    expect(view.call('view.highlight', { owner: 'initech', items: ['JJD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD', 'COMMENT JJD']);
     view.call('view.endEffects', { owner: 'acme' });
     expect(shown()).toEqual(['COMMENT JJD']);
@@ -476,9 +477,7 @@ describe('view.highlight', () => {
   it('names a face of an instance inside a sub-assembly by its path, as a picked item has it', () => {
     const { view, shown } = effectsPage(1);
     const picked = { kind: 'face', id: 'JHC', surface: 'plane', path: ['Msub', 'Minst3'] };
-    expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({
-      value: { items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, { path: ['Msub', 'Minst3'], id: 'JHC' }] },
-    });
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHC.Msub.Minst3', 'COMMENT JHD.Msub.Minst3']);
     expect(view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Msub', path: ['Msub', 'Minst3'], id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -506,7 +505,7 @@ describe('view.endEffects', () => {
 describe('view.isolate', () => {
   it("isolates the package's items with Onshape's own isolate, and gives the person's settings back after", () => {
     const { view, isolate, preferences } = effectsPage();
-    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, internal: false, selectable: true })).toEqual({ value: { items: ['JJD'] } });
+    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, internal: false, selectable: true })).toEqual({ value: undefined });
     expect(isolate.isolated).toEqual(['JJD']);
     expect(preferences.isolateGhostSliderValue).toBe(2);
     expect(isolate.currentIsolateManager.isInPickingMode).toBe(true);
@@ -541,7 +540,7 @@ describe('view.isolate', () => {
     preferences.isolateGhostSliderValue = 3;
     isolate.clearAllIsolateNoAnimation();
     expect(preferences).toMatchObject({ isolateGhostSliderValue: 3, isolateEnableSelectionDesire: false });
-    expect(view.call('view.isolate', { owner: 'initech', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.isolate', { owner: 'initech', items: ['JHD'] })).toEqual({ value: undefined });
   });
 
   it("never ends the person's own isolate, made after they closed the package's", () => {
@@ -592,7 +591,7 @@ describe('view.isolate', () => {
   it("does nothing on an empty list from a package that isolates nothing, even while another does", () => {
     const { view, isolate } = effectsPage();
     view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
-    expect(view.call('view.isolate', { owner: 'initech', items: [] })).toEqual({ value: { items: [] } });
+    expect(view.call('view.isolate', { owner: 'initech', items: [] })).toEqual({ value: undefined });
     expect(isolate.isolated).toEqual(['JJD']);
   });
 
