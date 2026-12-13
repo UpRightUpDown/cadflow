@@ -503,6 +503,16 @@ describe('view.highlight', () => {
     expect(view.call('view.highlight', { owner: 'acme', items: [{ id: 'JHC' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  it('names a face of an instance inside a sub-assembly by its path, as a picked item has it', () => {
+    const { view, shown } = effectsPage(1);
+    const picked = { kind: 'face', id: 'JHC', surface: 'plane', path: ['Msub', 'Minst3'] };
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({
+      value: { items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, { path: ['Msub', 'Minst3'], id: 'JHC' }] },
+    });
+    expect(shown()).toEqual(['COMMENT JHC.Msub.Minst3', 'COMMENT JHD.Msub.Minst3']);
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Msub', path: ['Msub', 'Minst3'], id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
   it('draws its highlight again after Onshape clears its own comment highlight, which clears every one of the type', () => {
     const { view, comments, redrawn } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
@@ -747,7 +757,7 @@ describe('the view without btTs', () => {
 // A Part Studio with two parts shown and one hidden, or an Assembly with an instance and a
 // subassembly of two, whose view draws onto a canvas, keeping what each draw used.
 function picturePage(elementType = 0) {
-  const visibility: Record<string, number> = elementType === 1 ? { M1: 1, 'M2.I1': 1, 'M2.I2': 1 } : { JHD: 1, JID: 1, JKD: 0 };
+  const visibility: Record<string, number> = elementType === 1 ? { M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 } : { JHD: 1, JID: 1, JKD: 0 };
   const occurrence = (part: string) => (part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null);
   type Cam = { eye: number[]; direction: number[]; up: number[]; top: number; bottom: number };
   const makeCamera = (from: Partial<Cam> = {}): Cam & Record<string, unknown> => {
@@ -864,8 +874,8 @@ describe('pictures of the view', () => {
     const p = picturePage(1);
     const view = onshapeView({ fail: [] }, p.root);
     const answer = view.call('view.picture', { items: ['M2'] }) as { value: { data: string } };
-    expect(p.drawn(answer.value.data).shown).toEqual(['M2.I1', 'M2.I2']);
-    expect(p.visibility).toEqual({ M1: 1, 'M2.I1': 1, 'M2.I2': 1 });
+    expect(p.drawn(answer.value.data).shown).toEqual(['M2', 'M2.I1', 'M2.I2']);
+    expect(p.visibility).toEqual({ M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 });
     expect(view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
@@ -873,7 +883,10 @@ describe('pictures of the view', () => {
     const p = picturePage(1);
     const view = onshapeView({ fail: [] }, p.root);
     const answer = view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] }) as { value: { data: string } };
-    expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2.I1']);
+    // The subassembly that holds the instance stays shown, and its other instance does not.
+    expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2', 'M2.I1']);
+    const picked = view.call('view.picture', { items: [{ path: ['M2', 'I2'], id: 'JHD' }, { kind: 'face', id: 'JHC', path: ['M1'] }] }) as { value: { data: string } };
+    expect(p.drawn(picked.value.data).shown).toEqual(['M1', 'M2', 'M2.I2']);
   });
 
   it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', () => {
