@@ -1077,7 +1077,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const part = Object.hasOwn(bodies, given) ? given : named[0];
           if (part !== given && named.length > 1) throw new RangeError(`More than one part of the Part Studio on screen is named ${given}: give its id, one of ${named.join(', ')}.`);
           const body = part === undefined ? undefined : bodies[part];
-          if (part === undefined || !body) throw new RangeError(`The Part Studio on screen has no part named ${given}. Its parts are ${parts.map(([, b]) => String(b!.name)).join(', ') || 'none'}.`);
+          if (part === undefined || !body) throw new RangeError(`The Part Studio on screen has no part named ${given}. Its parts are ${parts.flatMap(([, b]) => (typeof b!.name === 'string' ? [b!.name] : [])).join(', ') || 'none'}.`);
           if (body.isTessellationLoaded === false) throw notDrawn([part]);
           return partOf(meta, madeOf([part], [body]), frameOf(undefined));
         });

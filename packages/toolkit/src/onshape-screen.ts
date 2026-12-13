@@ -643,21 +643,15 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
 export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit: OnshapePage; screen: OnshapeScreen } {
   type Read = { kind?: unknown; id: string; part?: unknown; path?: string[] };
   const onPart = (item: unknown): item is Read => ['face', 'edge', 'vertex'].includes((item as Read | null)?.kind as string) && (item as Read).part !== undefined;
-  const described = async (items: unknown[]): Promise<{ value: unknown[] } | { error: { code: string; message: string } }> => {
+  const described = async (items: unknown[]): Promise<{ value: unknown[] }> => {
     const mine = items.filter(onPart);
     if (mine.length === 0) return { value: items };
     // In an Assembly, every item of a part is on an instance.
     const read = await (mine[0]!.path ? page.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })) }) : page.call('partStudio.geometry', { ids: mine.map(({ id }) => id) }));
-    if ('error' in read) return read;
-    const answers = read.value as unknown[];
-    // An item the view no longer draws, as when the model changed a moment ago, keeps what the screen read.
+    // When the page's reader is off or behind, or no longer has an item, as when the model changed a
+    // moment ago, the item keeps what the screen read: the selection and pick keep working.
+    const answers = 'error' in read ? [] : (read.value as unknown[]);
     return { value: items.map((item) => (onPart(item) ? (answers[mine.indexOf(item)] ?? item) : item)) };
-  };
-  const one = async (given: ToolkitAnswer | Promise<ToolkitAnswer>, fn: (item: unknown) => unknown) => {
-    const answer = await given;
-    if ('error' in answer) return answer;
-    const read = await described([fn(answer.value)]);
-    return 'error' in read ? read : { value: read.value[0] };
   };
   return {
     toolkit: {
@@ -668,10 +662,16 @@ export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit:
         const answer = screen.call(name, args);
         if ('error' in answer) return answer;
         if (name !== 'selection.pointer') return described(answer.value as unknown[]);
-        const { at } = answer.value as { at: unknown };
-        return one(answer, (value) => (value as { item: unknown }).item).then((read) => ('error' in read ? read : { value: { item: read.value, at } }));
+        const { item, at } = answer.value as { item: unknown; at: unknown };
+        return described([item]).then(({ value }) => ({ value: { item: value[0], at } }));
       },
     },
-    screen: { ...screen, geometry: (id) => one(screen.geometry(id), (item) => item) },
+    screen: {
+      ...screen,
+      geometry: async (id) => {
+        const answer = await screen.geometry(id);
+        return 'error' in answer ? answer : { value: (await described([answer.value])).value[0] };
+      },
+    },
   };
 }

@@ -329,9 +329,15 @@ describe('withScreen', () => {
     expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }] } }]);
   });
 
-  it("answers the page's error when it cannot read the item", async () => {
-    const { screen } = onshape(0, [hole]);
-    const page = { selfTest: () => [], call: () => Promise.resolve({ error: { code: 'failed', message: 'The 3D view did not catch up.' } }) } as unknown as OnshapePage;
-    expect(await withScreen(page, screen).toolkit.call('selection.items', {})).toEqual({ error: { code: 'failed', message: 'The 3D view did not catch up.' } });
+  // The selection and pick keep working when the page's reader is off or behind, or no longer has the item.
+  it("keeps what the screen read when the page's reader cannot read the item", async () => {
+    const thin = { kind: 'face', id: 'JHole', surface: 'cylinder', part: 'JID', feature: 'Fhole' };
+    for (const answer of [{ error: { code: 'not-available', message: 'partStudio.geometry is off.' } }, { value: [null] }]) {
+      const { screen } = onshape(0, [hole], [hole]);
+      const page = { selfTest: () => [], call: () => Promise.resolve(answer) } as unknown as OnshapePage;
+      const kit = withScreen(page, screen);
+      expect(await kit.toolkit.call('selection.items', {})).toEqual({ value: [thin] });
+      expect(await kit.screen.geometry('JHole')).toEqual({ value: thin });
+    }
   });
 });
