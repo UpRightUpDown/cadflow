@@ -34,8 +34,7 @@ describe('registerBrowserCommands', () => {
       const queue = [{ id: 1 }, { id: 2 }];
       const answered: unknown[] = [];
       const set: unknown[] = [];
-      const url = (doc: string) => `https://cad.onshape.com/documents/${doc}/w/0123456789abcdef01234567/e/0123456789abcdef01234567`;
-      const active = { id: 10, getURL: () => url('aaaaaaaaaaaaaaaaaaaaaaaa') };
+      const active = { id: 10 };
       const approvals = {
         get waiting() {
           return queue[0] ?? null;
@@ -49,6 +48,7 @@ describe('registerBrowserCommands', () => {
         approvals,
         programs: { list: () => [{ access: 'act' }] },
         shell: () => ({ tabs: { activeContents: () => active } }),
+        documentOf: (page: number) => (page === active.id ? 'aaaaaaaaaaaaaaaaaaaaaaaa' : null),
       } as unknown as Browser;
       registerBrowserCommands(commands, browser);
       sayFailures(commands, { log: () => {}, warn: (text) => warned.push(text) });
