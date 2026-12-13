@@ -37,15 +37,27 @@ export function secretStore(profile: string, warn: (message: string) => void): S
     }
   };
   open();
+  // Each use tries again, so a file held for a moment at startup hides nothing for long.
+  const reopen = () => {
+    if (unopened) open();
+  };
   if (unopened) warn(`The saved secrets could not be opened, so cadflow changes none of them until it can: ${String(unopened)}`);
   const writable = () => {
-    if (unopened) open();
+    reopen();
     if (unopened) throw new Error(`The saved secrets could not be opened, so cadflow changes none of them until it can: ${String(unopened)}`);
   };
   return {
-    has: (id) => Object.hasOwn(kept, id),
-    ownedBy: (owner) => Object.entries(kept).flatMap(([id, entry]) => (entry.owner === owner ? [id] : [])),
+    // While the file cannot be opened, any id may be kept, so a clear goes on to write and is refused.
+    has: (id) => {
+      reopen();
+      return unopened !== null || Object.hasOwn(kept, id);
+    },
+    ownedBy: (owner) => {
+      reopen();
+      return Object.entries(kept).flatMap(([id, entry]) => (entry.owner === owner ? [id] : []));
+    },
     read: (id) => {
+      reopen();
       const sealed = Object.hasOwn(kept, id) ? kept[id]?.sealed : undefined;
       if (sealed === undefined || !encrypts()) return null;
       try {

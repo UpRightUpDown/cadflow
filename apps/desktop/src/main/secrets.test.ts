@@ -47,10 +47,12 @@ describe('secretStore', () => {
     const store = secretStore(profile, (message) => warnings.push(message));
     expect(warnings).toEqual([expect.stringContaining('changes none of them until it can')]);
     expect(() => store.write('acme.key', 'sk-1', 'acme')).toThrow(/could not be opened/);
+    // A clear is not skipped as having nothing to clear: it is refused too.
+    expect(store.has('acme.old')).toBe(true);
     rmSync(path, { recursive: true });
     secretStore(profile, () => {}).write('acme.old', 'sk-old', 'acme');
-    store.write('acme.key', 'sk-1', 'acme');
     expect(store.read('acme.old')).toBe('sk-old');
+    store.write('acme.key', 'sk-1', 'acme');
     expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old', 'acme.key']);
   });
 
