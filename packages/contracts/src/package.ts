@@ -424,7 +424,10 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
-  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  panels: [
+    { id: 'acme.panel', title: 'Acme', place: 'side' },
+    { id: 'acme.bolt', title: 'Bolt', place: 'side' },
+  ],
   settings: [
     {
       id: 'acme.view',

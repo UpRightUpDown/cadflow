@@ -1430,6 +1430,11 @@
           "id": "acme.panel",
           "title": "Acme",
           "place": "side"
+        },
+        {
+          "id": "acme.bolt",
+          "title": "Bolt",
+          "place": "side"
         }
       ],
       "settings": [

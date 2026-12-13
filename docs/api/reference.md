@@ -4781,6 +4781,11 @@ The manifest of acme, the made-up package every example uses:
       "id": "acme.panel",
       "title": "Acme",
       "place": "side"
+    },
+    {
+      "id": "acme.bolt",
+      "title": "Bolt",
+      "place": "side"
     }
   ],
   "settings": [
