@@ -324,11 +324,18 @@ const bootstrap = `(() => {
   before(element, 'setAttributeNS', (_space, name, value) => attribute(String(name).split(':').pop(), value));
   setting(g.Attr?.prototype, 'value', function (value) { attribute(this.localName, value); });
   for (const key of ['set', 'append']) before(g.StylePropertyMap?.prototype, key, (_property, ...values) => check(values.join(' ')));
-  for (const key of ['replace', 'replaceSync', 'insertRule']) before(g.CSSStyleSheet?.prototype, key, check);
+  for (const key of ['replaceSync', 'insertRule']) before(g.CSSStyleSheet?.prototype, key, check);
+  // replace answers a promise, so its refusal is a rejection, as its other failures are.
+  const replace = own(g.CSSStyleSheet?.prototype, 'replace');
+  if (typeof replace?.value === 'function') {
+    const original = replace.value;
+    Object.defineProperty(g.CSSStyleSheet.prototype, 'replace', { ...replace, value: { replace(text) { try { check(text); } catch (error) { return Promise.reject(error); } return original.call(this, text); } }.replace });
+  }
   before(g.CSSStyleSheet?.prototype, 'addRule', (_selector, style) => check(style));
   before(g.CSSGroupingRule?.prototype, 'insertRule', check);
   before(g.CSSKeyframesRule?.prototype, 'appendRule', check);
-  // HTML set as text is read in an inert template, which loads nothing, for the styles it holds.
+  // HTML set as text is read in an inert template, which loads nothing, for the style attributes it
+  // holds. A <style> element a world adds stays under the world's own policy.
   const inner = own(element, 'innerHTML');
   const html = (text) => {
     const markup = String(text);
@@ -336,7 +343,6 @@ const bootstrap = `(() => {
     const template = g.document.createElement('template');
     inner.set.call(template, markup);
     for (const node of template.content.querySelectorAll('*')) {
-      if (node.localName === 'style') check(node.textContent);
       for (const { localName, value } of node.attributes) attribute(localName, value);
     }
   };

@@ -48,6 +48,7 @@ describe('styleRefusal', () => {
     expect(refused('.a::before { content: "url(https://example.com/a.png)" } [title="@import"] { color: red }')).toBeNull();
     expect(refused('.a { filter: url(#blur); mask: url("data:image/svg+xml,<svg/>"); background: url(blob:https://cad.onshape.com/1) }')).toBeNull();
     expect(refused('.a { background-image: linear-gradient(red, blue); font-family: "image-set" }')).toBeNull();
+    expect(refused('@namespace svg url(http://www.w3.org/2000/svg); svg|a { color: red }')).toBeNull();
   });
 
   it('lets a style load what its world may load as a picture', () => {
@@ -67,6 +68,9 @@ describe('styleRefusal', () => {
     );
     expect(refused('.a { background: url(http://example.com/a.png) }', { network: ['*'], onshape: false })).toBe(
       'This style loads http://example.com/a.png, and page code loads only by https.',
+    );
+    expect(refused('.a { background: url(https://example.com:8443/a.png) }', { network: ['example.com'], onshape: false })).toBe(
+      "This style loads https://example.com:8443/a.png, and page code reaches a site only on https's usual port.",
     );
   });
 });

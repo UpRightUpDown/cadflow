@@ -39,7 +39,8 @@ export function styleRefusal(asks: PagePackage['asks'], css: string, origin: str
       if (asks.onshape) continue;
       return `This style loads ${url.href} from Onshape's site, and your manifest does not ask for onshape.`;
     }
-    if (!asks.network.includes(url.host)) return `This style loads ${url.href}, and your manifest's asks.network does not name ${url.host}.`;
+    if (!asks.network.includes(url.hostname)) return `This style loads ${url.href}, and your manifest's asks.network does not name ${url.hostname}.`;
+    if (url.port !== '') return `This style loads ${url.href}, and page code reaches a site only on https's usual port.`;
   }
   return null;
 }
@@ -60,6 +61,8 @@ function styleAddresses(css: string): string[] {
   const found: string[] = [];
   const open: string[] = [];
   let importing = false;
+  // @namespace names a namespace with a url(), which loads nothing.
+  let naming = false;
   let i = 0;
   const escaped = (at: number) => css[at] === '\\' && !newline(css[at + 1]);
   // At a backslash: its character, and past it.
@@ -115,16 +118,22 @@ function styleAddresses(css: string): string[] {
         continue;
       }
       while (space(css[i])) i++;
-      if (css[i] === '"' || css[i] === "'") open.push('url');
-      else found.push(urlToken());
+      if (css[i] === '"' || css[i] === "'") open.push(naming ? '' : 'url');
+      else {
+        const address = urlToken();
+        if (!naming) found.push(address);
+      }
     } else if (c === '@') {
       i++;
-      importing = name().toLowerCase() === 'import';
+      const rule = name().toLowerCase();
+      importing = rule === 'import';
+      naming = rule === 'namespace';
     } else {
       if (c === '(') open.push('');
       else if (c === ')') open.pop();
       else if (c === ';' || c === '{' || c === '}') {
         importing = false;
+        naming = false;
         open.length = 0;
       }
       i++;
