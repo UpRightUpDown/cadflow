@@ -1219,8 +1219,32 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0']);
     page.sent.length = 0;
     expect(await step(page, [{ pattern: { type: 'linear', seeds: [a!], direction: { instance: a!, id: 'JHl' }, distance: '30 deg', count: 2 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('distance') } });
-    expect(await step(page, [{ mirror: { seeds: ['nothing'], plane: { instance: a!, id: 'JHK' } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await step(page, [{ mirror: { seeds: ['nothing'], plane: { instance: a!, id: 'JHK' } } }])).toMatchObject({ error: { code: 'not-found' } });
     expect(page.writes()).toEqual([]);
+  });
+
+  it('names instances, mates, connectors and folders as Onshape shows them, in changes and reads, and refuses a name that none or several have', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    expect(await step(page, [...pair, { connector: { on: { origin: 'a' }, name: 'Grip' } }], changing)).toHaveProperty('value');
+    expect(await step(page, [{ move: 'Part 1 <2>', to: [10, 0, 0] }, { fix: 'Part 1 <1>' }, { hide: 'Part 1 <2>' }, { suppress: 'Pair' }, { rename: 'Grip', name: 'Handle' }], changing)).toHaveProperty('value');
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed', 'Part 1 <2> at 10,0,0 hidden', 'Pair (suppressed)', 'Handle']);
+    expect(await step(page, [{ unsuppress: 'Pair' }, { edit: 'Pair', settings: { type: 'revolute' } }, { folder: { name: 'Both', holds: ['Part 1 <1>', 'Part 1 <2>'] } }], changing)).toHaveProperty('value');
+    expect(await step(page, [{ rename: 'Both', name: 'Pieces' }], changing)).toHaveProperty('value');
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed in Pieces', 'Part 1 <2> at 10,0,0 hidden in Pieces', 'Pair', 'Handle']);
+    expect(await changing.call('assembly.mate', { mate: 'Pair' })).toMatchObject({ value: { name: 'Pair', type: 'revolute' } });
+    expect(await changing.call('assembly.connector', { connector: 'Handle' })).toMatchObject({ value: { name: 'Handle' } });
+    expect(await changing.call('assembly.configuration', { instance: 'Part 1 <1>' })).toMatchObject({ value: { inputs: [] } });
+    const sent = page.writes().length;
+    expect(await step(page, [{ rename: 'Handle', name: 'Pair' }], changing)).toHaveProperty('value');
+    expect(await step(page, [{ delete: 'Pair' }], changing)).toEqual({
+      error: { code: 'not-found', message: expect.stringMatching(/^This Assembly has 2 instances, patterns, mates and mate connectors named Pair: give its id, one of .+, .+, or rename one\.$/) },
+    });
+    expect(await step(page, [{ suppress: 'Part 1 <3>' }], changing)).toEqual({
+      error: { code: 'not-found', message: 'This Assembly has no instance, pattern, mate or mate connector named Part 1 <3>. Its instances, patterns, mates and mate connectors are Part 1 <1>, Part 1 <2>, Pair, Pair.' },
+    });
+    expect(await changing.call('assembly.mate', { mate: 'Part 1 <1>' })).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <1> is not a mate.' } });
+    expect(page.writes()).toHaveLength(sent + 1);
   });
 
   it('suppresses an instance and unsuppresses it in a later step, and the tree shows each', async () => {
@@ -1247,8 +1271,8 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' }, ref: 'big' } }]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(page.state().instances[answer.value.refs.big!]!.configuration).toEqual({ List_size: 'Large' });
-    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Huge' } } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
-    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Colour: 'Red' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no configuration input Colour') } });
+    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Huge' } } }])).toMatchObject({ error: { code: 'not-found', message: 'Size has no option named Huge. Its options are Small, Large.' } });
+    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Colour: 'Red' } } }])).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('no configuration input named Colour') } });
   });
 
   it("inserts a part or an Assembly from a version of another document, configured by Onshape's ids, as one step", async () => {
@@ -1380,8 +1404,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes().slice(sent)).toEqual(['ui.assembly.GBTUiBeginOperation', 'ui.assembly.GBTUiAssemblyReplace', 'ui.GBTUiCancel']);
     expect(page.state().instances[a]).toMatchObject({ source: 'p1' });
     expect(page.operationInProgress()).toBe(false);
-    expect(await step(page, [{ replace: 'nothing', with: { from: 'Sizes', part: 'Part 1' } }])).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 9' } }])).toEqual({ error: { code: 'invalid-args', message: 'Sizes has no part named Part 9. Its parts are Part 1.' } });
+    expect(await step(page, [{ replace: 'nothing', with: { from: 'Sizes', part: 'Part 1' } }])).toMatchObject({ error: { code: 'not-found' } });
+    expect(await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 9' } }])).toEqual({ error: { code: 'not-found', message: 'Sizes has no part named Part 9. Its parts are Part 1.' } });
     expect(page.writes()).toHaveLength(sent + 3);
   });
 
@@ -1417,10 +1441,10 @@ describe('onshapeChanges in an Assembly', () => {
       code: 'invalid-args',
       message: "Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.",
     });
-    expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({ code: 'invalid-args', message: 'Size has no option M99. Its options are M3, M4, M5.' });
+    expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({ code: 'not-found', message: 'Size has no option named M99. Its options are M3, M4, M5.' });
     // Onshape offers no part for M5.
     expect(await refused({ part: 'Bolt', configuration: { Size: 'M5' } })).toEqual({ code: 'invalid-args', message: 'Onshape offers no parts of that tab in that configuration.' });
-    expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab has no part named Nut. Its parts are Bolt.' });
+    expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({ code: 'not-found', message: 'That tab has no part named Nut. Its parts are Bolt.' });
     expect(await refused({ configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab is a Part Studio: name the part to insert, such as part: "Bolt".' });
     expect(await step(page, [{ insert: { from: { ...from, elementId: other.assembly }, part: 'Bolt' } }])).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly: it is inserted whole, with no part.' } });
     for (const configuration of [undefined, { List_bolt: 'M3' }]) {
@@ -1552,7 +1576,8 @@ describe('onshapeChanges in an Assembly', () => {
     const before = page.writes().length;
     await step(page, [{ hide: 'origin' }, { hide: mate! }, { hide: c! }], changing);
     expect(page.writes()).toHaveLength(before);
-    expect(await step(page, [{ show: 'origin' }, { show: mate! }, { show: c! }], changing)).toMatchObject({ value: {} });
+    // By the names the tree shows, as by the ids.
+    expect(await step(page, [{ show: 'origin' }, { show: 'Pair' }, { show: 'Mate connector 2' }], changing)).toMatchObject({ value: {} });
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair', 'Mate connector 2']);
     // One Ctrl+Z takes the whole step back.
     page.undo();
@@ -1586,7 +1611,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refused = { error: { code: 'invalid-args', message: expect.stringContaining('has no eye to hide it') } };
     expect(await step(page, [{ hide: grouped.value.refs.g! }])).toEqual(refused);
     expect(await step(page, [{ group: { holds: [made.value.refs.a!, made.value.refs.b!], ref: 'h' } }, { hide: 'h' }])).toEqual(refused);
-    expect(await step(page, [{ hide: 'nothing' }])).toEqual({ error: { code: 'invalid-args', message: 'nothing is not an instance, mate or mate connector in this Assembly, nor its origin or a ref an earlier change in this step gave.' } });
+    expect(await step(page, [{ hide: 'nothing' }])).toEqual({ error: { code: 'not-found', message: 'This Assembly has no instance, mate or mate connector named nothing. Its instances, mates and mate connectors are Part 1 <1>, Part 1 <2>, Group 1.' } });
   });
 
   it('takes the whole step back when Onshape refuses a change, and answers with its message', async () => {
@@ -1894,16 +1919,16 @@ describe('onshapeChanges in an Assembly', () => {
     const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
     expect(await step(page, [{ delete: value.refs.pair! }])).toEqual({ error: { code: 'invalid-args', message: `${value.refs.pair!} is a folder. Unpack it, or delete what it holds.` } });
     expect(await step(page, [{ rename: value.refs.a!, name: 'Left' }])).toEqual({ error: { code: 'invalid-args', message: `Onshape does not rename instances, and ${value.refs.a!} is one. Rename mates, mate connectors and folders.` } });
-    expect(await step(page, [{ folder: { name: 'None', holds: ['Mzz'] } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Mzz is not an instance') } });
+    expect(await step(page, [{ folder: { name: 'None', holds: ['Mzz'] } }])).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('no instance, mate, mate connector or folder named Mzz') } });
     expect(await step(page, [{ move: value.refs.a!, into: value.refs.b! }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is not a folder') } });
   });
 
   it('refuses what is not there before sending anything', async () => {
     const page = assembly();
     expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: 'a' }, { connector: 'nowhere' }] } }])).toEqual({
-      error: { code: 'invalid-args', message: 'a is not an instance at the top of this Assembly or in one of its folders, nor a ref an earlier change in this step gave.' },
+      error: { code: 'not-found', message: 'This Assembly has no instance named a. Its instances are none.' },
     });
-    expect(await step(page, [{ insert: { from: 'Part Studio 1', part: 'Gear' } }])).toEqual({ error: { code: 'invalid-args', message: 'Part Studio 1 has no part named Gear. Its parts are Part 1.' } });
+    expect(await step(page, [{ insert: { from: 'Part Studio 1', part: 'Gear' } }])).toEqual({ error: { code: 'not-found', message: 'Part Studio 1 has no part named Gear. Its parts are Part 1.' } });
     expect(await step(page, [{ insert: { from: 'Assembly 1' } }])).toEqual({ error: { code: 'invalid-args', message: 'An Assembly cannot be inserted into itself.' } });
     expect(await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { connector: 'pair' }] } }])).toEqual({ error: { code: 'invalid-args', message: 'pair is a mate, not a mate connector.' } });
     expect(page.writes()).toEqual([]);
@@ -1943,7 +1968,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toContain('Hinge');
     await step(page, [{ delete: refs.s! }, { delete: refs.spin! }, { delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
     expect(page.tree()).toEqual([]);
-    expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('nothing is not an instance, mate or mate connector') } });
+    expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'not-found', message: expect.stringContaining('no instance, mate, mate connector or folder named nothing') } });
   });
 
   it('answers rejected when Onshape refuses to read an instance\'s configuration', async () => {
@@ -1993,9 +2018,9 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in made)) throw new Error(made.error.message);
     const { p, plain } = made.value.refs as { p: string; plain: string };
     const before = page.writes().length;
-    expect(await step(page, [{ configure: p, values: { List_size: 'Huge' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
-    expect(await step(page, [{ configure: p, values: { List_colour: 'Red' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <1> has no configuration input List_colour. Its inputs are Size.' } });
-    expect(await step(page, [{ configure: plain, values: { List_size: 'Large' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <2> has no configuration input List_size. Its inputs are none.' } });
+    expect(await step(page, [{ configure: p, values: { List_size: 'Huge' } }], changing)).toEqual({ error: { code: 'not-found', message: 'Size has no option named Huge. Its options are Small, Large.' } });
+    expect(await step(page, [{ configure: p, values: { List_colour: 'Red' } }], changing)).toEqual({ error: { code: 'not-found', message: 'Part 1 <1> has no configuration input named List_colour. Its configuration inputs are Size.' } });
+    expect(await step(page, [{ configure: plain, values: { List_size: 'Large' } }], changing)).toEqual({ error: { code: 'not-found', message: 'Part 1 <2> has no configuration input named List_size. Its configuration inputs are none.' } });
     expect(page.writes().length).toBe(before);
     const refusing = assembly({ refuseConfiguration: true });
     const refusingChanges = onshapeChanges({ fail: [] }, refusing.root);
@@ -2332,8 +2357,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toEqual([]);
     await step(page, [{ edit: refs.pair!, settings: { limits: null } }], changing);
     expect(await changing.call('assembly.mate', { mate: refs.pair! })).toMatchObject({ value: { limits: null } });
-    expect(await changing.call('assembly.mate', { mate: refs.c! })).toEqual({ error: { code: 'invalid-args', message: `${refs.c} is not a mate in this Assembly.` } });
-    expect(await changing.call('assembly.connector', { connector: refs.pair! })).toEqual({ error: { code: 'invalid-args', message: `${refs.pair} is not a mate connector in this Assembly.` } });
+    expect(await changing.call('assembly.mate', { mate: refs.c! })).toEqual({ error: { code: 'invalid-args', message: `${refs.c} is not a mate.` } });
+    expect(await changing.call('assembly.connector', { connector: refs.pair! })).toEqual({ error: { code: 'invalid-args', message: `${refs.pair} is not a mate connector.` } });
   });
 
   it('checks an edit against the kind of mate earlier edits in the step leave, and against a turn about z it would leave on', async () => {

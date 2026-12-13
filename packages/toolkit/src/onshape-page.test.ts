@@ -423,7 +423,7 @@ describe('onshapePage', () => {
   it('says which instance it cannot read: one not there, one of an Assembly, and one Onshape has not drawn', async () => {
     const { root } = assembly();
     const read = (items: unknown) => onshapePage({ fail: [] }, root).call('assembly.geometry', { items });
-    await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('S > Z') } });
+    await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('S > Z') } });
     await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
     await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
     expect(read([{ id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
@@ -543,7 +543,7 @@ describe('onshapePage', () => {
     const { root: studioRoot, element } = page();
     Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
     await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
-    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'not-found' } });
   });
 
   // The same block as the 3D view draws its faces: each side two triangles, the top and bottom
@@ -687,7 +687,9 @@ describe('onshapePage', () => {
         },
       },
     });
-    expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F9') } });
+    expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('F9') } });
+    // By the name the feature list shows.
+    expect(toolkit.call('partStudio.feature', { id: 'Extrude 1' })).toMatchObject({ value: { name: 'Extrude 1', type: 'extrude' } });
     // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
     // loaded the specs that name it.
     const set: Record<string, unknown> = {};
