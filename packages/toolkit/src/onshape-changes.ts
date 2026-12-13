@@ -456,6 +456,42 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
   }
 
+  // An answer from one of Onshape's services that ask its server as the person, such as the Insert
+  // dialog's: a call Onshape limits per account, so it is bounded and never tried again.
+  function observed<T>(observable: unknown, what: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      let done = false;
+      let subscription: { unsubscribe(): void } | undefined;
+      const timer = setTimeout(() => {
+        done = true;
+        subscription?.unsubscribe();
+        reject(fail('failed', 'Onshape did not answer in time.'));
+      }, answerWithin);
+      const settle = (fn: () => void) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn();
+      };
+      // A subscribe that throws settles here, so the timer never fires on its own.
+      try {
+        subscription = call(observable, 'subscribe', {
+          next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
+          error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
+            settle(() =>
+              reject(
+                error?.status === 429
+                  ? fail('busy', `Onshape is limiting how often this account reads ${what}. Try again in a while.`)
+                  : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
+              ),
+            ),
+        }) as { unsubscribe(): void } | undefined;
+      } catch (error) {
+        settle(() => reject(error));
+      }
+    });
+  }
+
   // A change that is one message, under the undo entry it makes.
   const sends = (message: Msg, description = String(message.editDescription)): Started => ({ description, send: () => send(message).then(() => {}) });
 
@@ -1706,38 +1742,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Onshape limits per account, so a step makes no more of them than the dialog would.
     const standardInsertable = async (from: StandardContent, asked: Record<string, string>): Promise<Insertable> => {
       const { service, Reader, parser } = use('standardContent') as NonNullable<typeof standardContent>;
-      const read = <T>(observable: unknown) =>
-        new Promise<T>((resolve, reject) => {
-          let done = false;
-          let subscription: { unsubscribe(): void } | undefined;
-          const timer = setTimeout(() => {
-            done = true;
-            subscription?.unsubscribe();
-            reject(fail('failed', 'Onshape did not answer in time.'));
-          }, answerWithin);
-          const settle = (fn: () => void) => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            fn();
-          };
-          // A subscribe that throws settles here, so the timer never fires on its own.
-          try {
-            subscription = call(observable, 'subscribe', {
-              next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
-              error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
-                settle(() =>
-                  reject(
-                    error?.status === 429
-                      ? fail('busy', 'Onshape is limiting how often this account reads standard content. Try again in a while.')
-                      : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
-                  ),
-                ),
-            }) as { unsubscribe(): void } | undefined;
-          } catch (error) {
-            settle(() => reject(error));
-          }
-        });
+      const read = <T>(observable: unknown) => observed<T>(observable, 'standard content');
       type Level = { standard?: unknown; category?: unknown; types?: unknown; type?: unknown; componentDocumentId?: unknown };
       const level = (asking: Record<string, string>) => read<Level>(call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }));
       const pick = (given: string, offered: unknown, what: string, plural: string, where: string) => {
