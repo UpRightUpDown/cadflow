@@ -683,7 +683,7 @@ export interface ExportedFile {
 export interface FileToImport {
   /** The file's name, such as `bracket.step`. Onshape names the new tabs after it. */
   name: string;
-  /** The file's contents in base64, as an export or a fetch's answer as base64 gives them, at most 50 MB. */
+  /** The file's contents in base64, as an export gives them, at most 50 MB. */
   data: string;
 }
 
