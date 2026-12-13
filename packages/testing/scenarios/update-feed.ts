@@ -11,6 +11,7 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { launchApp } from '../src/launcher.ts';
 import { logLine } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 import { serveSite } from '../src/site.ts';
 
 const installer = randomBytes(64 * 1024);
@@ -26,6 +27,8 @@ sha512: ${sha512}
 releaseDate: '2026-12-06T00:00:00.000Z'
 `;
 let downloads = 0;
+// How much of the slow download the feed has sent.
+let served = 0;
 const site = await serveSite({
   '/latest.yml': (_request, response) => response.writeHead(200, { 'content-type': 'text/yaml' }).end(manifest),
   '/latest-mac.yml': (_request, response) => response.writeHead(200, { 'content-type': 'text/yaml' }).end(manifest),
@@ -38,6 +41,7 @@ const site = await serveSite({
     const next = () => {
       response.write(installer.subarray(sent, sent + chunk));
       sent += chunk;
+      served = sent;
       if (sent >= installer.length) response.end();
       else setTimeout(next, 400);
     };
@@ -65,7 +69,8 @@ try {
   await app.windowShot('download-failed');
   const downloading = app.client.call(commandsRun, { id: 'updates.download' });
   await logLine(app.client, 'Downloading cadflow', -1);
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  // Part of the way through, so the button shows progress.
+  await poll('part of the download', async () => served >= installer.length / 2, 10_000);
   await app.windowShot('downloading');
   await downloading;
   console.log(`  ${await logLine(app.client, 'is downloaded', -1)}`);
