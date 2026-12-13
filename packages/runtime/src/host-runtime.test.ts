@@ -388,7 +388,7 @@ describe('text and bytes', () => {
     ];
     const h = host(
       go(
-        "const d = new TextDecoder(); const kept = new TextDecoder('utf-8', { ignoreBOM: true }); return { encoded: args.texts.map((t) => Array.from(new TextEncoder().encode(t))), decoded: args.bytes.map((b) => d.decode(new Uint8Array(b))), kept: kept.decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])), view: d.decode(new DataView(new Uint8Array([0x41, 0x42, 0x43]).buffer, 1, 2)), whole: d.decode(new Uint8Array([0x41, 0x42]).buffer), into: args.texts.map((t) => { const out = new Uint8Array(5); const { read, written } = new TextEncoder().encodeInto(t, out); return [read, written, Array.from(out.subarray(0, written))]; }) };",
+        "const d = new TextDecoder(); const kept = new TextDecoder('utf-8', { ignoreBOM: true }); return { encoded: args.texts.map((t) => Array.from(new TextEncoder().encode(t))), decoded: args.bytes.map((b) => d.decode(new Uint8Array(b))), kept: kept.decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])), view: d.decode(new DataView(new Uint8Array([0x41, 0x42, 0x43]).buffer, 1, 2)), whole: d.decode(new Uint8Array([0x41, 0x42]).buffer), into: [4, 5, 7, 10].flatMap((size) => args.texts.map((t) => { const out = new Uint8Array(size); const { read, written } = new TextEncoder().encodeInto(t, out); return [read, written, Array.from(out.subarray(0, written))]; })) };",
       ),
     );
     expect(await h.call({ texts, bytes })).toEqual({
@@ -398,11 +398,14 @@ describe('text and bytes', () => {
         kept: new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])),
         view: 'BC',
         whole: 'AB',
-        into: texts.map((t) => {
-          const out = new Uint8Array(5);
-          const { read, written } = new TextEncoder().encodeInto(t, out);
-          return [read, written, Array.from(out.subarray(0, written))];
-        }),
+        // Sizes that stop before a character with room left, and inside a surrogate pair.
+        into: [4, 5, 7, 10].flatMap((size) =>
+          texts.map((t) => {
+            const out = new Uint8Array(size);
+            const { read, written } = new TextEncoder().encodeInto(t, out);
+            return [read, written, Array.from(out.subarray(0, written))];
+          }),
+        ),
       },
     });
   });
