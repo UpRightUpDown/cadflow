@@ -1677,13 +1677,15 @@ export function changesKit(world: PageWorld): void {
       return prepared;
     };
 
-    // A feature made as Onshape's toolbar makes one, added at the end of the feature list.
-    // A new sketch's tools draw into it between the two, as they do while the person has it open.
-    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: SketchTool[] = []): Prepared[] => {
+    // A feature made as Onshape's toolbar makes one, added at the end of the feature list. The
+    // parameters `given` are set in it as its dialog sets them, so Onshape's editing logic picks only
+    // the rest, such as an extrude's Add or New. A new sketch's tools draw into it after them, as they
+    // do while the person has it open.
+    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: SketchTool[] = [], given: Msg[] = []): Prepared[] => {
       const featureId = String(feature.featureId);
       const made = { featureId, type, from: String(feature.namespace ?? '') };
       known.set(featureId, made);
-      if (isVariable(type, made.from)) keep(featureId, feature.parameters as Msg[]);
+      if (isVariable(type, made.from)) keep(featureId, (feature.parameters as Msg[]).map((p) => given.find((g) => g.parameterId === p.parameterId) ?? p));
       if (ref) known.set(ref, made);
       const adding: Prepared = {
         start: () => ({
@@ -1696,7 +1698,16 @@ export function changesKit(world: PageWorld): void {
             add.editDescription = add.constructEditMessage('Insert feature', '');
             await send(add);
             try {
-              // The feature is drawn and committed in this tab, as the step is: one that left the screen is not.
+              // The feature is set, drawn and committed in this tab, as the step is: one that left the screen is not.
+              if (given.length > 0) {
+                still(true);
+                const edits = given.map((newNode) => {
+                  const edit = make('diff.GBTTreeEditChange', { newNode });
+                  (edit.oldNode as Msg).nodeId = newNode.nodeId;
+                  return edit;
+                });
+                await send(make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId: feature.nodeId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: this.description }));
+              }
               for (const { message, what, check } of tools) {
                 still(true);
                 const answer = await send(message);
@@ -1727,8 +1738,10 @@ export function changesKit(world: PageWorld): void {
         // Onshape's own default feature of that type, with its own new id, as its toolbar makes one.
         const feature = call(flc, 'createBelScriptFeature', spec) as Msg;
         if ('add' in change) {
-          fillAll(feature.parameters as Msg[], type, spec, change.add.parameters);
-          return adding(feature, type, name, ref);
+          // The package's values, on copies: the feature goes in at Onshape's defaults.
+          const parameters = (feature.parameters as Msg[]).map((p) => Object.assign(p.clone(), { nodeId: p.nodeId }));
+          fillAll(parameters, type, spec, change.add.parameters);
+          return adding(feature, type, name, ref, [], parameters.filter((p) => Object.hasOwn(change.add.parameters, String(p.parameterId))));
         }
         return adding(feature, type, name, ref, sketch(feature, change.sketch, geometry, elementId));
       }

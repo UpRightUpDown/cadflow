@@ -182,6 +182,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
       { parameterId: 'endBound', kind: 'bsedit.GBTMParameterEnum', options: ['BLIND', 'THROUGH_ALL'], optionNames: ['Blind', 'Through all'], value: 'BLIND' },
       { parameterId: 'depth', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' },
       { parameterId: 'oppositeDirection', kind: 'bsedit.GBTMParameterBoolean', value: false },
+      { parameterId: 'operationType', kind: 'bsedit.GBTMParameterEnum', options: ['NEW', 'ADD', 'REMOVE'], optionNames: ['New', 'Add', 'Remove'], value: 'NEW' },
     ],
   },
   // A Variable feature, as Onshape's spec has it: its type picks the parameter its expression is in.
@@ -338,6 +339,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     }, 5);
   let at = 0;
   let pending: Feature | null = null;
+  // The parameters of the new feature that its dialog set, which Onshape's editing logic leaves alone.
+  let specified = new Set<unknown>();
   // A feature's edit opened as its dialog opens it, with the changes specified so far.
   let open: Feature[] | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
@@ -426,6 +429,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     switch (name) {
       case 'ui.GBTUiAddFeatureCall':
         pending = ((message.newFeature as Fields).edits as Fields[])[0]!.newNode as unknown as Feature;
+        specified = new Set();
         return;
       case 'ui.GBTUiBeginEdit':
         open = byNode(message.nodeId) ? list : null;
@@ -434,7 +438,9 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       case 'ui.GBTUiSpecifyFeature':
         for (const edit of (message.featureChange as Fields).edits as Fields[]) {
           const target = (edit.oldNode as Fields).nodeId;
-          for (const parameter of open?.find((f) => f.nodeId === message.featureNodeId)?.parameters ?? []) {
+          const feature = pending?.nodeId === message.featureNodeId ? pending : open?.find((f) => f.nodeId === message.featureNodeId);
+          for (const parameter of feature?.parameters ?? []) {
+            if (feature === pending && parameter.nodeId === target) specified.add(parameter.parameterId);
             if (parameter.nodeId === target) Object.assign(parameter, edit.newNode);
             if (Array.isArray(parameter.configuration)) parameter.configuration = (parameter.configuration as Fields[]).map((c) => (c.nodeId === target ? (edit.newNode as Fields) : c));
           }
@@ -447,6 +453,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
           return record(String(message.editDescription), edited);
         }
         if (!pending || pending.nodeId !== message.featureNodeId) return;
+        // Onshape's editing logic picks a new extrude's operation unless its dialog set it: here Add, as over a part.
+        for (const p of pending.parameters) if (p.parameterId === 'operationType' && !specified.has('operationType')) p.value = 'ADD';
         // Onshape numbers the name a new feature brings.
         list.push({ ...copy([pending])[0]!, name: `${pending.name} ${list.filter((f) => f.featureType === pending!.featureType).length + 1}` });
         pending = null;
@@ -956,7 +964,7 @@ describe('onshapeChanges', () => {
     expect(answer.value.added).toHaveLength(2);
     expect(answer.value.refs).toEqual({ sketch: answer.value.added[0], block: answer.value.added[1] });
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
-    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.GBTUiCommit', 'ui.GBTUiAddFeatureCall', 'ui.GBTUiCommit']);
+    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.GBTUiCommit', 'ui.GBTUiAddFeatureCall', 'ui.GBTUiSpecifyFeature', 'ui.GBTUiCommit']);
     expect(page.lists.undoStrings).toEqual(['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
     page.undo();
     await settle();
@@ -964,6 +972,17 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it("keeps what a new feature is given over what Onshape's editing logic would pick, as its dialog does", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const step = [block[0]!, { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm', operationType: 'New' } } }];
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) })).toHaveProperty('value');
+    const extrude = page.now()[1]!.parameters;
+    expect(extrude.find((p) => p.parameterId === 'operationType')).toMatchObject({ value: 'NEW' });
+    expect(extrude.find((p) => p.parameterId === 'depth')).toMatchObject({ expression: '25 mm' });
+    expect(page.lists.undoStrings).toEqual(['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
   });
 
   it('draws arcs, points and ellipses into a new sketch, and splines, slots and text with Onshape\'s own tools, as one step', async () => {
@@ -1856,7 +1875,7 @@ describe('onshapeChanges', () => {
     const extrude = value.refs.block!;
     const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([change]) });
     expect(await run({ edit: extrude, parameters: { depth: '50 mm', endBound: 'THROUGH_ALL', oppositeDirection: true } })).toHaveProperty('value');
-    expect(page.now()[1]!.parameters.map((p) => p.expression ?? p.value)).toEqual([undefined, 'THROUGH_ALL', '50 mm', true]);
+    expect(page.now()[1]!.parameters.map((p) => p.expression ?? p.value)).toEqual([undefined, 'THROUGH_ALL', '50 mm', true, 'ADD']);
     expect(await run({ rename: extrude, name: 'Block' })).toHaveProperty('value');
     expect(await run({ suppress: extrude })).toHaveProperty('value');
     expect(page.features()).toEqual(['Sketch 1', 'Block (suppressed)']);
@@ -2596,7 +2615,7 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const tries = [
       [{ add: { type: 'loft' } }, 'This Part Studio has no feature of type loft.'],
-      [{ add: { type: 'extrude', parameters: { length: '1 mm' } } }, 'extrude has no parameter length. Its parameters are entities, endBound, depth, oppositeDirection.'],
+      [{ add: { type: 'extrude', parameters: { length: '1 mm' } } }, 'extrude has no parameter length. Its parameters are entities, endBound, depth, oppositeDirection, operationType.'],
       [{ add: { type: 'extrude', parameters: { endBound: 'FAR' } } }, "extrude's endBound has no option named FAR. Its options are Blind, Through all.", 'not-found'],
       [{ add: { type: 'extrude', parameters: { depth: true } } }, "extrude's depth takes an expression with its unit, such as '25 mm'."],
       [{ add: { type: 'extrude', parameters: { oppositeDirection: 'yes' } } }, "extrude's oppositeDirection takes true or false."],
