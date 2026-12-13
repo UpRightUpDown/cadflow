@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Script } from 'node:vm';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
@@ -145,7 +145,10 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   const page = manifest.page === undefined ? null : readCode(path, shown, manifest.page, 'page');
   const host = manifest.host === undefined ? null : readCode(path, shown, manifest.host, 'host');
   const failed = [page, host].find((code) => typeof code === 'object' && code !== null);
-  if (failed) return { ...place, id: manifest.id, manifest: null, code: null, problems: [failed] };
+  const tabMissing = manifest.tabs.find((tab) => !existsSync(join(path, tab.page)));
+  const missing = tabMissing ? { file: `${shown}/manifest.json`, message: `${tabMissing.page} is not in the package folder.` } : null;
+  const problem = failed ?? missing;
+  if (problem) return { ...place, id: manifest.id, manifest: null, code: null, problems: [problem as Problem] };
   return { ...place, manifest, code: page as string | null, ...(manifest.host === undefined ? {} : { hostCode: host as string }), problems: [] };
 }
 

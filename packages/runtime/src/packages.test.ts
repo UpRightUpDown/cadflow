@@ -1015,6 +1015,67 @@ describe('Packages with hosts', () => {
   });
 });
 
+describe('Packages with tabs of their own', () => {
+  const tabbed = {
+    id: 'acme.tabs',
+    name: 'Acme tabs',
+    version: '1.0.0',
+    developer: 'Acme',
+    settings: [{ id: 'acme.tabs.title', title: 'Title', type: 'text', default: 'Parts' }],
+    tabs: [{ id: 'acme.tabs.parts', title: 'Parts browser', page: 'tabs/parts.html' }],
+  };
+  function withTab() {
+    const set = setUp({ more: { tabs: tabbed } });
+    mkdirSync(join(set.folder, 'packages', 'tabs', 'tabs'));
+    writeFileSync(join(set.folder, 'packages', 'tabs', 'tabs', 'parts.html'), '<title>Parts</title>');
+    writeFileSync(join(set.folder, 'packages', 'tabs', 'tabs', 'parts.css'), 'body {}');
+    writeFileSync(join(set.folder, 'packages', 'secret.txt'), 'not the package\'s');
+    set.packages.load();
+    return set;
+  }
+
+  it('names a tab whose page is missing as a problem with the manifest', () => {
+    const { packages } = setUp({ more: { tabs: tabbed } });
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
+  });
+
+  it('opens each tab by a command of the same id, only while the package is on', async () => {
+    const { commands, packages } = withTab();
+    const opened: string[] = [];
+    packages.openTab = async (url) => void opened.push(url);
+    expect(commands.has('acme.tabs.parts')).toBe(false);
+    packages.turnOn('acme.tabs');
+    expect(commands.list([]).find((c) => c.id === 'acme.tabs.parts')).toMatchObject({ title: 'Parts browser', package: 'acme.tabs', available: true });
+    await commands.run('acme.tabs.parts', { source: 'outside' });
+    expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
+    packages.turnOff('acme.tabs');
+    expect(commands.has('acme.tabs.parts')).toBe(false);
+  });
+
+  it('serves the files of a package that runs from its own folder, and nothing outside it', () => {
+    const { folder, packages } = withTab();
+    expect(packages.tabFile('acme.tabs', 'tabs/parts.html')).toBeNull();
+    packages.turnOn('acme.tabs');
+    expect(packages.tabFile('acme.tabs', 'tabs/parts.css')).toBe(join(folder, 'packages', 'tabs', 'tabs', 'parts.css'));
+    expect(packages.tabFile('acme.tabs', '../secret.txt')).toBeNull();
+    expect(packages.tabFile('acme.tabs', 'tabs/../../secret.txt')).toBeNull();
+    expect(packages.tabFile('acme.tabs', 'tabs/missing.css')).toBeNull();
+    expect(packages.tabFile('acme.views', 'page.js')).toBeNull();
+  });
+
+  it("answers a tab's calls as its package: its own settings, the log, and functions it may call", async () => {
+    const { packages, logged } = withTab();
+    packages.turnOn('acme.tabs');
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toEqual({ value: 'Parts' });
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.other.secret' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await packages.tabCall('acme.tabs', { type: 'call', function: 'acme.other.read', args: {} })).toMatchObject({ error: { code: 'not-needed' } });
+    await packages.tabCall('acme.tabs', { type: 'log', level: 'info', text: 'opened' });
+    expect(logged).toContain('acme.tabs: opened');
+    packages.turnOff('acme.tabs');
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toMatchObject({ error: { code: 'off' } });
+  });
+});
+
 describe('outside control', () => {
   const docId = '0123456789abcdef01234567';
 

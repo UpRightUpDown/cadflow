@@ -340,6 +340,17 @@ const manifestNeed = z
   .strict()
   .meta({ description: 'A package whose functions your code calls or whose events it hears', examples: [{ id: 'acme' }, { id: 'globex', optional: true }] });
 
+const manifestTab = z
+  .object({
+    id: ownId.describe("The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. It is also the command that opens the tab"),
+    title: z.string().min(1).max(80).describe('What the palette shows for the command that opens it, such as Parts browser. The tab shows the title of its page'),
+    page: z
+      .string()
+      .regex(/^(?!.*\.\.)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
+      .describe('The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder'),
+  })
+  .strict()
+  .meta({ description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs', examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }] });
 
 /** The made-up package acme, as every example in the docs uses it. */
 export const acmeManifest = {
@@ -428,10 +439,11 @@ export const manifest = z
     functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
     events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
     needs: z.array(manifestNeed).max(50).default([]).describe('The packages it calls or hears, each required or optional'),
+    tabs: z.array(manifestTab).max(20).default([]).describe('The tabs of its own it can open, each with a command that opens it'),
   })
   .strict()
   .superRefine((m, context) => {
-    const check = (list: { id: string }[], field: 'commands' | 'settings' | 'functions' | 'events') => {
+    const check = (list: { id: string }[], field: 'commands' | 'settings' | 'functions' | 'events' | 'tabs') => {
       const seen = new Set<string>();
       for (const [index, { id }] of list.entries()) {
         if (!id.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: [field, index, 'id'], message: `Start it with the package's id: ${m.id}.` });
@@ -443,6 +455,10 @@ export const manifest = z
     check(m.settings, 'settings');
     check(m.functions, 'functions');
     check(m.events, 'events');
+    check(m.tabs, 'tabs');
+    for (const [index, { id }] of m.tabs.entries()) {
+      if (m.commands.some((c) => c.id === id)) context.addIssue({ code: 'custom', path: ['tabs', index, 'id'], message: `${id} is already a command of this package` });
+    }
     const ids = new Set(m.settings.map((s) => s.id));
     for (const [index, { was }] of m.settings.entries()) {
       if (was === undefined) continue;

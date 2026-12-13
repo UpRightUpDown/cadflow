@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -152,6 +153,9 @@ export class Packages {
 
   /** A newer release of a package that waits for the person to agree, as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
+
+  /** Opens a tab at a package tab's address, or switches to one showing it already. The desktop app sets it. */
+  openTab: (url: string) => Promise<unknown> = () => Promise.reject(new OperationError('not-available', 'Tabs cannot open here.'));
 
   /** Why the last update check refused a package's update, as packages.list shows it. */
   refusedUpdate: (id: string) => string | undefined = () => undefined;
@@ -583,6 +587,47 @@ export class Packages {
     }
   }
 
+  /** Whether a package's code and tabs run now: on, usable, and every package it requires runs. */
+  runs(id: string): boolean {
+    return this.#active.has(id);
+  }
+
+  /**
+   * The file a package's tab asks for, by its path in the package folder, or null. Only a package
+   * that runs serves files, and only from inside its own folder, a link out of it included.
+   */
+  tabFile(id: string, path: string): string | null {
+    const p = this.#find(id);
+    if (!p?.entry.manifest || !this.#active.has(id)) return null;
+    const file = resolve(p.entry.path, path);
+    try {
+      const inside = relative(realpathSync(p.entry.path), realpathSync(file));
+      if (inside === '' || inside.startsWith('..') || isAbsolute(inside) || !statSync(file).isFile()) return null;
+    } catch {
+      return null;
+    }
+    return file;
+  }
+
+  /** Answers what a package's tab asks, as that package, with the checks its page code gets. */
+  async tabCall(id: string, call: PackageTabCall): Promise<PackageTabAnswer> {
+    const m = this.#find(id)?.entry.manifest;
+    if (!m || !this.#active.has(id)) return failure('off', `${m?.name ?? id} is not running.`);
+    switch (call.type) {
+      case 'setting':
+        if (!m.settings.some((s) => s.id === call.id)) return failure('setting-not-found', `${m.name} declares no setting ${call.id}.`);
+        return { value: this.#settings.get(call.id) };
+      case 'call':
+        return this.#callOut(id, call.function, call.args as JsonObject);
+      case 'notify':
+        this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
+        return {};
+      case 'log':
+        this.#log(call.level, id, call.text);
+        return {};
+    }
+  }
+
   /** Works for any id in packages.json, even one whose folder is gone or broken, so a package can always be turned off. */
   turnOff(id: string): PackageInfo {
     const p = this.#find(id);
@@ -929,6 +974,10 @@ ${code}
                 }),
           }),
         );
+      }
+      for (const t of m.tabs) {
+        const url = packageTabUrl(p.id, t.page);
+        removes.push(this.#commands.register({ id: t.id, title: t.title, package: p.id, available: () => this.#active.has(p.id), run: () => this.openTab(url) }));
       }
       p.removeCommands = removes;
     } catch (error) {

@@ -124,3 +124,23 @@ describe('the settings a manifest declares', () => {
     ]);
   });
 });
+
+describe('the tabs a manifest declares', () => {
+  const base = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', commands: [{ id: 'acme.count', title: 'Count the features' }] };
+  const problems = (tabs: unknown) => manifest.safeParse({ ...base, tabs }).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+
+  it('takes a tab of its own, with no page or host code', () => {
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs/parts.html' }])).toEqual([]);
+  });
+
+  it('starts each id with the package id, and keeps it apart from its commands, since each tab is a command', () => {
+    expect(problems([{ id: 'globex.parts', title: 'Parts', page: 'parts.html' }])).toEqual(["tabs.0.id: Start it with the package's id: acme."]);
+    expect(problems([{ id: 'acme.count', title: 'Parts', page: 'parts.html' }])).toEqual(['tabs.0.id: acme.count is already a command of this package']);
+  });
+
+  it('takes only an HTML file inside the package folder', () => {
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: '../parts.html' }])).toHaveLength(1);
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: '/parts.html' }])).toHaveLength(1);
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'parts.js' }])).toHaveLength(1);
+  });
+});
