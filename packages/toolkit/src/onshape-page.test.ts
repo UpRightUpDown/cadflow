@@ -136,6 +136,37 @@ describe('onshapePage', () => {
     });
   });
 
+  it("lists the document's tabs in the order of the tab bar, with their kinds, a Drawing's too", () => {
+    const { root } = page();
+    const tab = (elementId: string, name: string, elementType: number, index: number, dataType = '') => backbone({ elementId, name, elementType, index, dataType });
+    Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), {
+      getElements: () => [
+        tab('a1', 'Assembly 1', 1, 1),
+        tab('e1', 'Part Studio 1', 0, 0),
+        tab('d1', 'Drawing 1', 5, 2, 'onshape-app/drawing'),
+        tab('v1', 'Sizes', 8, 3),
+        tab('f1', 'Gear tools', 3, 4),
+        tab('b1', 'bracket.step', 2, 5),
+      ],
+    });
+    expect(onshapePage({ fail: [] }, root).call('document.tabs', {})).toEqual({
+      value: [
+        { elementId: 'e1', name: 'Part Studio 1', type: 'partStudio' },
+        { elementId: 'a1', name: 'Assembly 1', type: 'assembly' },
+        { elementId: 'd1', name: 'Drawing 1', type: 'drawing' },
+        { elementId: 'v1', name: 'Sizes', type: 'variableStudio' },
+        { elementId: 'f1', name: 'Gear tools', type: 'featureStudio' },
+        { elementId: 'b1', name: 'bracket.step', type: 'other' },
+      ],
+    });
+  });
+
+  it('is not available for a tab without an id, rather than answer a made-up one', () => {
+    const { root } = page();
+    Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ name: 'Part Studio 1', elementType: 0 })] });
+    expect(onshapePage({ fail: [] }, root).call('document.tabs', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
     const { root, element } = page();
     // A Variable feature's parameters, as its feature message keeps them.
@@ -1145,20 +1176,22 @@ describe('onshapePage', () => {
       'S.Sb': { occurrenceData: { transform: transform(0.2, corner), isFixed: false, isHidden: true } },
     };
     Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
+    // The tab bar names the tabs of this workspace; a version's or another document's are not on it.
+    Object.assign(model, { getElements: () => [backbone({ elementId: 'p1', elementType: 0, name: 'Part Studio 1', index: 0 }), backbone({ elementId: 'a2', elementType: 1, name: 'Drive', index: 1 })] });
     expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
       value: {
         origin: { hidden: true },
         instances: [
-          { id: 'Ma', path: ['Ma'], name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: true, hidden: false, suppressed: false, folder: null },
-          { id: 'Mb', path: ['Mb'], name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: true, suppressed: true, folder: null },
-          { id: 'Me', path: ['Me'], name: 'Bolt <1>', source: { documentId: 'd3', elementId: 'p3', partId: 'JBD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mf', path: ['Mf'], name: 'Shaft <1>', source: { documentId: 'd4', elementId: 'p4', partId: 'JCD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mc', path: ['Mc'], name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          { id: 'Ma', path: ['Ma'], name: 'Part 1 <1>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: true, hidden: false, suppressed: false, folder: null },
+          { id: 'Mb', path: ['Mb'], name: 'Gear <1>', source: { documentId: 'd2', versionId: 'v1', elementId: 'p2', tab: null, partId: 'JKD' }, outOfDate: true, position: [60, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: true, suppressed: true, folder: null },
+          { id: 'Me', path: ['Me'], name: 'Bolt <1>', source: { documentId: 'd3', versionId: 'v1', elementId: 'p3', tab: null, partId: 'JBD' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+          { id: 'Mf', path: ['Mf'], name: 'Shaft <1>', source: { documentId: 'd4', versionId: 'v1', elementId: 'p4', tab: null, partId: 'JCD' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+          { id: 'Mc', path: ['Mc'], name: 'Part 1 <2>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: 'G1' },
           {
             id: 'S',
             path: ['S'],
             name: 'Drive <1>',
-            source: { documentId: 'd1', elementId: 'a2', partId: '', versionId: '' },
+            source: { documentId: 'd1', versionId: '', elementId: 'a2', tab: 'Drive', partId: '' },
             outOfDate: false,
             position: [100, 20, -12.5],
             axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] },
@@ -1167,8 +1200,8 @@ describe('onshapePage', () => {
             suppressed: false,
             folder: null,
             instances: [
-              { id: 'Sa', path: ['S', 'Sa'], name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [100, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
-              { id: 'Sb', path: ['S', 'Sb'], name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [200, 20, -12.5], axes: { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] }, fixed: false, hidden: true, suppressed: true, folder: 'G2' },
+              { id: 'Sa', path: ['S', 'Sa'], name: 'Part 1 <1>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [100, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+              { id: 'Sb', path: ['S', 'Sb'], name: 'Part 1 <2>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [200, 20, -12.5], axes: { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] }, fixed: false, hidden: true, suppressed: true, folder: 'G2' },
             ],
           },
         ],
