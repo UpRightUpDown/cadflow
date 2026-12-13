@@ -1806,7 +1806,7 @@ describe('onshapeChanges in an Assembly', () => {
     const made = await step(page, [...pair, { mate: { type: 'cylindrical', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'spin' } }, { relation: { type: 'screw', mates: ['spin'], perTurn: '1.5 mm', ref: 's' } }], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const sent = page.writes().length;
-    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "Pair is a mate: give its settings, such as { settings: { offset: [0, 0, 10] } }, not Onshape's parameters." } });
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "Pair is a mate: give its settings, such as { settings: { flip: true } }, not Onshape's parameters." } });
     const typo = await step(page, [{ edit: refs.s!, parameters: { relationLenght: '2 mm' } }], changing);
     expect(typo).toEqual({ error: { code: 'invalid-args', message: expect.stringMatching(/^A mate relation has no parameter relationLenght\. Its parameters are /) } });
     expect(await step(page, [{ edit: refs.s!, parameters: { relationLength: '#gap * 2' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "A mate relation's relationLength takes a number with its unit, such as '10 mm' or '30 deg'." } });
