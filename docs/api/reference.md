@@ -6,7 +6,7 @@ Everything a package and an outside program can use, for this version of cadflow
 
 ## Page code
 
-What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. Each reaches cadflow only through this object, and a function that does not work where it is called throws `not-available`.
+What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. Each reaches cadflow only through this object, and a function that does not work where it is called throws `not-available`. A package's own tab, which its manifest's `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands, `notify` and `log`.
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.
 
@@ -42,6 +42,31 @@ cadflow.commands.handle('acme.turn', async (args) => {
 });
 ```
 
+### cadflow.commands.run
+
+```ts
+run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
+```
+
+Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered. Those are the commands your manifest declares, and the show and close commands cadflow makes for your panels and tabs.
+
+**Works in:** your package's own tab.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `command-not-found`: Your package declares no command with that id.
+- `stopped`: A package stopped the command before it ran.
+- `not-available`: You called it outside your package's own tab, or the command does not work where it would run.
+- `package-off`: Your package stopped while the tab was open.
+- `failed`: The command's code failed. The message says why.
+
+**Example:**
+
+```ts
+const answer = await cadflow.commands.run('acme.count');
+cadflow.log('acme.count answered', answer);
+```
+
 ### cadflow.settings.get
 
 ```ts
@@ -50,11 +75,12 @@ get(id: string): SettingValue;
 
 Answers a setting's value now: the person's value, or the manifest's default. A package sees only its own settings.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `setting-not-found`: Your manifest declares no setting with that id.
+- `package-off`: From your own tab: your package stopped while the tab was open.
 - `not-available`: The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -262,9 +288,9 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 ```
 
-Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.
+Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code. From your own tab's page, a package's function in page code runs in the Onshape document on screen in cadflow's main window, and a function of `cadflow` is not available.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -276,7 +302,7 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `failed`: The function failed, or answered something its manifest does not allow.
 - `host-stopped`: The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
 - `host-off`: The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-- `not-available`: Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
+- `not-available`: Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -2411,9 +2437,9 @@ panel.render();
 progress(text: string, options?: { onCancel?: () => void }): ProgressNote;
 ```
 
-Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your code stops its task.
+Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your code stops its task. In host code, the note shows at the bottom of every tab, after your package's name, and your host keeps running until you end it; the person can also cancel the newest such note with the command Stop what is running, when no change of the model is running in the tab on screen.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -2635,20 +2661,44 @@ Answers the full path of your data folder, `data/<your id>` in the user folder, 
 cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
 ```
 
+### cadflow.files.pick
+
+```ts
+pick(options?: FilePickOptions): Promise<PickedFile | null>;
+```
+
+Asks the person to pick a file in a dialog, titled with your package's name, and answers it, or null when they cancel. A file picked to open you may only read; one picked to save you may write and read. Files in cadflow's own user folder and browser profile are refused.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The person picked a file in cadflow's own folders. The message says which.
+- `busy`: A dialog of your package already shows.
+- `invalid-args`: A filter is not `{ name, extensions }`.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] });
+if (file) cadflow.log(`${file.name} has ${(await cadflow.files.read(file)).split('\n').length} lines.`);
+```
+
 ### cadflow.files.read
 
 ```ts
-read(path: string, options?: { as?: 'text' | 'base64' }): Promise<string>;
+read(path: string | PickedFile, options?: { as?: 'text' | 'base64' }): Promise<string>;
 ```
 
-Reads a file and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
+Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose.
-- `file-not-found`: There is no such file.
+- `file-not-found`: There is no such file, or it was picked before your host last stopped.
 - `too-large`: The file is larger than 50 MB.
 - `invalid-args`: The path is not text, or `as` is not `text` or `base64`.
 - `not-available`: Page code called it: files exist only in host code.
@@ -2666,16 +2716,18 @@ if (folder) {
 ### cadflow.files.write
 
 ```ts
-write(path: string, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
+write(path: string | PickedFile, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
 ```
 
-Writes a file, replacing one that is there and making the folders it needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl, from base64.
+Writes a file, by path or as the person picked it to save, replacing one that is there and making the folders a path needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl, from base64.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read, or the person picked it to open.
+- `file-not-found`: It was picked before your host last stopped.
+- `too-large`: The file would be larger than 50 MB.
 - `invalid-args`: The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
 - `not-available`: Page code called it: files exist only in host code.
 
@@ -2816,9 +2868,9 @@ cadflow.log('Copied the document info.');
 notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it. Your own tab shows only the text, in cadflow's shell.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -2840,7 +2892,7 @@ log(...parts: unknown[]): void;
 
 Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The person never sees it. A developer reads it through outside control, with `cadflow logs`.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** none.
 
@@ -2856,10 +2908,10 @@ The types the functions take and answer. Page code seldom names them: TypeScript
 
 ### Place
 
-A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there.
+A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there. `tab` is a page of your package's own tab, which the manifest's `tabs` declares; a command never runs there, so a manifest does not name it.
 
 ```ts
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing' | 'tab';
 ```
 
 ### SettingValue
@@ -2982,6 +3034,25 @@ The error every `cadflow` function throws. `code` says what went wrong, as liste
 |---|---|---|
 | `code` | `string` | Such as `wrong-place` or `not-available`. |
 
+### PickedFile
+
+A file the person picked in a dialog, as `files.pick` answers it. Give it to `files.read` or `files.write` in place of a path. It reaches only that file, and only until your host stops.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `picked` | `number` | cadflow's number for it, in your host. |
+| `name` | `string` | The file's name, without its folder, such as `parts.csv`. |
+
+### FilePickOptions
+
+What `files.pick` asks for.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `save` | `boolean` | Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. |
+| `title` | `string` | The dialog's title, after your package's name. |
+| `filters` | `{ name: string; extensions: string[] }[]` | The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. |
+
 ### FileEntry
 
 A file or folder inside a folder, as `files.list` answers it.
@@ -3044,7 +3115,7 @@ The document open in the tab, and the tab of it on screen.
 | `workspaceId` | `string` | The workspace's id, as in the address after `/w/`. |
 | `elementId` | `string` | The id of the tab of the document on screen, as in the address after `/e/`. |
 | `elementName` | `string` | The name of that tab, such as `Part Studio 1`. |
-| `place` | `Place` | The kind of tab on screen. |
+| `place` | `Exclude<Place, 'tab'>` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
 ### DocumentTab
@@ -3879,7 +3950,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. |
 | `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen. |
 | `tab.closing` | `{ tab: number }` | Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. |
-| `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
+| `place.changed` | `{ place: Exclude<Place, 'tab'> \| 'none'; previous: Exclude<Place, 'tab'> \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
 | `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
@@ -4526,6 +4597,7 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |
 | `events` | `object[]` | no | The events it sends, which other packages can hear. Each entry is described below. Without it: `[]`. |
 | `needs` | `object[]` | no | The packages it calls or hears, each required or optional. Each entry is described below. Without it: `[]`. |
+| `tabs` | `object[]` | no | The tabs of its own it can open, each with a command that opens it. Each entry is described below. Without it: `[]`. |
 
 ### Commands
 
@@ -4854,6 +4926,25 @@ A package whose functions your code calls or whose events it hears.
 {
   "id": "globex",
   "optional": true
+}
+```
+
+### Tabs
+
+A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `tabs[].id` | `string` | yes | The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close. |
+| `tabs[].title` | `string` | yes | Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page. |
+| `tabs[].page` | `string` | yes | The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder. |
+| `tabs[].keys` | `string[]` | no | Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them. |
+
+```json
+{
+  "id": "acme.parts",
+  "title": "Parts browser",
+  "page": "tabs/parts.html"
 }
 ```
 
@@ -5773,7 +5864,7 @@ List the open tabs, in order. Access: read.
 
 Arguments: none.
 
-Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string }[] }`
+Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true }[] }`
 
 ### tabs.move
 
@@ -5784,11 +5875,12 @@ Arguments:
 - `id`: `number`. The tab's id, from tabs.list.
 - `index`: `number`. Past the end means last.
 
-Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string }[] }`
+Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true }[] }`
 
 Errors:
 
 - `tab-not-found`: No open tab has that id.
+- `not-available`: That tab is in a window of its own: move it back to the strip first.
 
 ### tabs.navigate
 
@@ -5799,7 +5891,7 @@ Arguments:
 - `id` (optional): `number`. The tab's id, from tabs.list.
 - `to`: `string`.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 Errors:
 
@@ -5814,7 +5906,7 @@ Arguments:
 
 - `url`: `string`. An http or https address.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 ### tabs.reopen
 
@@ -5822,7 +5914,7 @@ Open the tab closed last again, at its address. Access: act.
 
 Arguments: none.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 Errors:
 
@@ -5853,7 +5945,7 @@ Arguments:
 
 - `id`: `number`. The tab's id, from tabs.list.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 Errors:
 
