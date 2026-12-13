@@ -14,7 +14,7 @@ import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { overlayPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
@@ -24,7 +24,7 @@ cpSync(join(examplePackages, 'acme.parts'), source, { recursive: true });
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? `${error.code}: ${error.message}` : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ devtools: true, env: { CADFLOW_THEME: theme }, files: { 'settings.json': quietStart } });
+  const app = await launchApp({ env: { CADFLOW_THEME: theme }, files: { 'settings.json': quietStart } });
   const { client, userFolder } = app;
   const opened: Page[] = [];
   let program: ControlClient | undefined;
@@ -41,7 +41,7 @@ for (const theme of ['light', 'dark'] as const) {
   };
   const isOn = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.on;
   try {
-    const overlay = await overlayPage(join(app.run, 'profile'));
+    const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
     opened.push(overlay);
 
     assert.equal((await client.call(packagesDev, { folder: source })).package.on, true);
