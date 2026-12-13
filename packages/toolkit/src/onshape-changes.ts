@@ -1434,8 +1434,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const inputs = described(specsNow());
         return wanted().every(([id, value]) => {
           const found = inputs.find((i) => i.id === id);
-          // The plain configuration gives each value as text, a checkbox's as 'true' or 'false'.
-          return found ? found.same(found.type === 'checkbox' && typeof set[id] === 'string' ? set[id] === 'true' : ((set[id] as Given | undefined) ?? found.fallback), value) : false;
+          // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
+          // leaves out an input at its default.
+          const held = Object.hasOwn(set, id) ? set[id] : undefined;
+          return found ? found.same(found.type === 'checkbox' && typeof held === 'string' ? held === 'true' : ((held as Given | undefined) ?? found.fallback), value) : false;
         });
       };
       // Each value is checked now, before anything is sent, against the input and the options the
