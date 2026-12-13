@@ -1,12 +1,13 @@
-// A package adds to Onshape's dialogs and restyles them, on the scratch document. Acme measure puts
-// a Supplier row after Depth in Extrude's dialogs and colours their labels through cadflow's names.
-// The person types into the row with real keys, and Onshape's shortcuts leave the keys alone; they
-// change the end type with real clicks, Onshape redraws the rows, and the row stays. Closing the
-// dialog takes the row away; editing Extrude 1 again, by a double-click in the feature list, shows
-// what was kept for it. An Assembly's mate dialog is heard too. Turning Acme measure off takes its
-// stylesheet away. Then Globex panel breaks a dialog as Onshape changing it would, and cadflow
-// takes Globex's row and stylesheet out and says so once, while the dialog works on. Every dialog
-// is closed without its feature, so the document does not change.
+// A package adds to Onshape's dialogs and restyles them, on the scratch document. Acme supplier asks,
+// as its code starts, for a Supplier row after Depth in Extrude's dialogs and colours their labels
+// through cadflow's names. The person types into the row with real keys, and Onshape hears none of
+// them; they change the end type and then Solid to Thin with real clicks, Onshape redraws the rows,
+// and the row stays. Closing the dialog takes the row away; editing Extrude 1 again, by a
+// double-click in the feature list, shows what was kept for it. A sketch and an Assembly's mate
+// dialog stay open past the shape check and are not turned off. Turning Acme supplier off takes its
+// stylesheet away. Then Globex panel breaks a dialog as Onshape changing it would, and cadflow takes
+// Globex's row and stylesheet out and says so once, while the dialog works on. Every dialog is
+// closed without its feature, so the document does not change.
 import assert from 'node:assert/strict';
 import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
@@ -15,13 +16,13 @@ import { findPage, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const app = await launchOnshape({ packages: ['acme.measure', 'globex.panel'], files: { 'packages.json': '{ "on": ["acme.measure", "globex.panel"] }\n' } });
+const app = await launchOnshape({ packages: ['acme.supplier', 'globex.panel'], files: { 'packages.json': '{ "on": ["acme.supplier", "globex.panel"] }\n' } });
 const { client, document, assembly } = app;
-const evaluate = (code: string, id = 'acme.measure') => app.evaluate(id, code);
-const drawn = () => app.drawn('acme.measure');
+const evaluate = (code: string, id = 'acme.supplier') => app.evaluate(id, code);
+const drawn = () => app.drawn('acme.supplier');
 // Answers what `test` finds, read in the page as each frame is drawn, or null once 5 seconds pass.
 // A frame, not the DOM, is what to wait on: a list that opens moves without changing the DOM.
-const until = (test: string, id = 'acme.measure') =>
+const until = (test: string, id = 'acme.supplier') =>
   evaluate(
     `
   const test = () => { ${test} };
@@ -53,6 +54,8 @@ async function press(tab: Page, at: { x: number; y: number } | null, what: strin
     for (const type of ['mousePressed', 'mouseReleased']) await tab.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: count });
   }
 }
+// Longer than the toolkit's shape check waits for a dialog to take its shape.
+const pastTheCheck = 'await new Promise((done) => setTimeout(done, 4000)); return null;';
 const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflow-screen]").length;';
 const styles = (id: string) => `return document.querySelectorAll('style[data-cadflow-style="${id}"]').length;`;
 
@@ -62,26 +65,15 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const tab = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
 
-  // The package's own code, which runs in each tab: a Supplier row after Depth in every Extrude
-  // dialog, which keeps what is typed by the feature's id, and labels coloured through cadflow's names.
+  const begun = await logMark(client);
+  // Acme supplier asked for its row and stylesheet as its code started (its page.js). The scenario
+  // listens for each dialog, and for any key that reaches the page.
   const listen = () =>
     evaluate(`
     globalThis.heard = [];
-    globalThis.kept = new Map();
-    globalThis.shown = [];
+    globalThis.keys = 0;
     cadflow.events.on('dialog.opened', (event) => globalThis.heard.push(event));
-    const { React, ui } = cadflow.screen;
-    const h = React.createElement;
-    const supplier = cadflow.screen.dialogRow({ feature: 'extrude', after: 'depth' }, (dialog) => {
-      const value = globalThis.kept.get(dialog.featureId) ?? '';
-      globalThis.shown.push({ featureId: dialog.featureId, value });
-      return h('label', { className: 'flex items-center justify-between gap-2 text-xs' }, 'Supplier',
-        h(ui.Input, { value, placeholder: 'None', 'aria-label': 'Supplier', onChange: (event) => {
-          globalThis.kept.set(dialog.featureId, event.target.value);
-          supplier.render();
-        } }));
-    });
-    cadflow.screen.css(':--dialog(extrude) :--label { color: #d97706 !important; }');
+    document.addEventListener('keydown', () => globalThis.keys++);
     return null;`);
   await listen();
 
@@ -112,13 +104,17 @@ try {
     const r = document.querySelector('#feature-dialog [data-cadflow-screen]').getBoundingClientRect();
     return { x: r.right - 50, y: r.top + r.height / 2 };`)) as { x: number; y: number };
   await press(tab, box, "The row's box");
-  for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, ...(type === 'keyDown' ? { text: 's' } : {}) });
-  await tab.send('Input.insertText', { text: 'tock 6061' });
+  for (const key of 'stock 6061') {
+    const code = key === ' ' ? 'Space' : /\d/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`;
+    const pressed = { key, code, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) };
+    await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', ...pressed, text: key });
+    await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed });
+  }
   await drawn();
   const featureId = heard[0]!.featureId;
   assert.equal(await evaluate(`return globalThis.kept.get(${JSON.stringify(featureId)}) ?? null;`), 'stock 6061', 'What the person typed did not reach the row.');
-  const after = await evaluate('return [document.querySelector("#feature-dialog")?.getAttribute("feature-type") ?? null, globalThis.heard.length];');
-  assert.deepEqual(after, ['extrude', 1], "A key typed in the row reached Onshape's shortcuts.");
+  const after = await evaluate('return [document.querySelector("#feature-dialog")?.getAttribute("feature-type") ?? null, globalThis.heard.length, globalThis.keys];');
+  assert.deepEqual(after, ['extrude', 1, 0], 'A key typed in the row reached Onshape.');
 
   // The person picks Through all: Onshape redraws the rows, Depth goes, and the row stays.
   await press(tab, await spot('Blind', '#feature-dialog', '[data-cadflow-screen]'), 'Blind');
@@ -131,6 +127,11 @@ try {
     heard: globalThis.heard.length,
   };`)) as { rows: number; depth: boolean; heard: number };
   assert.deepEqual(redrawn, { rows: 1, depth: false, heard: 1 }, 'The row did not stay in the open dialog when Onshape redrew it.');
+  // Solid to Thin: Onshape makes the rows anew, and the row comes back among them.
+  await press(tab, await spot('Thin', '#feature-dialog', '[data-cadflow-screen]'), 'Thin');
+  const thin = await until(`return [...document.querySelectorAll('#feature-dialog .os-parameter-list-item')].some((row) => /thick/i.test(row.getAttribute('data-parameter-id')));`);
+  assert.ok(thin, "Thin's rows did not show.");
+  assert.equal(await until(rowShows), 1, 'The row did not come back when Onshape made the rows anew.');
   await app.screenshot('redrawn');
 
   // Closing the dialog takes the row with it.
@@ -152,25 +153,32 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   tab.close();
 
+  // A sketch held open past the shape check is a dialog cadflow knows.
+  await evaluate("return await cadflow.onshape.run('newSketch');");
+  await evaluate(pastTheCheck);
+  await evaluate('await cadflow.onshape.closeDialog(); return null;');
+
   // An Assembly's mate dialog is heard the same way.
   const opening = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
   await logLine(client, 'toolkit: The self-test found everything', opening);
   await listen();
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');");
-  await drawn();
+  await evaluate(pastTheCheck);
   const mate = (await evaluate('return globalThis.heard;')) as { feature: string; parameters: string[] }[];
   assert.equal(mate[0]?.feature, 'mate', `The mate dialog was not heard: ${JSON.stringify(mate)}`);
   assert.ok(mate[0].parameters.includes('mateType'), `The mate dialog's rows were not told: ${mate[0].parameters.join(', ')}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
+  const lost = await client.call(logsRead, { after: begun, grep: 'these are off: dialogShape' });
+  assert.deepEqual(lost.lines, [], 'A dialog Onshape drew as usual was taken as one cadflow does not know.');
 
-  // Turning Acme measure off takes its stylesheet away: the tabs load again without it.
-  assert.equal(await evaluate(styles('acme.measure')), 1, "Acme's stylesheet is not in the page.");
+  // Turning Acme supplier off takes its stylesheet away: the tabs load again without it.
+  assert.equal(await evaluate(styles('acme.supplier')), 1, "Acme's stylesheet is not in the page.");
   await evaluate("cadflow.screen.css(''); return null;");
-  assert.equal(await evaluate(styles('acme.measure')), 0, "Empty text did not take Acme's stylesheet away.");
+  assert.equal(await evaluate(styles('acme.supplier')), 0, "Empty text did not take Acme's stylesheet away.");
   await evaluate("cadflow.screen.css(':--dialog(extrude) :--label { color: #d97706 !important; }'); return null;");
   let off = await logMark(client);
-  await client.call(packagesTurnOff, { id: 'acme.measure' });
+  await client.call(packagesTurnOff, { id: 'acme.supplier' });
   // Both tabs load again; the log does not say which tab is ready, so wait for both.
   for (let started = 0; started < 2; ) {
     const { lines, next } = await client.call(logsRead, { after: off, grep: 'toolkit: The self-test found everything', wait: true });

@@ -378,11 +378,11 @@ export class PageScreen {
       for (const [id, host] of this.#hosts) if (host.dialog === event.dialog) this.#closeRow(id);
       return;
     }
-    for (const row of this.#rows.values()) if (row.features?.has(event.open.feature) ?? true) this.#openRow(row, event);
+    for (const row of this.#rows.values()) this.#openRow(row, event);
   }
 
   #openRow(row: DialogRow, event: Extract<DialogEvent, { type: 'opened' }>): void {
-    if (this.#off.has(row.pkg)) return;
+    if (this.#off.has(row.pkg) || !(row.features?.has(event.open.feature) ?? true)) return;
     try {
       row.open({ dialog: event.dialog, ...event.open, parameters: [...event.open.parameters] });
     } catch (error) {
@@ -411,7 +411,7 @@ export class PageScreen {
       return fail('gone', 'The dialog closed before its row could be shown.');
     }
     this.#hosts.set(id, { pkg: pkg.id, slot: 'dialog', dialog: spec.dialog, ...(typeof close === 'function' ? { close: close as () => void } : {}) });
-    this.#dom!.theme(this.#theme);
+    this.#watch();
     return { value: id };
   }
 

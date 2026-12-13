@@ -256,7 +256,6 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
     }
     return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
   };
-  /** Refuses `name` with not-available when one of `needs` is off. */
   // Who hears of a piece a kit turned off after the self-test, so the person is told as the self-test tells them.
   const losing = new Set<(check: ToolkitCheck) => void>();
   /** Turns `piece` off until the page loads again, after a kit found it failing as Onshape changed, and says so once. */
@@ -265,6 +264,7 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
     off.set(piece, message);
     for (const fn of losing) fn({ piece, ok: false, message });
   };
+  /** Refuses `name` with not-available when one of `needs` is off. */
   const need = (name: string, needs: string[]) => {
     const missing = needs.find((piece) => off.has(piece) || options.fail.includes(piece));
     if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);

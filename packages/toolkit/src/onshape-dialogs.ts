@@ -81,6 +81,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
     nextElementSibling: El | null;
     after(...nodes: El[]): void;
     isConnected: boolean;
+    contains(other: El): boolean;
   }
   type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown; parameters?: { getParameterId: () => unknown }[] };
   type Controller = { getActiveFeatureController: () => { featureModel?: Feature } | null };
@@ -110,11 +111,13 @@ export function dialogsKit(world: PageWorld): Dialogs {
   // What is wrong with the open dialog for `model`, or null when it has the shape cadflow relies on.
   function misshapen(model: Feature): string | null {
     const dialog = doc.querySelector(dialogSelector);
-    if (!dialog) return 'its dialog was not found';
+    // Once its dialog showed, a feature without one was accepted or closed, and Onshape lets go of it later.
+    if (!dialog) return shown.has(model) ? null : 'its dialog was not found';
     if (dialog.getAttribute('feature-type') !== model.getFeatureType()) return 'its dialog does not say which feature it is';
-    const parameters = Array.isArray(model.parameters) ? new Set(model.parameters.map((parameter) => parameter.getParameterId())) : null;
-    const rows = rowsOf(dialog);
-    if (!rows.some((row) => parameters?.has(row) ?? true)) return "its dialog's rows were not found";
+    if (!Array.isArray(model.parameters)) return "its feature's parameters were not found";
+    const parameters = new Set(model.parameters.map((parameter) => parameter.getParameterId()));
+    // Some rows, not all: a row of an array parameter has an id the feature's own list lacks.
+    if (!rowsOf(dialog).some((row) => parameters.has(row))) return "its dialog's rows were not found";
     if (!dialog.querySelector(titleSelector)) return "its dialog's title was not found";
     if (!dialog.querySelector(labelSelector)) return "its dialog's labels were not found";
     return null;
@@ -125,6 +128,9 @@ export function dialogsKit(world: PageWorld): Dialogs {
   let told: { dialog: string; element: El; open: OpenDialog } | null = null;
   let next = 1;
   let checking: { model: Feature; timer: ReturnType<typeof setTimeout> } | null = null;
+  const shown = new WeakSet<Feature>();
+  // Hosts placed in the dialog told, to place again when Onshape makes its rows anew.
+  const placed = new Map<string, { element: El; after: string | null }>();
   const tell = (event: DialogEvent) => {
     for (const fn of watchers) {
       try {
@@ -139,6 +145,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
     const { dialog } = told;
     told = null;
     open.delete(dialog);
+    placed.clear();
     tell({ type: 'closed', dialog });
   };
   // `quiet`: the dialog open as watching starts is not told, only noted, so a watch that starts
@@ -147,6 +154,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
     try {
       use('dialogShape');
       const model = feature();
+      if (model && doc.querySelector(dialogSelector)) shown.add(model);
       // The shape check: each dialog that opens must take the shape cadflow relies on, in time.
       if (!model || misshapen(model) === null) {
         if (checking) clearTimeout(checking.timer);
@@ -157,7 +165,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
           checking = null;
           try {
             const wrong = feature() === model ? misshapen(model) : null;
-            if (wrong) lose('dialogShape', `A ${String(model.getFeatureType())} feature opened, but ${wrong}.`);
+            if (wrong) lose('dialogShape', `The ${String(model.getFeatureType())} feature opened, but ${wrong}.`);
           } catch {
             // The feature went as it was looked at: the next one is checked.
           }
@@ -167,6 +175,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
       }
       const now = doc.querySelector(dialogSelector);
       if (told && told.element !== now) close();
+      if (told) for (const at of placed.values()) if (!told.element.contains(at.element)) put(told.element, at.element, at.after);
       // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
       // moment later, and takes it out as it closes. It redraws the rows as the person works,
       // which is the same dialog. A dialog is told once, when its rows first show.
@@ -183,6 +192,16 @@ export function dialogsKit(world: PageWorld): Dialogs {
     } catch {
       // Onshape is still making the dialog's feature, or the dialogs are off: the next change looks again.
     }
+  }
+
+  function put(dialog: El, made: El, after: string | null): boolean {
+    const rows = [...dialog.querySelectorAll(rowSelector)];
+    let target = (after === null ? undefined : rows.find((row) => row.getAttribute('data-parameter-id') === after)) ?? rows.at(-1);
+    if (!target) return false;
+    // Rows put after the same row before stay above, in the order they were put.
+    while (target.nextElementSibling?.getAttribute('data-cadflow-screen') != null) target = target.nextElementSibling;
+    target.after(made);
+    return true;
   }
 
   let observer: { observe(target: El, options: object): void; disconnect(): void } | null = null;
@@ -204,12 +223,9 @@ export function dialogsKit(world: PageWorld): Dialogs {
 
   return {
     watch(fn) {
-      try {
-        use('featureDialogs');
-        use('dialogShape');
-      } catch {
-        return null;
-      }
+      // Off only once a piece is: before Onshape opens the document there is no controller yet, and
+      // changed() looks again as the page changes.
+      if (['featureDialogs', 'dialogShape'].some((piece) => world.off.has(piece) || world.options.fail.includes(piece))) return null;
       watchers.add(fn);
       start();
       return () => {
@@ -222,13 +238,8 @@ export function dialogsKit(world: PageWorld): Dialogs {
     place(dialog, host, after) {
       const element = open.get(dialog);
       const made = doc.querySelector(`[data-cadflow-screen="${host}"]`);
-      if (!element?.isConnected || !made) return false;
-      const rows = [...element.querySelectorAll(rowSelector)];
-      let target = (after === null ? undefined : rows.find((row) => row.getAttribute('data-parameter-id') === after)) ?? rows.at(-1);
-      if (!target) return false;
-      // Rows put after the same row before stay above, in the order they were put.
-      while (target.nextElementSibling?.getAttribute('data-cadflow-screen') != null) target = target.nextElementSibling;
-      target.after(made);
+      if (!element?.isConnected || !made || !put(element, made, after)) return false;
+      placed.set(host, { element: made, after });
       return true;
     },
     names: checkedNames,

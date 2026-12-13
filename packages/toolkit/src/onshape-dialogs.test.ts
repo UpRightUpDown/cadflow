@@ -38,6 +38,7 @@ function page() {
     get isConnected() {
       return connected(target);
     },
+    contains: (other: { node: Node }) => other.node === target || all(target).includes(other.node),
     getAttribute: (name: string) => target.attributes[name] ?? null,
     setAttribute: (name: string, value: string) => (target.attributes[name] = value),
     querySelector: (selector: string) => {
@@ -80,7 +81,7 @@ function page() {
   const change = () => {
     for (const fn of changed) fn();
   };
-  let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters: { getParameterId: () => string }[] } | null = null;
+  let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters?: { getParameterId: () => string }[] } | null = null;
   const root = {
     document: {
       documentElement: wrap(body),
@@ -105,8 +106,8 @@ function page() {
     root,
     changed,
     /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows, a title and labels, which `shape` can leave out. */
-    open(type: string, id: string, parameters: string[]) {
-      feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, parameters: parameters.map((p) => ({ getParameterId: () => p })) };
+    open(type: string, id: string, parameters: string[] | null) {
+      feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}) };
       dialog = node([], { id: 'feature-dialog', 'feature-type': type });
       dialog.parent = body;
       body.children.push(dialog);
@@ -123,6 +124,17 @@ function page() {
         if (shape.labels !== false) row.children.push({ ...node(['label']), parent: row });
         list.children.push(row);
       }
+      change();
+    },
+    /** Onshape makes the dialog's rows anew, as Solid to Thin does: the old list goes. */
+    rebuild(parameters: string[]) {
+      dialog!.children = [];
+      this.draw(parameters);
+    },
+    /** The feature is accepted: its dialog goes, and Onshape lets go of the feature later. */
+    accept() {
+      dialog?.parent?.children.splice(dialog.parent.children.indexOf(dialog), 1);
+      dialog = null;
       change();
     },
     close() {
@@ -175,7 +187,7 @@ describe('dialogsKit', () => {
     shown.draw(['radius'], { title: false });
     expect(heard.at(-1)).toMatchObject({ type: 'opened', dialog: 'dialog-2' });
     vi.advanceTimersByTime(3000);
-    expect(lost).toEqual([{ piece: 'dialogShape', ok: false, message: "A fillet feature opened, but its dialog's title was not found." }]);
+    expect(lost).toEqual([{ piece: 'dialogShape', ok: false, message: "The fillet feature opened, but its dialog's title was not found." }]);
     expect(heard.at(-1)).toEqual({ type: 'closed', dialog: 'dialog-2' });
     expect(shown.changed.size).toBe(0);
     expect(dialogs.watch(() => {})).toBeNull();
@@ -192,7 +204,52 @@ describe('dialogsKit', () => {
     shown.open('extrude', 'F9', ['depth']);
     shown.draw(['length'], { labels: false });
     vi.advanceTimersByTime(3000);
-    expect(lost.map((check) => check.message)).toEqual(["A extrude feature opened, but its dialog's rows were not found."]);
+    expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its dialog's rows were not found."]);
+  });
+
+  it('watches from before Onshape opens the document, and leaves a feature accepted alone', () => {
+    const shown = page();
+    const btTs = shown.root.btTs;
+    // As a package's code starts, the tab has no document controller yet.
+    (shown.root as { btTs?: unknown }).btTs = undefined;
+    const world = pageWorld({ fail: [] }, shown.root);
+    const lost: ToolkitCheck[] = [];
+    world.lost((check) => lost.push(check));
+    const heard: DialogEvent[] = [];
+    expect(dialogsKit(world).watch((event) => heard.push(event))).not.toBeNull();
+    shown.root.btTs = btTs;
+    shown.open('extrude', 'F9', ['depth']);
+    shown.draw(['depth']);
+    expect(heard).toMatchObject([{ type: 'opened', open: { feature: 'extrude' } }]);
+    // Accepted: the dialog goes before Onshape lets go of the feature.
+    shown.accept();
+    vi.advanceTimersByTime(5000);
+    expect(lost).toEqual([]);
+    expect(heard.at(-1)).toMatchObject({ type: 'closed' });
+  });
+
+  it("puts cadflow's rows back when Onshape makes the dialog's rows anew", () => {
+    const shown = page();
+    const dialogs = dialogsKit(pageWorld({ fail: [] }, shown.root));
+    dialogs.watch(() => {});
+    shown.open('extrude', 'F9', ['depth', 'thickness']);
+    shown.draw(['depth']);
+    shown.host('a');
+    expect(dialogs.place('dialog-1', 'a', 'depth')).toBe(true);
+    shown.rebuild(['depth', 'thickness']);
+    expect(shown.order()).toEqual(['depth', 'host a', 'thickness']);
+  });
+
+  it("turns the dialogs off when a feature's parameters cannot be read", () => {
+    const shown = page();
+    const world = pageWorld({ fail: [] }, shown.root);
+    const lost: ToolkitCheck[] = [];
+    world.lost((check) => lost.push(check));
+    dialogsKit(world).watch(() => {});
+    shown.open('extrude', 'F9', null);
+    shown.draw(['depth']);
+    vi.advanceTimersByTime(3000);
+    expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its feature's parameters were not found."]);
   });
 
   it("puts cadflow's rows after the row named, or the last row, below rows put there before, and not in a dialog that has gone", () => {

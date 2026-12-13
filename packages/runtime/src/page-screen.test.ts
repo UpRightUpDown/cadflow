@@ -33,6 +33,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const runs: ((command: string) => void)[] = [];
   const dialogs: { watcher: ((event: DialogEvent) => void) | null; open: Extract<DialogEvent, { type: 'opened' }> | null; placed: { dialog: string; id: string; after: string | null }[] } = { watcher: null, open: null, placed: [] };
   const sent: PageMessage[] = [];
+  const watched: string[] = [];
   // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
   const floats = new Map<string, PanelPlace | null>();
   let next = 1;
@@ -59,7 +60,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
     hovered: () => 'JHK',
     rects: () => ({ view, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
-    watch: () => null,
+    watch: (kind) => (watched.push(kind), null),
     project: (points) => points.map(() => ({ x: 10, y: 10 })),
     makeRoom: () => true,
     toolbar: (owner, entries, run) => {
@@ -87,7 +88,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs };
+  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched };
 }
 
 describe('PageScreen', () => {
@@ -316,7 +317,7 @@ describe("PageScreen, a package's stylesheet", () => {
   });
 
   it("puts a package's row in each dialog it asked for as the dialog opens, and takes it away as the dialog goes or the package stops", async () => {
-    const { screen, hosts, dialogs } = page();
+    const { screen, hosts, dialogs, watched } = page();
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.dialogRow({ feature: 'extrude', after: 'depth"]' }, () => {})).toMatchObject({ error: { code: 'invalid-args' } });
     expect(a.dialogRow({ feature: [] }, () => {})).toMatchObject({ error: { code: 'invalid-args' } });
@@ -339,6 +340,8 @@ describe("PageScreen, a package's stylesheet", () => {
     expect(told).toEqual([{ dialog: 'dialog-1', feature: 'extrude', featureId: 'F9', isNew: true, parameters: ['depth'] }]);
     expect(dialogs.placed).toEqual([{ dialog: 'dialog-1', id: 'h1', after: 'depth' }]);
     expect(hosts.get('h1')).toBe('dialog');
+    // A row alone follows Onshape's theme.
+    expect(watched).toContain('theme');
     // A dialog that went before its row could be placed leaves no host behind.
     expect([...hosts.keys()]).toEqual(['h1']);
     dialogs.watcher!({ type: 'closed', dialog: 'dialog-1' });
@@ -347,11 +350,18 @@ describe("PageScreen, a package's stylesheet", () => {
     // A row asked for while its dialog is open goes in it too.
     const b = screen.raw(pkg('acme.b'), () => true);
     const late: string[] = [];
-    b.dialogRow({}, (dialog) => late.push(dialog.feature));
+    const lateRow = b.dialogRow({}, (dialog) => {
+      late.push(dialog.feature);
+      b.place({ place: 'dialog', row: lateRow.value, dialog: dialog.dialog });
+    }) as { value: string };
+    b.dialogRow({ feature: 'fillet' }, (dialog) => late.push(dialog.feature));
     await Promise.resolve();
     expect(late).toEqual(['extrude']);
-    screen.stop('acme.a');
+    expect(hosts.size).toBe(1);
+    // A package that stops takes its row out of the dialog still open.
     screen.stop('acme.b');
+    expect(hosts.size).toBe(0);
+    screen.stop('acme.a');
     expect(dialogs.watcher).toBeNull();
   });
 });
