@@ -1,10 +1,10 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect } from 'react';
 import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { run, useShellState } from '../bridge.ts';
+import { run, useShellEvent, useShellState } from '../bridge.ts';
 import { TabStrip } from './TabStrip.tsx';
 import { keysOf, Toolbar } from './Toolbar.tsx';
 
@@ -13,6 +13,7 @@ export function Shell() {
   const state = useShellState();
   useTourAnchor(state);
   useTourEscape(state);
+  useSounds();
   if (!state) return <div className="h-9 bg-chrome" />;
   const tab = state.tabs.find((each) => each.active);
   const newTabKeys = keysOf(state, 'tabs.new');
@@ -83,4 +84,13 @@ function useTourEscape(state: ShellState | null): void {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [touring]);
+}
+
+/** Plays the sounds packages send with their notices. One that cannot play is let go: the notice still showed. */
+function useSounds(): void {
+  useShellEvent(
+    useCallback((event) => {
+      if (event.type === 'sound') void new Audio(event.data).play().catch(() => {});
+    }, []),
+  );
 }

@@ -114,8 +114,8 @@ export const shellState = z.object({
 });
 export type ShellState = z.infer<typeof shellState>;
 
-/** One-off requests from the main process to the shell. */
-export const shellEvent = z.object({ type: z.enum(['focus-address']) });
+/** One-off requests from the main process to the shell: a package's sound comes as a data address, read by the main process from its folder. */
+export const shellEvent = z.discriminatedUnion('type', [z.object({ type: z.literal('focus-address') }), z.object({ type: z.literal('sound'), data: z.string().regex(/^data:audio\/(wav|mpeg|ogg);base64,/) })]);
 export type ShellEvent = z.infer<typeof shellEvent>;
 
 
@@ -264,6 +264,16 @@ export const shellShow = defineOperation({
     screen: screen.nullable(),
     search: z.string().max(200).optional().describe("Text to put in the screen's search box, such as a package's name"),
   }),
+  result: z.object({}),
+  errors: {},
+});
+
+export const shellNotify = defineOperation({
+  name: 'shell.notify',
+  description:
+    "Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person.",
+  access: 'act',
+  args: z.object({ text: z.string().min(1).max(300), system: z.boolean().optional().describe("Also the computer's own notification, while cadflow is not in front") }),
   result: z.object({}),
   errors: {},
 });
