@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
-import { programPathsOf, startHost } from './host-runtime.ts';
+import { startHost } from './host-runtime.ts';
+import { programPathsOf } from './package-hosts.ts';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'cadflow-host-'));
 

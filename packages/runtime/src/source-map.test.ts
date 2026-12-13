@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { build } from 'rolldown';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { codeUrl, framesOf, guardCode } from './page-runtime.ts';
+import { codeUrl, framesOf, guardCode } from './package-code.ts';
 import { SourceMaps } from './source-map.ts';
 
 // How much the source map reader takes from the disk, and a map that grows after its size is checked.

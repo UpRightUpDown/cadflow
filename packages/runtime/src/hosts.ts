@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
-import { bytesOf, programPathsOf } from './host-runtime.ts';
+import { bytesOf, programPathsOf } from './package-hosts.ts';
 import { OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';

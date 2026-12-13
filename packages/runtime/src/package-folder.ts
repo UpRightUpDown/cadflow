@@ -7,8 +7,7 @@ import type { Problem } from '@cadflow/contracts/operations';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { JsoncFile } from './jsonc-file.ts';
 import { parseKeys } from './keys.ts';
-import { guardHostCode, hostCodeProblem, lineIn } from './host-runtime.ts';
-import { guardCode } from './page-runtime.ts';
+import { framesOf, guardCode, guardHostCode, hostCodeProblem } from './package-code.ts';
 
 /** The file cadflow writes into a package it installed from GitHub: where to look for updates. */
 export const releaseRecord = 'cadflow-release.json';
@@ -202,7 +201,7 @@ function syntaxError(code: string, file: string, guard: (code: string) => string
     return null;
   } catch (error) {
     if (!(error instanceof SyntaxError)) return null;
-    const line = lineIn(error.stack ?? '', file);
-    return { file, ...(line > 0 ? { line } : {}), message: error.message };
+    const line = framesOf(error.stack ?? '', file)[0]?.line;
+    return { file, ...(line ? { line } : {}), message: error.message };
   }
 }
