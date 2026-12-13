@@ -4,3 +4,5 @@ dist/
 *.log
 .DS_Store
 *.tsbuildinfo
+# Left behind by a merge driver that could not run.
+.merge_file_*

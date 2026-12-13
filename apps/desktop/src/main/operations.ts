@@ -65,6 +65,7 @@ import type { Settings } from '@cadflow/runtime/settings';
 import { addressFor, type SearchEngine } from './address.ts';
 import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
+import type { GitHubCli } from '@cadflow/runtime/github-cli';
 
 // The browser's operations. The shell's screens call these same ones over IPC.
 // Who asked a command to run: the shell's own buttons, or an outside program.
@@ -85,6 +86,7 @@ export function registerBrowserOperations(
     installs: PackageInstalls;
     programs: Programs;
     chooseFolder: (title?: string) => Promise<string | null>;
+    gh: Pick<GitHubCli, 'state'>;
   },
 ): void {
   const { shell, log, quit, commands, settings, keymap, packages, installs, programs } = browser;
@@ -115,7 +117,17 @@ export function registerBrowserOperations(
     tab: tabs().navigate(id, addressFor(to, settings.get('search.engine') as SearchEngine)),
   }));
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
-  operations.handle(windowScreenshot, () => windowPicture(shell()));
+  operations.handle(windowScreenshot, (_args, caller) => {
+    const keepCodePrivate = () => {
+      const github = browser.gh.state;
+      if (caller.via === 'outside' && github.cli === 'signed-out' && github.code) {
+        throw new OperationError('code-on-screen', 'A GitHub sign-in code is on screen, so the window stays private until the sign-in ends.');
+      }
+    };
+    keepCodePrivate();
+    // The picture is taken a moment later, and the code may have shown up meanwhile.
+    return windowPicture(shell()).finally(keepCodePrivate);
+  });
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
     // Outside control answers this before it closes, even while cadflow is already closing.
@@ -170,7 +182,9 @@ export function registerBrowserOperations(
     await installs.remove(id, andSettings);
     return {};
   });
-  operations.handle(packagesSearch, async ({ words }) => ({ results: await installs.search(words) }));
+  // Private repositories show only to callers with full access, who can install them anyway; a
+  // program the person allowed to read sees public ones, as it did before cadflow could see private ones.
+  operations.handle(packagesSearch, async ({ words }, caller) => ({ results: await installs.search(words, { private: allows(caller.access, 'full') }) }));
   operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
   // Each runs the command of its name, so the Packages screen and outside control reach the same one.
   for (const definition of [packagesTurnOn, packagesTurnOff, packagesReload, packagesMove, packagesAgree]) {
