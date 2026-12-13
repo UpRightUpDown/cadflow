@@ -289,6 +289,19 @@ describe('onshapeView', () => {
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'C1', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
   });
 
+  it('answers not-found for an id that is no instance, though Onshape cannot read it, and keeps the looks it holds', () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
+    p.shownAssembly.getLeafOccurrencesContainedWithinOccurrence = () => {
+      throw new Error('No such occurrence.');
+    };
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toMatchObject({ error: { code: 'not-found' } });
+    p.redrawAssembly();
+    p.frame();
+    expect(p.assemblyShows()).not.toContain('origin');
+  });
+
   it('gives back what a hide changed when it fails partway, and holds nothing for it', () => {
     const p = page(1);
     const view = onshapeView({ fail: [] }, p.root);

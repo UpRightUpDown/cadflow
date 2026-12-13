@@ -756,7 +756,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       return kit.shown.getLeafOccurrencesContainedWithinOccurrence(kit.occurrences.getOccurrenceFromPathString(instance)) ?? [];
     } catch (error) {
       // An id the tree has no instance for has nothing to hide; an instance it has that cannot be read is a failure.
-      if ([...kit.tree.keys()].some((path) => !path.startsWith('mateList.') && (path === instance || path.endsWith(`.${instance}`)))) throw error;
+      if ([...kit.tree].some(([path, node]) => (path === instance || path.endsWith(`.${instance}`)) && node.getMessageName().endsWith('Instance'))) throw error;
       return [];
     }
   }
