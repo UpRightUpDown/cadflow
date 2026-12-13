@@ -91,6 +91,13 @@ try {
   // A note typed into the text box, and the tab's details copied with it.
   assert.deepEqual(await run('acme.notes.show'), { shown: true });
   await drawn();
+  // An empty box starts as many lines tall as its rows: Acme's three, and eight in a panel of its own.
+  const threeRows = await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA');
+  await evaluate("const { React, ui } = cadflow.screen; globalThis.rows = cadflow.screen.show({ place: 'float', title: 'Eight rows', corner: 'top-left' }, React.createElement(ui.Textarea, { rows: 8 })); return null;");
+  await drawn();
+  const eightRows = await boxOf(page, 'The eight-row box', (node, host) => host !== null && textOf(host).includes('Eight rows') && node.nodeName === 'TEXTAREA');
+  await evaluate('globalThis.rows.close(); return null;');
+  assert.ok(eightRows.height > threeRows.height * 2, `A box of eight rows is ${eightRows.height} px tall, and one of three ${threeRows.height} px.`);
   await click(page, centre(await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA')));
   await page.send('Input.insertText', { text: 'Check the wall near the bore.' });
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
