@@ -1,6 +1,6 @@
 import { panelCommands } from '@cadflow/contracts/package';
 import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@cadflow/contracts/page';
-import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
+import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
 import type { Corner, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
 

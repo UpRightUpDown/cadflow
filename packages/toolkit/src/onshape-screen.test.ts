@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { OnshapePage } from './onshape-page.ts';
-import { onshapeScreen, withScreen } from './onshape-screen.ts';
+import { drawnNow, Missing, pageWorld, type ToolkitFunction } from './onshape-base.ts';
+import { screenKit } from './onshape-screen.ts';
+
+// The screen on the toolkit's base, with `readers` standing in for the page's own geometry reads.
+const onshapeScreen = (options: { fail: string[] }, root: unknown, readers: Record<string, ToolkitFunction> = {}) => {
+  const world = pageWorld(options, root);
+  world.add({ functions: readers });
+  return { ...screenKit(world), selfTest: world.selfTest, call: world.call };
+};
 
 // A document area as Onshape keeps one: its width set inline.
 function area(width: number) {
@@ -84,11 +91,11 @@ describe('onshapeScreen.makeRoom, other styles', () => {
 // btTs is Onshape's own namespace and may go in a release. The place then reads as none, and the
 // screen still looks for its pieces found through btTs, turns them off and names them.
 describe('onshapeScreen without btTs', () => {
-  it('turns off what it finds through btTs, and says which piece is missing', () => {
+  it('turns off what it finds through btTs, and says which piece is missing', async () => {
     const screen = onshapeScreen({ fail: [] }, { document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
     const off = screen.selfTest().filter((check) => !check.ok).map((check) => check.piece);
     expect(off).toEqual(expect.arrayContaining(['camera', 'frames', 'pointDepth', 'hover']));
-    expect(screen.geometry('x')).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the hover') } });
+    expect(await screen.geometry('x')).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the hover') } });
     expect(screen.pointAt(1, 1)).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the pointDepth') } });
   });
 });
@@ -104,7 +111,7 @@ const face = (id: string, extra: Record<string, unknown> = {}) => ({
 const vertex = { selectionId: 'JII', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fextrude'], geometries: [{ point: new Float32Array(0) }], meshIncrement: { getPoint: () => new Float32Array([0.04, 0, 0]) } } };
 const plane = { selectionId: 'JDC', type: 0, entityMetaData: { bodyId: 'JDD', featureIds: ['Top'], geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1], flipComputedNormals: false }] } };
 
-function onshape(elementType: number, selected: unknown[], hovered: unknown[] = [], known: unknown[] = []) {
+function onshape(elementType: number, selected: unknown[], hovered: unknown[] = [], known: unknown[] = [], readers: Record<string, ToolkitFunction> = {}) {
   const listeners: ((event: { clientX: number; clientY: number }) => void)[] = [];
   const canvas = { getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }) };
   // A camera looking straight down at the model from 1 m up: a pixel is a millimetre, and canvas pixel (400, 300) is over the origin.
@@ -125,7 +132,7 @@ function onshape(elementType: number, selected: unknown[], hovered: unknown[] = 
     document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null), querySelectorAll: () => [], body: null },
     addEventListener: (type: string, fn: (event: { clientX: number; clientY: number }) => void) => type === 'pointermove' && listeners.push(fn),
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ getActiveElement: () => element }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: {
         getSelectionList: () => ({ models: selected }),
@@ -140,12 +147,12 @@ function onshape(elementType: number, selected: unknown[], hovered: unknown[] = 
       },
     },
   };
-  const screen = onshapeScreen({ fail: [] }, root);
+  const screen = onshapeScreen({ fail: [] }, root, readers);
   return { screen, depths, selected, move: (x: number, y: number) => listeners.forEach((fn) => fn({ clientX: x, clientY: y })) };
 }
 
 describe('onshapeScreen, the selection', () => {
-  it('reads each item selected in a Part Studio as its kind', () => {
+  it('reads each item selected in a Part Studio as its kind', async () => {
     const { screen } = onshape(0, [
       face('JIK'),
       vertex,
@@ -155,7 +162,7 @@ describe('onshapeScreen, the selection', () => {
       { selectionId: 'Fextrude', type: 1, featureType: 'extrude' },
       { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: new Float32Array([0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003]) }] } },
     ]);
-    expect(screen.call('selection.items', {})).toEqual({
+    expect(await screen.call('selection.items', {})).toEqual({
       value: [
         { kind: 'face', id: 'JIK', surface: 'plane', origin: [20, 10, 25], normal: [0, 0, 1], part: 'JID', feature: 'Fextrude' },
         { kind: 'vertex', id: 'JII', point: [40, 0, 0], part: 'JID', feature: 'Fextrude' },
@@ -169,7 +176,7 @@ describe('onshapeScreen, the selection', () => {
     });
   });
 
-  it('reads instances, patterns and mates in an Assembly, and what an item is on by its path', () => {
+  it('reads instances, patterns and mates in an Assembly, and what an item is on by its path', async () => {
     const { screen } = onshape(1, [
       face('JHK', { occurrence: { path: ['Mpattern', 'Ione'] } }),
       { selectionId: { path: ['Minstance'] }, type: 3, name: 'Part 1 <2>', occurrenceTypes: 1, occurrence: { path: ['Minstance'] } },
@@ -177,7 +184,7 @@ describe('onshapeScreen, the selection', () => {
       { selectionId: 'Mmate', type: 7, featureType: 'mate' },
     ]);
     // With no instance transform to read, positions and directions are left out: they would be the part's own.
-    expect(screen.call('selection.items', {})).toEqual({
+    expect(await screen.call('selection.items', {})).toEqual({
       value: [
         { kind: 'face', id: 'JHK', surface: 'plane', part: 'JID', feature: 'Fextrude', path: ['Mpattern', 'Ione'] },
         { kind: 'instance', id: 'Minstance', name: 'Part 1 <2>', path: ['Minstance'] },
@@ -187,17 +194,17 @@ describe('onshapeScreen, the selection', () => {
     });
   });
 
-  it('works only where there is a 3D view', () => {
-    expect(onshape(5, []).screen.call('selection.items', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio or an Assembly') } });
+  it('works only where there is a 3D view', async () => {
+    expect(await onshape(5, []).screen.call('selection.items', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio or an Assembly') } });
   });
 });
 
 describe('onshapeScreen, setting the selection', () => {
   const part = { selectionId: 'JID', type: 2, name: 'Part 1' };
 
-  it('selects faces, edges, vertices and parts by id in place of what was selected, and answers what is selected', () => {
+  it('selects faces, edges, vertices and parts by id in place of what was selected, and answers what is selected', async () => {
     const { screen } = onshape(0, [plane], [], [face('JIK'), vertex, part]);
-    expect(screen.call('selection.set', { ids: ['JIK', 'JID'] })).toEqual({
+    expect(await screen.call('selection.set', { ids: ['JIK', 'JID'] })).toEqual({
       value: [
         { kind: 'face', id: 'JIK', surface: 'plane', origin: [20, 10, 25], normal: [0, 0, 1], part: 'JID', feature: 'Fextrude' },
         { kind: 'part', id: 'JID', name: 'Part 1' },
@@ -205,60 +212,60 @@ describe('onshapeScreen, setting the selection', () => {
     });
   });
 
-  it('adds to what is selected with add, and clears the selection with no ids', () => {
+  it('adds to what is selected with add, and clears the selection with no ids', async () => {
     const { screen, selected } = onshape(0, [plane], [], [vertex]);
-    expect(screen.call('selection.set', { ids: ['JII'], add: true })).toMatchObject({ value: [{ id: 'JDC' }, { id: 'JII' }] });
-    expect(screen.call('selection.set', { ids: [] })).toEqual({ value: [] });
+    expect(await screen.call('selection.set', { ids: ['JII'], add: true })).toMatchObject({ value: [{ id: 'JDC' }, { id: 'JII' }] });
+    expect(await screen.call('selection.set', { ids: [] })).toEqual({ value: [] });
     expect(selected).toEqual([]);
   });
 
-  it('changes nothing when Onshape does not know one of the ids, and names it', () => {
+  it('changes nothing when Onshape does not know one of the ids, and names it', async () => {
     const { screen, selected } = onshape(0, [plane], [], [vertex]);
-    expect(screen.call('selection.set', { ids: ['JII', 'JXX'] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JXX') } });
+    expect(await screen.call('selection.set', { ids: ['JII', 'JXX'] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JXX') } });
     expect(selected).toEqual([plane]);
   });
 
-  it('refuses ids that are not a list of text', () => {
+  it('refuses ids that are not a list of text', async () => {
     const { screen } = onshape(0, []);
-    expect(screen.call('selection.set', { ids: 'JII' })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(screen.call('selection.set', { ids: [3] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(screen.call('selection.set', { ids: [''] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('list of Onshape ids') } });
-    expect(screen.call('selection.set', { ids: ['JII'], add: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await screen.call('selection.set', { ids: 'JII' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await screen.call('selection.set', { ids: [3] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await screen.call('selection.set', { ids: [''] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('list of Onshape ids') } });
+    expect(await screen.call('selection.set', { ids: ['JII'], add: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it('works only in a Part Studio', () => {
-    expect(onshape(1, [], [], [vertex]).screen.call('selection.set', { ids: ['JII'] })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('only in a Part Studio') } });
+  it('works only in a Part Studio', async () => {
+    expect(await onshape(1, [], [], [vertex]).screen.call('selection.set', { ids: ['JII'] })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('only in a Part Studio') } });
   });
 });
 
 describe('onshapeScreen, the pointer', () => {
-  it("reads what is under the pointer and the point on it, leaving out Onshape's planes in front of it", () => {
+  it("reads what is under the pointer and the point on it, leaving out Onshape's planes in front of it", async () => {
     const { screen, depths, move } = onshape(0, [], [vertex]);
     const item = { kind: 'vertex', id: 'JII', point: [40, 0, 0], part: 'JID', feature: 'Fextrude' };
     // Before the pointer has moved over the page, where it is is not known.
-    expect(screen.call('selection.pointer', {})).toEqual({ value: { item, at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item, at: null } });
     move(510, 360);
-    expect(screen.call('selection.pointer', {})).toEqual({ value: { item, at: [10, -10, 20] } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item, at: [10, -10, 20] } });
     expect(depths).toEqual([[410, 310, false]]);
   });
 
-  it('puts the point on a flat face exactly, along the line from the eye', () => {
+  it('puts the point on a flat face exactly, along the line from the eye', async () => {
     const { screen, move } = onshape(0, [], [face('JIK')]);
     move(520, 270);
-    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: [20, 80, 25] } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: [20, 80, 25] } });
   });
 
-  it('answers no point while the pointer is off the view, as over the feature list, where Onshape still keeps what it is over', () => {
+  it('answers no point while the pointer is off the view, as over the feature list, where Onshape still keeps what it is over', async () => {
     const { screen, depths, move } = onshape(0, [], [face('JIK')]);
     move(20, 200);
-    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: null } });
     expect(depths).toEqual([]);
   });
 
-  it('answers nothing over empty space', () => {
+  it('answers nothing over empty space', async () => {
     const { screen, move } = onshape(0, [], []);
     move(520, 270);
-    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: null, at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: null, at: null } });
   });
 });
 
@@ -281,73 +288,77 @@ describe('onshapeScreen.geometry', () => {
     return onshapeScreen({ fail: [] }, root);
   }
 
-  it('answers a face in an Assembly where its instance puts it, with the path to the instance', () => {
+  it('answers a face in an Assembly where its instance puts it, with the path to the instance', async () => {
     // Turned a quarter about z, and 25 mm down.
-    const answer = assembly([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -0.025, 1]).geometry('JIC');
+    const answer = await assembly([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -0.025, 1]).geometry('JIC');
     expect(answer).toEqual({ value: { kind: 'face', id: 'JIC', path: ['M0AdgIf7eXytCL8vM'], surface: 'plane', origin: [0, 20, 0], normal: [-1, 0, 0], part: 'JID' } });
   });
 });
 
-describe('withScreen', () => {
+describe("the screen beside the page's reader", () => {
   // The screen, beside the page's one reader, which answers a face, edge or vertex of a part fully.
   function kit(selected: unknown[], hovered: unknown[] = [], elementType = 0) {
-    const { screen } = onshape(elementType, selected, hovered);
     const asked: unknown[] = [];
     const read = (id: string, path?: unknown) => ({ kind: 'face', id, surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID', ...(path ? { path } : {}) });
-    const page = {
-      selfTest: () => [],
-      call: (name: string, args: { ids?: string[]; items?: { id: string; path: string[] }[] }) => {
-        asked.push({ name, args });
-        if (name === 'partStudio.geometry') return Promise.resolve({ value: args.ids!.map((id) => read(id)) });
-        if (name === 'assembly.geometry') return Promise.resolve({ value: args.items!.map(({ id, path }) => read(id, path)) });
-        return { error: { code: 'unknown-function', message: name } };
+    const readers: Record<string, ToolkitFunction> = {
+      'partStudio.geometry': {
+        needs: [],
+        run: (args) => {
+          asked.push({ name: 'partStudio.geometry', args });
+          return Promise.resolve((args.ids as string[]).map((id) => read(id)));
+        },
       },
-    } as unknown as OnshapePage;
-    return { asked, ...withScreen(page, screen) };
+      'assembly.geometry': {
+        needs: [],
+        run: (args) => {
+          asked.push({ name: 'assembly.geometry', args });
+          return Promise.resolve((args.items as { id: string; path: string[] }[]).map(({ id, path }) => read(id, path)));
+        },
+      },
+    };
+    return { asked, screen: onshape(elementType, selected, hovered, [], readers).screen };
   }
   const hole = { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: [0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003] }] } };
   const filled = { kind: 'face', id: 'JHole', surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID' };
 
   it("answers a selected face, edge or vertex of a part as the page's reader does, and the rest as the screen reads it", async () => {
-    const { toolkit, asked } = kit([hole, plane, { selectionId: 'JID', type: 2, name: 'Part 1' }]);
-    expect(await toolkit.call('selection.items', {})).toEqual({
+    const { screen, asked } = kit([hole, plane, { selectionId: 'JID', type: 2, name: 'Part 1' }]);
+    expect(await screen.call('selection.items', {})).toEqual({
       value: [filled, { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' }, { kind: 'part', id: 'JID', name: 'Part 1' }],
     });
-    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], drawn: true } }]);
+    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], [drawnNow]: true } }]);
   });
 
   it('answers what is under the pointer, and what pick is over, as the selection does', async () => {
-    const { toolkit, screen } = kit([], [hole]);
-    expect(await toolkit.call('selection.pointer', {})).toEqual({ value: { item: filled, at: null } });
+    const { screen } = kit([], [hole]);
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: filled, at: null } });
     expect(await screen.geometry('JHole')).toEqual({ value: filled });
     expect(await screen.geometry('JOther')).toEqual({ value: null });
   });
 
-  it('keeps reading as drawn now, without the wait for the model, to the selection and the pointer', async () => {
-    const { toolkit, asked } = kit([]);
-    await toolkit.call('partStudio.geometry', { ids: ['JHole'], drawn: true });
-    await toolkit.call('assembly.geometry', { items: [{ id: 'JHole', path: ['M1'] }], drawn: true });
-    expect(asked).toEqual([
-      { name: 'partStudio.geometry', args: { ids: ['JHole'] } },
-      { name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1'] }] } },
-    ]);
+  it('reads as drawn now, without the wait for the model, only for its own reads: a package cannot ask for it', async () => {
+    const { screen, asked } = kit([]);
+    await screen.call('partStudio.geometry', { ids: ['JHole'], drawn: true });
+    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], drawn: true } }]);
+    expect((asked[0] as { args: Record<symbol, unknown> }).args[drawnNow]).toBeUndefined();
   });
 
   it('reads an item in an Assembly on its instance, by its path', async () => {
-    const { toolkit, asked } = kit([{ ...hole, occurrence: { path: ['M1', 'M2'] } }], [], 1);
-    expect(await toolkit.call('selection.items', {})).toEqual({ value: [{ ...filled, path: ['M1', 'M2'] }] });
-    expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }], drawn: true } }]);
+    const { screen, asked } = kit([{ ...hole, occurrence: { path: ['M1', 'M2'] } }], [], 1);
+    expect(await screen.call('selection.items', {})).toEqual({ value: [{ ...filled, path: ['M1', 'M2'] }] });
+    expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }], [drawnNow]: true } }]);
   });
 
   // The selection and pick keep working when the page's reader is off or behind, or no longer has the item.
   it("keeps what the screen read when the page's reader cannot read the item", async () => {
     const thin = { kind: 'face', id: 'JHole', surface: 'cylinder', part: 'JID', feature: 'Fhole' };
-    for (const answer of [{ error: { code: 'not-available', message: 'partStudio.geometry is off.' } }, { value: [null] }]) {
-      const { screen } = onshape(0, [hole], [hole]);
-      const page = { selfTest: () => [], call: () => Promise.resolve(answer) } as unknown as OnshapePage;
-      const kit = withScreen(page, screen);
-      expect(await kit.toolkit.call('selection.items', {})).toEqual({ value: [thin] });
-      expect(await kit.screen.geometry('JHole')).toEqual({ value: thin });
+    const off = () => {
+      throw new Missing('Not found.');
+    };
+    for (const run of [off, () => Promise.resolve([null])]) {
+      const { screen } = onshape(0, [hole], [hole], [], { 'partStudio.geometry': { needs: [], run } });
+      expect(await screen.call('selection.items', {})).toEqual({ value: [thin] });
+      expect(await screen.geometry('JHole')).toEqual({ value: thin });
     }
   });
 });

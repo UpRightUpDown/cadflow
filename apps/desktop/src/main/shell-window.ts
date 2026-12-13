@@ -5,7 +5,7 @@ import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contract
 import { approvalHeight, shellHeight, tabRowHeight, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
 import { isShellPage, shellPageUrl } from './own-page.ts';
-import { Tabs } from './tabs.ts';
+import { tabOf, Tabs } from './tabs.ts';
 
 interface ShellWindowOptions {
   bounds?: Rectangle;
@@ -21,6 +21,19 @@ interface ShellWindowOptions {
 }
 
 const preloads = join(import.meta.dirname, '../preload');
+
+// Tries a picture again for a short while when it fails, as a page that has not drawn yet makes it.
+async function firstFrame(capture: () => Promise<Electron.NativeImage>): Promise<Electron.NativeImage> {
+  const end = Date.now() + 2000;
+  for (;;) {
+    try {
+      return await capture();
+    } catch (error) {
+      if (Date.now() >= end) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
 
 /**
  * The window: the shell's two rows drawn by the window's own page, the tabs below them, and an
@@ -40,10 +53,16 @@ export class ShellWindow {
   #tour: TourStep | null = null;
   #overlayOff = false;
   #normal: Rectangle;
+  // The package window a screen was asked for from, which gets the focus back when the screen closes.
+  #cameFrom: BrowserWindow | null = null;
+  // Off screen while an agent's run holds the window; a person can take it over.
+  #unseen: Rectangle | undefined;
+  #packageWindows = new Set<BrowserWindow>();
 
   constructor(options: ShellWindowOptions) {
     this.#hidden = options.hidden;
     this.#onChange = options.onChange;
+    this.#unseen = options.unseen;
     const dark = nativeTheme.shouldUseDarkColors;
     const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(preloads, 'shell.cjs') };
     this.window = new BrowserWindow({
@@ -108,12 +127,23 @@ export class ShellWindow {
 
     this.tabs = new Tabs(this.window, {
       preload: join(preloads, 'page.cjs'),
+      packagePreload: join(preloads, 'package-tab.cjs'),
       top: () => this.pageTop(),
       onChange: () => this.#onChange(),
       onContents: options.onContents,
       onPage: options.onPage,
       onPageClosed: options.onPageClosed,
       closing: options.closing,
+      newWindow: (bounds) => this.#packageWindow(bounds, this.#unseen),
+      screenForWindow: () => this.#screen !== null && this.#cameFrom !== null,
+      // Closing the screen then leaves the person in this window, where they chose a tab.
+      inStrip: () => (this.#cameFrom = null),
+      // An unseen run's windows stay where they are, off screen and in the background.
+      raise: (window) => {
+        if (this.#unseen) return;
+        if (window.isMinimized()) window.restore();
+        window.focus();
+      },
     });
     this.window.on('resize', () => this.#layoutOverlay());
     const retheme = () => {
@@ -121,6 +151,44 @@ export class ShellWindow {
     };
     nativeTheme.on('updated', retheme);
     this.window.on('closed', () => nativeTheme.off('updated', retheme));
+  }
+
+  // A window of its own for a package's tab, which fills it: the system's title bar, with the page's title.
+  #packageWindow(bounds: Rectangle | undefined, unseen: Rectangle | undefined): BrowserWindow {
+    const dark = nativeTheme.shouldUseDarkColors;
+    const window = new BrowserWindow({
+      width: 900,
+      height: 700,
+      minWidth: 320,
+      minHeight: 240,
+      title: 'cadflow',
+      icon,
+      show: false,
+      skipTaskbar: unseen !== undefined,
+      autoHideMenuBar: true,
+      backgroundColor: dark ? windowBackground.dark : windowBackground.light,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    if (unseen) {
+      window.setBounds({ ...window.getBounds(), x: unseen.x, y: unseen.y });
+      window.showInactive();
+    } else {
+      if (bounds) window.setContentBounds(bounds);
+      window.show();
+    }
+    this.#packageWindows.add(window);
+    window.on('closed', () => this.#packageWindows.delete(window));
+    return window;
+  }
+
+  /** A person took over this unseen run: its package windows come on screen with the main one. */
+  takeOver(places: ReadonlyMap<string, Rectangle | undefined>): void {
+    this.#unseen = undefined;
+    this.tabs.takeOver(places);
+    for (const window of this.#packageWindows) {
+      window.setSkipTaskbar(false);
+      window.show();
+    }
   }
 
   /** The window's size and place when it is neither maximised nor minimised, to restore next run. */
@@ -152,11 +220,25 @@ export class ShellWindow {
     );
   }
 
+  /** Whether a message came from the page of one of cadflow's tabs itself, in any window, not from a frame in it: what speaks for that tab. */
+  isTabFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    const frame = event.senderFrame;
+    return frame !== null && frame === event.sender.mainFrame && tabOf(event.sender.id) !== undefined;
+  }
+
   get search(): string {
     return this.#search;
   }
 
   setScreen(screen: Screen | null, search = ''): void {
+    // Asked for from a package's window, as by its keys, the screen comes forward with this window,
+    // even when it is open already.
+    const focused = BrowserWindow.getFocusedWindow();
+    if (screen !== null && focused !== null && focused !== this.window) {
+      this.#cameFrom = focused;
+      if (this.window.isMinimized()) this.window.restore();
+      this.window.focus();
+    }
     if (screen === this.#screen && search === this.#search) return;
     this.#search = screen === null ? '' : search;
     this.#screen = screen;
@@ -177,9 +259,12 @@ export class ShellWindow {
       this.window.contentView.addChildView(this.#overlay);
       this.#layoutOverlay();
       this.#overlay.webContents.focus();
+    } else if (this.#cameFrom && !this.#cameFrom.isDestroyed()) {
+      this.#cameFrom.focus();
     } else {
       (this.tabs.activeContents() ?? this.window.webContents).focus();
     }
+    if (!showing) this.#cameFrom = null;
   }
 
   setHidden(hidden: boolean): void {
@@ -236,7 +321,8 @@ export class ShellWindow {
       ]);
     const overlayShown = this.#overlayShowing();
     await Promise.all([drawn(this.window.webContents), ...(overlayShown ? [drawn(this.#overlay.webContents)] : [])]);
-    const shell = await this.window.webContents.capturePage();
+    // Just after cadflow starts, the shell's page may have no frame to give yet: it gets a moment, as a tab does.
+    const shell = await firstFrame(() => this.window.webContents.capturePage());
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
     // would look like Onshape had drawn nothing.
     const tab = this.tabs.activeId !== null ? await this.tabs.captureImage() : null;

@@ -1,8 +1,10 @@
-import { hostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
-import { programPathsOf } from './host-runtime.ts';
-import { OperationError } from './operations.ts';
+import { bytesOf, programPathsOf } from './host-runtime.ts';
+import { failureOf, OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';
 
@@ -19,6 +21,28 @@ export interface HostProcess {
 export interface HostSpec extends Omit<HostPackage, 'programPaths'> {
   /** Counts up each time the package is read again, so a host of older code stops. */
   revision: number;
+}
+
+/** What a host asks the person to pick, for its package. */
+export interface PickRequest {
+  /** The package's name, which the dialog shows. */
+  package: string;
+  /** Whether to ask where to save, in place of which file to open. */
+  save: boolean;
+  title: string;
+  filters: { name: string; extensions: string[] }[];
+}
+
+/** A progress note a host's code shows, for every tab and the command that cancels it. */
+export interface HostTask {
+  /** The package's id and the note's number: `acme/2`. */
+  id: string;
+  package: string;
+  text: string;
+  /** How much is done, from 0 to 1, when the host's code says. */
+  done?: number;
+  /** Whether it has a Cancel. */
+  cancellable: boolean;
 }
 
 /** What a package's host is doing, as packages.list shows it. */
@@ -45,6 +69,14 @@ interface Running {
   stopping: string | null;
   /** What went wrong, when cadflow stopped it for a fault: it stopped answering, or used too much memory. */
   fault: string | null;
+  /** The files the person picked for it, by the number it was given; `save` when picked to save. */
+  picked: Map<number, { path: string; save: boolean }>;
+  /** Whether its dialog shows, so it cannot stack another. */
+  picking: boolean;
+  /** Its progress notes, by number, with when each began among every host's notes. */
+  tasks: Map<number, Omit<HostTask, 'id' | 'package'> & { order: number }>;
+  /** The highest note number it has shown: an update to a lower one that is gone comes too late. */
+  lastTask: number;
 }
 
 interface Kept {
@@ -69,6 +101,20 @@ export interface HostLimits {
 
 export const hostLimits: HostLimits = { idle: 5 * 60_000, checkEvery: 5000, hungAfter: 30_000, memory: 512 * 1024 * 1024 };
 
+// Work on a picked file, whose failures name only the file: its folder stays with the main process.
+async function named<T>(path: string, doing: 'read' | 'write', work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof OperationError) throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    const name = basename(path);
+    if (code === 'ENOENT') throw new OperationError('file-not-found', `There is no ${name}.`, { cause: error });
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') throw new OperationError('not-allowed', `The system does not let cadflow ${doing} ${name}.`, { cause: error });
+    throw new OperationError('failed', `${name} could not be ${doing === 'read' ? 'read' : 'written'}${code ? ` (${code})` : ''}.`, { cause: error });
+  }
+}
+
 const keyOf = (spec: HostSpec) => `${spec.revision}\0${JSON.stringify(spec.grants)}`;
 
 /**
@@ -85,12 +131,17 @@ export class Hosts {
   readonly #onChange: () => void;
   readonly #callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #limits: HostLimits;
+  readonly #pick: ((request: PickRequest) => Promise<string | null>) | undefined;
+  readonly #onTasks: () => void;
   readonly #notify: (from: string, text: string, options: NoticeOptions) => void;
   readonly #serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
   #specs = new Map<string, HostSpec>();
   #running = new Map<string, Running>();
   #kept = new Map<string, Kept>();
   #nextCall = 1;
+  // Never reused, so a number a host kept from before it stopped reaches no file picked since.
+  #nextPicked = 1;
+  #nextTaskOrder = 1;
   #checks: NodeJS.Timeout | undefined;
 
   constructor(options: {
@@ -105,6 +156,10 @@ export class Hosts {
     /** What a host's code asks of cadflow itself, as its package. */
     serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
     limits?: Partial<HostLimits>;
+    /** Hears that a progress note changed. `onChange` hears only when one begins or goes. */
+    onTasks?: () => void;
+    /** Shows the dialog a host asked for and answers the path the person picked, or null. Without it, no host can pick. */
+    pick?: (request: PickRequest) => Promise<string | null>;
   }) {
     this.#notify = options.notify;
     this.#serve = options.serve;
@@ -114,6 +169,8 @@ export class Hosts {
     this.#onChange = options.onChange;
     this.#callOut = options.callOut;
     this.#limits = { ...hostLimits, ...options.limits };
+    this.#pick = options.pick;
+    this.#onTasks = options.onTasks ?? (() => {});
   }
 
   /**
@@ -163,6 +220,31 @@ export class Hosts {
     return answer.value;
   }
 
+  /** The progress notes of every running host, oldest first. */
+  tasks(): HostTask[] {
+    return [...this.#running.values()]
+      .flatMap((running) => (running.stopping ? [] : [...running.tasks].map(([n, { order, ...task }]) => ({ order, id: `${running.spec.id}/${n}`, package: running.spec.id, ...task }))))
+      .toSorted((a, b) => a.order - b.order)
+      .map(({ order: _order, ...task }) => task);
+  }
+
+  /**
+   * Cancels a progress note that has a Cancel, the newest unless named: its host's code hears it
+   * and the note goes. Answers whether there was one.
+   */
+  cancel(id?: string): boolean {
+    const task = id === undefined ? this.tasks().findLast((t) => t.cancellable) : this.tasks().find((t) => t.id === id && t.cancellable);
+    const running = task && this.#running.get(task.package);
+    if (!task || !running) return false;
+    const n = Number(task.id.slice(task.package.length + 1));
+    running.tasks.delete(n);
+    running.process.post({ type: 'cancel', task: n });
+    this.#idleIfQuiet(running);
+    this.#onTasks();
+    this.#onChange();
+    return true;
+  }
+
   /** Stops every host, as cadflow closes. */
   stopAll(): void {
     for (const running of this.#running.values()) this.#stop(running, 'cadflow is closing');
@@ -186,7 +268,7 @@ export class Hosts {
       await running.started;
     } catch (error) {
       running.calls.delete(call);
-      return { error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } };
+      return { error: failureOf(error, `${spec.name}'s host`) };
     }
     // It may have stopped while it started.
     if (running.calls.has(call)) running.process.post(message(call));
@@ -211,7 +293,7 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map(), lastTask: 0 };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
@@ -264,31 +346,100 @@ export class Hosts {
         const { text, system, sound } = message;
         return this.#notify(id, text, { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) });
       }
-      case 'call':
-      case 'service': {
+      case 'progress': {
+        const shown = running.tasks.get(message.task);
+        if (!shown && message.task <= running.lastTask) return;
         clearTimeout(running.idle);
-        const call = message.call;
-        // Counted as work, so the host does not stop while it waits for the answer.
-        const placeholder = -call;
-        running.calls.set(placeholder, () => {});
-        const asked = message.type === 'call' ? this.#callOut(id, message.function, message.args) : this.#serve(id, message.request);
-        void asked.then((answer) => {
-          running.calls.delete(placeholder);
-          if (this.#running.get(id) !== running || running.stopping) return;
-          running.process.post({ type: 'answer', call, ...('error' in answer ? { error: answer.error } : { value: answer.value }) });
-          this.#idleIfQuiet(running);
-        });
+        running.lastTask = Math.max(running.lastTask, message.task);
+        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancellable: message.cancellable, order: shown?.order ?? this.#nextTaskOrder++ });
+        this.#onTasks();
+        // Only a note that begins changes what can be cancelled.
+        if (!shown) this.#onChange();
         return;
       }
+      case 'progressEnd':
+        if (!running.tasks.delete(message.task)) return;
+        this.#idleIfQuiet(running);
+        this.#onTasks();
+        return this.#onChange();
+      case 'call':
+        return this.#answer(running, message.call, () => this.#callOut(id, message.function, message.args));
+      case 'service':
+        return this.#answer(running, message.call, () => this.#serve(id, message.request));
+      case 'pick':
+        return this.#answer(running, message.call, () => this.#picked(running, message));
+      case 'readPicked':
+        return this.#answer(running, message.call, async () => {
+          const path = this.#pickedFile(running, message.picked).path;
+          return await named(path, 'read', async () => {
+            const info = await stat(path);
+            // A pipe or device would hold the read open in the main process, beyond the host's life.
+            if (!info.isFile()) throw new OperationError('not-allowed', 'The picked item is not a file, so it cannot be read.');
+            if (info.size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+            return { value: await readFile(path, message.as) };
+          });
+        });
+      case 'writePicked':
+        return this.#answer(running, message.call, async () => {
+          const file = this.#pickedFile(running, message.picked);
+          if (!file.save) throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
+          // Checked again here: the host process is not trusted to have held to the limit.
+          const bytes = bytesOf(message.text, message.as);
+          if (bytes.length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
+          return await named(file.path, 'write', async () => {
+            const info = await stat(file.path).catch(() => null);
+            if (info && !info.isFile()) throw new OperationError('not-allowed', 'The picked item is not a file, so it cannot be written.');
+            await writeFile(file.path, bytes);
+            return { value: null };
+          });
+        });
     }
+  }
+
+  // Answers what the host's code asked the main process for. Counted as work meanwhile, so the host
+  // does not stop while it waits.
+  #answer(running: Running, call: number, work: () => Promise<FunctionAnswer>): void {
+    clearTimeout(running.idle);
+    const placeholder = -call;
+    running.calls.set(placeholder, () => {});
+    void work()
+      .catch((error: unknown): FunctionAnswer => ({ error: failureOf(error, `${running.spec.name}'s request`) }))
+      .then((answer) => {
+        running.calls.delete(placeholder);
+        if (this.#running.get(running.spec.id) !== running || running.stopping) return;
+        running.process.post({ type: 'answer', call, ...('error' in answer ? { error: answer.error } : { value: answer.value }) });
+        this.#idleIfQuiet(running);
+      });
+  }
+
+  async #picked(running: Running, asked: { save: boolean; title: string; filters: PickRequest['filters'] }): Promise<FunctionAnswer> {
+    if (!this.#pick) throw new OperationError('not-available', 'cadflow cannot show a dialog here.');
+    if (running.picking) throw new OperationError('busy', 'A dialog of this package already shows.');
+    running.picking = true;
+    try {
+      const path = await this.#pick({ package: running.spec.name, save: asked.save, title: asked.title, filters: asked.filters });
+      if (path === null) return { value: null };
+      const picked = this.#nextPicked++;
+      running.picked.set(picked, { path, save: asked.save });
+      return { value: { picked, name: basename(path) } };
+    } finally {
+      running.picking = false;
+    }
+  }
+
+  #pickedFile(running: Running, picked: number): { path: string; save: boolean } {
+    const file = running.picked.get(picked);
+    if (!file) throw new OperationError('file-not-found', 'No file was picked with that, or its host stopped since. Ask the person to pick it again.');
+    return file;
   }
 
   // With nothing to do, a host stops after a while; it uses no processor time meanwhile.
   #idleIfQuiet(running: Running): void {
     clearTimeout(running.idle);
-    if (running.calls.size > 0 || running.stopping) return;
+    // A note that shows is work too: the host's code is still at it.
+    if (running.calls.size > 0 || running.tasks.size > 0 || running.stopping) return;
     running.idle = setTimeout(() => {
-      if (running.calls.size === 0) this.#stop(running, 'it had nothing to do');
+      if (running.calls.size === 0 && running.tasks.size === 0) this.#stop(running, 'it had nothing to do');
     }, this.#limits.idle);
     running.idle.unref?.();
   }
@@ -307,6 +458,7 @@ export class Hosts {
     running.process.kill();
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
+    if (running.tasks.size > 0) this.#onTasks();
     this.#onChange();
   }
 
@@ -320,6 +472,7 @@ export class Hosts {
   #exited(running: Running): void {
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
+    if (running.tasks.size > 0) this.#onTasks();
     if (running.stopping && !running.fault) return this.#onChange();
     const { id, name } = running.spec;
     const why = running.fault ?? 'quit unexpectedly';

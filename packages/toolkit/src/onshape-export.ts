@@ -1,32 +1,15 @@
 // Exports a Part Studio's parts or an Assembly to a file, as Onshape's Export dialog does. The
 // toolkit's code for it, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeExport` runs in the page's own world, copied there as text: it must
-// use nothing from outside its own body. It is a function of its own so that a piece only it needs
-// turns off only export.
+// It runs in the page's own world, as onshape-base.ts says.
 
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import { fail, Failure, has, call, inDocument, Missing, piecesIn, shapeless, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
-export interface OnshapeExport {
-  /** Looks for every piece export needs, as `OnshapePage.selfTest` does. */
-  selfTest(commit?: boolean): ToolkitCheck[];
-  /** Runs `partStudio.export` or `assembly.export`. Any other name answers `unknown-function`. Never throws. */
-  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
-}
-
-export function onshapeExport(options: { fail: string[] }, root: unknown = globalThis): OnshapeExport {
-  type Any = Record<string, unknown>;
+export function exportKit(world: PageWorld): void {
   type Observable = { subscribe(observer: unknown): { unsubscribe(): void } | unknown };
   type Response = { data: Blob; headers(name: string): string | null };
-  const any = root as Any;
-  class Missing extends Error {}
-  class Failure extends Error {}
-  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
-  const has = (value: unknown, ...names: string[]) =>
-    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
-  const injector = () => ((any.btTs as Any | undefined)?.injector as Any | undefined) ?? {};
-  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+  const { root: any, use, btTs } = world;
+  const injector = () => (btTs()?.injector as Any | undefined) ?? ({} as Any);
   // How long Onshape may take to accept a translation, and to make a file: a large Assembly takes minutes.
   const acceptWithin = 60_000;
   const makeWithin = 10 * 60_000;
@@ -52,14 +35,7 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
     fine: { angleTolerance: 0.04363323129985824, chordTolerance: 6e-5, minFacetWidth: 0.001 * inch },
   };
 
-  const pieces: Record<string, () => unknown> = {
-    documentModel: () => {
-      const found = ((((any.btTs as Any | undefined)?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
-      const model = has(found, 'getOpenDocumentModel') ? call(found, 'getOpenDocumentModel') : undefined;
-      if (model == null) throw new Missing('Not found.');
-      if (!has(model, 'get', 'getActiveElement')) throw shapeless();
-      return model;
-    },
+  const pieces = piecesIn(inDocument, {
     // The dialog's own service: it makes the export's address, sends the request for a file made at
     // once, and saves what comes back.
     exportService: () => {
@@ -79,25 +55,13 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
       return { resource, bus, notifications };
     },
     // The configuration the tab shows, as the dialog sends it.
-    configurations: () => {
+    configurationEncoding: () => {
       const found = injector().ConfigurationEncodingService;
       if (found == null) throw new Missing('Not found.');
       if (!has(found, 'getCurrentConfigurationEncoding')) throw shapeless();
       return found;
     },
-  };
-  const off = new Map<string, string>();
-  let lastMissing = '';
-  function use(piece: string): unknown {
-    try {
-      if (off.has(piece)) throw new Missing(off.get(piece));
-      if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
-      return pieces[piece]!();
-    } catch (error) {
-      if (error instanceof Missing) lastMissing = piece;
-      throw error;
-    }
-  }
+  });
 
   // One call to Onshape, bounded: a file Onshape never makes must not hold the package forever.
   const bounded = <T>(start: () => Promise<T>, within: number, what: string): Promise<T> =>
@@ -155,7 +119,7 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
     if (typeof resolution !== 'string' || !Object.hasOwn(tolerances, resolution)) throw new RangeError(`An STL file's resolution is ${Object.keys(tolerances).join(', ')}.`);
     if (args.save !== undefined && typeof args.save !== 'boolean') throw new RangeError('Give save as true or false.');
     const service = use('exportService') as Any & { $http: Any; DownloadService: Any };
-    const encoding = String(call(use('configurations'), 'getCurrentConfigurationEncoding', tab.get('elementId')) ?? '');
+    const encoding = String(call(use('configurationEncoding'), 'getCurrentConfigurationEncoding', tab.get('elementId')) ?? '');
     const documentId = String(model.get('documentId'));
     const workspaceId = String(model.get('workspaceId'));
     const elementId = String(tab.get('elementId'));
@@ -315,53 +279,10 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
     }
   }
 
-  const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
-    'partStudio.export': { needs: ['documentModel', 'exportService', 'configurations'], run: (args) => exportFile('partStudio', args) },
-    'assembly.export': { needs: ['documentModel', 'exportService', 'configurations'], run: (args) => exportFile('assembly', args) },
+  const functions: Record<string, ToolkitFunction> = {
+    'partStudio.export': { needs: ['documentModel', 'exportService', 'configurationEncoding'], run: (args) => exportFile('partStudio', args) },
+    'assembly.export': { needs: ['documentModel', 'exportService', 'configurationEncoding'], run: (args) => exportFile('assembly', args) },
   };
 
-  return {
-    selfTest(commit = true) {
-      return Object.keys(pieces).map((piece) => {
-        try {
-          use(piece);
-          return { piece, ok: true };
-        } catch (error) {
-          const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-          if (commit) off.set(piece, message);
-          return { piece, ok: false, message };
-        }
-      });
-    },
-    call(name, args) {
-      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
-      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
-      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-      const failure = (error: unknown): ToolkitAnswer => {
-        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: cadflow could not find the ${lastMissing}. ${error.message} Onshape itself is fine.` } };
-        return { error: { code: 'failed', message: `${name} failed: ${error instanceof Error ? error.message : String(error)}` } };
-      };
-      try {
-        return Promise.resolve(fn.run(typeof args === 'object' && args !== null ? (args as Any) : {})).then((value: unknown) => ({ value }), failure);
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  };
-}
-
-/** The toolkit as the page runtime uses it, with export. */
-export function withExport(page: OnshapePage, exporter: OnshapeExport): OnshapePage {
-  return {
-    ready: () => page.ready(),
-    place: () => page.place(),
-    element: () => page.element(),
-    workspace: () => page.workspace(),
-    watch: (kind, fn) => page.watch(kind, fn),
-    selfTest: (commit) => [...page.selfTest(commit), ...exporter.selfTest(commit)],
-    call: (name, args) => (name === 'partStudio.export' || name === 'assembly.export' ? exporter.call(name, args) : page.call(name, args)),
-  };
+  world.add({ pieces, functions });
 }

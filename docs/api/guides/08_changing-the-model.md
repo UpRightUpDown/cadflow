@@ -83,19 +83,19 @@ cadflow checks every change against Onshape's description of the feature before 
 
 ## Change features
 
-`edit` sets parameters of a feature, `rename` gives it a name, `move` puts it after another feature (or first, with `after: null`), `suppress` and `unsuppress` turn it off and on, and `delete` takes it out. This command adds a block, then makes it taller and renames it by the name the feature list shows, then deletes it, in three steps:
+`edit` sets parameters of a feature, `rename` gives it a name, `move` puts it after another feature (or first, with `after: null`), `suppress` and `unsuppress` turn it off and on, and `delete` takes it out. This command adds a spacer, then makes it taller and renames it by the name the feature list shows, then deletes it, in three steps:
 
 ```ts
 cadflow.commands.handle('acme.blockTwice', async () => {
   const { refs } = await cadflow.partStudio.change([
     { sketch: { on: { plane: 'front' }, ref: 'outline', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } },
-    { add: { type: 'extrude', name: 'Block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '5 mm' } } },
+    { add: { type: 'extrude', name: 'Spacer', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '5 mm' } } },
   ]);
   await cadflow.partStudio.change([
-    { edit: 'Block', parameters: { depth: '15 mm', endBound: 'Blind' } },
-    { rename: 'Block', name: 'Tall block' },
+    { edit: 'Spacer', parameters: { depth: '15 mm', endBound: 'Blind' } },
+    { rename: 'Spacer', name: 'Tall spacer' },
   ]);
-  await cadflow.partStudio.change([{ delete: 'Tall block' }, { delete: refs.outline }]);
+  await cadflow.partStudio.change([{ delete: 'Tall spacer' }, { delete: refs.outline }]);
 });
 ```
 

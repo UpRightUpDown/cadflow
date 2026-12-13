@@ -2,19 +2,12 @@ import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { pageMessage, type JsonObject, type MainToPage, type PageMessage, type PagePackage } from '@cadflow/contracts/page';
-import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
-import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
-import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
-import { onshapeExport } from '@cadflow/toolkit/onshape-export';
-import { onshapeImport } from '@cadflow/toolkit/onshape-import';
-import type { OnshapePage, ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
-import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
-import { onshapeView } from '@cadflow/toolkit/onshape-view';
+import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeToolkit, type OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { startPage, type PageHost } from './page-runtime.ts';
 
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
 const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
-  selfTest: () => [],
   hovered: () => null,
   rects: () => ({ view: null, document: null }),
   theme: () => 'light',
@@ -22,7 +15,6 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   project: (points) => points.map(() => null),
   geometry: () => ({ value: null }),
   pointAt: () => ({ value: null }),
-  call: () => ({ error: { code: 'unknown-function', message: 'None here.' } }),
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
@@ -39,12 +31,10 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
   const host: PageHost = {
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
-    toolkit: ((make: unknown) => {
-      const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands, the document's settings, export, import and the selection answer as the rest of this toolkit does.
-      if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport || make === onshapeImport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
-    }) as never,
+    toolkit: () => ({
+      toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit },
+      screen: screenKit(),
+    }),
     world: async (id, name, api, scripts, policy) => {
       if (worldsWait) await worldsWait();
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
@@ -209,7 +199,7 @@ describe('startPage', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn),
-      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null })) as never,
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null }, screen: screenKit() }),
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -249,7 +239,7 @@ describe('startPage', () => {
     startPage({
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
-      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null })) as never,
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null }, screen: screenKit() }),
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
         const context = createContext({ __cadflowRaw: api });
@@ -539,7 +529,7 @@ describe('startPage', () => {
       startPage({
         send: (message) => sent.push(message),
         onMessage: (fn) => (listener = fn),
-        toolkit: ((make: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => make({ fail }, root)) as never,
+        toolkit: (fail) => onshapeToolkit({ fail }, root),
         world: async () => {},
         run: async () => {},
       });
@@ -757,6 +747,11 @@ describe('startPage', () => {
         }
         return codes;`);
       expect(out).toEqual(['not-available', 'not-available', 'not-available', 'not-available']);
+    });
+
+    it("runs no commands in page code, which only a package's own tab does", async () => {
+      const { out } = await from(`try { await cadflow.commands.run('globex.b.go'); return 'ran'; } catch (e) { return e.code + ': ' + e.message; }`);
+      expect(out).toMatch(/^not-available: .*own tab/);
     });
 
     it("calls a host function through the main process, which checks and answers it", async () => {
@@ -1587,7 +1582,7 @@ describe('startPage', () => {
         [10, { picked: null }],
       ]);
       // Never 999: that is Electron's preload world, where cadflow's own page runtime runs.
-      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'outside control']]);
+      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'cadflow']]);
       expect(page.worlds[0]?.context.shown).toEqual([
         ['point', 'Hole'],
         ['move', [1, 2, 3]],
@@ -1762,19 +1757,22 @@ describe('startPage', () => {
       }
     });
 
-    it("runs code in a package's world and answers what it returns, or where it failed", async () => {
+    it("runs code in a package's world and answers what it returns, or what it threw and where", async () => {
       const page = tab();
       await page.send(packages([pkg('acme.a', 'globalThis.made = 41;')]));
       await page.send({ type: 'eval', call: 1, package: 'acme.a', code: 'return { made: made + 1, view: cadflow.settings.get("acme.a.view"), info: await cadflow.document.info() };' });
       await page.send({ type: 'eval', call: 2, package: 'acme.a', code: 'const a = 1;\nthrow new Error("Not here.");' });
       await page.send({ type: 'eval', call: 3, package: 'acme.a', code: 'return () => 1;' });
       await page.send({ type: 'eval', call: 4, package: 'acme.b', code: 'return 1;' });
+      await page.send({ type: 'eval', call: 5, package: 'acme.a', code: 'throw Object.assign(new Error("No Part Studio."), { code: "wrong-place" });' });
       await page.settle();
-      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { made: 42, view: 'top', info: 'toolkit answer' } }, { type: 'result', call: 3 }]);
-      expect(page.of('error')).toEqual([
-        { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
-        { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
+      expect(page.of('result')).toEqual([
+        { type: 'result', call: 1, value: { result: { made: 42, view: 'top', info: 'toolkit answer' } } },
+        { type: 'result', call: 2, value: { error: { code: 'failed', message: 'Not here. (line 2 of the code)' } } },
+        { type: 'result', call: 3, value: {} },
+        { type: 'result', call: 5, value: { error: { code: 'wrong-place', message: 'No Part Studio. (line 1 of the code)' } } },
       ]);
+      expect(page.of('error')).toEqual([{ type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' }]);
     });
   });
 
@@ -2070,5 +2068,86 @@ describe('changes for outside programs', () => {
     await page.send(packages([]));
     await page.send({ type: 'call', call: 1, function: 'cadflow.assembly.someNewWrite', args: { a: 1 }, outside: ['p1'] });
     await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ what: ['assembly.someNewWrite {"a":1}'] })]));
+  });
+});
+
+describe("the progress notes of packages' hosts", () => {
+  // Records each note the library shows: its text and done as they change, and whether it ended.
+  const library = `globalThis.__cadflowScreen = () => ({ progress: (text, options) => {
+    const note = { text, done: undefined, ended: false, cancel: options && options.onCancel };
+    (globalThis.notes ??= []).push(note);
+    return { update: (t, d) => { note.text = t; note.done = d; }, end: () => { note.ended = true; } };
+  } });`;
+  type Note = { text: string; done?: number; ended: boolean; cancel?: () => void };
+  const task = (id: string, text: string, more: { done?: number; cancellable?: boolean } = {}) => ({ id, text, cancellable: false, ...more });
+
+  it('shows each note in a world of its own, keeps it up to date, ends it when it goes, and sends its Cancel', async () => {
+    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { cancellable: true }), task('globex/1', 'Globex: Reading')] });
+    await page.settle();
+    const notes = () => page.worlds[0]!.context.notes as Note[];
+    expect(page.worlds.map((w) => w.name)).toEqual(['cadflow']);
+    expect(notes().map((n) => [n.text, n.ended, typeof n.cancel])).toEqual([['Acme: Counting', false, 'function'], ['Globex: Reading', false, 'undefined']]);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    await page.settle();
+    expect(notes().map((n) => [n.text, n.done, n.ended])).toEqual([['Acme: Counting 2 of 3', 2 / 3, false], ['Globex: Reading', undefined, true]]);
+    notes()[0]!.cancel!();
+    expect(page.of('cancelHostTask')).toEqual([{ type: 'cancelHostTask', id: 'acme/1' }]);
+    // A note cancelled here that the main process still lists is not shown again.
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    await page.settle();
+    expect(notes()).toHaveLength(2);
+  });
+
+  it('makes no world until a host shows a note, and none in a page without a screen', async () => {
+    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [] });
+    await page.settle();
+    expect(page.worlds).toEqual([]);
+    const plain = tab();
+    await plain.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await plain.settle();
+    expect(plain.worlds).toEqual([]);
+  });
+
+  it('shows the notes it has when a world that failed to start is made again for an outside program', async () => {
+    let fail = true;
+    const page = tab({}, async () => {
+      if (fail) {
+        fail = false;
+        throw new Error('The world could not be made.');
+      }
+    }, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await page.settle();
+    expect(page.worlds).toEqual([]);
+    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
+    await page.settle();
+    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text).toSorted()).toEqual(['Acme: Counting', 'Exporting']);
+  });
+
+  it('tries a world that could not be made again for other notes, not for each update of the same ones', async () => {
+    let tries = 0;
+    const page = tab({}, async () => {
+      tries++;
+      throw new Error('The world could not be made.');
+    }, undefined, { library, icon: () => null, dom: undefined as never });
+    for (const done of [0.1, 0.2, 0.3]) {
+      await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { done })] });
+      await page.settle();
+    }
+    expect(tries).toBe(1);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting'), task('globex/1', 'Globex: Reading')] });
+    await page.settle();
+    expect(tries).toBe(2);
+  });
+
+  it('shows the notes in the same world of cadflow\'s own that outside programs show things in', async () => {
+    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
+    await page.settle();
+    expect(page.worlds.map((w) => w.name)).toEqual(['cadflow']);
+    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text)).toEqual(['Acme: Counting', 'Exporting']);
   });
 });

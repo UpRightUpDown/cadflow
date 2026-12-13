@@ -35,6 +35,7 @@ import {
   packagesTurnOff,
   packagesTurnOn,
   toolkitChecks,
+  type PackageInfo,
 } from '@cadflow/contracts/package';
 import {
   packagesAgree,
@@ -59,7 +60,6 @@ import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import type { Settings } from '@cadflow/runtime/settings';
 import { addressFor, type SearchEngine } from './address.ts';
-import { sayFailure } from './browser-commands.ts';
 import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
 import type { GitHubCli } from '@cadflow/runtime/github-cli';
@@ -91,8 +91,8 @@ export function registerBrowserOperations(
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
-  // The shell's buttons and outside control close, reopen and quit through the commands, so a
-  // package's chain hears them as it hears the keys.
+  // The shell's buttons and outside control close, reopen, quit and add a package from a folder
+  // through the commands, so a package's chain hears them as it hears the keys.
   operations.handle(tabsClose, async ({ id }, caller) => {
     // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
     if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
@@ -134,10 +134,12 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
-    const ran = commands.run(id, { args, source: sourceOf(caller) });
-    // The shell's palette closes before its command runs, so a failure shows as a key's does.
-    if (caller.via === 'shell') ran.catch((error: unknown) => sayFailure({ notice: packages.notice, say: (text, tone) => packages.pages.say(text, tone) }, error));
-    const { value, stoppedBy } = await ran;
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
+      // A command's own error, such as a folder that holds no package, is its failure, not a bug in
+      // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
+      if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;
+      throw new OperationError('failed', error.message, { cause: error });
+    });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));
@@ -147,9 +149,11 @@ export function registerBrowserOperations(
     if (caller.via === 'outside') shell().setScreen('packages');
     return { package: review };
   });
-  operations.handle(packagesChooseFolder, async () => {
-    const path = await browser.chooseFolder();
-    return path === null ? {} : { package: await installs.install(path) };
+  operations.handle(packagesChooseFolder, async (_args, caller) => {
+    const { value, stoppedBy } = await commands.run('packages.addFolder', { source: sourceOf(caller) });
+    // What the package that stopped it answered is its own, not a package to review.
+    if (stoppedBy) return { stoppedBy };
+    return value === undefined ? {} : { package: value as PackageInfo };
   });
   operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
   operations.handle(packagesDecline, ({ id }) => {
@@ -174,42 +178,20 @@ export function registerBrowserOperations(
     return { package: packages.allowOutside(id, allowed) };
   });
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
-  operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : (tabs().contentsOf(tab)?.id ?? null))) as never);
+  operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
   operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
-  operations.handle(packagesEval, async ({ id, code, tab }) => {
-    let page: number | null;
-    try {
-      page = tabs().contentsOf(tab)?.id ?? null;
-    } catch (error) {
-      if (error instanceof OperationError && error.code === 'no-tab') throw new OperationError('not-available', error.message);
-      throw error;
-    }
-    if (page === null) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
-    const result = await packages.evaluate(id, code, page);
-    return result === undefined ? {} : { result: result as never };
-  });
+  operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
   // What outside programs show in a tab. What a program showed goes when the person unpairs it.
   const outsideScreen = new OutsideScreen(packages.pages);
   programs.subscribe(() => outsideScreen.unpaired(new Set(programs.list().map((p) => p.id))));
-  const pageOf = (tab: number | undefined) => {
-    if (tab !== undefined && !tabs().list().some((t) => t.id === tab)) throw new OperationError('tab-not-found', 'No open tab has that id.');
-    if (tab === undefined) return tabs().activeContents()?.id ?? null;
-    const contents = tabs().contentsOf(tab);
-    if (!contents) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
-    return contents.id;
-  };
-  operations.handle(screenAsk, ({ tab, ...args }) => outsideScreen.ask(pageOf(tab), 'ask', args) as never);
-  operations.handle(screenPick, ({ tab, ...args }) => outsideScreen.ask(pageOf(tab), 'pick', args as never) as never);
-  operations.handle(screenProgress, ({ tab, ...args }, caller) => outsideScreen.show(pageOf(tab), 'progress', args, caller.program));
-  operations.handle(screenLabel, ({ tab, ...args }, caller) => outsideScreen.show(pageOf(tab), 'label', args as never, caller.program));
+  operations.handle(screenAsk, ({ tab, ...args }) => outsideScreen.ask(tabs().pageOf(tab), 'ask', args) as never);
+  operations.handle(screenPick, ({ tab, ...args }) => outsideScreen.ask(tabs().pageOf(tab), 'pick', args as never) as never);
+  operations.handle(screenProgress, ({ tab, ...args }, caller) => outsideScreen.show(tabs().pageOf(tab), 'progress', args, caller.program));
+  operations.handle(screenLabel, ({ tab, ...args }, caller) => outsideScreen.show(tabs().pageOf(tab), 'label', args as never, caller.program));
   operations.handle(screenUpdate, async ({ id, ...args }, caller) => (await outsideScreen.update(id, args as never, caller.program), {}));
   operations.handle(screenRemove, async ({ id }, caller) => (await outsideScreen.remove(id, caller.program), {}));
-  operations.handle(toolkitChecks, ({ id }) => {
-    const contents = tabs().contentsOf(id);
-    const found = contents ? packages.pages.checks(contents.id) : null;
-    if (!found) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
-    return found;
-  });
+  // Every tab's page is known to packages from the moment it has one; one that is not is not tested.
+  operations.handle(toolkitChecks, ({ id }) => packages.pages.checks(tabs().pageOf(id)) ?? { place: 'none' as const, tested: false, checks: [] });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }, caller) => {
     // A folder setting gives a package's host the files in it, and a secret is the person's to

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
-import { noTab, problem, tabId, tabNotFound } from './operations.ts';
+import { problem, tabId, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -52,6 +52,13 @@ const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'U
 
 // The descriptions and examples below are the manifest's reference: npm run docs makes
 // docs/api/reference.md and packages/api/manifest.schema.json from them, and every field needs one.
+// Keys a package suggests for a command, or for the command that opens one of its tabs.
+const suggestedKeys = z
+  .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
+  .max(4)
+  .optional()
+  .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them');
+
 const manifestCommand = z
   .object({
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
@@ -61,11 +68,7 @@ const manifestCommand = z
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
-    keys: z
-      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
-      .max(4)
-      .optional()
-      .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them'),
+    keys: suggestedKeys,
   })
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
@@ -314,13 +317,45 @@ const canHave = (setting: ManifestSetting, is: boolean | string | number): boole
   setting.type !== 'secret' && settingValueOf(setting).safeParse(setting.type === 'choices' || setting.type === 'list' ? [is] : is).success;
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
-// The codes cadflow gives a call itself, which a function's own errors cannot reuse.
-const callCodes = ['package-not-found', 'package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off', 'host-stopped', 'host-off'];
+/**
+ * The errors cadflow itself gives a call to a function, whoever calls: package code, host code or
+ * an outside program. A function's own errors cannot reuse these codes, nor those below.
+ */
+export const callErrors = {
+  'package-off': 'The package is off, missing or broken, or has not started in the tab on screen.',
+  'function-not-found': 'The package, or cadflow, offers no function with that id.',
+  'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
+  'no-handler': 'The package runs, but its code has not handed cadflow the function.',
+  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.",
+  failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
+};
+/** The errors cadflow also gives a call from a package's code. */
+export const packageCallErrors = {
+  'not-needed': "The calling package's manifest does not list the package in `needs`.",
+  off: 'The calling package was turned off or stopped while its code still ran.',
+};
+/** The errors cadflow also gives a call to a host function. */
+export const hostCallErrors = {
+  'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
+  'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
+};
+/** The errors cadflow also gives a call from an outside program, before the call reaches a tab or host. */
+const outsideCallErrors = {
+  'package-not-found': 'No package in the packages folder offers the function.',
+  'not-allowed': "The person has not let outside programs call the package's functions.",
+};
+/**
+ * Whether a call's answer carries one of cadflow's own codes, rather than the function's or the
+ * toolkit's own. The outside codes never come back in an answer, so the toolkit may use them too.
+ */
+export const isCallError = (code: string) => [callErrors, packageCallErrors, hostCallErrors].some((errors) => Object.hasOwn(errors, code));
+/** An error as a caller gets it back: its code and its message. */
+export const callFailure = z.object({ code: z.string(), message: z.string() });
 const errorCode = z
   .string()
   .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')
   .max(40)
-  .refine((code) => !callCodes.includes(code), "That code is one of cadflow's own for a call");
+  .refine((code) => !isCallError(code) && !Object.hasOwn(outsideCallErrors, code), "That code is one of cadflow's own for a call");
 
 const manifestFunction = z
   .object({
@@ -407,6 +442,19 @@ const manifestNeed = z
   .strict()
   .meta({ description: 'A package whose functions your code calls or whose events it hears', examples: [{ id: 'acme' }, { id: 'globex', optional: true }] });
 
+const manifestTab = z
+  .object({
+    // Room for .close, within the 200 characters a tab's call may name.
+    id: ownId.max(194).describe("The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close"),
+    title: z.string().min(1).max(80).describe('Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page'),
+    page: z
+      .string()
+      .regex(/^(?!.*\.\.)(?!.*\/\.?\/)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
+      .describe('The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder'),
+    keys: suggestedKeys.describe('Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them'),
+  })
+  .strict()
+  .meta({ description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs', examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }] });
 
 /** The made-up package acme, as every example in the docs uses it. */
 export const acmeManifest = {
@@ -424,7 +472,10 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
-  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  panels: [
+    { id: 'acme.panel', title: 'Acme', place: 'side' },
+    { id: 'acme.bolt', title: 'Bolt', place: 'side' },
+  ],
   settings: [
     {
       id: 'acme.view',
@@ -442,6 +493,7 @@ export const acmeManifest = {
     { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
     { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
     { id: 'acme.folder', title: 'Parts folder', description: 'The folder that holds parts.csv.', type: 'folder' },
+    { id: 'acme.token', title: 'Acme token', description: "Your token for Acme's site.", type: 'secret' },
   ],
   functions: [
     {
@@ -466,7 +518,7 @@ export const acmeManifest = {
   ],
 };
 
-/** The ids of the commands that show and close a panel. */
+/** The ids of the commands that show and close a panel, or a package's own tab. */
 export const panelCommands = (panel: string) => [`${panel}.show`, `${panel}.close`] as const;
 
 // A name or version goes into comments in the generated types, where a line break would end the comment.
@@ -501,10 +553,11 @@ export const manifest = z
     functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
     events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
     needs: z.array(manifestNeed).max(50).default([]).describe('The packages it calls or hears, each required or optional'),
+    tabs: z.array(manifestTab).max(20).default([]).describe('The tabs of its own it can open, each with a command that opens it'),
   })
   .strict()
   .superRefine((m, context) => {
-    const check = (list: { id: string }[], field: 'commands' | 'panels' | 'settings' | 'functions' | 'events') => {
+    const check = (list: { id: string }[], field: 'commands' | 'panels' | 'settings' | 'functions' | 'events' | 'tabs') => {
       const seen = new Set<string>();
       for (const [index, { id }] of list.entries()) {
         if (!id.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: [field, index, 'id'], message: `Start it with the package's id: ${m.id}.` });
@@ -524,6 +577,14 @@ export const manifest = z
     check(m.settings, 'settings');
     check(m.functions, 'functions');
     check(m.events, 'events');
+    check(m.tabs, 'tabs');
+    // A tab gets a show and a close command as a panel does, so its ids keep clear of both.
+    const panelMade = new Set(m.panels.flatMap((p) => panelCommands(p.id)));
+    for (const [index, { id }] of m.tabs.entries()) {
+      for (const made of panelCommands(id)) {
+        if (commandIds.has(made) || panelMade.has(made)) context.addIssue({ code: 'custom', path: ['tabs', index, 'id'], message: `${made} is already one of your commands, and the tab makes a command with that id` });
+      }
+    }
     const ids = new Set(m.settings.map((s) => s.id));
     for (const [index, { was }] of m.settings.entries()) {
       if (was === undefined) continue;
@@ -705,28 +766,22 @@ export const functionsCall = defineOperation({
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
     args: z.record(z.string(), z.json()).optional().describe('Its arguments, which must fit its manifest'),
-    tab: z.number().int().positive().optional().describe("The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen"),
+    tab: tabId.optional().describe('The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen'),
   }),
   result: z.object({
     result: z.json().optional().describe('What it answered, if it answered anything'),
-    error: z
-      .object({ code: z.string(), message: z.string() })
+    error: callFailure
       .optional()
       .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
   }),
   errors: {
-    ...packageNotFound,
-    'not-allowed': "The person has not let outside programs call this package's functions.",
+    ...outsideCallErrors,
+    ...callErrors,
+    ...hostCallErrors,
     ...tabNotFound,
     'not-on-screen': 'The tab you named is not on screen: switch to it first.',
-    'function-not-found': 'The package, or cadflow, offers no function with that id.',
-    'package-off': 'The package is off, or not running in the tab on screen.',
-    'no-handler': 'The package runs, but its code did not hand cadflow the function.',
-    'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
-    'not-available': 'No tab is open, or the tab on screen is not an Onshape document.',
-    failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
-    'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
-    'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
+    // An outside program can name a tab and calls no host code, so its not-available reads its own way.
+    'not-available': "No tab is open, the tab you named has no page yet, the tab is not an Onshape document or not ready, or the part of Onshape's page the function needs is off.",
   },
 });
 
@@ -747,5 +802,5 @@ export const toolkitChecks = defineOperation({
     tested: z.boolean().describe('Whether the self-test has run in this page yet'),
     checks: z.array(toolkitCheck),
   }),
-  errors: { ...tabNotFound, ...noTab, 'not-available': 'The tab has no page yet: switch to it first.' },
+  errors: { ...tabNotFound, 'not-available': 'No tab is open, or the tab has no page yet: switch to it first.' },
 });

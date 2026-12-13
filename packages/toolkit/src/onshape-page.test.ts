@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onshapePage } from './onshape-page.ts';
+import { drawnNow, pageWorld } from './onshape-base.ts';
+import { pageKit } from './onshape-page.ts';
+
+const onshapePage = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  return { ...world, ...pageKit(world) };
+};
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
 // does when a piece is there, missing or the wrong shape. Whether Onshape's page has these shapes
@@ -49,7 +55,7 @@ function page(elementType = 0, dataType = '') {
   };
   const selected = selectionList();
   const hovered = selectionList();
-  const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element };
+  const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element, getElements: () => [element] };
   let shown = 'Trimetric';
   const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
   const viewer = {
@@ -68,11 +74,13 @@ function page(elementType = 0, dataType = '') {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }), getActiveFeatureController: () => null }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {} } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } },
+      // Onshape's AngularJS services, as btTs holds them, among them its configurations of each tab.
+      get injector() {
+        return services;
+      },
     },
     document: { body: {}, querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
-    // AngularJS, whose services the page keeps, among them its configurations of each tab.
-    angular: { element: (at: unknown) => ({ injector: () => (at === root.document.body ? { get: (name: string) => services[name] } : undefined) }) },
   };
   const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
   const configuration = {
@@ -245,7 +253,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.length = 0;
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
-    expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, injector: {} } }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it("lists Onshape's own kinds of feature, then custom ones with where each is from, each parameter's kind, an array's items and a choice's options", async () => {
@@ -272,7 +280,7 @@ describe('onshapePage', () => {
       { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'e3::m4', linkedLocationName: '', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
     ];
     Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ elementId: '3', elementType: 3, name: 'Gear tools' })] });
-    const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
+    const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } };
     expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
         {
@@ -399,7 +407,7 @@ describe('onshapePage', () => {
     geometry(element, root);
     // The view shows another version than the model's, as a feature dialog's preview does, for good.
     Object.assign(element.attributes, { microversionId: { theId: 'preview' } });
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], drawn: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
   });
 
   it('refuses at once, rather than wait, to read what the view draws while it still shows another tab', async () => {
@@ -407,7 +415,7 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     // Another tab's ids may be the same, so its faces must never answer for this one's.
     studio.id = 'e0';
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], drawn: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
   });
 
   it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {
@@ -735,7 +743,7 @@ describe('onshapePage', () => {
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
     element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'd9::v8::e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
     const specs = [{ gbtSpec: { featureType: 'gear', namespace: 'd9::v8::e123::m456', linkedLocationName: 'Gears / V8 / Gear tools' } }];
-    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } });
+    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
     expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
       value: {
         id: 'F2',
@@ -761,7 +769,7 @@ describe('onshapePage', () => {
     // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
     // loaded the specs that name it.
     const set: Record<string, unknown> = {};
-    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set } } } } } });
+    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
     const read = loading.call('partStudio.feature', { id: 'F3' });
     setTimeout(() => (set.e1 = { specs }), 50);
     expect(await read).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
@@ -904,6 +912,9 @@ describe('onshapePage', () => {
     expect(toolkit.selfTest()).toEqual([
       { piece: 'documentModel', ok: true },
       { piece: 'activeElement', ok: true },
+      { piece: 'featureSpecs', ok: true },
+      { piece: 'configurations', ok: true },
+      { piece: 'featureSpecSets', ok: true },
       { piece: 'featureList', ok: true },
       { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },
@@ -911,8 +922,6 @@ describe('onshapePage', () => {
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
-      { piece: 'featureSpecs', ok: true },
-      { piece: 'configurations', ok: true },
       { piece: 'partGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
@@ -972,7 +981,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'featureDialogs']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'featureDialogs']);
   });
 
   describe('watch', () => {
@@ -1128,7 +1137,7 @@ describe('onshapePage', () => {
       ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
       ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, indexInParent: 1, commonFlags: 2 })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
-      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3 })],
+      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3, commonFlags: 1 })],
       // Standard content, which Onshape never marks out of date.
       ['Me', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Bolt <1>', partOrFeatureId: 'JBD', referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' }, standardContent: true })],
       // From a revision, which Onshape's instance list does not mark from versions either.
@@ -1136,13 +1145,13 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
-      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2 })],
+      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2, commonFlags: 1 })],
       // A folder of the mate list, holding a tangent mate, which names its instances itself, and a
       // mate onto a part's own connector, named by the instance and the connector's feature. It is
       // first in the mate list though later in the tree, so its mates come before F1.
       ['mateList.K1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Joints', indexInParent: 0 })],
-      // A kind of mate the api does not name.
-      ['mateList.W1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Welded 1', mateType: 'WELDED', mateConnectors: ['C1', 'C2'], indexInParent: 4 })],
+      // A kind of mate the api does not name, suppressed: Onshape marks it in the common flags only.
+      ['mateList.W1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Welded 1', mateType: 'WELDED', mateConnectors: ['C1', 'C2'], indexInParent: 4, status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['mateList.K1.T1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Tangent 1', mateType: 'geometryMate', occurrences: ['Ma', 'Mb'], mateConnectors: [], indexInParent: 1 })],
       ['mateList.K1.F2', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 2', mateType: 'PIN_SLOT', mateConnectors: ['Mb.Fpc', 'H1'], indexInParent: 0 })],
       ['mateList.K1.F2.H1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: [] })],
@@ -1210,10 +1219,10 @@ describe('onshapePage', () => {
           { id: 'F2', name: 'Fastened 2', type: 'pinSlot', state: 'ok', instances: ['Mb', null], folder: 'K1', hidden: false },
           { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1', hidden: false },
           { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null, hidden: true },
-          { id: 'W1', name: 'Welded 1', type: 'other', state: 'ok', instances: [null, 'Mb'], folder: null, hidden: false },
+          { id: 'W1', name: 'Welded 1', type: 'other', state: 'suppressed', instances: [null, 'Mb'], folder: null, hidden: false },
         ],
-        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', folder: null, hidden: false }],
-        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok', folder: null }],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'suppressed', folder: null, hidden: false }],
+        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'suppressed', folder: null }],
         mateFolders: [{ id: 'K1', name: 'Joints', folder: null, holds: ['F2', 'T1'] }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },

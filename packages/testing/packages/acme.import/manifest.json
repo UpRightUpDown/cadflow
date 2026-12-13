@@ -1,0 +1,23 @@
+{
+  // An example package whose host uses a file you pick, shows how far it has got, and stops when
+  // you cancel it. It asks for nothing: a picked file is reached only because you picked it.
+  "id": "acme.import",
+  "name": "Acme import",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Reads a parts list you pick, saves a copy where you say, and counts slowly enough to cancel.",
+  "host": "host.js",
+  "commands": [
+    { "id": "acme.import.open", "title": "Open a parts list", "places": ["app"] },
+    { "id": "acme.import.save", "title": "Save a copy of the parts list", "places": ["app"] },
+    { "id": "acme.import.count", "title": "Count slowly until stopped", "places": ["app"] }
+  ],
+  "functions": [
+    {
+      "id": "acme.import.reach",
+      "description": "Tries to read a file by its path, and to change the file you opened, and answers what happened.",
+      "host": true,
+      "args": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] }
+    }
+  ]
+}

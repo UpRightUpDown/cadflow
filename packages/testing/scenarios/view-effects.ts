@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -12,10 +11,7 @@ const app = await launchOnshape({
   packages: ['acme.measure', 'globex.panel'],
   files: { 'packages.json': '{ "on": ["acme.measure", "globex.panel"] }\n' },
 });
-const { client, document } = app;
-const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;
-// Two frames of the page, so what was just drawn is on screen for a picture.
-const drawn = (id: string) => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+const { client, document, evaluate, drawn } = app;
 // Whether Onshape's Isolate panel is on the page, read in a package's world, which shares the page's DOM.
 const panelOpen = async (id: string) =>
   (await evaluate(id, "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);")) as boolean;
@@ -45,8 +41,8 @@ try {
   await drawn('acme.measure');
   await app.screenshot('isolate');
   assert.ok(await panelOpen('acme.measure'), "Onshape's Isolate panel did not open.");
-  const refused = (await evaluate('globex.panel', `try { await cadflow.view.isolate(${items}); return 'isolated'; } catch (error) { return error.code; }`)) as string;
-  assert.equal(refused, 'busy');
+  const refused = await evaluate('globex.panel', `await cadflow.view.isolate(${items}); return 'isolated';`).catch((error: { code: string }) => error);
+  assert.equal((refused as { code?: string }).code, 'busy');
 
   // Turning Acme measure off ends its effects, so Globex panel may isolate now.
   const off = await logMark(client);

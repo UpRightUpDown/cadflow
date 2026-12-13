@@ -6,8 +6,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
-import { tabAt } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -19,7 +18,7 @@ const app = await launchOnshape({
 });
 const { client } = app;
 // Runs code in Acme pairs' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.pairs', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.pairs', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const screw = JSON.stringify({ standard: 'ISO', category: 'Bolts & screws', type: 'Socket head screws', component: 'Hex socket head cap screw ISO 4762' });
 type Tree = { instances: { id: string; name: string }[]; mates: { id: string; name: string; state: string; instances: string[] }[] };
 const tree = async () => (await evaluate('return await cadflow.assembly.tree();')) as Tree;
@@ -31,7 +30,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.deepEqual((await tree()).instances, [], 'The scratch Assembly must start empty.');
   // Every read of standard content the tab makes, as Onshape's server sees it.
-  const page = await tabAt(join(app.run, 'profile'), app.assembly);
+  const page = await findPage(join(app.run, 'profile'), 'the Assembly', (url) => url.startsWith(app.assembly));
   const reads: string[] = [];
   (page as unknown as { socket: WebSocket }).socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data)) as { method?: string; params?: { request?: { url?: string } } };

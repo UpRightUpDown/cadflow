@@ -4,8 +4,6 @@
 // instances of it in the Assembly, 100 mm apart.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -16,10 +14,9 @@ const app = await launchOnshape({
   },
 });
 const { document, assembly } = app;
-const { client } = app;
+const { client, call: outside } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
-const outside = async (id: string, args: Record<string, unknown> = {}) => (await client.call(functionsCall, { id, args: args as never })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const open = async (url: string) => {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url });

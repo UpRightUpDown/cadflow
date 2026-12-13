@@ -57,7 +57,7 @@ const element = (address: string) => address.split('/e/')[1]!;
 const starts: number[] = [];
 for (let i = 0; i < 5; i++) {
   const before = Date.now();
-  const app = await launchApp({ devtools: true });
+  const app = await launchApp();
   try {
     const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
     // The page can be found while it is still loading, which ends a read sent to it; the paint is

@@ -37,7 +37,7 @@ Choose the bin beside the package on the **Packages** screen. **Remove** takes t
 
 Before you turn a package on, read what it adds and what it asks for on the **Packages** screen. To turn it on, turn on its switch. Its commands show in the palette with their keys, its settings show on the **Settings** screen under its name, and its code starts in every Onshape document tab.
 
-To turn it off, turn off its switch. Its commands, bindings and settings go at once, with no restart. Each Onshape tab its code ran in loads again, because that is the only way to stop code already running in a page. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
+To turn it off, turn off its switch. Its commands, bindings and settings go at once, with no restart, and any tab of its own closes. Each Onshape tab its code ran in loads again, because that is the only way to stop code already running in a page. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
 
 A package whose code stops with an error is turned off in that tab, and the shell names it with its file and line. A package that fails, or takes too long, while acting before a command is passed over for that once: the command runs, and the shell names the package. Onshape keeps working.
 
@@ -78,6 +78,8 @@ Editing this file by hand has the same effect as the switches. cadflow applies a
 ## What a package asks for
 
 A package's page code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. Page code cannot read your files or make network requests of its own.
+
+A package can open a tab of its own, such as a parts browser, with a Show command in the palette, such as **Show Parts browser**, and its Close command closes it. That tab shows a page from the package's folder. It shares nothing with your Onshape tabs, your Onshape sign-in included, and makes no network requests. To keep it beside Onshape, such as on a second screen, run **Move tab to its own window** from the palette while it is on screen; **Move tab back to the strip** puts it back. It opens in its window, where you left it, until you move it back.
 
 A package can also have a host: a process of its own on your computer, where it does work outside the page. A host gets only what the package asks for, and the **Packages** screen lists each before you turn it on:
 

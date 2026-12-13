@@ -3,9 +3,11 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
 // Imported, not read from disk, so a change to the api file runs this file's tests.
 import declarations from '@cadflow/api/cadflow.d.ts?raw';
+import { callErrors, hostCallErrors, packageCallErrors } from '@cadflow/contracts/package';
 import { startHost } from '@cadflow/runtime/host-runtime';
 import { startPage, tabToolkit } from '@cadflow/runtime/page-runtime';
-import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
+import { onshapeToolkit } from '@cadflow/toolkit/onshape-toolkit';
+import { apiFunctions, apiProblems, readDeclarations, tag } from './api-declarations.ts';
 
 const sample = `// A header comment, skipped.
 
@@ -139,6 +141,12 @@ describe('the api file', () => {
   it('has a doc comment on every item, and places and an example on every function', () => {
     expect(apiProblems(readDeclarations(declarations))).toEqual([]);
   });
+
+  it('lists on cadflow.functions.call every error cadflow gives a call from package code, as contracts word it, and no other', () => {
+    const call = apiFunctions(readDeclarations(declarations)).find((f) => f.path === 'cadflow.functions.call');
+    const errors = { ...callErrors, ...packageCallErrors, ...hostCallErrors };
+    expect(tag(call?.member.doc ?? null, 'throws').toSorted()).toEqual(Object.entries(errors).map(([code, meaning]) => `${code} ${meaning}`).toSorted());
+  });
 });
 
 describe('the cadflow object a package gets', () => {
@@ -183,8 +191,7 @@ describe('FunctionMap', () => {
   // functions.call types a toolkit function by its entry here; one left out answers Json unseen.
   it('has an entry for each toolkit function the api documents', async () => {
     // The toolkit a tab runs, on an empty page: it answers unknown-function for a name not its own.
-    const make = (part: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => part({ fail }, {});
-    const { toolkit } = tabToolkit({ toolkit: make as never }, []);
+    const { toolkit } = tabToolkit({ toolkit: (fail) => onshapeToolkit({ fail }, {}) }, []);
     const served: string[] = [];
     for (const { path } of apiFunctions(readDeclarations(declarations))) {
       const name = path.slice('cadflow.'.length);

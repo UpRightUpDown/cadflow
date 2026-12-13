@@ -2,10 +2,9 @@
 // model fall on it, Onshape's theme, what an item under the pointer is, and Onshape's own toolbar
 // and right-click menu. docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeScreen` runs in the page's own world, copied there as text: it must
-// use nothing from outside its own body.
+// It runs in the page's own world, as onshape-base.ts says.
 
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import { call, drawnNow, has, Missing, shapeless, type Any, type PageWorld, type Piece, type Place, type ToolkitAnswer, type ToolkitFunction } from './onshape-base.ts';
 
 export interface Rect {
   left: number;
@@ -23,8 +22,6 @@ interface UiEntry {
 }
 
 export interface OnshapeScreen {
-  /** Looks for every piece the screen uses, as `OnshapePage.selfTest` does. */
-  selfTest(commit?: boolean): ToolkitCheck[];
   /** The 3D view's rectangle and the document's, in the page's CSS pixels, each null when not found. */
   rects(): { view: Rect | null; document: Rect | null };
   theme(): 'light' | 'dark';
@@ -42,8 +39,6 @@ export interface OnshapeScreen {
   geometry(id: string): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
   pointAt(x: number, y: number): ToolkitAnswer;
-  /** Runs one of the functions a package calls by name, `selection.items`, `selection.pointer` or `selection.set`, as `OnshapePage.call` does. Never throws. */
-  call(name: string, args: unknown): ToolkitAnswer;
   /** Gives the document's right edge `width` CSS pixels for cadflow's column, or all of it back with 0. */
   makeRoom(width: number): void;
   /** Puts `owner`'s entries in a section of Onshape's toolbar, replacing what it had; none takes the section away. */
@@ -54,9 +49,8 @@ export interface OnshapeScreen {
   css(owner: string, text: string): void;
 }
 
-export function onshapeScreen(options: { fail: string[] }, root: unknown = globalThis): OnshapeScreen {
-  type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
-  const any = root as Any;
+export function screenKit(world: PageWorld): OnshapeScreen {
+  const { root: any, use } = world;
   // The few parts of the page's DOM this uses, typed here: the toolkit is checked without the DOM library.
   interface El {
     getBoundingClientRect(): Rect;
@@ -78,11 +72,6 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   type Observer = { observe(target: El, options: object): void; disconnect(): void };
   const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; head: El | null; body: El | null };
   const Observer = any.MutationObserver as unknown as new (fn: () => void) => Observer;
-  class Missing extends Error {}
-  const has = (value: unknown, ...names: string[]) =>
-    typeof value === 'object' && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
-  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
   const element = (selector: string) => () => {
     const found = doc.querySelector(selector);
     if (!found) throw new Missing('Not found.');
@@ -107,7 +96,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   };
 
   // Each piece is one thing found in Onshape's page, with the shape it must have.
-  const pieces: Record<string, { places: string[]; find: () => unknown }> = {
+  const pieces: Record<string, Piece> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
     documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
@@ -163,7 +152,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     },
     // The row of toolbar items, each a separator and a set of tools: the row that holds most of
     // them, since undo and redo sit apart in a row of their own.
-    toolbar: {
+    toolbarRow: {
       places: ['partStudio', 'assembly'],
       find: () => {
         const count = new Map<El, number>();
@@ -177,12 +166,6 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     },
   };
 
-  const off = new Map<string, string>();
-  function use(piece: string): unknown {
-    if (off.has(piece)) throw new Missing(`Onshape's page has changed and cadflow could not find the ${piece}: ${off.get(piece)}`);
-    if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
-    return pieces[piece]!.find();
-  }
   function safely<T>(fn: () => T, otherwise: T): T {
     try {
       return fn();
@@ -190,15 +173,10 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       return otherwise;
     }
   }
-  const place = () => {
-    const active = safely(() => {
-      const model = ((((any.btTs as Any).ui as Any).model as Any).document as Any).Model as Any;
-      return call(call(model, 'getOpenDocumentModel'), 'getActiveElement') as Any;
-    }, null);
-    const type = safely(() => call(active, 'get', 'elementType'), null);
-    return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : active ? 'onshape' : 'none';
+  const unavailable = (what: string, error: unknown) => {
+    const why = error instanceof Missing ? `${error.piece ? `cadflow could not find the ${error.piece}. ` : ''}${error.message}` : 'Onshape refused.';
+    return { error: { code: 'not-available', message: `${what} is off: ${why} Onshape itself is fine.` } };
   };
-  const unavailable = (what: string, error: unknown) => ({ error: { code: 'not-available', message: `${what} is off: ${error instanceof Missing ? error.message : 'Onshape refused.'} Onshape itself is fine.` } });
   // Three numbers from where Onshape keeps them, a plain or a typed array; points are in metres.
   const three = (values: unknown, from: number): number[] | undefined => {
     const found = (values != null && typeof (values as ArrayLike<unknown>).length === 'number' ? Array.from(values as ArrayLike<unknown>) : []).slice(from, from + 3).map(Number);
@@ -333,17 +311,45 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return (use('selected') as { models: Record<string, unknown>[] }).models.map(read);
   }
 
-  // The functions a package calls by name, with the pieces and places each needs, as onshapePage's functions.
-  const reads: Record<string, { needs: string[]; places?: string[]; run: (args: Record<string, unknown>) => unknown }> = {
-    'selection.items': { needs: ['selected'], run: () => (use('selected') as { models: Record<string, unknown>[] }).models.map(read) },
+  // What an item on a part is comes from the page's one reader, `partStudio.geometry` or
+  // `assembly.geometry`, so it reads the same however it was found. In an Assembly, every item of a
+  // part is on an instance. Read as the view draws it now, as the selection and the pointer are, a
+  // feature dialog's preview included.
+  type Read = { kind?: unknown; id: string; part?: unknown; path?: string[] };
+  const onPart = (item: unknown): item is Read => ['face', 'edge', 'vertex'].includes((item as Read | null)?.kind as string) && (item as Read).part !== undefined;
+  const described = async (items: unknown[]): Promise<unknown[]> => {
+    const mine = items.filter(onPart);
+    if (mine.length === 0) return items;
+    const read = await (mine[0]!.path
+      ? world.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })), [drawnNow]: true })
+      : world.call('partStudio.geometry', { ids: mine.map(({ id }) => id), [drawnNow]: true }));
+    // When the page's reader is off or behind, or no longer has an item, as when the model changed a
+    // moment ago, the item keeps what the screen read: the selection and pick keep working.
+    const answers = 'error' in read ? [] : (read.value as unknown[]);
+    return items.map((item) => (onPart(item) ? (answers[mine.indexOf(item)] ?? item) : item));
+  };
+
+  // The functions a package calls by name.
+  const places: Place[] = ['partStudio', 'assembly'];
+  const functions: Record<string, ToolkitFunction> = {
+    'selection.items': { places, needs: ['selected'], run: () => described((use('selected') as { models: Record<string, unknown>[] }).models.map(read)) },
     'selection.pointer': {
+      places,
       needs: ['hover', 'pointDepth', 'view'],
-      run: () => {
+      run: async () => {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models[0];
-        return { item: entry ? read(entry) : null, at: entry && pointer ? pointUnder(pointer.x, pointer.y) : null };
+        const at = entry && pointer ? pointUnder(pointer.x, pointer.y) : null;
+        return { item: entry ? (await described([read(entry)]))[0] : null, at };
       },
     },
-    'selection.set': { needs: ['selecting', 'selected'], places: ['partStudio'], run: select },
+    'selection.set': {
+      places: ['partStudio'],
+      needs: ['selecting', 'selected'],
+      run: (args) => {
+        const items = select(args);
+        return Array.isArray(items) ? described(items) : items;
+      },
+    },
   };
 
   // Each package's toolbar section and menu entries, put back whenever Onshape draws again.
@@ -415,7 +421,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return made;
   }
   function draw(): void {
-    const row = safely(() => use('toolbar') as El, null);
+    const row = safely(() => use('toolbarRow') as El, null);
     if (row) {
       for (const [owner, { entries, run }] of sections) {
         if (!row.querySelector(`[${toolMark}="${owner}"]`)) row.append(section(owner, entries, run));
@@ -509,23 +515,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     }
   }
 
+  world.add({ pieces, functions });
   return {
-    selfTest(commit = true) {
-      const here = place();
-      return Object.entries(pieces)
-        // Without the place, as when btTs goes, every piece is looked for, as onshapePage does.
-        .filter(([, piece]) => piece.places.includes(here) || here === 'none')
-        .map(([name]) => {
-          try {
-            use(name);
-            return { piece: name, ok: true };
-          } catch (error) {
-            const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-            if (commit) off.set(name, message);
-            return { piece: name, ok: false, message };
-          }
-        });
-    },
     rects: () => ({ view: safely(() => rectOf(use('view') as El), null), document: safely(() => rectOf(use('documentArea') as El), null) }),
     theme: () => (safely(() => (use('theme') as El).dataset.osTheme, 'light') === 'dark' ? 'dark' : 'light'),
     watch(kind, fn) {
@@ -577,12 +568,12 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return typeof id === 'string' ? id : null;
       }, null);
     },
-    geometry(id) {
+    async geometry(id) {
       try {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models.find((model) => model.selectionId === id);
         const item = entry ? read(entry) : null;
         // Only the faces, edges and vertices of parts: planes and sketches are on no part.
-        return { value: item && ['face', 'edge', 'vertex'].includes(item.kind as string) && item.part !== undefined && !(item.kind === 'vertex' && !item.point) ? item : null };
+        return { value: item && ['face', 'edge', 'vertex'].includes(item.kind as string) && item.part !== undefined && !(item.kind === 'vertex' && !item.point) ? (await described([item]))[0] : null };
       } catch (error) {
         return unavailable('Reading what is under the pointer', error);
       }
@@ -592,22 +583,6 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return { value: pointUnder(x, y) };
       } catch (error) {
         return unavailable('Reading the point under the pointer', error);
-      }
-    },
-    call(name, args) {
-      const fn = Object.hasOwn(reads, name) ? reads[name]! : undefined;
-      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const here = place();
-      const places = fn.places ?? ['partStudio', 'assembly'];
-      const named: Record<string, string> = { partStudio: 'a Part Studio', assembly: 'an Assembly', onshape: 'an Onshape document' };
-      if (!places.includes(here)) return { error: { code: 'wrong-place', message: `${name} works only in ${places.map((p) => named[p]).join(' or ')}, and the tab on screen is ${named[here] ?? 'not an Onshape document'}.` } };
-      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
-      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-      try {
-        return { value: fn.run(typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}) };
-      } catch (error) {
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        return unavailable(name, error);
       }
     },
     makeRoom,
@@ -634,52 +609,3 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   };
 }
 
-/**
- * The toolkit with the screen's reads, which packages call by name, beside the page's own functions,
- * and the screen with them. The screen knows which face, edge or vertex of a part the selection,
- * the pointer or pick is on; what it is comes from the page's one reader, `partStudio.geometry` or
- * `assembly.geometry`, so an item reads the same however it was found.
- */
-export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit: OnshapePage; screen: OnshapeScreen } {
-  type Read = { kind?: unknown; id: string; part?: unknown; path?: string[] };
-  const onPart = (item: unknown): item is Read => ['face', 'edge', 'vertex'].includes((item as Read | null)?.kind as string) && (item as Read).part !== undefined;
-  const described = async (items: unknown[]): Promise<{ value: unknown[] }> => {
-    const mine = items.filter(onPart);
-    if (mine.length === 0) return { value: items };
-    // In an Assembly, every item of a part is on an instance. Read as the view draws it now, as the
-    // selection and the pointer are, a feature dialog's preview included.
-    const read = await (mine[0]!.path
-      ? page.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })), drawn: true })
-      : page.call('partStudio.geometry', { ids: mine.map(({ id }) => id), drawn: true }));
-    // When the page's reader is off or behind, or no longer has an item, as when the model changed a
-    // moment ago, the item keeps what the screen read: the selection and pick keep working.
-    const answers = 'error' in read ? [] : (read.value as unknown[]);
-    return { value: items.map((item) => (onPart(item) ? (answers[mine.indexOf(item)] ?? item) : item)) };
-  };
-  return {
-    toolkit: {
-      ...page,
-      selfTest: (commit) => [...page.selfTest(commit), ...screen.selfTest(commit)],
-      call: (name, args) => {
-        // Reading as drawn now, without the wait for the model, is only for the selection and the pointer.
-        if (!name.startsWith('selection.')) {
-          if (typeof args !== 'object' || args === null || !('drawn' in args)) return page.call(name, args);
-          const { drawn: _, ...given } = args;
-          return page.call(name, given);
-        }
-        const answer = screen.call(name, args);
-        if ('error' in answer) return answer;
-        if (name !== 'selection.pointer') return Array.isArray(answer.value) ? described(answer.value) : answer;
-        const { item, at } = answer.value as { item: unknown; at: unknown };
-        return described([item]).then(({ value }) => ({ value: { item: value[0], at } }));
-      },
-    },
-    screen: {
-      ...screen,
-      geometry: async (id) => {
-        const answer = await screen.geometry(id);
-        return 'error' in answer ? answer : { value: (await described([answer.value])).value[0] };
-      },
-    },
-  };
-}

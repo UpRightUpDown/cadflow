@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readlinkSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { HostGrants } from '@cadflow/contracts/host';
 import type { Manifest } from '@cadflow/contracts/package';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -15,12 +15,25 @@ export interface Guarded {
 /** A package's own folder for its host's files, apart from its code, so an update keeps it. */
 const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
 
-// The real path, through any link, or the path as written when it does not exist yet.
-const real = (path: string) => {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return resolve(path);
+// The real path, through any link. For a path that does not exist yet, such as a file picked to
+// save, the nearest folder of it that does is followed, and a link to what is not there yet is
+// followed to where it points, so no link can hide where the path is.
+const real = (path: string, depth = 0): string => {
+  const rest: string[] = [];
+  for (let at = resolve(path); ; at = dirname(at)) {
+    try {
+      return join(realpathSync.native(at), ...rest.toReversed());
+    } catch {
+      if (depth < 40) {
+        try {
+          return join(real(resolve(dirname(at), readlinkSync(at)), depth + 1), ...rest.toReversed());
+        } catch {
+          // Not a link: its folder is looked at next.
+        }
+      }
+      if (dirname(at) === at) return resolve(path);
+      rest.push(basename(at));
+    }
   }
 };
 
@@ -38,6 +51,17 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
     if (within(chosen, profile) || within(profile, chosen)) return "It holds cadflow's browser profile, where your Onshape sign-in is kept.";
   }
   if (['packages', 'data', '.staging'].some((name) => within(real(join(guarded.userFolder, name)), chosen))) return "It is inside cadflow's own packages or their data.";
+  return null;
+}
+
+/**
+ * Why a file the person picked in a host's dialog cannot be given to it, or null: the same folders a
+ * chosen folder may not hold, since a host could be let write the key outside programs use.
+ */
+export function pickedFileProblem(path: string, guarded: Guarded): string | null {
+  const picked = real(path);
+  if (within(real(guarded.userFolder), picked)) return 'It is in your user folder, where cadflow keeps its settings and the key outside programs use.';
+  if (guarded.profileFolder && within(real(guarded.profileFolder), picked)) return "It is in cadflow's browser profile, where your Onshape sign-in is kept.";
   return null;
 }
 
