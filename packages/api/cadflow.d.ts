@@ -207,6 +207,8 @@ export interface Feature {
  * change would set it to, so a value read can be given back to `partStudio.change`.
  */
 export interface FeatureDetails extends Feature {
+  /** For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. `null` for one of Onshape's own. */
+  from: string | null;
   /**
    * Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or
    * `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a
@@ -264,6 +266,12 @@ export interface FeatureType {
   type: string;
   /** The name Onshape shows, such as `Extrude`. */
   name: string;
+  /**
+   * For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and
+   * Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature
+   * Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own.
+   */
+  from: string | null;
   /** Its parameters, in the order of its dialog. */
   parameters: FeatureTypeParameter[];
 }
@@ -273,13 +281,19 @@ export type Parameters = { [id: string]: ParameterValue };
 
 /**
  * A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's
- * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`. Parameters left
- * out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from
- * a later change in the same step.
+ * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, or a custom
+ * feature's type that `partStudio.featureTypes` lists. Parameters left out keep the defaults
+ * Onshape's own dialog starts with. Give a `ref` to point at the feature from a later change in the
+ * same step.
  */
 export interface NewFeature {
-  /** Onshape's name for the kind of feature, such as `extrude`. */
+  /** The kind of feature, such as `extrude`, or a custom feature's, such as `hexShaft`. */
   type: string;
+  /**
+   * For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it.
+   * Needed only when the Part Studio knows the type from more than one. `null` is one of Onshape's own.
+   */
+  from?: string | null;
   /** The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. */
   name?: string;
   /** A name later changes in the same step use for this feature, and the answer's `refs` key. */
@@ -347,12 +361,41 @@ export interface Configuration {
 }
 
 /**
- * A line, circle or rectangle in a sketch. Positions are millimetres in the sketch's own plane. Each
- * entity has an `id` that constraints use, and its points are named after it: `<id>.start` and
- * `<id>.end` for a line, `<id>.center` for a circle. A rectangle is four lines, `<id>.bottom`,
- * `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two level and two upright.
+ * An entity of a new sketch. Positions are millimetres in the sketch's own plane.
+ *
+ * Lines, circles, rectangles, arcs, points and ellipses have an `id` that constraints use, and their
+ * points are named after it: `<id>.start` and `<id>.end` for a line or an arc, `<id>.center` for a
+ * circle, an arc or an ellipse. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top`
+ * and `<id>.left`, joined at the corners, two level and two upright.
+ *
+ * - An arc is centred on `center` and runs from `from` round to the direction of `to`,
+ *   counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless
+ *   `radius` gives another.
+ * - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees
+ *   counter-clockwise.
+ *
+ * Splines, slots and text are drawn by Onshape's own sketch tools, which add the constraints they
+ * add when you draw them, and name what they draw themselves, so these take no `id`.
+ * `partStudio.sketch` reads the names Onshape gave them.
+ *
+ * - A spline runs through its points, at least 2, with the end slopes Onshape's spline tool gives
+ *   it. A closed one goes through at least 3.
+ * - A slot of `width` goes round a line or arc of the same sketch, named by its id. The path is
+ *   often a construction line.
+ * - Text starts `at` its lower left corner and is `height` tall, as wide as its letters make it,
+ *   in a font Onshape offers, such as `OpenSans-Regular.ttf`, the one it uses unless you give
+ *   another. A font Onshape does not offer is refused, and the message lists the ones it does.
  */
-export type SketchEntity = { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] };
+export type SketchEntity =
+  | { line: string; from: [number, number]; to: [number, number]; construction?: boolean }
+  | { circle: string; center: [number, number]; radius: number; construction?: boolean }
+  | { rectangle: string; from: [number, number]; to: [number, number] }
+  | { arc: string; center: [number, number]; from: [number, number]; to: [number, number]; radius?: number; clockwise?: boolean; construction?: boolean }
+  | { point: string; at: [number, number]; construction?: boolean }
+  | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean }
+  | { spline: [number, number][]; closed?: boolean; construction?: boolean }
+  | { slot: string; width: number; construction?: boolean }
+  | { text: string; at: [number, number]; height: number; font?: string; construction?: boolean };
 
 /**
  * A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's
@@ -425,7 +468,7 @@ export interface NewSketch {
   name?: string;
   /** A name later changes in the same step use for this sketch, and the answer's `refs` key. */
   ref?: string;
-  /** Its lines, circles and rectangles. */
+  /** What it draws. */
   entities: SketchEntity[];
   /** Its constraints and dimensions. */
   constraints?: SketchConstraint[];
@@ -930,6 +973,9 @@ export interface ImportResult {
  *   was. A folder holds things of one list only.
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
  *   An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one.
+ *   `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own
+ *   origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide
+ *   something from this view alone, use `view.setPartLook`.
  *   Delete a mate and the connectors on an instance before the instance.
  * - `configure` sets the configuration an instance uses: the option for each list input named, by
  *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
@@ -1067,6 +1113,8 @@ export interface Mate {
   message?: string;
   /** The ids of the instances each of its two connectors sits on, or null where Onshape does not say. */
   instances: (string | null)[];
+  /** Whether it is hidden, as the eye of its row in the mate list sets it. */
+  hidden: boolean;
   /** The id of the mate list's folder it is in, or null at the top. */
   folder: string | null;
 }
@@ -1083,6 +1131,8 @@ export interface MateConnector {
   state: FeatureState;
   /** Onshape's message about it, if it has one. */
   message?: string;
+  /** Whether it is hidden, as the eye of its row in the mate list sets it. */
+  hidden: boolean;
   /** The id of the mate list's folder it is in, or null at the top. */
   folder: string | null;
 }
@@ -1107,6 +1157,8 @@ export interface MateRelation {
 
 /** What `assembly.tree` answers: what is in the Assembly, at the top and in folders. */
 export interface AssemblyTree {
+  /** The Assembly's own origin: whether it is hidden, as the eye of its row in the instance list sets it. */
+  origin: { hidden: boolean };
   /** The instances at the top and in its folders, in the order of the instance list. */
   instances: Instance[];
   /** The mates, in the order of the mate list. */
@@ -2103,10 +2155,10 @@ export interface PartStudioTools {
    */
   features(): Promise<Feature[]>;
   /**
-   * Answers one of Onshape's own features of the Part Studio on screen with its parameters, by
-   * the values a change sets them to.
+   * Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its
+   * parameters, by the values a change sets them to.
    * @places partStudio
-   * @throws invalid-args The Part Studio has no feature with this id, or it is a custom feature, from a Feature Studio, which cadflow does not read.
+   * @throws invalid-args The Part Studio has no feature with this id.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the feature list.
    * @throws failed Onshape refused the call. The message says why.
@@ -2256,8 +2308,13 @@ export interface PartStudioTools {
    */
   configuration(): Promise<Configuration>;
   /**
-   * Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's
-   * parameters and the kind of value each takes in a change.
+   * Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and the
+   * kind of value each takes in a change. Besides Onshape's own, it lists the custom features the
+   * Part Studio knows: those on your custom features toolbar, those in this document's Feature
+   * Studios, and those it already uses, after Onshape's own. Given no `from`, `change` adds the
+   * first of a type, unless the type is only custom and more than one Feature Studio has it: then
+   * it needs the `from` of the one you mean. A custom feature it does not know cannot be added: add
+   * it to your toolbar in Onshape first.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find what the Part Studio offers.
@@ -2331,7 +2388,7 @@ export interface PartStudioTools {
    * each next part must come within a minute of the last one's answer. The answer is what every part
    * added.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, a sketch's font is not one Onshape offers, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
@@ -2858,20 +2915,35 @@ export interface ViewTools {
   setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
   /**
    * Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to
-   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays
-   * through rebuilds until you give `null` or your package turns off. To hide a part for everyone,
+   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is
+   * held for this tab in this workspace, and stays through rebuilds until you give `null` or your
+   * package turns off. To hide a part for everyone,
    * use the `hidden` of a `part` change in `partStudio.change`.
-   * @places partStudio
-   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right.
-   * @throws not-found The Part Studio on screen has no such part.
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   *
+   * In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `assembly.tree`
+   * lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still
+   * shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone,
+   * use `hide` in `assembly.change`.
+   * @places partStudio, assembly
+   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right;
+   * in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw,
+   * such as a mate relation.
+   * @throws not-found The Part Studio on screen has no such part, or the Assembly no such item.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find how it draws parts.
+   * Giving `null` in an Assembly still takes yours back.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const [part] = await cadflow.partStudio.parts();
    * if (part !== undefined) {
    *   await cadflow.view.setPartLook(part.id, { color: '#e63c3c', opacity: 0.4 });
    *   await cadflow.view.setPartLook(part.id, null);
+   * }
+   * @example
+   * const { origin } = await cadflow.assembly.tree();
+   * if (!origin.hidden) {
+   *   await cadflow.view.setPartLook('origin', { hidden: true });
+   *   await cadflow.view.setPartLook('origin', null);
    * }
    */
   setPartLook(part: string, look: PartLook | null): Promise<void>;
