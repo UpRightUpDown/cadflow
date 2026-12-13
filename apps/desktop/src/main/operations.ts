@@ -46,11 +46,13 @@ import {
   packagesSearch,
 } from '@cadflow/contracts/package-install';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
+import { screenAsk, screenLabel, screenPick, screenProgress, screenRemove, screenUpdate } from '@cadflow/contracts/outside-screen';
 import { programsApprove, programsDecline, programsList, programsRevoke, programsSetChanges } from '@cadflow/contracts/programs';
 import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
+import { OutsideScreen } from '@cadflow/runtime/outside-screen';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
@@ -165,6 +167,22 @@ export function registerBrowserOperations(
     const result = await packages.evaluate(id, code, page);
     return result === undefined ? {} : { result: result as never };
   });
+  // What outside programs show in a tab. What a program showed goes when the person unpairs it.
+  const outsideScreen = new OutsideScreen(packages.pages);
+  programs.subscribe(() => outsideScreen.unpaired(new Set(programs.list().map((p) => p.id))));
+  const pageOf = (tab: number | undefined) => {
+    if (tab !== undefined && !tabs().list().some((t) => t.id === tab)) throw new OperationError('tab-not-found', 'No open tab has that id.');
+    if (tab === undefined) return tabs().activeContents()?.id ?? null;
+    const contents = tabs().contentsOf(tab);
+    if (!contents) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
+    return contents.id;
+  };
+  operations.handle(screenAsk, ({ tab, ...args }) => outsideScreen.ask(pageOf(tab), 'ask', args) as never);
+  operations.handle(screenPick, ({ tab, ...args }) => outsideScreen.ask(pageOf(tab), 'pick', args as never) as never);
+  operations.handle(screenProgress, ({ tab, ...args }, caller) => outsideScreen.show(pageOf(tab), 'progress', args, caller.program));
+  operations.handle(screenLabel, ({ tab, ...args }, caller) => outsideScreen.show(pageOf(tab), 'label', args as never, caller.program));
+  operations.handle(screenUpdate, async ({ id, ...args }, caller) => (await outsideScreen.update(id, args as never, caller.program), {}));
+  operations.handle(screenRemove, async ({ id }, caller) => (await outsideScreen.remove(id, caller.program), {}));
   operations.handle(toolkitChecks, ({ id }) => {
     const contents = tabs().contentsOf(id);
     const found = contents ? packages.pages.checks(contents.id) : null;

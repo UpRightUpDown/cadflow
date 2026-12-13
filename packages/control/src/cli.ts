@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { eventsRead, outsideEventName, type OutsideEvent } from '@cadflow/contracts/events';
+import { eventsRead, outsideEventName, packageEventName, type OutsideEvent } from '@cadflow/contracts/events';
 import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
@@ -35,7 +35,8 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   screenshot --out <file> --window        or of the whole window
   logs [--follow] [--grep <text>]         Read cadflow's log
   events [--follow] [--name <a,b>]        Read what happened: tabs, commands, documents,
-                                          packages, settings, the model and the selection.
+                                          packages, settings, the model and the selection,
+                                          and packages' own events.
                                           --name keeps only the events named
   quit                                    Close cadflow by its windows
   docs [file]                             Print the running cadflow's developer docs: llms.txt,
@@ -91,8 +92,8 @@ function eventLine(event: OutsideEvent): string {
 function eventNames(text: string | undefined) {
   if (text === undefined) return undefined;
   return text.split(',').map((name) => {
-    const parsed = outsideEventName.safeParse(name.trim());
-    if (!parsed.success) throw new UsageError(`"${name}" is not an event. The events are ${outsideEventName.options.join(', ')}.`);
+    const parsed = outsideEventName.or(packageEventName).safeParse(name.trim());
+    if (!parsed.success) throw new UsageError(`"${name}" is not an event. The events are ${outsideEventName.options.join(', ')}, and a package's by its id, such as acme.views.turned.`);
     return parsed.data;
   });
 }
