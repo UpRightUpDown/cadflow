@@ -12,8 +12,8 @@ export interface ToolkitCheck {
   message?: string;
 }
 export type ToolkitAnswer = { value: unknown } | { error: { code: string; message: string } };
-/** What can be watched in Onshape's page: the selection, what is under the pointer, and the model's version. */
-export type Watch = 'selection' | 'pointer' | 'model';
+/** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
+export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';
 
 export interface OnshapePage {
   /** Whether a document is open with its tab on screen, so the self-test can run. */
@@ -237,6 +237,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const viewer = use('viewer');
         if (!isFunction(viewer, 'zoomFit')) throw new Missing('Not found on the viewer.');
         return viewer;
+      },
+    },
+    // What says which feature the open dialog edits. The dialog itself is in the page only while
+    // open, so the self-test cannot look for it. onshape-commands.ts looks up the same controller
+    // as its `dialogs`: each toolkit function is copied into the page whole, so they cannot share.
+    featureDialogs: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const found = ((((any.btTs as Any | undefined)?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined;
+        const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
+        if (controller == null) throw new Missing('Not found.');
+        if (!isFunction(controller, 'getActiveFeatureController')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return controller;
       },
     },
   };
@@ -1359,12 +1372,15 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.
+      // A stopped watch tells nothing more, even what it queued; nor does a told dialog that has gone.
       let last: string | undefined;
-      const tell = (data: unknown) => {
+      let watching = true;
+      const tell = (data: unknown, still = () => true) => {
         const key = JSON.stringify(data);
         if (key === last) return;
         last = key;
         setTimeout(() => {
+          if (!watching || !still()) return;
           try {
             fn(data);
           } catch {
@@ -1381,7 +1397,47 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             tell({ elementId });
           };
           element.on('change:microversionId', changed);
-          return () => element.off('change:microversionId', changed);
+          return () => {
+            watching = false;
+            element.off('change:microversionId', changed);
+          };
+        }
+        if (kind === 'dialog') {
+          type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown };
+          type Controller = { getActiveFeatureController: () => { featureModel?: Feature } | null };
+          type Dialog = { querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }> };
+          use('featureDialogs');
+          const doc = any.document as unknown as { querySelector: (selector: string) => Dialog | null; documentElement: unknown };
+          const rowsOf = (dialog: Dialog) => [...dialog.querySelectorAll('.os-parameter-list-item[data-parameter-id]')].map((row) => row.getAttribute('data-parameter-id')).filter((id) => typeof id === 'string');
+          // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
+          // moment later, and takes it out as it closes. It redraws the rows as the person works,
+          // which is the same dialog. A dialog is told once, when its rows first show.
+          // shortcut: a dialog with no parameters is never told; none has been met.
+          const open = doc.querySelector('#feature-dialog');
+          let told = open && rowsOf(open).length > 0 ? open : null;
+          const observer = new (any.MutationObserver as unknown as new (fn: () => void) => { observe: (target: unknown, options: object) => void; disconnect: () => void })(() => {
+            const now = doc.querySelector('#feature-dialog');
+            if (!now || now === told) return;
+            const parameters = rowsOf(now);
+            if (parameters.length === 0) return;
+            try {
+              // Looked up each time: Onshape makes a new document controller when the workspace changes.
+              const feature = (use('featureDialogs') as Controller).getActiveFeatureController()?.featureModel;
+              const type = feature?.getFeatureType();
+              const featureId = feature?.getFeatureId();
+              if (typeof type !== 'string' || typeof featureId !== 'string') return;
+              told = now;
+              last = undefined;
+              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true, parameters }, () => doc.querySelector('#feature-dialog') === now);
+            } catch {
+              // Onshape is still making the dialog's feature, or changed: the next change looks again.
+            }
+          });
+          observer.observe(doc.documentElement, { childList: true, subtree: true });
+          return () => {
+            watching = false;
+            observer.disconnect();
+          };
         }
         const piece = kind === 'selection' ? 'selection' : 'pointer';
         const read = () => {
@@ -1396,7 +1452,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             // The list went while Onshape changed it; the next change reads the new one.
           }
         });
-        return () => subscription.unsubscribe();
+        return () => {
+          watching = false;
+          subscription.unsubscribe();
+        };
       } catch {
         return null;
       }

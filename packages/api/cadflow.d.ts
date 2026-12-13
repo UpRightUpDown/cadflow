@@ -1293,6 +1293,22 @@ export interface EventMap extends PackageEvents {
   'model.changing': ModelChangingEvent;
   /** After: the model changed, by an edit or an undo, by anyone. */
   'model.changed': { elementId: string };
+  /**
+   * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
+   * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is
+   * its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or
+   * `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the
+   * rows it shows as it opens, such as `depth`, which change as the person works. A dialog with
+   * no rows is not told. Your code may add to the dialog in Onshape's page, as any script on it
+   * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
+   * `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes
+   * the dialog and what you added out of the page as it closes. These names are Onshape's, which
+   * it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops
+   * coming and the person is told once that part of cadflow is off, but if Onshape renames the
+   * dialog, its rows or what the controller says of the feature, the event stops coming and
+   * nothing says so.
+   */
+  'dialog.opened': { feature: string; featureId: string; isNew: boolean; parameters: string[] };
 }
 
 /** The name of one of cadflow's events. */
@@ -3557,6 +3573,22 @@ export interface ScreenTools {
    * cadflow.screen.menu([]);
    */
   menu(entries: OnshapeEntry[]): void;
+  /**
+   * Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle
+   * Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your
+   * package is turned off. The CSS names Onshape's page as it is today, which cadflow does not
+   * check and Onshape changes without notice: a rule that no longer matches does nothing, and one
+   * that matches something else restyles that instead. Keep each rule narrow, and never hide what
+   * the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+   * @places onshape
+   * @throws invalid-args The CSS is not text, or longer than 100,000 characters.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+   * cadflow.screen.css('');
+   */
+  css(text: string): void;
 }
 
 /**
