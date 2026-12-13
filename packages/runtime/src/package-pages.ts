@@ -125,7 +125,8 @@ export class PackagePages {
   #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
   #outsideWatch: WatchedOutside[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
-  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; expire: () => void; name: string; keepCode: boolean }>();
+  // `outside`: the programs a call into package code is for, while it runs in its page.
+  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; expire: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
@@ -523,7 +524,10 @@ export class PackagePages {
         // Only a package this page runs may call, as itself; the main process checks the rest.
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         const generation = page.generation;
-        void this.#callHost(message.package, message.function, message.args).then((answer) => {
+        // Made while a program's call into package code runs in this page, it is that program's, as
+        // the page counts any package's change then, wherever the host's own calls go next.
+        const programs = [...new Set([...this.#calls.values()].filter((pending) => pending.page === id).flatMap((pending) => pending.outside))];
+        void onBehalfOf(programs, () => this.#callHost(message.package, message.function, message.args)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
           page.link.send({ type: 'hostAnswer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
         });
@@ -659,7 +663,9 @@ export class PackagePages {
     const programs = programsNow();
     const sent = message(call);
     return new Promise((resolve, reject) => {
-      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, expire: () => {}, name, keepCode };
+      // A call straight to the toolkit runs no package code, so nothing else in the page is its work.
+      const outside = sent.type === 'call' && sent.function.startsWith('cadflow.') ? [] : programs;
+      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, expire: () => {}, name, keepCode, outside };
       // Its time is counted while nothing in its page waits for the person.
       entry.expire = () => {
         clearTimeout(entry.timer);

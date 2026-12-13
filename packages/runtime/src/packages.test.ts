@@ -879,6 +879,7 @@ describe('Packages with hosts', () => {
       },
       { id: 'acme.parts.stock', description: 'Asks acme.stock.', host: true },
       { id: 'acme.parts.label', description: 'Labels the part in the tab.' },
+      { id: 'acme.parts.relabel', description: 'Labels the part again, from the host.', host: true },
     ],
     settings: [{ id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' }],
     needs: [{ id: 'acme.stock' }],
@@ -892,7 +893,8 @@ describe('Packages with hosts', () => {
     });
     cadflow.functions.handle('acme.parts.stock', () => cadflow.functions.call('acme.stock.count'));
     cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);
-    cadflow.commands.handle('acme.parts.mark', () => cadflow.functions.call('acme.parts.label', {}));`;
+    cadflow.commands.handle('acme.parts.mark', () => cadflow.functions.call('acme.parts.label', {}));
+    cadflow.functions.handle('acme.parts.relabel', () => cadflow.functions.call('acme.parts.label', {}));`;
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
@@ -982,6 +984,30 @@ describe('Packages with hosts', () => {
     // The person's own command, through the host the program started, is nobody else's.
     void commands.run('acme.parts.mark', { source: 'key' }).catch(() => {});
     expect(await vi.waitUntil(() => labels()[1])).not.toHaveProperty('outside');
+  });
+
+  it("counts a tab's host call for the program whose call runs in the tab, wherever the host's call goes next", async () => {
+    const { packages } = withHosts();
+    const first = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const second = page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    let active = 1;
+    packages.pages.setActive(() => active);
+    const labels = (tab: typeof first) => tab.sent.filter((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label');
+    // A program calls page code in the first tab, which calls the host; the program then switches tabs.
+    packages.allowOutside('acme.parts', true);
+    void onBehalfOf(['p1'], () => packages.callFunction('acme.parts.label', {})).catch(() => {});
+    expect(labels(first)[0]).toMatchObject({ outside: ['p1'] });
+    active = 2;
+    packages.pages.receive(1, { type: 'hostCall', call: 1, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
+    const relabel = await vi.waitUntil(() => labels(second)[0]);
+    expect(relabel).toMatchObject({ outside: ['p1'] });
+    packages.pages.receive(2, { type: 'result', call: relabel.call, value: null });
+    await vi.waitUntil(() => first.sent.find((m) => m.type === 'hostAnswer' && m.call === 1));
+    // Once that host call is over, one with no program's call running in its tab is the person's.
+    packages.pages.receive(2, { type: 'hostCall', call: 2, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
+    expect(await vi.waitUntil(() => labels(second)[1])).not.toHaveProperty('outside');
   });
 
   it("calls a host function of a package it needs from host code", async () => {
