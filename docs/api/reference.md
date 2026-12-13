@@ -6,7 +6,7 @@ Everything a package and an outside program can use, for this version of cadflow
 
 ## Page code
 
-What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. Each reaches cadflow only through this object, and a function that does not work where it is called throws `not-available`.
+What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. Each reaches cadflow only through this object, and a function that does not work where it is called throws `not-available`. A package's own tab, which its manifest's `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands, `notify` and `log`.
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.
 
@@ -42,6 +42,31 @@ cadflow.commands.handle('acme.turn', async (args) => {
 });
 ```
 
+### cadflow.commands.run
+
+```ts
+run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
+```
+
+Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered. Those are the commands your manifest declares, and the show and close commands cadflow makes for your panels and tabs.
+
+**Works in:** your package's own tab.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `command-not-found`: Your package declares no command with that id.
+- `stopped`: A package stopped the command before it ran.
+- `not-available`: You called it outside your package's own tab, or the command does not work where it would run.
+- `package-off`: Your package stopped while the tab was open.
+- `failed`: The command's code failed. The message says why.
+
+**Example:**
+
+```ts
+const answer = await cadflow.commands.run('acme.count');
+cadflow.log('acme.count answered', answer);
+```
+
 ### cadflow.settings.get
 
 ```ts
@@ -50,11 +75,12 @@ get(id: string): SettingValue;
 
 Answers a setting's value now: the person's value, or the manifest's default. A package sees only its own settings.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `setting-not-found`: Your manifest declares no setting with that id.
+- `package-off`: From your own tab: your package stopped while the tab was open.
 - `not-available`: The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -262,9 +288,9 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 ```
 
-Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.
+Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code. From your own tab's page, a package's function in page code runs in the Onshape document on screen in cadflow's main window, and a function of `cadflow` is not available.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -276,7 +302,7 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `failed`: The function failed, or answered something its manifest does not allow.
 - `host-stopped`: The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
 - `host-off`: The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-- `not-available`: Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
+- `not-available`: Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1428,7 +1454,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 - `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
 - `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
-- `rejected`: Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
+- `rejected`: Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing, or a drive named a suppressed mate. Nothing of the step is left. The message says why.
 - `wrong-place`: Without `tab`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
 - `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
@@ -2738,9 +2764,9 @@ cadflow.log('Copied the document info.');
 notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it. Your own tab shows only the text, in cadflow's shell.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -2762,7 +2788,7 @@ log(...parts: unknown[]): void;
 
 Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The person never sees it. A developer reads it through outside control, with `cadflow logs`.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** none.
 
@@ -2778,10 +2804,10 @@ The types the functions take and answer. Page code seldom names them: TypeScript
 
 ### Place
 
-A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there.
+A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there. `tab` is a page of your package's own tab, which the manifest's `tabs` declares; a command never runs there, so a manifest does not name it.
 
 ```ts
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing' | 'tab';
 ```
 
 ### SettingValue
@@ -2985,7 +3011,7 @@ The document open in the tab, and the tab of it on screen.
 | `workspaceId` | `string` | The workspace's id, as in the address after `/w/`. |
 | `elementId` | `string` | The id of the tab of the document on screen, as in the address after `/e/`. |
 | `elementName` | `string` | The name of that tab, such as `Part Studio 1`. |
-| `place` | `Place` | The kind of tab on screen. |
+| `place` | `Exclude<Place, 'tab'>` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
 ### DocumentTab
@@ -3629,7 +3655,7 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
 
 One change to the Assembly. An instance, mate, mate connector, relation, pattern or folder is named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for it, as `assembly.tree` gives it, or the name Onshape shows, such as `Bolt <1>`, when exactly one of that kind in the Assembly's own tree or mate list has it, not inside a sub-assembly. A tab, part, configuration input or option is named by the name Onshape shows or its id too. Names are read when the step starts, so something an earlier change in the step made is named by its ref. A name none or several have throws `not-found`, which lists the names there are or the ids of the several.
 
-- `insert` puts a part from a Part Studio of this document, or a whole Assembly of this document, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, with the settings of `MateSettings`, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. A connector can sit anywhere `Connector` names, so a bolt mated to the centre of a hole's rim follows the hole when the part changes. - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair. - `connector` makes a mate connector where `on` names: an instance's origin, by the instance, or anywhere `Connector` names, another connector too, turned and moved by the settings of `ConnectorSettings`. - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, such as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type` too. A relation is edited by its `parameters`, Onshape's ids for them, such as a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. A mate or mate connector given `parameters` is refused, since its settings reach all it has. A width mate has no settings to edit: make it again to change it. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts an instance or mate last in a folder, and with `after` right after another instance, mate or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, or one in the mate list holding mates, mate connectors and relations, and `unpack` takes a folder away, leaving what it held where it was. A folder holds things of one list only. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide something from this view alone, use `view.setPartLook`. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: a `ConfigurationValue` for each input named, as `assembly.configuration` gives them. Inputs left out keep their values. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
+- `insert` puts a part from a Part Studio of this document, or a whole Assembly of this document, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, with the settings of `MateSettings`, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. A connector can sit anywhere `Connector` names, so a bolt mated to the centre of a hole's rim follows the hole when the part changes. - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair. - `connector` makes a mate connector where `on` names: an instance's origin, by the instance, or anywhere `Connector` names, another connector too, turned and moved by the settings of `ConnectorSettings`. - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, such as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type` too. A relation is edited by its `parameters`, Onshape's ids for them, such as a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. A mate or mate connector given `parameters` is refused, since its settings reach all it has. A width mate has no settings to edit: make it again to change it. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts an instance or mate last in a folder, and with `after` right after another instance, mate or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, or one in the mate list holding mates, mate connectors and relations, and `unpack` takes a folder away, leaving what it held where it was. A folder holds things of one list only. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide something from this view alone, use `view.setPartLook`. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: a `ConfigurationValue` for each input named, as `assembly.configuration` gives them. Inputs left out keep their values. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. A suppressed mate is refused; unsuppress it earlier in the same step to drive it. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
 
 A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
 
@@ -3820,7 +3846,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. |
 | `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen. |
 | `tab.closing` | `{ tab: number }` | Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. |
-| `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
+| `place.changed` | `{ place: Exclude<Place, 'tab'> \| 'none'; previous: Exclude<Place, 'tab'> \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
 | `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
@@ -4433,6 +4459,7 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |
 | `events` | `object[]` | no | The events it sends, which other packages can hear. Each entry is described below. Without it: `[]`. |
 | `needs` | `object[]` | no | The packages it calls or hears, each required or optional. Each entry is described below. Without it: `[]`. |
+| `tabs` | `object[]` | no | The tabs of its own it can open, each with a command that opens it. Each entry is described below. Without it: `[]`. |
 
 ### Commands
 
@@ -4764,6 +4791,25 @@ A package whose functions your code calls or whose events it hears.
 }
 ```
 
+### Tabs
+
+A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `tabs[].id` | `string` | yes | The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close. |
+| `tabs[].title` | `string` | yes | Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page. |
+| `tabs[].page` | `string` | yes | The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder. |
+| `tabs[].keys` | `string[]` | no | Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them. |
+
+```json
+{
+  "id": "acme.parts",
+  "title": "Parts browser",
+  "page": "tabs/parts.html"
+}
+```
+
 ### Value types
 
 A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.
@@ -5061,7 +5107,7 @@ Errors:
 - `package-off`: The package is off, or not running in the tab on screen.
 - `no-handler`: The package runs, but its code did not hand cadflow the function.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
-- `not-available`: No tab is open, or the tab on screen is not an Onshape document.
+- `not-available`: No tab is open, the tab you named has no page yet, or the tab on screen is not an Onshape document.
 - `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
@@ -5259,7 +5305,7 @@ Errors:
 - `package-not-found`: No package in the user folder has that id.
 - `tab-not-found`: No open tab has that id.
 - `package-off`: The package is off, or has not started in the tab.
-- `not-available`: No tab is open, or the tab is not an Onshape document.
+- `not-available`: No tab is open, or the tab has no page yet or is not an Onshape document.
 - `invalid-args`: The code does not parse. The message says where.
 - `failed`: The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.
 
@@ -5490,7 +5536,7 @@ Answers: `{ choice: string | null }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 
@@ -5509,7 +5555,7 @@ Answers: `{ id: number }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 
 ### screen.pick
@@ -5528,7 +5574,7 @@ Answers: `{ picked: { [key: string]: JSON }[] | null }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 - `wrong-place`: The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.
@@ -5548,7 +5594,7 @@ Answers: `{ id: number }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 
 ### screen.remove
@@ -5680,7 +5726,7 @@ List the open tabs, in order. Access: read.
 
 Arguments: none.
 
-Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string }[] }`
+Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true }[] }`
 
 ### tabs.move
 
@@ -5691,11 +5737,12 @@ Arguments:
 - `id`: `number`. The tab's id, from tabs.list.
 - `index`: `number`. Past the end means last.
 
-Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string }[] }`
+Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true }[] }`
 
 Errors:
 
 - `tab-not-found`: No open tab has that id.
+- `not-available`: That tab is in a window of its own: move it back to the strip first.
 
 ### tabs.navigate
 
@@ -5706,7 +5753,7 @@ Arguments:
 - `id` (optional): `number`. The tab's id, from tabs.list.
 - `to`: `string`.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 Errors:
 
@@ -5721,7 +5768,7 @@ Arguments:
 
 - `url`: `string`. An http or https address.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 ### tabs.reopen
 
@@ -5729,7 +5776,7 @@ Open the tab closed last again, at its address. Access: act.
 
 Arguments: none.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 Errors:
 
@@ -5760,7 +5807,7 @@ Arguments:
 
 - `id`: `number`. The tab's id, from tabs.list.
 
-Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string } }`
+Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
 Errors:
 
@@ -5779,8 +5826,7 @@ Answers: `{ place: "none" | "onshape" | "partStudio" | "assembly" | "variableStu
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `no-tab`: No tab is open.
-- `not-available`: The tab has no page yet: switch to it first.
+- `not-available`: No tab is open, or the tab has no page yet: switch to it first.
 
 ### window.screenshot
 

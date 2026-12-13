@@ -4,6 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Noti
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
+import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
@@ -36,8 +37,10 @@ import { registerBrowserOperations } from './operations.ts';
 import { bookmarklet, linkIn, readLink, registerLinkScheme } from './links.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
+import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
+import { tabOf } from './tabs.ts';
 import { tabEvents } from './tab-events.ts';
 import { loginStore, signInTab } from './sign-in.ts';
 import { secretStore } from './secrets.ts';
@@ -79,6 +82,8 @@ if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1' || unseen) {
 
 // A test run can picture the shell in light or dark whatever the system's theme is.
 if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
+
+registerPackageTabScheme();
 
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
@@ -192,15 +197,8 @@ packages.pages.setClipboard((text) => clipboard.writeText(text));
 const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json'));
 // The View menu's Put panels back is offered only while a place is kept, so the menu hears each change.
 packages.pages.setPanelPlaces({ list: () => panelPlaces.list(), set: (panel) => (panelPlaces.set(panel), push()) });
-// A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
-// is kept until the page is gone, since a closing tab leaves the list before its page detaches.
-const tabOfPage = new Map<number, number>();
-packages.pages.setOutside((name, event, page) => {
-  const tabs = shell?.tabs;
-  const live = page === undefined ? undefined : tabs?.list().find((t) => tabs.contentsOf(t.id)?.id === page)?.id;
-  if (page !== undefined && live !== undefined) tabOfPage.set(page, live);
-  outsideEvents.add(name, event, page === undefined ? undefined : (live ?? tabOfPage.get(page)));
-});
+// Packages know a page by its id; outside control knows its tab.
+packages.pages.setOutside((name, event, page) => outsideEvents.add(name, event, page === undefined ? undefined : tabOf(page)));
 const installs = new PackageInstalls({
   userFolder: folder,
   packages,
@@ -247,15 +245,8 @@ const approvals = new Approvals({
     push();
   },
 });
-// Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
+// Where the control the tour points at sits, as the shell measures it.
 let tourAnchor: TourAnchor | null = null;
-ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
-  if (!shell?.isShellFrame(event)) return;
-  const parsed = tourAnchorSchema.nullable().safeParse(value);
-  if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(tourAnchor)) return;
-  tourAnchor = parsed.data;
-  push();
-});
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
@@ -288,7 +279,8 @@ const problems = (): ShellProblem[] => [
 function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
-    tabs: window.tabs.list(),
+    // The strip; a package's tab in a window of its own is out of it.
+    tabs: window.tabs.list().filter((tab) => !tab.window),
     hidden: window.hidden,
     screen: window.screen,
     search: window.search,
@@ -318,6 +310,11 @@ function push(): void {
   setImmediate(() => {
     pushQueued = false;
     if (!shell || shell.window.isDestroyed()) return;
+    // A package that stopped takes its own tabs with it, restored ones included.
+    shell.tabs.closeWhere((url) => {
+      const tab = readPackageTabUrl(url);
+      return tab !== null && !packages.runs(tab.id);
+    });
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
     const now = state(shell);
@@ -345,10 +342,22 @@ function updateMenu(list: ShellState['commands'], installed: ShellState['package
 let lastSaved = '';
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
+// Its package windows stand off screen too, so each page keeps where its window stood at start.
+let placesAtStart = new Map<string, Rectangle | undefined>();
+// Quitting closes every window, a package's own first on macOS: the tabs are saved as they were
+// before, not as each window closing leaves them.
+let quitting = false;
+app.on('before-quit', () => {
+  if (shell) saveSession(shell);
+  quitting = true;
+});
+
 function saveSession(window: ShellWindow): void {
-  const { tabs, active } = window.tabs.saved();
+  if (quitting) return;
+  const { tabs, active, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
-  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active });
+  const kept = unseen ? places.map(({ page }) => ({ page, ...(placesAtStart.get(page) ? { bounds: placesAtStart.get(page) } : {}) })) : places;
+  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places: kept });
   if (text === lastSaved) return;
   lastSaved = text;
   try {
@@ -382,6 +391,7 @@ function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
   placeAtStart = saved?.window;
+  placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
     bounds: unseen ? undefined : saved?.window?.bounds,
     maximized: unseen ? undefined : saved?.window?.maximized,
@@ -435,7 +445,6 @@ function openWindow(): ShellWindow {
       signBackIn.attach(id, signInTab(contents));
       contents.once('destroyed', () => {
         packages.pages.detach(id);
-        tabOfPage.delete(id);
         signBackIn.detach(id);
       });
     },
@@ -451,8 +460,17 @@ function openWindow(): ShellWindow {
     closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
-  if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
-  else void opened.tabs.open(String(settings.get('tabs.home')));
+  // A package's tab is left out if its package no longer runs, so nothing opens only to close, and
+  // `active` counts the strip tabs kept before the one that was on screen. Where windows stood is
+  // kept even when tabs are not, or the next save would forget it.
+  const kept = (tab: { url: string }) => {
+    const own = readPackageTabUrl(tab.url);
+    return own === null || packages.runs(own.id);
+  };
+  const tabs = settings.get('tabs.restore') === true && saved ? saved.tabs.filter(kept) : [];
+  const active = saved ? saved.tabs.filter((tab) => !tab.window).slice(0, saved.active).filter(kept).length : 0;
+  opened.tabs.restore(tabs, active, saved?.places);
+  if (!tabs.some((tab) => !tab.window)) void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
     if (shell !== opened) return;
@@ -499,6 +517,14 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
+packages.ownTabs = {
+  show: (url) => browser.shell().tabs.show(url),
+  close: async (url) => {
+    const id = shell?.tabs.find(url);
+    if (id !== undefined) await shell!.tabs.close(id);
+  },
+  isOpen: (url) => shell?.tabs.find(url) !== undefined,
+};
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
@@ -536,24 +562,37 @@ const watcher = watchFiles(folder, ['settings.json', 'keys.json', 'packages.json
 // A package dropped in, changed or rebuilt is read again and restarted in every tab.
 const packageWatcher = packages.watch(fileChanged);
 
-// Only a tab's own page, never a frame in it, speaks for that tab. The shell never does.
+// Every message from a page is checked here for who sent it, by one of two rules: the shell's own
+// page (isShellFrame) or a tab's own page (isTabFrame), never a frame inside either.
 ipcMain.on(channels.page, (event, message: unknown) => {
-  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
-  packages.pages.receive(event.sender.id, message);
+  if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
 });
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
-  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !awake.success) return;
-  keepAwake(event.sender, 'step', awake.data);
+  if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.signIn, (event, message: unknown) => {
   const login = typedSignIn.safeParse(message);
-  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !login.success) return;
-  signBackIn.typed(event.sender.id, login.data);
+  if (shell?.isTabFrame(event) && login.success) signBackIn.typed(event.sender.id, login.data);
+});
+ipcMain.on(channels.holding, (event, holding: unknown) => {
+  if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);
+});
+ipcMain.on(channels.editable, (event, inText: unknown) => {
+  if (shell?.isTabFrame(event) || shell?.isShellFrame(event)) keys.inText(event.sender.id, inText === true);
+});
+ipcMain.on(channels.recording, (event, recording: unknown) => {
+  if (shell?.isShellFrame(event)) keys.recording(recording === true);
+});
+ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
+  const parsed = tourAnchorSchema.nullable().safeParse(value);
+  if (!shell?.isShellFrame(event) || !parsed.success || JSON.stringify(parsed.data) === JSON.stringify(tourAnchor)) return;
+  tourAnchor = parsed.data;
+  push();
 });
 
+// Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
 ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswer> => {
-  // Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
   const parsed = shellCall.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
@@ -569,6 +608,7 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  startPackageTabs(packages);
   // Onshape opens even if this fails.
   if (encrypting) {
     await encryptStoredCookies(session.defaultSession, app.getPath('userData'), encrypting, (message) => log.write('warn', 'cadflow', message)).catch((error: unknown) =>
@@ -618,6 +658,7 @@ function bringForward(): void {
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
+    shell!.takeOver(placesAtStart);
     window.setSkipTaskbar(false);
     window.center();
   }

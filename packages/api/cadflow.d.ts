@@ -8,9 +8,11 @@
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio`,
  * `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your
- * package's host with or without a document open: a command in the app place runs there.
+ * package's host with or without a document open: a command in the app place runs there. `tab` is
+ * a page of your package's own tab, which the manifest's `tabs` declares; a command never runs
+ * there, so a manifest does not name it.
  */
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing' | 'tab';
 
 /** A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest. */
 export type SettingValue = boolean | string | number | string[];
@@ -207,7 +209,7 @@ export interface DocumentInfo {
   /** The name of that tab, such as `Part Studio 1`. */
   elementName: string;
   /** The kind of tab on screen. */
-  place: Place;
+  place: Exclude<Place, 'tab'>;
   /** Whether the person can change this document. */
   canEdit: boolean;
 }
@@ -1157,7 +1159,8 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  *   must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins
  *   and connectors, and Onshape refuses to replicate from it.
  * - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does,
- *   and Onshape moves instances to solve it. Values left out stay as they are.
+ *   and Onshape moves instances to solve it. Values left out stay as they are. A suppressed mate is
+ *   refused; unsuppress it earlier in the same step to drive it.
  * - `update` moves an instance that is `outOfDate` to the newest version of the document it comes
  *   from, as the Reference manager's selective update does. An instance already at the newest
  *   version is left as it is. One that follows a tab of this workspace, standard content, or one
@@ -1426,6 +1429,21 @@ export interface Commands {
    * });
    */
   handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
+  /**
+   * Runs one of your package's own commands from your own tab's page, as the palette would, and
+   * answers what it answered. Those are the commands your manifest declares, and the show and close
+   * commands cadflow makes for your panels and tabs.
+   * @places tab
+   * @throws command-not-found Your package declares no command with that id.
+   * @throws stopped A package stopped the command before it ran.
+   * @throws not-available You called it outside your package's own tab, or the command does not work where it would run.
+   * @throws package-off Your package stopped while the tab was open.
+   * @throws failed The command's code failed. The message says why.
+   * @example
+   * const answer = await cadflow.commands.run('acme.count');
+   * cadflow.log('acme.count answered', answer);
+   */
+  run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
 }
 
 /** Your package's settings, which the manifest declares and the person changes, and your code can change too. */
@@ -1433,8 +1451,9 @@ export interface Settings {
   /**
    * Answers a setting's value now: the person's value, or the manifest's default. A package sees
    * only its own settings.
-   * @places onshape, app
+   * @places onshape, app, tab
    * @throws setting-not-found Your manifest declares no setting with that id.
+   * @throws package-off From your own tab: your package stopped while the tab was open.
    * @throws not-available The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1566,7 +1585,7 @@ export interface EventMap extends PackageEvents {
   /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };
   /** After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. */
-  'place.changed': { place: Place | 'none'; previous: Place | 'none' };
+  'place.changed': { place: Exclude<Place, 'tab'> | 'none'; previous: Exclude<Place, 'tab'> | 'none' };
   /** After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. */
   'document.opened': { documentId: string; inThisTab: boolean };
   /** After: another tab left a document, by going elsewhere or closing. */
@@ -1894,8 +1913,10 @@ export interface Functions {
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
    * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
-   * The function runs in this tab, in that package's code.
-   * @places onshape, app
+   * The function runs in this tab, in that package's code. From your own tab's page, a package's
+   * function in page code runs in the Onshape document on screen in cadflow's main window, and a
+   * function of `cadflow` is not available.
+   * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in this tab.
    * @throws not-needed Your manifest does not list the package in `needs`.
    * @throws function-not-found The package, or cadflow, offers no function with that id.
@@ -1904,7 +1925,7 @@ export interface Functions {
    * @throws failed The function failed, or answered something its manifest does not allow.
    * @throws host-stopped The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
    * @throws host-off The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-   * @throws not-available Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
+   * @throws not-available Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });
@@ -2965,7 +2986,7 @@ export interface AssemblyTools {
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
+   * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing, or a drive named a suppressed mate. Nothing of the step is left. The message says why.
    * @throws wrong-place Without `tab`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
@@ -4094,7 +4115,9 @@ export interface Clipboard {
  * while its package is on, each package apart from Onshape's code and every other package's. Host
  * code runs in the package's host, a process of its own, with files, the network and programs as
  * far as its manifest asks. Each reaches cadflow only through this object, and a function that does
- * not work where it is called throws `not-available`.
+ * not work where it is called throws `not-available`. A package's own tab, which its manifest's
+ * `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands,
+ * `notify` and `log`.
  */
 export interface Cadflow {
   /** Hand cadflow the code for the commands your manifest declares. */
@@ -4140,8 +4163,9 @@ export interface Cadflow {
   /**
    * Shows the person a short notice in cadflow's shell, after your package's name. Text past 300
    * characters is cut. With `system`, it also reaches the person while cadflow is not in front, as
-   * the computer's own notification; with `sound`, a sound from your folder plays with it.
-   * @places onshape, app
+   * the computer's own notification; with `sound`, a sound from your folder plays with it. Your own
+   * tab shows only the text, in cadflow's shell.
+   * @places onshape, app, tab
    * @throws invalid-args The options are not `system` and `sound` as `NoticeOptions` says.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -4152,7 +4176,7 @@ export interface Cadflow {
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
    * person never sees it. A developer reads it through outside control, with `cadflow logs`.
-   * @places onshape, app
+   * @places onshape, app, tab
    * @example
    * cadflow.log('acme counted', 12, 'features');
    */
