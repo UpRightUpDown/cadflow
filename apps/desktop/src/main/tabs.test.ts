@@ -53,7 +53,7 @@ function packageWindow(bounds?: object) {
   windows.push(window);
   return window as unknown as BrowserWindow;
 }
-let screenOpen = false;
+let screenForWindow = false;
 let main: EventEmitter;
 function tabs() {
   const window = Object.assign(new EventEmitter(), {
@@ -62,7 +62,7 @@ function tabs() {
     isMinimized: () => minimised,
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, screenOpen: () => screenOpen });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, screenForWindow: () => screenForWindow });
 }
 
 describe('Tabs.captureImage', () => {
@@ -250,10 +250,21 @@ describe('a tab in a window of its own, asked for by id', () => {
     windows.at(-1)!.emit('focus');
     expect(strip.focusedId).toBe(tab.id);
     // The palette, asked for from that window, brings this one forward: the tab in hand stays.
-    screenOpen = true;
+    screenForWindow = true;
     main.emit('focus');
     expect(strip.focusedId).toBe(tab.id);
-    screenOpen = false;
+    screenForWindow = false;
+    main.emit('focus');
+    expect(strip.focusedId).toBe(page.id);
+  });
+
+  it('is not the tab keys act on once the person comes back to the main window, even with its palette open', async () => {
+    const strip = tabs();
+    const page = await strip.open('https://cad.onshape.com/');
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    // The palette opened in the main window, a visit to the package window, then back.
+    windows.at(-1)!.emit('focus');
     main.emit('focus');
     expect(strip.focusedId).toBe(page.id);
   });

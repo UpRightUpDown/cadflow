@@ -130,7 +130,7 @@ export class ShellWindow {
       onPageClosed: options.onPageClosed,
       closing: options.closing,
       newWindow: (bounds) => this.#packageWindow(bounds, options.unseen),
-      screenOpen: () => this.#screen !== null,
+      screenForWindow: () => this.#screen !== null && this.#cameFrom !== null,
       // An unseen run's windows stay where they are, off screen and in the background.
       raise: (window) => {
         if (options.unseen) return;

@@ -58,8 +58,8 @@ interface TabsOptions {
   newWindow: (bounds?: Rectangle) => BrowserWindow;
   /** Brings a package's window to the front. */
   raise: (window: BrowserWindow) => void;
-  /** Whether a screen such as the palette is open, which brings the window forward without leaving the tab in hand. */
-  screenOpen: () => boolean;
+  /** Whether a screen such as the palette is open for a package's window, which brings this window forward without leaving that tab. */
+  screenForWindow: () => boolean;
 }
 
 /**
@@ -86,7 +86,7 @@ export class Tabs {
     this.#options = options;
     window.on('resize', () => this.layout());
     window.on('focus', () => {
-      if (!this.#options.screenOpen()) this.#inWindow = false;
+      if (!this.#options.screenForWindow()) this.#inWindow = false;
     });
     window.on('closed', () => {
       for (const entry of this.#entries.values()) {
