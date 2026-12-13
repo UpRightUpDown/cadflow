@@ -65,11 +65,26 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
 
 function page(packages: Packages, id: number, url = doc) {
   const sent: MainToPage[] = [];
+  const answering = new Map<number, (answer: MainToPage) => void>();
   let at = url;
   let reloads = 0;
-  packages.pages.attach({ id, url: () => at, send: (message) => sent.push(message), reload: () => reloads++ });
+  packages.pages.attach({
+    id,
+    url: () => at,
+    send: (message) => {
+      sent.push(message);
+      if (message.type === 'answer') answering.get(message.call)?.(message);
+    },
+    reload: () => reloads++,
+  });
   return {
     sent,
+    /** The answer to a call, once the page is sent it. */
+    answer: (call: number) => new Promise<MainToPage>((resolve) => {
+      const found = sent.find((m) => m.type === 'answer' && m.call === call);
+      if (found) resolve(found);
+      else answering.set(call, resolve);
+    }),
     reloads: () => reloads,
     last: <T extends MainToPage['type']>(type: T) => sent.filter((m): m is Extract<MainToPage, { type: T }> => m.type === type).at(-1),
     go: (next: string) => {
@@ -1041,7 +1056,7 @@ describe('Packages with hosts', () => {
     expect(tab.last('packages')?.hosts.map((h) => h.id)).toEqual(['acme.stock', 'acme.parts']);
     const ask = (call: number, from: string, file: string) => {
       packages.pages.receive(1, { type: 'hostCall', call, package: from, function: 'acme.parts.read', args: { file } });
-      return vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === call));
+      return tab.answer(call);
     };
     expect(await ask(1, 'initech.reader', 'bolts.csv')).toEqual({ type: 'answer', call: 1, value: 'bolt,4' });
     expect(await ask(2, 'acme.parts', 'none')).toEqual({ type: 'answer', call: 2, error: { code: 'no-file', message: 'Not there.' } });
@@ -1049,7 +1064,7 @@ describe('Packages with hosts', () => {
     expect(await ask(4, 'initech.reader', 'number')).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('manifest does not allow') } });
     expect(await ask(5, 'acme.stock', 'bolts.csv')).toMatchObject({ error: { code: 'not-needed' } });
     packages.pages.receive(1, { type: 'hostCall', call: 6, package: 'initech.reader', function: 'acme.parts.read', args: {} });
-    expect(await vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === 6))).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await tab.answer(6)).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it("calls a host function of a package it needs from host code", async () => {
@@ -1209,7 +1224,7 @@ describe("packages asking cadflow for its services", () => {
     const ask = (call: number, from: string, request: PackageRequest) => {
       const revision = tab.last('packages')!.packages.find((p) => p.id === from)!.revision;
       set.packages.pages.receive(1, { type: 'service', call, package: from, revision, request });
-      return vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === call));
+      return tab.answer(call);
     };
     return { ...set, tab, ask };
   }
