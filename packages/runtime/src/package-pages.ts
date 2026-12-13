@@ -276,9 +276,9 @@ export class PackagePages {
 
   /**
    * Runs a command through its chain in the tab on screen, where its packages' handlers are, then
-   * tells that tab it finished. With no handler there, the command just runs.
+   * tells that tab it finished. With no handler there, or `unchained`, the command just runs.
    */
-  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>): Promise<Outcome> {
+  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained = false): Promise<Outcome> {
     const page = this.#activePage();
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
@@ -286,7 +286,7 @@ export class PackagePages {
       return isJsonObject(args) ? { ...event, args } : event;
     };
     try {
-      const outcome = await this.before(page?.link.id ?? null, 'command.running', event, final, accept);
+      const outcome = unchained ? { value: await final(event) } : await this.before(page?.link.id ?? null, 'command.running', event, final, accept);
       if (page) this.#tell(page, 'command.finished', { ...event, ...(outcome.value === undefined ? {} : { result: outcome.value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
       return outcome;
     } catch (error) {

@@ -25,7 +25,7 @@ Whoever can read the file is treated as the person, so the token grants full acc
 
 ## Access levels
 
-Each operation declares the level it needs: read, act or full. The runtime checks the caller's level on every call. The control file's token is full. A paired program holds the level the person gave it, and MCP lists it only the tools it may run.
+Each operation declares the level it needs: read, act or full. The runtime checks the caller's level on every call. `commands.run` also checks the level a command declares, which for a command that does what an operation does is that operation's, so a program cannot run through it what the operation would refuse. The control file's token is full. A paired program holds the level the person gave it, and MCP lists it only the tools it may run.
 
 ## Pairing
 

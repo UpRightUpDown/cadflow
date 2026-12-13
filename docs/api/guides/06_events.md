@@ -54,7 +54,7 @@ A few things to know:
 
 ## Wrap another package's command
 
-Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`.
+Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. The commands that manage packages, such as `packages.turnOff`, skip `command.running`, so no package can keep itself or another on, but your package hears their `command.finished`. You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`, except a command that must be given something, its `takes` there: only `commands.run` runs one.
 
 A before-event's handler gets the event and `next`. Call `next` to let the event go on, and return what it answers. This package notes each time Acme's `acme.turn` runs, and what it answered:
 

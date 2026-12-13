@@ -1549,7 +1549,7 @@ export interface NoticeOptions {
 export interface CommandEvent {
   /** The command's id, such as `acme.count` or `tabs.new`. */
   command: string;
-  /** The arguments it runs with. A handler can pass on changed ones. cadflow's own commands take none. */
+  /** The arguments it runs with. A handler can pass on changed ones. Most of cadflow's own take none; the rest take an id, such as a tab's. */
   args: { [key: string]: Json };
   /** Who asked for it. */
   source: CommandSource;
@@ -1578,9 +1578,9 @@ export interface CommandFinishedEvent {
  * happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
-  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. */
+  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
   'command.running': CommandEvent;
-  /** After: a command finished, with its result or its error. Told in the tab on screen. */
+  /** After: a command finished, with its result or its error. Told in the tab on screen, for every command but those only the person runs. */
   'command.finished': CommandFinishedEvent;
   /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };

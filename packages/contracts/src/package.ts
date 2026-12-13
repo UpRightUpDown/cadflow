@@ -694,7 +694,7 @@ export const packagesList = defineOperation({
 
 export const packagesTurnOn = defineOperation({
   name: 'packages.turnOn',
-  description: 'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json.',
+  description: 'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. It runs the command of the same name.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -709,7 +709,7 @@ export const packagesTurnOn = defineOperation({
 export const packagesTurnOff = defineOperation({
   name: 'packages.turnOff',
   description:
-    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json.',
+    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. It runs the command of the same name.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -719,7 +719,7 @@ export const packagesTurnOff = defineOperation({
 export const packagesMove = defineOperation({
   name: 'packages.move',
   description:
-    'Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart.',
+    'Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart. It runs the command of the same name.',
   access: 'act',
   args: z.object({ id: z.string(), index: z.number().int().min(0).describe('Its new place. Past the end means last') }),
   result: z.object({ packages: z.array(packageInfo) }),
@@ -728,7 +728,7 @@ export const packagesMove = defineOperation({
 
 export const packagesReload = defineOperation({
   name: 'packages.reload',
-  description: 'Read a package again from its folder and restart its code in every tab, as after a rebuild.',
+  description: 'Read a package again from its folder and restart its code in every tab, as after a rebuild. It runs the command of the same name.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
