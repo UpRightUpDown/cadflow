@@ -2037,6 +2037,8 @@ describe('changes for outside programs', () => {
     expect([...unasked].toSorted()).toEqual([
       'document.info',
       'document.units',
+      'document.tabs',
+      'document.workspaces',
       'document.switchWorkspace',
       'documents.find',
       'documents.versions',

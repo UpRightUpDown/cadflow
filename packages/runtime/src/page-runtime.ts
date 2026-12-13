@@ -352,7 +352,9 @@ const bootstrap = `(() => {
       name: () => toolkit('document.name'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
+      tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
+      workspaces: () => toolkit('document.workspaces'),
     }),
     documents: Object.freeze({
       contents: (document, version) => toolkit('documents.contents', { document, version }),
@@ -532,6 +534,8 @@ const leavesModel = new Set([
   'document.name',
   'document.units',
   'document.featureStudios',
+  'document.tabs',
+  'document.workspaces',
   'document.switchWorkspace',
   'documents.find',
   'documents.versions',
@@ -1038,7 +1042,8 @@ export function startPage(host: PageHost): void {
     if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
-        ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
+        // A switch is bound only by the workspace it was asked from, as it moves the tab itself.
+        ...(name === 'document.switchWorkspace' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
