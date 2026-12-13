@@ -2,6 +2,8 @@ import { Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect } from 'react';
 import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Empty } from '@cadflow/ui/components/empty';
+import { Kbd } from '@cadflow/ui/components/kbd';
 import { run, useShellState } from '../bridge.ts';
 import { TabStrip } from './TabStrip.tsx';
 import { keysOf, Toolbar } from './Toolbar.tsx';
@@ -28,14 +30,18 @@ export function Shell() {
         </>
       )}
       {state.tabs.length === 0 && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-          <p className="text-md font-semibold text-foreground">No tabs are open</p>
-          <p className="max-w-[44ch] text-sm text-muted-foreground">A tab holds one page: an Onshape document, or anything else on the web.</p>
-          <Button onClick={() => run('tabs.new')} className="mt-1">
-            <Plus className="size-4" strokeWidth={1.75} />
-            New tab
-            {newTabKeys && <span className="ml-1 text-xs opacity-75">{newTabKeys}</span>}
-          </Button>
+        <div className="flex flex-1 items-center justify-center">
+          <Empty
+            heading="No tabs are open"
+            line="A tab holds one page: an Onshape document, or anything else on the web."
+            action={
+              <Button onClick={() => run('tabs.new')}>
+                <Plus className="size-4" strokeWidth={1.75} />
+                New tab
+                {newTabKeys && <Kbd keys={newTabKeys} className="ml-1" />}
+              </Button>
+            }
+          />
         </div>
       )}
     </div>
