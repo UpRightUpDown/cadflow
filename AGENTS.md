@@ -5,7 +5,7 @@ cadflow is a desktop browser for Onshape that people build their own CAD workflo
 The principles that settle arguments, highest first:
 
 - **Onshape keeps working.** If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
-- **The base is a blank slate.** cadflow adds no CAD command, no key that acts on a model and nothing drawn over Onshape.
+- **The base is a blank slate.** cadflow adds no CAD command or key that acts on a model, and shows only what it must.
 - **Through the page's own channels.** cadflow uses Onshape's code, services and WebSocket, never a faked click or a request of its own to Onshape.
 - **Every action has a name.** Anything a person can do is a command that the palette, a key, a package and outside control can all run.
 

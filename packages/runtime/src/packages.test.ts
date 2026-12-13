@@ -168,6 +168,37 @@ describe('Packages', () => {
     expect(tab.last('packages')?.packages).toEqual([]);
   });
 
+  it('says how far the step running in the tab on screen has got, and stops it there', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const one = page(packages, 1);
+    const two = page(packages, 2);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(2, { type: 'hello' });
+    expect(packages.pages.step()).toBeNull();
+    expect(packages.pages.stopStep()).toBe(false);
+    packages.pages.receive(1, { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 3, of: 12 } });
+    expect(packages.pages.step()).toEqual({ text: 'Acme views is changing the Part Studio: 3 of 12', done: 0.25 });
+    packages.pages.receive(2, { type: 'step', step: { package: 'outside', place: 'assembly', done: 0, of: 4 } });
+    active = 2;
+    expect(packages.pages.step()).toEqual({ text: 'An outside program is changing the Assembly: 0 of 4', done: 0 });
+    expect(packages.pages.stopStep()).toBe(true);
+    expect(two.last('stopStep')).toEqual({ type: 'stopStep' });
+    expect(one.last('stopStep')).toBeUndefined();
+    // A stop asked for in a tab goes to that tab, though another is on screen by the time it runs.
+    active = 1;
+    expect(packages.pages.stopStep(2)).toBe(true);
+    expect(one.last('stopStep')).toBeUndefined();
+    active = 2;
+    packages.pages.receive(2, { type: 'step', step: null });
+    expect(packages.pages.step()).toBeNull();
+    // A tab that loads again has no step running.
+    active = 1;
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.pages.step()).toBeNull();
+  });
+
   it('reloads no page that loaded a new document of its own', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
@@ -1079,13 +1110,13 @@ describe('Packages with hosts', () => {
     packages.allowOutside('acme.parts', true);
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
-    expect(commands.available('hosts.cancel')).toBe(false);
-    await expect(commands.run('hosts.cancel', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
+    expect(commands.available('app.stop')).toBe(false);
+    await expect(commands.run('app.stop', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
     const count = () => packages.callFunction('acme.parts.read', { file: 'count' });
     let counting = count();
     await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.done !== undefined);
     expect(tab.last('hostTasks')).toEqual({ type: 'hostTasks', tasks: [{ id: 'acme.parts/1', text: 'Acme parts: Counting 1 of 3', done: 1 / 3, cancellable: true }] });
-    expect(commands.available('hosts.cancel')).toBe(true);
+    expect(commands.available('app.stop')).toBe(true);
     // The note's own Cancel, in the tab.
     packages.pages.receive(1, { type: 'cancelHostTask', id: 'acme.parts/1' });
     expect(await counting).toEqual({ result: 'cancelled' });
@@ -1093,11 +1124,11 @@ describe('Packages with hosts', () => {
     // The palette, a key and outside control all run the command.
     for (const source of ['shell', 'key', 'outside'] as const) {
       counting = count();
-      await vi.waitUntil(() => commands.available('hosts.cancel'));
-      await commands.run('hosts.cancel', { source });
+      await vi.waitUntil(() => commands.available('app.stop'));
+      await commands.run('app.stop', { source });
       expect(await counting).toEqual({ result: 'cancelled' });
     }
-    expect(commands.available('hosts.cancel')).toBe(false);
+    expect(commands.available('app.stop')).toBe(false);
     // A host that stops takes its note from the tab.
     const stopping = count().catch((error: unknown) => error);
     await vi.waitUntil(() => packages.hosts.tasks().length === 1);
@@ -1106,6 +1137,23 @@ describe('Packages with hosts', () => {
     made.at(-1)!.kill();
     await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
     expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
+  });
+
+  it('stops the step in the tab on screen before a host task, and the host task once no step runs', async () => {
+    const { packages, commands } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const counting = packages.callFunction('acme.parts.read', { file: 'count' });
+    await vi.waitUntil(() => commands.available('app.stop'));
+    packages.pages.receive(1, { type: 'step', step: { package: 'acme.parts', place: 'partStudio', done: 1, of: 3 } });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(tab.last('stopStep')).toEqual({ type: 'stopStep' });
+    expect(packages.hosts.tasks()).toHaveLength(1);
+    packages.pages.receive(1, { type: 'step', step: null });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await counting).toEqual({ result: 'cancelled' });
   });
 
   it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {

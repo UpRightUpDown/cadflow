@@ -576,6 +576,26 @@ export interface Folder {
   holds: string[];
 }
 
+/**
+ * What a step in parts gives its function. Each `change` sends one part of the step and answers
+ * what that part added. A ref an earlier part gave works in a later one.
+ */
+export interface Step<C> {
+  /**
+   * Sends one part of the step: the changes, in order, through the `model.changing` chain as any
+   * step's are. Send the next part only once this one answered.
+   * @places onshape
+   * @throws busy The last part has not answered yet.
+   * @throws failed The step has ended.
+   * @example
+   * await cadflow.partStudio.change(async (step) => {
+   *   const { added } = await step.change([{ addVariable: { name: 'gap', expression: '2 mm' } }]);
+   *   cadflow.log(`The first part added ${added.join(', ')}.`);
+   * });
+   */
+  change(changes: C[]): Promise<ChangeResult>;
+}
+
 /** Where a step of `partStudio.change` or `assembly.change` goes. */
 export interface StepOptions {
   /**
@@ -1971,15 +1991,23 @@ export interface PartStudioTools {
    * screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went
    * to another meanwhile. Onshape's address and the window's title follow it for that moment; packages
    * get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
+   *
+   * Given a function in place of the changes, the step comes in parts, so your code can read the
+   * model between them: the function sends each part with `step.change`, and every part stays one
+   * step that one Ctrl+Z takes back. If Onshape refuses a part or the function throws, cadflow takes
+   * back every part, and the call fails, with your error's code and message when the function threw.
+   * Each part goes through `model.changing` on its own, and the step holds the tab while it runs, so
+   * each next part must come within a minute of the last one's answer. The answer is what every part
+   * added.
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
-   * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+   * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([
@@ -1990,7 +2018,7 @@ export interface PartStudioTools {
    * cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
    * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
    */
-  change(changes: Change[], options?: StepOptions): Promise<ChangeResult>;
+  change(changes: Change[] | ((step: Step<Change>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
   /**
    * Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's Export dialog
    * does, in the configuration it shows. By default it answers the file in base64, so your code can
@@ -2138,16 +2166,17 @@ export interface AssemblyTools {
    * each change goes through Onshape's page as its own tools send it, the step goes through the
    * `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
    * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
-   * `elementId`, the step goes to that Assembly from any tab of the document, as `partStudio.change` does.
+   * `elementId`, the step goes to that Assembly from any tab of the document, and given a function
+   * the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
-   * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+   * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([
@@ -2159,7 +2188,7 @@ export interface AssemblyTools {
    * cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
    * await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
    */
-  change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
+  change(changes: AssemblyChange[] | ((step: Step<AssemblyChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
   /**
    * Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An
    * Assembly is exported whole, leaving out hidden instances, as Onshape's dialog does.
@@ -2936,7 +2965,7 @@ export interface ScreenTools {
    * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your
    * code stops its task. In host code, the note shows at the bottom of every tab, after your package's
    * name, and your host keeps running until you end it; the person can also cancel the newest such
-   * note with the command Cancel what a package is doing.
+   * note with the command Stop what is running, when no change of the model is running in the tab on screen.
    * @places onshape, app
    * @throws invalid-args `text` is not text, or `onCancel` is not a function.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.

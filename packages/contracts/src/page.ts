@@ -94,6 +94,8 @@ export type MainToPage =
   | { type: 'eval'; call: number; package: string; code: string }
   /** The progress notes packages' hosts show, which the page shows at the bottom of the 3D view. */
   | { type: 'hostTasks'; tasks: HostTaskNote[] }
+  /** Stops the step of changes running in this page before its next change. */
+  | { type: 'stopStep' }
   /**
    * Shows or changes what an outside program shows in the page, in cadflow's own world in the
    * page. A progress note or label is known by the `id` the main process gave it. The page
@@ -207,6 +209,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
   // The person pressed Cancel on a progress note of a package's host.
   z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
+  // How far the step of changes running in this page has got, or null once it ends.
+  z.object({ type: z.literal('step'), step: z.object({ package: packageId, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

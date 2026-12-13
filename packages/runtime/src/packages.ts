@@ -207,13 +207,16 @@ export class Packages {
       callOut: (from, id, args) => this.#callOut(from, id, args),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
     });
-    // Cancelling acts on whatever the newest note is about, so it has no default key.
+    // Stops the step of changes in the tab on screen, which takes back what it made, or else the
+    // newest task of a package's host that can be cancelled, so it has no default key.
     options.commands.register({
-      id: 'hosts.cancel',
-      title: 'Cancel what a package is doing',
-      available: () => this.hosts.tasks().some((task) => task.cancellable),
-      run: () => {
-        if (!this.hosts.cancel()) throw new OperationError('not-available', 'No package is doing anything that can be cancelled.');
+      id: 'app.stop',
+      title: 'Stop what is running',
+      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancellable),
+      // The tab it was asked in, though its chain may run while the person switches tabs.
+      capture: () => this.pages.activeId(),
+      run: (_args, tab) => {
+        if (!this.pages.stopStep(tab as number | null) && !this.hosts.cancel()) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
     // Every command runs through its chain in the tab on screen.

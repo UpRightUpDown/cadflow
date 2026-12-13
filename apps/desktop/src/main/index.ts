@@ -257,6 +257,7 @@ function state(window: ShellWindow): ShellState {
     tour: tour.step,
     tourAnchor,
     topRow: packages.pages.topRow(),
+    progress: packages.pages.step(),
   };
 }
 
