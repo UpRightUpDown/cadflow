@@ -743,7 +743,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
-  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>, inserts: Map<PlannedChange, Insertable>): Prepared[] {
+  // `kept` holds each part and Variable feature as it was before the step first changed it, across all of a step's parts.
+  function prepare(
+    plan: PlannedChange[],
+    elementId: string,
+    by: string,
+    known: Map<string, { featureId: string; type: string }>,
+    inserts: Map<PlannedChange, Insertable>,
+    kept: { parts: Map<string, string>; variables: Map<string, string> } = { parts: new Map(), variables: new Map() },
+  ): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
@@ -1088,7 +1096,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
     // Each part as it was before the step first changed it.
-    const partsBefore = new Map<string, string>();
+    const partsBefore = kept.parts;
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -1462,7 +1470,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // a Variable feature counts only once the feature list shows it, and a refused one counts as
     // taken back once the feature list shows the feature as it was before the step, as it is now,
     // once no call waits and before anything is sent.
-    const before = new Map<string, string>();
+    const before = kept.variables;
     const looksNow = (featureId: string) => {
       const found = nodeOf(featureId);
       if (!found) return 'gone';
@@ -2731,7 +2739,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
-    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts);
+    const kept = { parts: new Map<string, string>(), variables: new Map<string, string>() };
+    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts, kept);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -2923,7 +2932,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
       editOpen();
-      if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts);
+      if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, kept);
       progress(offset, offset + prepared.length);
       }
       // A variable set to what it already held sends nothing, and must build all the same.

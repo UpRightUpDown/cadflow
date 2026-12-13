@@ -926,6 +926,34 @@ describe('startPage', () => {
         await vi.waitFor(() => expect(page.of('log').map((m) => m.message)).toEqual(['second cancelled']));
       });
 
+      it('answers a stop while the function waits between parts, and then takes plain changes again', async () => {
+        let stop: (answer: unknown) => void = () => {};
+        const page = tab({
+          element: () => 'e1',
+          call: ((name: string, args: { more?: (result: unknown) => Promise<unknown> }) => {
+            if (name !== 'partStudio.change') return { value: null };
+            if (!args.more) return { value: { added: ['F2'], refs: {} } };
+            void args.more({ added: ['F1'], refs: {} });
+            return new Promise((resolve) => (stop = resolve));
+          }) as never,
+        });
+        void run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            await step.change([{ add: { type: 'extrude' } }]);
+            globalThis.waiting = true;
+            await new Promise(() => {});
+          })`,
+        );
+        const world = page.worlds.find((w) => w.name === 'acme.a')!.context as { waiting?: boolean; out?: Promise<unknown> };
+        await vi.waitFor(() => expect(world.waiting).toBe(true));
+        stop({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+        expect(await world.out).toMatchObject({ code: 'cancelled' });
+        // The function never returns, yet the package is no longer held in a step in parts.
+        const after = runInContext(`cadflow.partStudio.change([{ add: { type: 'extrude' } }])`, world) as Promise<unknown>;
+        expect(await after).toEqual({ added: ['F2'], refs: {} });
+      });
+
       it('answers nothing added, and sends nothing, when the function sends no part', async () => {
         const { page, plans } = parts();
         expect(await run(page, 'cadflow.partStudio.change(async () => {})')).toEqual({ added: [], refs: {} });

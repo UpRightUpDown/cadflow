@@ -1510,6 +1510,16 @@ describe('onshapeChanges', () => {
       expect(page.lists.undoStrings).toEqual([]);
     });
 
+    it('takes back a part two parts changed, to how it was before the first', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ part: 'JID', color: '#ff0000' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]), more });
+      expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
+      expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
     it('stops at once when asked while it waits for the next part', async () => {
       const page = studio();
       const changes = onshapeChanges({ fail: [] }, page.root);
