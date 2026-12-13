@@ -670,7 +670,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   let watching: { viewer: Viewer; fn: () => void } | null = null;
   // While a picture draws, the parts it leaves out are hidden for it alone: looks wait until after.
   let picturing = false;
-  const lookKey = (element: unknown, part: string) => `${String(element)}/${part}`;
+  // A look is held for a tab in one workspace: the same tab in another workspace has the same id.
+  const tabNow = () => {
+    const model = documentModel();
+    return `${String(model.get('workspaceId'))}:${String(model.getActiveElement()?.get('elementId'))}`;
+  };
+  const lookKey = (part: string) => `${tabNow()}/${part}`;
   const hex = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
   function drawnNow(studio: PartStudio, part: string): Drawn | null {
     const appearance = studio.bodyComponent.bodyMetaData[part]?.appearance;
@@ -698,11 +703,11 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     } catch {
       return;
     }
-    const element = documentModel().getActiveElement()?.get('elementId');
+    const tab = tabNow();
     let changed = false;
     for (const key of new Set([...wanted.keys(), ...before.keys()])) {
       const [onTab, part] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
-      if (onTab !== String(element)) continue;
+      if (onTab !== tab) continue;
       const now = drawnNow(studio, part);
       if (!now) {
         // A part no longer in the model on screen has nothing to put back.
@@ -791,25 +796,42 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return changed;
   }
   function applyAssemblyLooks(wanted: Map<string, Look>): void {
+    // Once looks are off in an Assembly, what cadflow hid is still given back, each tab as it shows.
+    const givingBack = off.has('assemblyLooks');
     let kit: AssemblyLooks;
     try {
-      kit = use('assemblyLooks') as AssemblyLooks;
+      kit = (givingBack ? pieces.assemblyLooks!.find() : use('assemblyLooks')) as AssemblyLooks;
     } catch {
       return;
     }
-    const element = String(documentModel().getActiveElement()?.get('elementId'));
+    const tab = tabNow();
     let changed = false;
-    for (const key of new Set([...wanted.keys(), ...hiddenByUs])) {
+    for (const key of new Set([...(givingBack ? [] : wanted.keys()), ...hiddenByUs])) {
       const [onTab, item] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
-      if (onTab !== element) continue;
-      const hide = wanted.has(key);
-      if (hideItem(kit, item, kinds.get(key) ?? kindOf(kit, item) ?? '', hide)) changed = true;
-      if (hide) hiddenByUs.add(key);
-      else hiddenByUs.delete(key);
+      if (onTab !== tab) continue;
+      const kind = kinds.get(key) ?? kindOf(kit, item) ?? '';
+      if (givingBack || !wanted.has(key)) {
+        hiddenByUs.delete(key);
+        try {
+          if (hideItem(kit, item, kind, false)) changed = true;
+        } catch {
+          // One item that cannot be given back leaves the others to be.
+        }
+        continue;
+      }
+      // Held before it is hidden, so a hide that fails partway is given back too.
+      hiddenByUs.add(key);
+      try {
+        if (hideItem(kit, item, kind, true)) changed = true;
+      } catch (error) {
+        off.set('assemblyLooks', 'Hiding an item failed.');
+        applyAssemblyLooks(wanted);
+        throw error;
+      }
     }
     if (changed) kit.viewer.requestDraw();
     // An item on another tab gets Onshape's state back when that tab shows again.
-    watch(wanted.size > 0 || before.size > 0 || hiddenByUs.size > 0);
+    watch((wanted.size > 0 && !givingBack) || before.size > 0 || hiddenByUs.size > 0);
   }
   function watch(on: boolean): void {
     const viewer = on ? (use('viewCamera') as Viewer) : null;
@@ -837,8 +859,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (place() === 'assembly') return setAssemblyLook(by, args);
     if (typeof args.part !== 'string') throw new RangeError("Give setPartLook a part's id, as partStudio.parts() lists it.");
     const studio = use('partLooks') as PartStudio;
-    const element = documentModel().getActiveElement()?.get('elementId');
-    const key = lookKey(element, args.part);
+    const key = lookKey(args.part);
     const look = args.look;
     if (look === null) held.get(by)?.looks.delete(key);
     else {
@@ -858,11 +879,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
   function setAssemblyLook(by: string, args: Any): unknown {
     if (typeof args.part !== 'string') throw new RangeError("Give setPartLook an instance's, mate's or mate connector's id, as assembly.tree() lists them, or 'origin'.");
-    const kit = use('assemblyLooks') as AssemblyLooks;
-    const key = lookKey(documentModel().getActiveElement()?.get('elementId'), args.part);
+    const key = lookKey(args.part);
     const look = args.look;
+    // Taking a hold back works even once looks are off in an Assembly.
     if (look === null) held.get(by)?.looks.delete(key);
     else {
+      const kit = use('assemblyLooks') as AssemblyLooks;
       if (typeof look !== 'object' || Array.isArray(look) || Object.keys(look as Any).join() !== 'hidden' || (look as Any).hidden !== true) {
         throw new RangeError('In an Assembly, a look hides an item: give { hidden: true }, or null to take yours back.');
       }
@@ -874,7 +896,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       kinds.set(key, kind);
       holding(by).looks.set(key, new Map([['hidden', { value: true, at: ++setAt }]]));
     }
-    applyLooks();
+    try {
+      applyLooks();
+    } catch (error) {
+      held.get(by)?.looks.delete(key);
+      throw error;
+    }
     return {};
   }
 

@@ -96,10 +96,11 @@ function page(elementType = 0) {
   // A tab with no 3D view, such as a Drawing, has no active viewer.
   let shown = true;
   let elementId = 'e1';
+  let workspaceId = 'w1';
   const element = { get: (key: string) => ({ elementId, elementType })[key], definition: { assemblyTree: { pathToNodes: tree } } };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? workspaceId : undefined), getActiveElement: () => element }) } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
       serialize: { assembly: { BTOccurrence: { getOccurrenceFromPathString: (path: string) => ({ path: path.split('.'), getPathAsString: () => path }) } } },
       graphics: {
         camera: {
@@ -140,7 +141,7 @@ function page(elementType = 0) {
     }
     for (const [id, d] of Object.entries(drawnBodies)) d.visibility = model[id as 'Ma' | 'Mb'] ? 1 : 0;
   };
-  return { assemblyShows, redrawAssembly, shownAssembly, model, root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), viewer, draws };
+  return { assemblyShows, redrawAssembly, shownAssembly, model, root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), showWorkspace: (id: string) => (workspaceId = id), viewer, draws };
 }
 
 describe('onshapeView', () => {
@@ -237,6 +238,46 @@ describe('onshapeView', () => {
     p.rebuild();
     p.frame();
     expect(p.look().color).toEqual([255, 0, 0]);
+  });
+
+  it("gives back an Assembly's hidden items, each on its own, when hiding one fails, and still takes a hold back", () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    for (const item of ['origin', 'C1', 'F1']) view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } });
+    p.shownAssembly.mateConnectorGraphics.C1!.hide = () => {
+      throw new Error('Onshape changed.');
+    };
+    p.redrawAssembly();
+    p.frame();
+    expect(p.assemblyShows()).toEqual(['origin', 'C1', 'F1', 'Ma', 'Mb']);
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Ma', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('gives back what a hide changed when it fails partway, and holds nothing for it', () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    p.shownAssembly.mateIndicatorGraphics.F1!.mateIndicatorComponents[0]!.hide = () => {
+      throw new Error('Onshape changed.');
+    };
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'F1', look: { hidden: true } })).toMatchObject({ error: { code: 'failed' } });
+    expect(p.assemblyShows()).toEqual(['origin', 'C1', 'F1', 'Ma', 'Mb']);
+    expect(p.shownAssembly.mateIndicatorGraphics.F1!.isHidden).toBe(false);
+    expect(p.draws.size).toBe(0);
+  });
+
+  it('holds a look for the tab in its own workspace, not the same tab in another', () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
+    p.showWorkspace('w2');
+    p.redrawAssembly();
+    p.frame();
+    expect(p.assemblyShows()).toContain('origin');
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: {} });
+    p.showWorkspace('w1');
+    p.frame();
+    expect(p.assemblyShows()).not.toContain('origin');
   });
 
   it('refuses in an Assembly a look other than hidden, and an item the view does not draw', () => {

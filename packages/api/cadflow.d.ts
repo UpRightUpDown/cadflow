@@ -2609,8 +2609,9 @@ export interface ViewTools {
   setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
   /**
    * Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to
-   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays
-   * through rebuilds until you give `null` or your package turns off. To hide a part for everyone,
+   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is
+   * held for this tab in this workspace, and stays through rebuilds until you give `null` or your
+   * package turns off. To hide a part for everyone,
    * use the `hidden` of a `part` change in `partStudio.change`.
    *
    * In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `assembly.tree`
@@ -2624,6 +2625,7 @@ export interface ViewTools {
    * @throws not-found The Part Studio on screen has no such part, or the Assembly no such item.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find how it draws parts.
+   * Giving `null` in an Assembly still takes yours back.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const [part] = await cadflow.partStudio.parts();

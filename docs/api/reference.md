@@ -1649,7 +1649,7 @@ await cadflow.view.setGraphics(null);
 setPartLook(part: string, look: PartLook | null): Promise<Record<string, never>>;
 ```
 
-Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
+Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is held for this tab in this workspace, and stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
 
 In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `assembly.tree` lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone, use `hide` in `assembly.change`.
 
@@ -1660,7 +1660,7 @@ In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `
 - `invalid-args`: The look has none of color, opacity and hidden, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
 - `not-found`: The Part Studio on screen has no such part, or the Assembly no such item.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
-- `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts.
+- `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts. Giving `null` in an Assembly still takes yours back.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
