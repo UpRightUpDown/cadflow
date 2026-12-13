@@ -1432,8 +1432,14 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
     page.sent.length = 0;
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]) })).toHaveProperty('value');
+    const seen: number[] = [];
+    const same = plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => seen.push(done) })).toHaveProperty('value');
     expect(page.sent).toEqual([]);
+    // Each still counts as done, and a stop after them says nothing was changed.
+    expect(seen).toEqual([0, 1, 2]);
+    const stopped = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
+    expect(stopped).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. Nothing was changed.' } });
   });
 
   it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {
@@ -1452,6 +1458,129 @@ describe('onshapeChanges', () => {
     const deleted = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ delete: sketch!.featureId }]) });
     expect(deleted).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Extrude 1: Select face or sketch region to extrude.') } });
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  describe('a step in parts', () => {
+    // The parts a package's function sends after the first, each once the one before answered.
+    const parts = (...rest: (PlannedChange[] | { error: { code: string; message: string } })[]) => {
+      const results: unknown[] = [];
+      const more = async (result: unknown) => {
+        results.push(result);
+        const next = rest.shift();
+        return next === undefined ? null : Array.isArray(next) ? { plan: next } : next;
+      };
+      return { results, more };
+    };
+
+    it('sends each part once the one before answered, refs and all, as one step that one undo takes back', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { results, more } = parts(plan([block[1]]));
+      const seen: [number, number][] = [];
+      const answer = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more, progress: (done: number, of: number) => seen.push([done, of]) })) as { value: { added: string[]; refs: Record<string, string> } };
+      const [sketch, extrude] = answer.value.added;
+      expect(results).toEqual([
+        { added: [sketch], refs: { sketch } },
+        { added: [extrude], refs: { block: extrude } },
+      ]);
+      expect(answer.value.refs).toEqual({ sketch, block: extrude });
+      expect(seen).toEqual([
+        [0, 1],
+        [1, 1],
+        [1, 2],
+        [2, 2],
+      ]);
+      expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+      page.undo();
+      await settle();
+      expect(page.features()).toEqual([]);
+    });
+
+    it('takes back every part when a later part is refused, or the function fails', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const refused = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts(plan([{ add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'F404_0' }] } } }])).more });
+      expect(refused).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F404_0') } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+      const failed = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts({ error: { code: 'no-parts', message: 'No parts to mate.' } }).more });
+      expect(failed).toEqual({ error: { code: 'no-parts', message: 'No parts to mate.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+      const again = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts(plan([block[0]])).more });
+      expect(again).toEqual({ error: { code: 'invalid-args', message: 'Change 1 of this part gives the ref sketch, which an earlier part gave already.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
+    it('takes back a part two parts changed, to how it was before the first', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ part: 'JID', color: '#ff0000' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]), more });
+      expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
+      expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
+    it('takes back a variable an earlier part added and a later part set, to none at all', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]), more });
+      expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
+    it('takes back a variable a later part set, to where it was before an earlier part moved it', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const seed = [{ addVariable: { name: 'height', expression: '10 mm' } }, { addVariable: { name: 'width', expression: '40 mm' } }];
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(seed) })).toHaveProperty('value');
+      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm +' }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ deleteVariable: 'height' }]), more });
+      expect(answer).toMatchObject({ error: { code: 'rejected' } });
+      expect(page.features()).toEqual(['Variable 1', 'Variable 2']);
+    });
+
+    it('stops at once when asked while it waits for the next part', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const more = () => {
+        setTimeout(() => changes.call('step.stop', {}), 10);
+        return new Promise<null>(() => {});
+      };
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more });
+      expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+      expect(page.features()).toEqual([]);
+    });
+  });
+
+  it('says how far a step has got after each change', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const seen: [number, number][] = [];
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number, of: number) => seen.push([done, of]) });
+    expect(seen).toEqual([
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+  });
+
+  it('stops a step before its next change when asked, takes back what it made and says how far it got', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(changes.call('step.stop', {})).toEqual({ value: { stopped: false } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: () => changes.call('step.stop', {}) })).toEqual({ error: { code: 'cancelled', message: 'Stopped before the first change. Nothing was changed.' } });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
+    expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. cadflow took them back.' } });
+    expect(page.features()).toEqual([]);
+    expect(page.lists.undoStrings).toEqual([]);
+    expect(page.sent.filter((name) => name === 'ui.GBTUiAddFeatureCall')).toHaveLength(1);
+    // A stop asked while no step runs stops nothing later.
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
   });
 
   it('takes back the first change when the second is answered but not made', async () => {

@@ -243,8 +243,14 @@ const bootstrap = `(() => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;
   };
-  // A step goes to the tab on screen, or to the tab given.
-  const step = (name, changes, options) => toolkit(name, options && options.elementId !== undefined ? { changes, elementId: options.elementId } : { changes });
+  // A step goes to the tab on screen, or to the tab given. Given a function, the step comes in the
+  // parts it sends with step.change, and it reads the model between them.
+  const step = (name, changes, options) => {
+    const where = options && options.elementId !== undefined ? { elementId: options.elementId } : {};
+    if (typeof changes !== 'function') return toolkit(name, { changes, ...where });
+    const parts = changes;
+    return toolkit(name, { ...where, run: answering((give) => parts(Object.freeze({ change: (more) => Promise.resolve().then(() => give(more)).then(unwrap) }))) });
+  };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
@@ -645,6 +651,8 @@ export function startPage(host: PageHost): void {
   // A step to another tab has Onshape show that tab for the step and then go back. That is no move
   // of the person's: no place.changed, no self-test of that tab, and what packages watch is kept.
   let visiting = 0;
+  // The packages with a step in parts open in this tab.
+  const inParts = new Set<string>();
   function check(): void {
     if (!toolkit || visiting > 0) return;
     const now = toolkit.place();
@@ -777,7 +785,11 @@ export function startPage(host: PageHost): void {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
-    if (name === 'onshape.pin' || name === 'view.endEffects') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // Pinning and ending effects are the page runtime's own, and stopping a step the person's, through the main process.
+    if (name === 'onshape.pin' || name === 'view.endEffects' || name === 'step.stop') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
+    const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
+      inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
     // A view effect is its caller's, to end when the caller stops.
     if (name === 'view.highlight' || name === 'view.isolate') {
       withEffects.add(pkg.id);
@@ -793,7 +805,7 @@ export function startPage(host: PageHost): void {
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
@@ -801,58 +813,134 @@ export function startPage(host: PageHost): void {
       if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
       const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
       const given = isJsonObject(args) ? args : {};
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
+      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
     }
     // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
     if (name === 'onshape.undo' || name === 'onshape.redo') {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     // What a caller holds in the view is theirs, and is taken back when they stop.
     if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
+    // A step of its own would wait for the step in parts the package has open, which waits for it.
+    if (inParts.has(pkg.id)) return { error: { code: 'busy', message: 'A step in parts of yours is open: send these changes with step.change.' } };
     const { place: where, plan } = planner;
-    const changes = jsonCopy((args as { changes?: unknown } | null)?.changes);
-    const first = plan(changes);
-    if ('error' in first) return first;
-    const accept = (_event: object, changed: unknown) => {
-      const passed = (jsonCopy(changed) as { changes?: unknown } | undefined)?.changes;
-      const planned = plan(passed);
-      if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes ${name} takes. ${planned.error.message}`), { code: 'invalid-args' });
-      return { changes: passed, package: pkg.id, place: where };
-    };
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
     const workspaceId = workspaceNow();
     // The tab the step goes to, when it is given.
     const tab = (args as { elementId?: unknown } | null)?.elementId;
     const visit = tab !== undefined && tab !== elementId;
-    // What the toolkit did is the answer, whatever a handler returns after passing the step on.
-    let done: ToolkitAnswer | undefined;
-    const send = (event: { changes?: unknown }) =>
-      inTurn(async () => {
+    // The main process hears how far the step has got, so the person sees it and can stop it.
+    const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of } });
+    // Sends planned changes to the toolkit in the tab's turn: the whole step, or with `more` its first part.
+    const toToolkit = (planned: unknown, more?: (result: unknown) => Promise<unknown>) =>
+      inTurn(async (): Promise<ToolkitAnswer> => {
         if (!alive(pkg)) return off(pkg.name);
         if (visit) visiting++;
         try {
-          return await toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name, ...(tab === undefined ? {} : { tab }) });
+          return await toolkit!.call(name, { plan: planned, elementId, workspaceId, by: pkg.name, progress, ...(more ? { more } : {}), ...(tab === undefined ? {} : { tab }) });
         } finally {
+          host.send({ type: 'step', step: null });
           // Onshape may have set up what is watched anew as it went back.
           if (visit && --visiting === 0) {
             watch(true);
             check();
           }
         }
-      }).then((answer) => {
-        done = answer;
-        if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
-        return answer.value;
       });
-    const sent = () => (done && 'value' in done ? { value: jsonCopy(done.value) } : done!);
-    return listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept).then(
-      (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
-      (error: unknown) => (done ? sent() : { error: failureOf(error) }),
-    );
+    // Changes go through the model.changing chain, then to `final` planned. What final did is the
+    // answer, whatever a handler returns after passing them on.
+    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
+      const changes = jsonCopy(given);
+      const first = plan(changes);
+      if ('error' in first) return first;
+      const accept = (_event: object, changed: unknown) => {
+        const passed = (jsonCopy(changed) as { changes?: unknown } | undefined)?.changes;
+        const planned = plan(passed);
+        if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes ${name} takes. ${planned.error.message}`), { code: 'invalid-args' });
+        return { changes: passed, package: pkg.id, place: where };
+      };
+      let done: ToolkitAnswer | undefined;
+      const send = (event: { changes?: unknown }) =>
+        final((plan(event.changes) as { plan: unknown }).plan).then((answer) => {
+          done = answer;
+          if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
+          return answer.value;
+        });
+      const sent = () => (done && 'value' in done ? { value: jsonCopy(done.value) } : done!);
+      return listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept).then(
+        (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
+        (error: unknown) => (done ? sent() : { error: failureOf(error) }),
+      );
+    };
+    const run = (args as { run?: unknown } | null)?.run;
+    if (typeof run !== 'function') return chained((args as { changes?: unknown } | null)?.changes, (planned) => toToolkit(planned));
+
+    // A step in parts: the package's function sends each part with step.change and reads the model
+    // between. The toolkit asks for each next part once the last one answered, and keeps them one step.
+    inParts.add(pkg.id);
+    let whole: Promise<ToolkitAnswer> | undefined;
+    let finished: FunctionAnswer | undefined;
+    let toolkitWaits: ((part: unknown) => void) | undefined;
+    let packageWaits: ((answer: ToolkitAnswer) => void) | undefined;
+    // What the toolkit gets once the function is done: no more parts, or the function's failure.
+    const ending = (answer: FunctionAnswer) => ('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : null);
+    const more = (result: unknown) =>
+      new Promise<unknown>((resolve) => {
+        const waiting = packageWaits;
+        packageWaits = undefined;
+        waiting?.({ value: result });
+        if (finished) resolve(ending(finished));
+        else toolkitWaits = resolve;
+      });
+    let ended: ToolkitAnswer | undefined;
+    // The step's failure, which answers the call at once, though the function may never return.
+    let failedWith: ((answer: ToolkitAnswer) => void) | undefined;
+    const failed = new Promise<ToolkitAnswer>((resolve) => (failedWith = resolve));
+    let sending = false;
+    const part = (given: unknown): ToolkitAnswer | Promise<ToolkitAnswer> => {
+      if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
+      if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
+      sending = true;
+      const sent = chained(given, (planned) => {
+        // The step, or the function, may have ended while a handler held this part.
+        if (ended || finished) return Promise.resolve(ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
+        return new Promise<ToolkitAnswer>((resolve) => {
+          packageWaits = resolve;
+          if (whole) {
+            const waiting = toolkitWaits;
+            toolkitWaits = undefined;
+            waiting?.({ plan: planned });
+            return;
+          }
+          whole = toToolkit(planned, more).then((answer) => {
+            ended = answer;
+            if ('error' in answer) failedWith?.(answer);
+            // A part still waiting gets the step's failure.
+            const waiting = packageWaits;
+            packageWaits = undefined;
+            waiting?.(answer);
+            return answer;
+          });
+        });
+      });
+      return Promise.resolve(sent).finally(() => (sending = false));
+    };
+    const fromFunction = Promise.resolve()
+      .then(() => (run as (send: typeof part) => Promise<FunctionAnswer>)(part))
+      .then(async (answer): Promise<ToolkitAnswer> => {
+        finished = answer;
+        const waiting = toolkitWaits;
+        toolkitWaits = undefined;
+        waiting?.(ending(answer));
+        if (!whole) return ending(answer) ?? { value: { added: [], refs: {} } };
+        const result = await whole;
+        return 'value' in result ? { value: jsonCopy(result.value) } : result;
+      });
+    return Promise.race([fromFunction, failed]).finally(() => inParts.delete(pkg.id));
   }
 
   // Committing one of Onshape's commands makes its feature without a dialog, as a step of
@@ -1325,6 +1413,9 @@ export function startPage(host: PageHost): void {
       case 'event':
         listeners.emit(message.name, message.event);
         break;
+      case 'stopStep':
+        toolkit?.call('step.stop', {});
+        return;
       case 'navigated':
         if (toolkit) watchPlace();
         break;
