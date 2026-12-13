@@ -59,6 +59,9 @@ function page(elementType = 0) {
       if (name !== 'Dimetric') setTimeout(() => (shown = name), 20);
     },
     zoomFit: () => turned.push('fit'),
+    // The Part Studio as the view drew it, with no parts.
+    getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} } } }) }),
+    hasPendingBodiesToLoad: () => false,
   };
   const root = {
     btTs: {
@@ -248,6 +251,96 @@ describe('onshapePage', () => {
     expect(toolkit.call('partStudio.features', {})).toEqual({ value: expect.arrayContaining([{ id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' }]) });
   });
 
+  // The shapes and values Onshape's 3D view kept for a 40 x 20 x 25 mm block with a 10 mm hole
+  // through it, and a 16 mm boss beside it, in metres.
+  function geometry(element: ReturnType<typeof page>['element'], root: ReturnType<typeof page>['root']) {
+    const points = (list: number[][]) => new Float32Array(list.flat());
+    const ring = (center: number[], radius: number, n = 36) => Array.from({ length: n + 1 }, (_, i) => [center[0]! + radius * Math.cos((2 * Math.PI * i) / n), center[1]! + radius * Math.sin((2 * Math.PI * i) / n), center[2]!]);
+    // An edge drawn as wide lines: each segment's two ends, there and back.
+    const segments = (list: number[][]) => list.slice(1).flatMap((to, i) => [list[i]!, to, to, list[i]!]);
+    const face = (surfaceType: number, surfaceParameters: number[], flipComputedNormals: boolean, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType, surfaceParameters, flipComputedNormals }], meshIncrement: { points: points(mesh) } });
+    const edge = (edgeType: number, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ edgeType, isClosed: edgeType === 3 }], meshIncrement: { points: points(segments(mesh)) } });
+    const idToMetaData: Record<string, unknown> = {
+      hole: face(1, [0.0127, 0.0063, 0.025, 0, 0, -1, -1, 0, 0, 0.00635], true, [...ring([0.0127, 0.0063, 0.025], 0.00635), ...ring([0.0127, 0.0063, 0], 0.00635)]),
+      boss: face(1, [0.1, 0, 0.03, 0, 0, -1, -1, 0, 0, 0.008], false, [...ring([0.1, 0, 0.03], 0.008), ...ring([0.1, 0, 0], 0.008)]),
+      bottom: face(0, [0.1, 0, 0, 0, 0, 1, 1, 0, 0], true, ring([0.1, 0, 0], 0.008)),
+      rim: edge(3, ring([0.0127, 0.0063, 0.025], 0.00635)),
+      side: edge(1, [[0, 0, 0], [0.04, 0, 0]]),
+      corner: { bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: points([[0.04, 0.02, 0.025], [0.04, 0.02, 0.025]]) } },
+      // A face Onshape gives no surface for.
+      bare: { bodyId: 'JID', geometries: [{ surfaceType: 3 }] },
+      // A face of a plane, which belongs to no part.
+      planeFace: { geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }] },
+    };
+    const shown = { microversion: { theId: 'm1' } };
+    const studio = { id: 'e1', microversionIdAndConfiguration: shown, bodyComponent: { idToMetaData } };
+    let pending = false;
+    const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
+    Object.assign(viewer, { getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: studio }) }), hasPendingBodiesToLoad: () => pending });
+    return {
+      idToMetaData,
+      studio,
+      // The model changed, and the view shows it only a moment later.
+      edit: (after: number) => {
+        Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
+        setTimeout(() => (shown.microversion = { theId: 'm2' }), after);
+      },
+      // The view is still loading bodies, for a moment.
+      loading: (after: number) => {
+        pending = true;
+        setTimeout(() => (pending = false), after);
+      },
+    };
+  }
+
+  it("reads a part's faces, edges and vertices by id, a hole and a boss among them, in millimetres", async () => {
+    const { root, element } = page();
+    geometry(element, root);
+    const answer = await onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
+    expect(answer).toEqual({
+      value: [
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]] },
+        { kind: 'face', id: 'boss', surface: 'cylinder', origin: [100, 0, 30], axis: [0, 0, -1], radius: 8, hole: false, ends: [[100, 0, 30], [100, 0, 0]] },
+        { kind: 'face', id: 'bottom', surface: 'plane', origin: [100, 0, 0], normal: [0, 0, -1] },
+        { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35 },
+        { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40 },
+        { kind: 'vertex', id: 'corner', point: [40, 20, 25] },
+        { kind: 'face', id: 'bare', surface: 'sphere' },
+        null,
+        null,
+      ],
+    });
+  });
+
+  it('reads geometry only once the 3D view shows the model as it is now', async () => {
+    const { root, element } = page();
+    const { edit, loading, idToMetaData } = geometry(element, root);
+    edit(100);
+    setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
+    loading(100);
+    setTimeout(() => (idToMetaData.loaded = idToMetaData.corner), 50);
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25] }] });
+    expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {
+    const { root, element } = page();
+    const { idToMetaData, studio } = geometry(element, root);
+    // The view still shows another tab, at the same version, as a new branch's tabs can be.
+    studio.id = 'e0';
+    setTimeout(() => (studio.id = 'e1'), 100);
+    setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
+  });
+
+  it("says the read is off when the view's geometry for the tab on screen is not in the shape cadflow expects", async () => {
+    const { root, element } = page();
+    const { studio } = geometry(element, root);
+    Object.assign(studio, { bodyComponent: { idToMetaData: null } });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage({ fail: [] }, root);
@@ -293,6 +386,7 @@ describe('onshapePage', () => {
       { piece: 'modelVersion', ok: true },
       { piece: 'featureSpecs', ok: true },
       { piece: 'configurations', ok: true },
+      { piece: 'partGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);

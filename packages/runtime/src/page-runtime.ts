@@ -245,7 +245,7 @@ const bootstrap = `(() => {
       addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
       deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
     }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
