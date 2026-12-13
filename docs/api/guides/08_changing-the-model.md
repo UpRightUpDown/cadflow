@@ -172,6 +172,28 @@ An instance can `move` `to` a point, keeping how it is turned, and be fixed, unf
 
 `cadflow.assembly.billOfMaterials()` reads each part in each configuration with its part number, and `cadflow.assembly.setPartNumber(row, number)` sets one, as typing in the Bill of Materials does. A part number is not a step and has no undo: set it back to take it back.
 
+## Read the model between changes
+
+Some steps need to see what their first changes did before they make the rest, such as where an inserted part landed before it is mated. Give `change` a function in place of the list: it sends each part of the step with `step.change`, reads the model with any of the toolkit's reads between them, and all the parts stay one step. One Ctrl+Z takes every part back, and if Onshape refuses a part or your function throws, cadflow takes back every part and `change` throws. Each `step.change` answers what that part added, and a ref an earlier part gave works in a later one. Send each part only once the last one answered, and the next within a minute of it, since the step holds the tab while it runs:
+
+```ts
+cadflow.commands.handle('acme.lid', async () => {
+  await cadflow.assembly.change(async (step) => {
+    const { refs } = await step.change([
+      { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } },
+      { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } },
+    ]);
+    const lid = (await cadflow.assembly.tree()).instances.find((instance) => instance.id === refs.lid);
+    if (lid && lid.position[2] < 60) throw Object.assign(new Error('The lid did not land on top.'), { code: 'no-room' });
+    await step.change([{ mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'base' }] } }]);
+  });
+});
+```
+
+Each part goes through `model.changing` on its own. Inside the function, `change` itself throws `busy`: send those changes with `step.change`. Undo, redo and the other calls that wait their turn in the tab throw `busy` there too. Another package's change waits until the step ends, so a `model.changing` handler that changes the model itself holds up a step in parts until it times out.
+
+While any step runs, cadflow's bars say how far it has got, and the person can stop it with Stop what is running, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `cancelled`.
+
 ## Configurations
 
 `cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input id>': '<option id>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, by input and option names or ids, and in the defaults for inputs it leaves out. cadflow reads and sets only list inputs, and inserts only from a Part Studio whose inputs are all lists. This command switches the first instance to the next option of its first list:

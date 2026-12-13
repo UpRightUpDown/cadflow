@@ -1,6 +1,6 @@
 // The 3D view beyond turning and fitting it: the camera, named views, the render mode, section
-// planes, the graphics settings, a part's look, and the effects packages put on it, Onshape's own
-// highlight and isolate. The toolkit's code for them, so it names Onshape's internals.
+// planes, the graphics settings, a part's look, pictures of the view, and the effects packages put
+// on it, Onshape's own highlight and isolate. The toolkit's code for them, so it names Onshape's internals.
 // docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeView` runs in the page's own world, copied there as text: it must use
@@ -36,6 +36,7 @@ const viewFunctions = [
   'view.graphics',
   'view.setGraphics',
   'view.setPartLook',
+  'view.picture',
 ];
 
 export function onshapeView(options: { fail: string[] }, root: unknown = globalThis): OnshapeView {
@@ -83,6 +84,19 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       getCommentSelectionList(): List;
     };
     viewer: { requestDraw(): void };
+  };
+  type Shown = { getVisibility(): number; setVisibility(value: number): void };
+  type PictureCamera = { eye: ArrayLike<number>; clone(): PictureCamera; copyFrom(camera: unknown): void; setViewPositionAndOrientation(eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>): void; setExtents(extents: number[]): void; getFrame(): unknown };
+  type PictureKit = {
+    viewer: Any & {
+      getCamera(): PictureCamera;
+      draw(time?: number, options?: { camera: PictureCamera; forPrint: boolean }): void;
+      isReadyForDrawing(): boolean;
+      getFitBounds(frame: unknown): unknown;
+      viewManipulator?: { hide(): void; show(): void } | null;
+    };
+    fitter: { getZoomFitTargetCamera(frame: unknown, bounds: unknown, withoutPanels: boolean): PictureCamera | null };
+    canvas: { width: number; height: number; toDataURL(type: string): string };
   };
   type Preferences = { isolateGhostSliderValue: number; isolateTranslucentSliderValue: number; isolateMakeTranslucentModeEnabled: boolean; isolateEnableSelectionDesire: boolean };
   type Isolate = {
@@ -284,6 +298,27 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         return manager;
       },
     },
+    // The view's own way to draw a picture, as Onshape's print draws one: a draw with a camera of its
+    // own and a fit for that camera, on the view's canvas, which keeps what was drawn on it. An
+    // Assembly also needs the view's own record of each instance's visibility.
+    picture: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewCamera') as Any;
+        const fitter = has(viewer, 'getPrimaryViewController') ? call(viewer, 'getPrimaryViewController') : null;
+        const canvas = has(any.document, 'querySelector') ? call(any.document, 'querySelector', 'canvas#canvas') : null;
+        if (
+          !has(viewer, 'draw', 'isReadyForDrawing', 'getFitBounds', 'getModelViewManagers') ||
+          !has(fitter, 'getZoomFitTargetCamera') ||
+          !has(canvas, 'toDataURL') ||
+          !has((viewer as Viewer).getCamera(), 'clone', 'copyFrom', 'setViewPositionAndOrientation', 'setExtents', 'getFrame') ||
+          (place() === 'assembly' && !has(viewer, 'getOccurrenceIdManager', 'getOccurrenceDataManager'))
+        ) {
+          throw shapeless();
+        }
+        return { viewer, fitter, canvas } as unknown as PictureKit;
+      },
+    },
     // The Part Studio on screen as the view draws it, with a colour, opacity and visibility per part.
     partLooks: {
       places: ['partStudio'],
@@ -374,20 +409,28 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return c.isPerspective() === want.perspective && near(off, [0, 0, 0], 1e-6) && near(c.direction, want.direction, 1e-6) && near(c.up, want.up, 1e-6) && extent;
   };
 
+  // A camera as setCamera and picture take it, with only the fields `allowed`.
+  function cameraOf(given: unknown, fn: string, allowed: string[]): Any {
+    if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new RangeError(`Give ${fn} a camera, such as { eye: [100, -100, 100], direction: [-1, 1, -1], up: [0, 0, 1] }.`);
+    const camera = given as Any;
+    for (const key of Object.keys(camera)) if (!allowed.includes(key)) throw new RangeError(`A camera for ${fn} has ${allowed.join(', ')}, not ${key}.`);
+    if (camera.height !== undefined && camera.height !== null && !(typeof camera.height === 'number' && Number.isFinite(camera.height) && camera.height > 0)) throw new RangeError('height is the millimetres the view shows top to bottom, more than 0.');
+    return camera;
+  }
+  // Where a camera looks, as unit vectors. The up the view shows is the one square to where it looks.
+  function turnOf(camera: Any): { direction: Vector; up: Vector } {
+    const direction = unit(vectorOf(camera.direction, 'direction'), 'direction');
+    const up = unit(vectorOf(camera.up, 'up'), 'up');
+    return { direction, up: unit(up.map((n, i) => n - dot(up, direction) * direction[i]!) as Vector, 'up, square to direction,') };
+  }
+
   // A camera as a named view holds it: its frame, column by column, the right, up and back
   // directions and the eye, and the view's extent for an orthographic view.
   async function setCamera(args: Any): Promise<unknown> {
-    const given = args.camera;
-    if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new RangeError('Give setCamera a camera, such as { eye: [100, -100, 100], direction: [-1, 1, -1], up: [0, 0, 1] }.');
-    const camera = given as Any;
-    for (const key of Object.keys(camera)) if (!['eye', 'direction', 'up', 'perspective', 'height'].includes(key)) throw new RangeError(`A camera has eye, direction, up, perspective and height, not ${key}.`);
+    const camera = cameraOf(args.camera, 'setCamera', ['eye', 'direction', 'up', 'perspective', 'height']);
     const eye = vectorOf(camera.eye, 'eye').map((n) => n / 1000) as Vector;
-    const direction = unit(vectorOf(camera.direction, 'direction'), 'direction');
-    let up = unit(vectorOf(camera.up, 'up'), 'up');
-    // The up the view shows is the one square to where it looks.
-    up = unit(up.map((n, i) => n - dot(up, direction) * direction[i]!) as Vector, 'up, square to direction,');
+    const { direction, up } = turnOf(camera);
     if (camera.perspective !== undefined && typeof camera.perspective !== 'boolean') throw new RangeError('perspective is true or false.');
-    if (camera.height !== undefined && camera.height !== null && !(typeof camera.height === 'number' && Number.isFinite(camera.height) && camera.height > 0)) throw new RangeError('height is the millimetres the view shows top to bottom, more than 0.');
     const viewer = use('viewCamera') as Viewer;
     const now = viewer.getCamera();
     const perspective = camera.perspective ?? now.isPerspective();
@@ -588,6 +631,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   const before = new Map<string, Drawn>();
   const drawnByUs = new Map<string, Drawn>();
   let watching: { viewer: Viewer; fn: () => void } | null = null;
+  // While a picture draws, the parts it leaves out are hidden for it alone: looks wait until after.
+  let picturing = false;
   const lookKey = (element: unknown, part: string) => `${String(element)}/${part}`;
   const hex = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
   function drawnNow(studio: PartStudio, part: string): Drawn | null {
@@ -662,6 +707,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (viewer && !watching) {
       // A callback inside Onshape's drawing: one that throws turns looks off for this tab.
       const fn = () => {
+        if (picturing) return;
         try {
           applyLooks();
         } catch {
@@ -700,18 +746,22 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
 
   // An item a package names: an id in a Part Studio; in an Assembly an instance's id, or a face or
-  // edge of an instance as { instance, id }.
-  type Item = string | { instance: string; id: string };
+  // edge of an instance by the instance's id at the top, { instance, id }, or its path from the top,
+  // { path, id }, as a picked Item has it. The answer names each the way it was named.
+  type Item = string | { instance: string; id: string } | { path: string[]; id: string };
+  const named = (text: unknown) => typeof text === 'string' && text !== '';
   const items = (given: unknown): Item[] => {
     if (!Array.isArray(given)) throw new RangeError('Give the items as a list, such as ["JHD"].');
     return given.map((item: unknown) => {
-      if (typeof item === 'string' && item !== '') return item;
-      const { instance, id } = (item ?? {}) as { instance?: unknown; id?: unknown };
-      if (typeof instance === 'string' && typeof id === 'string' && instance !== '' && id !== '') return { instance, id };
-      throw new RangeError('Each item is an id, such as "JHD", or in an Assembly { instance, id } for a face or edge of an instance.');
+      if (named(item)) return item as string;
+      const { instance, path, id } = (item ?? {}) as { instance?: unknown; path?: unknown; id?: unknown };
+      if (named(id) && path === undefined && named(instance)) return { instance: instance as string, id: id as string };
+      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named)) return { path: path as string[], id: id as string };
+      throw new RangeError('Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.');
     });
   };
-  const named = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${item.instance}`);
+  const pathOf = (item: Exclude<Item, string>) => ('path' in item ? item.path : [item.instance]);
+  const nameOf = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${pathOf(item).join(' > ')}`);
   // Onshape's selection for an item, made the way its own lists make one.
   function selectionOf(item: Item, kit: Highlights): Selection {
     let made: Selection | null;
@@ -720,12 +770,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       made =
         typeof item === 'string'
           ? kit.selections.createSelectionForOccurrence(occurrences.getOccurrenceFromPathString(item))
-          : kit.selections.createSelectionFromDeterministicId(item.id, occurrences.getOccurrenceFromPathString(item.instance));
+          : kit.selections.createSelectionFromDeterministicId(item.id, occurrences.getOccurrenceFromPathString(pathOf(item).join('.')));
     } else {
       if (typeof item !== 'string') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
       made = kit.selections.createSelectionFromDeterministicId(item);
     }
-    if (!made) throw new NotShown(`Onshape shows nothing with the id ${named(item)} in this tab.`);
+    if (!made) throw new NotShown(`Onshape shows nothing with the id ${nameOf(item)} in this tab.`);
     return made;
   }
 
@@ -875,6 +925,84 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return { items: given };
   }
 
+  // Everything the view shows that a picture of `only` leaves out: in a Part Studio its other parts,
+  // in an Assembly its other instances, each `only` a path joined with '.'. An instance of a
+  // subassembly keeps every instance in it.
+  function leftOut(kit: PictureKit, only: string[]): Shown[] {
+    const manager = (kit.viewer.getModelViewManagers as () => { getManager(): Any | null })().getManager() ?? {};
+    const missing = (id: string) => new RangeError(`Onshape shows nothing with the id ${id} in this tab.`);
+    if (place() === 'assembly') {
+      const assembly = (manager.assemblies as Record<string, { occurrences?: Record<string, unknown> }> | undefined)?.[String(manager.displayedElementId)];
+      if (!assembly?.occurrences) throw shapeless();
+      // The Assembly's own root is listed too, under no path.
+      const paths = Object.keys(assembly.occurrences).filter((path) => path !== '');
+      const within = (path: string, id: string) => path === id || path.startsWith(`${id}.`);
+      for (const id of only) if (!paths.some((path) => within(path, id))) throw missing(id);
+      const names = call(kit.viewer, 'getOccurrenceIdManager');
+      const data = call(kit.viewer, 'getOccurrenceDataManager');
+      // A sub-assembly that holds a kept instance stays too, or hiding it could hide what it holds.
+      return paths.filter((path) => !only.some((id) => within(path, id) || within(id, path))).flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
+    }
+    const parts = (manager.displayedPartStudio as PartStudio | null | undefined)?.bodyComponent;
+    if (!parts) throw shapeless();
+    for (const id of only) if (!(id in parts.bodyMetaData)) throw missing(id);
+    return Object.keys(parts.bodyMetaData).filter((part) => !only.includes(part)).flatMap((part) => parts.getBodyOccurrenceData(part, 0) ?? []);
+  }
+
+  // A picture of the view as it draws the model, from a camera of its own and with only some parts
+  // or instances, drawn and read in one go with the person's view drawn again after it, so the
+  // screen never shows it. Onshape's own print and image of the view draw the same way.
+  function picture(args: Any): { format: 'png'; data: string; width: number; height: number } {
+    for (const key of Object.keys(args)) if (!['camera', 'items', 'fit'].includes(key)) throw new RangeError(`picture takes camera, items and fit, not ${key}.`);
+    if (args.fit !== undefined && typeof args.fit !== 'boolean') throw new RangeError('fit is true or false.');
+    const camera = args.camera === undefined ? null : cameraOf(args.camera, 'picture', ['eye', 'direction', 'up', 'height']);
+    const turn = camera && turnOf(camera);
+    const eye = camera?.eye === undefined ? null : vectorOf(camera.eye, 'eye').map((n) => n / 1000);
+    let only: string[] | null = null;
+    if (args.items !== undefined) {
+      // Items as view.highlight takes them: a face or edge of an instance shows the whole instance.
+      only = items(args.items).map((item) => {
+        if (typeof item === 'string') return item;
+        if (place() !== 'assembly') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
+        return pathOf(item).join('.');
+      });
+      if (only.length === 0) throw new RangeError('Give items at least one id, or leave items out for everything the view shows.');
+    }
+    const kit = use('picture') as PictureKit;
+    const { viewer, canvas } = kit;
+    if (!viewer.isReadyForDrawing()) throw fail('failed', 'The 3D view has not drawn the model yet. Try again once the tab has loaded.');
+    const hidden = (only ? leftOut(kit, only) : []).map((shown) => ({ shown, was: shown.getVisibility() })).filter(({ was }) => was !== 0);
+    const shot = viewer.getCamera().clone();
+    if (turn) shot.setViewPositionAndOrientation(new Float32Array(eye ?? Array.from(shot.eye)), new Float32Array(turn.direction), new Float32Array(turn.up));
+    if (typeof camera?.height === 'number') {
+      const half = camera.height / 2000;
+      // Onshape corrects left and right to the canvas's shape.
+      shot.setExtents([-half, -half, 0, half, half, 0]);
+    }
+    // A camera with no eye looks from wherever shows the picture's parts.
+    const fit = args.fit ?? (camera !== null && eye === null);
+    const cube = has(viewer.viewManipulator, 'hide', 'show') ? viewer.viewManipulator! : null;
+    let png: string;
+    try {
+      // Onshape's own image of the view leaves its view cube out.
+      cube?.hide();
+      picturing = true;
+      for (const { shown } of hidden) shown.setVisibility(0);
+      if (fit) {
+        const target = kit.fitter.getZoomFitTargetCamera(shot.getFrame(), viewer.getFitBounds(shot.getFrame()), true);
+        if (target) shot.copyFrom(target);
+      }
+      viewer.draw(undefined, { camera: shot, forPrint: true });
+      png = canvas.toDataURL('image/png');
+    } finally {
+      for (const { shown, was } of hidden) shown.setVisibility(was);
+      picturing = false;
+      cube?.show();
+      viewer.draw();
+    }
+    return { format: 'png', data: png.slice(png.indexOf(',') + 1), width: canvas.width, height: canvas.height };
+  }
+
   // Effects belong to the tab they were shown in, and end when another shows.
   function sameTab(): void {
     const element = elementNow();
@@ -969,6 +1097,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     'view.graphics': { needs: ['viewCamera', 'graphics'], run: graphicsNow },
     'view.setGraphics': { needs: ['viewCamera', 'graphics'], run: setGraphics },
     'view.setPartLook': { needs: ['viewCamera', 'partLooks'], run: setPartLook },
+    'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
   };
 
   let waiting: Promise<ToolkitAnswer> | null = null;
