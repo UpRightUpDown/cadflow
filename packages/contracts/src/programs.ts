@@ -24,11 +24,11 @@ export type PairAnswer = z.infer<typeof pairAnswer>;
  * What a program may do to a model: only read it, ask the person before each change, or change it.
  * A program at read access only reads, and one at full access changes freely, as it could install code that does.
  */
-export const changes = z.enum(['read', 'ask', 'allow']);
+const changes = z.enum(['read', 'ask', 'allow']);
 export type Changes = z.infer<typeof changes>;
 
 /** An Onshape document by the id in its address, with the name its tab had when the person chose. */
-export const documentRef = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/), name: z.string().max(200) });
+const documentRef = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/), name: z.string().max(200) });
 
 export const programInfo = z.object({
   id: z.string(),

@@ -24,8 +24,9 @@ const config: KnipConfig = {
       // screen-build.ts bundles the package screen in a build of its own, which knip cannot read.
       entry: ['src/package-screen/world.tsx'],
     },
-    // The package api's types are for package developers.
+    // The package api's types are for package developers; tsc reads the type checks beside them.
     'packages/api': {
+      entry: ['*.check.ts'],
       includeEntryExports: false,
     },
     'packages/testing': {

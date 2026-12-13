@@ -366,11 +366,13 @@ const manifestEvent = z
   });
 
 // A host name such as api.acme.example: no scheme, port or path, which cadflow would otherwise
-// have to read the same way the host's requests do.
-const hostName = z
+// have to read the same way the host's requests do. Onshape's own sites are the onshape ask, whose
+// review line says page code acts as the person there.
+const site = z
   .string()
   .max(253)
-  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/, 'Name a host in lowercase, such as api.acme.example, with no https://, port or path');
+  .regex(/^(\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/, 'Name a host in lowercase, such as api.acme.example, with no https://, port or path, or * for any site')
+  .refine((host) => host !== 'onshape.com' && !host.endsWith('.onshape.com'), 'Ask for onshape instead of naming its sites');
 // A program by its name alone, found the way the person's command line finds it.
 const programName = z
   .string()
@@ -380,12 +382,17 @@ const programName = z
 const manifestAsks = z
   .object({
     data: z.boolean().default(false).describe('A folder of your own in the user folder, data/<your id>, where your host code reads and writes files. It stays when your package updates'),
-    network: z.array(hostName.describe('A host name, such as api.acme.example')).max(20).default([]).describe('The hosts your host code may send requests to, such as api.acme.example. Each is exactly that host, by http or https'),
+    network: z
+      .array(site.describe('A host name, such as api.acme.example, or * for any site'))
+      .max(20)
+      .default([])
+      .describe('The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets and shows pictures from each by https. Each is exactly that host; * is any site, Onshape included'),
+    onshape: z.boolean().default(false).describe("Whether your page code may send Onshape's site requests of its own, as the person, in every document they can open"),
     programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
   })
   .strict()
   .meta({
-    description: 'What your host code may reach beyond its own memory. It gets nothing it does not ask for, and the person sees each before turning your package on',
+    description: 'What your code may reach beyond its own memory and the page it runs in. It gets nothing it does not ask for, and the person sees each before turning your package on',
     examples: [{ data: true, network: ['api.acme.example'], programs: ['git'] }],
   });
 
@@ -451,6 +458,7 @@ export const acmeManifest = {
       result: { type: 'array', items: { type: 'string' } },
       errors: { 'no-folder': 'No parts folder is chosen.' },
     },
+    { id: 'acme.picture', description: "Answers a bolt's picture from example.com, as base64.", host: true, result: { type: 'string' } },
   ],
   events: [
     { id: 'acme.turning', kind: 'before', description: 'Acme is about to turn the view. Pass on another view, or stop the turn.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
@@ -486,7 +494,7 @@ export const manifest = z
       .regex(/^(?!.*\.\.)[\w./-]+\.js$/, 'Name a .js file inside the package folder, such as host.js')
       .optional()
       .describe("The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while"),
-    asks: manifestAsks.optional().describe('What your host code may reach: its own data folder, hosts on the network, and programs'),
+    asks: manifestAsks.optional().describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, and programs'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
     panels: z.array(manifestPanel).max(20).default([]).describe('The panels its page code draws beside the document or over the 3D view'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
@@ -531,12 +539,13 @@ export const manifest = z
         context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'is'], message: `${when.setting} never has the value ${JSON.stringify(when.is)}` });
       }
     }
-    // Only host code can use what asks names, run a host function or a command in the app place.
+    // Only host code can use data and programs, run a host function or a command in the app place.
     if (!m.host) {
-      if (m.asks) context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use what asks names. Add host' });
+      if (m.asks && (m.asks.data || m.asks.programs.length > 0)) context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use data and programs. Add host' });
       for (const [index, c] of m.commands.entries()) if (c.places.includes('app')) context.addIssue({ code: 'custom', path: ['commands', index, 'places'], message: 'A command in the app place runs in host code. Add host' });
       for (const [index, f] of m.functions.entries()) if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
     }
+    if (!m.page && m.asks?.onshape) context.addIssue({ code: 'custom', path: ['asks', 'onshape'], message: 'Only page code reaches Onshape as the person. Add page' });
     for (const [index, { id }] of m.events.entries()) {
       if (Object.hasOwn(eventKinds, id) || (outsideEventNames as readonly string[]).includes(id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
     }
