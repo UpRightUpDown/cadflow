@@ -259,16 +259,16 @@ describe('onshapeDrawings', () => {
     const p = page();
     const drawings = onshapeDrawings({ fail: [] }, p.root);
     drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
-    const [[name, before]] = [...p.names];
+    const [name, before] = [...p.names][0]!;
     // Another tab shows: Onshape numbers its occurrences again, and the copy's old number is a part's.
     p.showTab('e2');
-    p.names.set(name!, 200);
-    p.names.set('body.part', before!);
+    p.names.set(name, 200);
+    p.names.set('body.part', before);
     const part = { transform: null, isolated: false, isHiddenFromPick: false };
-    p.occurrences.set(before!, part);
+    p.occurrences.set(before, part);
     drawings.call('view.endEffects', {});
     drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
-    expect(p.occurrences.get(before!)).toBe(part);
+    expect(p.occurrences.get(before)).toBe(part);
     expect(part).toEqual({ transform: null, isolated: false, isHiddenFromPick: false });
     expect(p.occurrences.get(200)).toMatchObject({ isolated: true, isHiddenFromPick: true });
   });
