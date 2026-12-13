@@ -1389,6 +1389,24 @@ describe('changes outside programs ask for', () => {
     }
   });
 
+  // A package's page code can click its own toolbar entry while it works for a program.
+  it("counts a command a tab's package runs from its own entry for the program whose call runs in the tab", async () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const runs = () => tab.sent.filter((m): m is Extract<MainToPage, { type: 'run' }> => m.type === 'run' && m.command === 'acme.views.turn');
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+    expect(await vi.waitUntil(() => runs()[0])).toMatchObject({ outside: ['p1'] });
+    const call = tab.last('call')!;
+    packages.pages.receive(1, { type: 'result', call: call.call, value: null });
+    packages.pages.receive(1, { type: 'result', call: runs()[0]!.call, value: null });
+    // With no program's call running in the tab, it is the person's.
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+    expect(await vi.waitUntil(() => runs()[1])).not.toHaveProperty('outside');
+  });
+
   it('ends what waits for the person when its tab closes or loads again', () => {
     const signals: AbortSignal[] = [];
     const { packages } = setUp({ ask: (_request, ended) => (signals.push(ended), new Promise(() => {})) });

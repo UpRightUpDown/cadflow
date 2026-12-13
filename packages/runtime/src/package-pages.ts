@@ -412,6 +412,14 @@ export class PackagePages {
       });
   }
 
+  // What a page's package asks for while a program's call or a chain it set off runs in the page is
+  // that program's, as the page counts any package's change then, wherever it goes next. Even a call
+  // straight to the toolkit runs package handlers on its model.changing chain.
+  #programsAt(page: number): string[] {
+    const running = [...this.#calls.values(), ...this.#chains.values()].filter((work) => work.page === page);
+    return [...new Set(running.flatMap((work) => work.outside))];
+  }
+
   // A call waits on the person while a change for a program it is for waits, in any tab, as when
   // its code went through a host to another tab's. The person's own calls wait on any change in
   // their tab, since their package's change there counts as the program's. Another program's call
@@ -590,12 +598,7 @@ export class PackagePages {
         // Only a package this page runs may call, as itself; the main process checks the rest.
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         const generation = page.generation;
-        // Made while a program's call or a chain it set off runs in this page, it is that program's,
-        // as the page counts any package's change then, wherever the host's own calls go next. Even
-        // a call straight to the toolkit runs package handlers on its model.changing chain.
-        const running = [...this.#calls.values(), ...this.#chains.values()].filter((work) => work.page === id);
-        const programs = [...new Set(running.flatMap((work) => work.outside))];
-        void onBehalfOf(programs, () => this.#callHost(message.package, message.function, message.args)).then((answer) => {
+        void onBehalfOf(this.#programsAt(id), () => this.#callHost(message.package, message.function, message.args)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
           page.link.send({ type: 'answer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
         });
@@ -671,7 +674,8 @@ export class PackagePages {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.
         const declared = this.#commandsOf(message.package);
         if (!page.given.has(message.package) || !declared.includes(message.command)) return;
-        this.#runCommand(message.package, message.command);
+        // The package's own page code can click it too, so it is the program's whose call runs there.
+        onBehalfOf(this.#programsAt(id), () => this.#runCommand(message.package, message.command));
         return;
       }
       case 'trace':
