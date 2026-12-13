@@ -19,6 +19,13 @@
       "host": true,
       "args": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
       "result": { "type": "string" }
+    },
+    {
+      "id": "acme.catalogue.quote",
+      "description": "Sends a picture, as base64, to an address, and answers the quote it gets back.",
+      "host": true,
+      "args": { "type": "object", "properties": { "url": { "type": "string" }, "picture": { "type": "string" } }, "required": ["url", "picture"] },
+      "result": { "type": "object", "properties": { "bytes": { "type": "integer" }, "part": { "type": "string" } }, "required": ["bytes", "part"] }
     }
   ]
 }
