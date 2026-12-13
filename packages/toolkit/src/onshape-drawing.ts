@@ -101,7 +101,8 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
       needs: ['drawingEditor', 'drawingSelection'],
       run: () => {
         const handles = use<{ getHandles: () => unknown }>('drawingSelection').getHandles();
-        return Array.isArray(handles) ? handles.filter((h): h is string => typeof h === 'string') : [];
+        if (!Array.isArray(handles) || !handles.every((h) => typeof h === 'string')) throw failed('failed', 'The Drawing answered its selection in a shape cadflow does not expect.');
+        return handles;
       },
     },
     // The editor holds the entities of the sheet it shows, each by its handle, as a field of its own.
@@ -138,11 +139,23 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
         return { dialog: processor.getCommandStarted() };
       },
     },
+    // What is open now, so a close made later acts only on this command.
+    'drawing.command': {
+      needs: ['drawingEditor', 'drawingCommandProcessor'],
+      run: () => {
+        const processor = use<Processor>('drawingCommandProcessor');
+        return { open: processor.getCommandStarted(), counter: processor.getCommandCounter() };
+      },
+    },
     'onshape.closeDialog': {
       needs: ['drawingEditor', 'drawingCommandProcessor'],
-      run: async () => {
+      run: async (args) => {
         const processor = use<Processor>('drawingCommandProcessor');
         if (!processor.getCommandStarted()) return { closed: false };
+        // The counter moves as a command starts and ends, so a different count is a different command.
+        const asked = args.asked as { open: boolean; counter: number } | undefined;
+        if (asked && !asked.open) return { closed: false };
+        if (asked && asked.counter !== processor.getCommandCounter()) throw failed('busy', 'The command open when closeDialog was asked for has ended, and another is open now. Nothing was closed.');
         void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd('^C^C');
         await settle(() => !processor.getCommandStarted(), 'The Drawing was sent the cancel but has not closed its command yet.', 3000);
         return { closed: true };
@@ -185,6 +198,7 @@ const values: Record<string, z.ZodType> = {
   'onshape.commands': z.array(z.object({ id: z.string().max(200), label: z.string().max(200) }).strict()),
   'onshape.run': z.object({ dialog: z.boolean() }).strict(),
   'onshape.closeDialog': z.object({ closed: z.boolean() }).strict(),
+  'drawing.command': z.object({ open: z.boolean(), counter: z.number() }).strict(),
   'drawing.selfTest': z.array(z.object({ piece: z.string().max(60), ok: z.boolean(), message: z.string().max(300).optional() }).strict()),
 };
 const answer = (value: z.ZodType) => z.union([z.object({ value }).strict(), z.object({ error: z.object({ code: z.string().max(60), message: z.string().max(1000) }).strict() }).strict()]);
@@ -207,6 +221,9 @@ export function withDrawing(
   // Runs and closes go one at a time: two runs at once would both find no command open, and the
   // second's ^C^C would cancel the first.
   let acting: Promise<unknown> = Promise.resolve();
+  // What was open in the Drawing when a run or close was asked for, by the pin the page took then.
+  const asked = new Map<number, Promise<ToolkitAnswer>>();
+  let pins = 0;
   const ask = async (name: string, args: unknown, element = page.element()): Promise<ToolkitAnswer> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
     const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, element };
@@ -224,16 +241,31 @@ export function withDrawing(
     ...page,
     call: (name, args) => {
       const here = page.place();
-      if (name.startsWith('onshape.') && here === 'drawing') {
-        // The editor's own command line holds what is open, so a run has no dialog to pin.
-        if (name === 'onshape.pin') return { value: undefined };
+      // The page pins a run or close when it is asked for, then waits its turn: in a Drawing the pin
+      // names the Drawing and reads what is open in it.
+      const pin = (args as { pin?: { drawing?: string; asked?: number } } | null)?.pin;
+      const fromDrawing = typeof pin?.drawing === 'string';
+      if (name === 'onshape.pin' && here === 'drawing') {
+        const token = ++pins;
+        asked.set(token, ask('drawing.command', {}));
+        return { value: { drawing: page.element(), asked: token } };
+      }
+      if (name.startsWith('onshape.') && (here === 'drawing' || fromDrawing)) {
         if (!drawingCommands.includes(name)) return { error: { code: 'wrong-place', message: `${name} works in a Part Studio or an Assembly, and the tab on screen is a Drawing.` } };
       } else if (!name.startsWith('drawing.') || name === 'drawing.selfTest') return page.call(name, args);
       if (here !== 'drawing') return { error: { code: 'wrong-place', message: `${name} works only in a Drawing, and the tab on screen is not one.` } };
       if (name !== 'onshape.run' && name !== 'onshape.closeDialog') return ask(name, args);
-      // A call waiting its turn still acts on the Drawing it was made in, though another is shown by then.
-      const element = page.element();
-      const queued = acting.then(() => ask(name, args, element));
+      const element = pin === undefined ? page.element() : fromDrawing ? pin.drawing! : null;
+      const snapshot = pin?.asked === undefined ? undefined : asked.get(pin.asked);
+      if (pin?.asked !== undefined) asked.delete(pin.asked);
+      const given = name === 'onshape.run' ? { id: (args as { id?: unknown }).id, ...((args as { values?: unknown }).values === undefined ? {} : { values: (args as { values?: unknown }).values }) } : {};
+      // A call waiting its turn acts only on the Drawing it was asked for in, and only while it shows.
+      const queued = acting.then(async (): Promise<ToolkitAnswer> => {
+        if (page.place() !== 'drawing' || page.element() !== element) return { error: { code: 'wrong-place', message: `The tab on screen changed while ${name} waited its turn. Nothing was done.` } };
+        if (name === 'onshape.run' || !snapshot) return ask(name, given, element);
+        const state = await snapshot;
+        return 'error' in state ? state : ask(name, { asked: state.value }, element);
+      });
       acting = queued;
       return queued;
     },

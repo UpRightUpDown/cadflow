@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapeDrawing, withDrawing, type DrawingRequest } from './onshape-drawing.ts';
 import type { OnshapePage } from './onshape-page.ts';
 
@@ -47,10 +47,23 @@ function editor(origin = 'https://production-drawing-usw2a-1.onshape.com') {
   };
   const app = { RequestCommandList: () => Promise.resolve(commands), IsEntitiesLoaded: () => true, getXeActiveDocument: () => doc };
   const root = { location: { origin, search: '?documentId=d1&elementId=e1' }, getXeApplication: () => app, getXeActiveDocument: () => doc };
-  return { root, ran, selected, start: () => ((started = true), counter++) };
+  return { root, ran, selected, start: () => ((started = true), counter++), end: () => ((started = false), counter++) };
 }
 
-const ask = (root: unknown, name: string, args: Record<string, unknown> = {}, fail: string[] = []) => onshapeDrawing({ name, args, fail, off: {}, element: 'e1' } satisfies DrawingRequest, root);
+// The editor and the toolkit wait on timers, which the tests run on a fake clock.
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+const settled = async <T>(answer: T | Promise<T>): Promise<T> => {
+  const result = Promise.resolve(answer);
+  await vi.runAllTimersAsync();
+  return result;
+};
+
+const ask = (root: unknown, name: string, args: Record<string, unknown> = {}, fail: string[] = []) => settled(onshapeDrawing({ name, args, fail, off: {}, element: 'e1' } satisfies DrawingRequest, root));
 
 describe('onshapeDrawing', () => {
   it('answers nothing in a frame that is not a Drawing editor', async () => {
@@ -64,6 +77,12 @@ describe('onshapeDrawing', () => {
     before.root.location.search = '?documentId=d1&elementId=e0';
     expect(await ask(before.root, 'drawing.selection')).toBeNull();
     expect(await ask(editor().root, 'drawing.selection')).toEqual({ value: ['100000EA'] });
+  });
+
+  it('refuses a selection in a shape it does not expect, rather than answer part of it', async () => {
+    const { root, selected } = editor();
+    selected.push(17 as unknown as string);
+    expect(await ask(root, 'drawing.selection')).toMatchObject({ error: { code: 'failed' } });
   });
 
   it('reads the selection as the handles the editor keeps', async () => {
@@ -145,42 +164,48 @@ function pageKit(place: ReturnType<OnshapePage['place']>, shown = () => 'e1'): O
 // A frame of its own, whose globals are the editor's, as the Drawing's frame is.
 const inFrame = (root: object) => async (code: string) => runInNewContext(code, { ...root, setTimeout, URLSearchParams });
 
+// withDrawing, with each answer waited for on the fake clock.
+function drawingKit(...args: Parameters<typeof withDrawing>) {
+  const kit = withDrawing(...args);
+  return { call: (name: string, given: unknown) => settled(kit.call(name, given)), drawingTest: (commit?: boolean) => settled(kit.drawingTest(commit)), raw: kit };
+}
+
 describe('withDrawing', () => {
   it("runs the frame toolkit's own text in the Drawing's frame", async () => {
-    const kit = withDrawing(pageKit('drawing'), inFrame(editor().root), []);
+    const kit = drawingKit(pageKit('drawing'), inFrame(editor().root), []);
     expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
   });
 
   it('leaves every other function to the page', () => {
-    const kit = withDrawing(pageKit('drawing'), async () => null, []);
-    expect(kit.call('document.info', {})).toEqual({ value: 'page document.info' });
+    const kit = drawingKit(pageKit('drawing'), async () => null, []);
+    expect(kit.raw.call('document.info', {})).toEqual({ value: 'page document.info' });
   });
 
   it("gives a Drawing's own commands to onshape.commands, run and closeDialog, and Onshape's elsewhere", async () => {
-    const kit = withDrawing(pageKit('drawing'), inFrame(editor().root), []);
+    const kit = drawingKit(pageKit('drawing'), inFrame(editor().root), []);
     expect(await kit.call('onshape.commands', {})).toMatchObject({ value: [{ id: 'OSCREATEHATCH', label: 'OSCREATEHATCH' }, {}, {}] });
-    // The page asks for a pin before a run or close; a Drawing has no dialog of Onshape's to pin.
-    expect(kit.call('onshape.pin', {})).toEqual({ value: undefined });
+    // The page pins a run or close when it is asked for: in a Drawing, the pin names the Drawing.
+    expect(kit.raw.call('onshape.pin', {})).toEqual({ value: { drawing: 'e1', asked: 1 } });
     expect(await kit.call('onshape.undo', {})).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(withDrawing(pageKit('partStudio'), inFrame(editor().root), []).call('onshape.commands', {})).toEqual({ value: 'page onshape.commands' });
+    expect(await drawingKit(pageKit('partStudio'), inFrame(editor().root), []).call('onshape.commands', {})).toEqual({ value: 'page onshape.commands' });
   });
 
   it('works only in a Drawing, and sends nothing elsewhere', async () => {
     let sent = 0;
-    const kit = withDrawing(pageKit('partStudio'), async () => (sent++, { value: [] }), []);
+    const kit = drawingKit(pageKit('partStudio'), async () => (sent++, { value: [] }), []);
     expect(await kit.call('drawing.selection', {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(sent).toBe(0);
   });
 
   it("says when the Drawing's editor is not there, or answers in a shape it should not", async () => {
-    expect(await withDrawing(pageKit('drawing'), async () => null, []).call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
-    expect(await withDrawing(pageKit('drawing'), undefined, []).call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
-    const odd = withDrawing(pageKit('drawing'), async () => ({ value: [{ not: 'a handle' }] }), []);
+    expect(await drawingKit(pageKit('drawing'), async () => null, []).call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(await drawingKit(pageKit('drawing'), undefined, []).call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
+    const odd = drawingKit(pageKit('drawing'), async () => ({ value: [{ not: 'a handle' }] }), []);
     expect(await odd.call('drawing.selection', {})).toMatchObject({ error: { code: 'failed' } });
   });
 
   it("keeps off what the frame's self-test could not find, until the page loads again", async () => {
-    const kit = withDrawing(pageKit('drawing'), inFrame(editor().root), ['drawingEntities']);
+    const kit = drawingKit(pageKit('drawing'), inFrame(editor().root), ['drawingEntities']);
     const checks = await kit.drawingTest(true);
     expect(checks.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['drawingEntities']);
     expect(await kit.call('drawing.entities', {})).toMatchObject({ error: { code: 'not-available' } });
@@ -188,47 +213,78 @@ describe('withDrawing', () => {
   });
 
   it("reports every piece missing when no frame holds the Drawing's editor", async () => {
-    const checks = await withDrawing(pageKit('drawing'), async () => null, []).drawingTest(false);
+    const checks = await drawingKit(pageKit('drawing'), async () => null, []).drawingTest(false);
     expect(checks.length).toBeGreaterThan(3);
     expect(checks.every((c) => !c.ok)).toBe(true);
   });
 
   it('runs one command at a time, so a second run at once is refused rather than cancel the first', async () => {
     const open = editor();
-    const kit = withDrawing(pageKit('drawing'), inFrame(open.root), []);
+    const kit = drawingKit(pageKit('drawing'), inFrame(open.root), []);
     const [first, second] = await Promise.all([kit.call('onshape.run', { id: 'OSCREATEHATCH' }), kit.call('onshape.run', { id: 'OSNOTE' })]);
     expect(first).toEqual({ value: { dialog: true } });
     expect(second).toMatchObject({ error: { code: 'busy' } });
     expect(open.ran).toEqual(['^C^C_OSCREATEHATCH']);
   });
 
-  it('acts on the Drawing a waiting call was made in, after another Drawing is shown', async () => {
+  // As the page does: it pins a run or close when asked, and calls with the pin once it is its turn.
+  const pinned = (kit: ReturnType<typeof drawingKit>) => (kit.raw.call('onshape.pin', {}) as { value: unknown }).value;
+
+  it('acts only on the Drawing a waiting call was asked for in, and refuses once another tab shows', async () => {
     const a = editor();
     const b = editor();
     b.root.location.search = '?documentId=d1&elementId=e2';
     let shown = 'e1';
+    let place: ReturnType<OnshapePage['place']> = 'drawing';
     // As the tab does: each Drawing's editor stays in a frame of its own, and the first answer wins.
     const frames = [inFrame(a.root), inFrame(b.root)];
-    const kit = withDrawing(pageKit('drawing', () => shown), async (code) => {
+    const page = { ...pageKit('drawing', () => shown), place: () => place };
+    const kit = drawingKit(page, async (code) => {
       for (const frame of frames) {
         const found = await frame(code);
         if (found != null) return found;
       }
       return null;
     }, []);
-    const run = kit.call('onshape.run', { id: 'OSCREATEHATCH' });
-    const cancel = kit.call('onshape.closeDialog', {});
+    expect(await kit.call('onshape.run', { id: 'OSCREATEHATCH', pin: pinned(kit) })).toEqual({ value: { dialog: true } });
+    const close = pinned(kit);
     shown = 'e2';
-    expect(await run).toEqual({ value: { dialog: true } });
-    expect(await cancel).toEqual({ value: { closed: true } });
-    expect(a.ran).toEqual(['^C^C_OSCREATEHATCH', '^C^C']);
+    expect(await kit.call('onshape.closeDialog', { pin: close })).toMatchObject({ error: { code: 'wrong-place' } });
+    const run = pinned(kit);
+    place = 'partStudio';
+    // Not to Onshape's page either: the pin is a Drawing's.
+    expect(await kit.call('onshape.run', { id: 'OSNOTE', pin: run })).toMatchObject({ error: { code: 'wrong-place' } });
+    // Nor a Part Studio's pin to a Drawing shown since.
+    place = 'drawing';
+    expect(await kit.call('onshape.closeDialog', { pin: { tab: 'p1', dialog: null } })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(a.ran).toEqual(['^C^C_OSCREATEHATCH']);
     expect(b.ran).toEqual([]);
+  });
+
+  it('closes only the command open when the close was asked for', async () => {
+    const open = editor();
+    const kit = drawingKit(pageKit('drawing'), inFrame(open.root), []);
+    // Asked with nothing open: a command opened since is left alone.
+    const none = pinned(kit);
+    await settled(null);
+    open.start();
+    expect(await kit.call('onshape.closeDialog', { pin: none })).toEqual({ value: { closed: false } });
+    // Asked while one was open, which ended and another opened before the close's turn.
+    const first = pinned(kit);
+    await settled(null);
+    open.end();
+    open.start();
+    expect(await kit.call('onshape.closeDialog', { pin: first })).toMatchObject({ error: { code: 'busy' } });
+    expect(open.ran).toEqual([]);
+    // Asked while it is still the same command: closed.
+    expect(await kit.call('onshape.closeDialog', { pin: pinned(kit) })).toEqual({ value: { closed: true } });
+    expect(open.ran).toEqual(['^C^C']);
   });
 
   it('turns nothing off while the editor has not loaded, and works once it has', async () => {
     let loaded = false;
     const frame = inFrame(editor().root);
-    const kit = withDrawing(pageKit('drawing'), async (code) => (loaded ? frame(code) : null), []);
+    const kit = drawingKit(pageKit('drawing'), async (code) => (loaded ? frame(code) : null), []);
     expect((await kit.drawingTest(true)).every((c) => !c.ok)).toBe(true);
     loaded = true;
     expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
