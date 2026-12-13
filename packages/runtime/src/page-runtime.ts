@@ -11,6 +11,7 @@ import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
+import { codeUrl, framesOf, guardCode } from './package-code.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
@@ -101,32 +102,6 @@ interface RawApi {
 type HandlerAnswer = { value: unknown } | { passed: true } | { threw: string; stack: string };
 type RawNext = (changed?: unknown) => Promise<ToolkitAnswer>;
 type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
-
-/**
- * The page code as a tab runs it: the body of a function, so its own directives such as "use strict"
- * apply, guarded, with its first line still its first line.
- */
-export function guardCode(code: string): string {
-  return `${guardStart}${code}\n}).call(globalThis)}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
-}
-const guardStart = 'try{(function(){';
-
-/** The address a tab runs a package's page code under, which its errors' stacks name. */
-export const codeUrl = (pkg: { id: string; file: string }) => `cadflow-package://${pkg.id}/${encodeURIComponent(pkg.file.split(/[\\/]/).at(-1) ?? 'page.js')}`;
-
-/**
- * The places in a package's page file that a stack names, top first, as the file counts them: the
- * guard put before its first line is taken off again, and so are its own lines after the code's.
- */
-export function framesOf(stack: string, url: string, code?: string): Frame[] {
-  const escaped = url.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  const last = code === undefined ? Infinity : code.split('\n').length;
-  return [...stack.matchAll(new RegExp(`${escaped}:(\\d+):(\\d+)`, 'g'))]
-    .map((found) => ({ line: Number(found[1]), column: Number(found[2]) }))
-    .filter((frame) => frame.line <= last)
-    .slice(0, 20)
-    .map(({ line, column }) => ({ line, column: line === 1 ? Math.max(1, column - guardStart.length) : column }));
-}
 
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
 // `code` (a copied error keeps only its message on the way between worlds). It also keeps track of

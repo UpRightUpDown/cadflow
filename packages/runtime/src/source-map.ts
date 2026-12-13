@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Frame } from '@cadflow/contracts/page';
 
-/** A place in the developer's own source, or in the page file when it has no source map. */
+/** A place in the developer's own source, or in the page or host file when it has no source map. */
 interface SourcePlace {
   /** Relative to the package folder, with forward slashes, such as src/page.ts; a full path when it is outside. */
   file: string;
@@ -17,10 +17,10 @@ const largestMap = 20 * 1024 * 1024;
 const scheme = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
- * Maps places in a package's page file to the developer's source through the source map the page
- * file names: inline as a data address, or a file inside the package folder. A map that is
- * missing, outside the folder or broken leaves the places in the page file. A map is read again when
- * the page code or the map's file changes, as a build can rewrite the map alone.
+ * Maps places in a package's page or host file to the developer's source through the source map the
+ * file names: inline as a data address, or a file inside the package folder. A map that is missing,
+ * outside the folder or broken leaves the places in the file itself. A map is read again when the
+ * code or the map's file changes, as a build can rewrite the map alone.
  */
 export class SourceMaps {
   readonly #read = new Map<string, { code: string; stamp: string; map: { map: SourceMap; dir: string } | null }>();

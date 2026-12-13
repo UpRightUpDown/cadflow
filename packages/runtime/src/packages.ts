@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import { problemText, type Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import { hostCallErrors, isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, NoticeOptions, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
@@ -13,17 +13,16 @@ import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
-import { checkedAnswer, mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
-import { within } from './host-runtime.ts';
+import { mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
 import { worldPolicy } from './world-policy.ts';
-import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
+import { chosenFolderProblem, grantsOf, pickedFileProblem, within, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
-import { PackageLog } from './package-log.ts';
+import { PackageLog, type Located } from './package-log.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
-import { PackagePages, type Asker, type Located } from './package-pages.ts';
+import { PackagePages, type Asker } from './package-pages.ts';
 import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
@@ -89,8 +88,6 @@ const builtFiles = (folder: string) => [
 // The files as they are on disk.
 const stampsOf = (files: readonly string[]) => files.map(stampOf).join('|');
 
-// The errors a host gives for itself, which reach a caller as they are.
-const hostErrors = [...Object.keys(hostCallErrors), 'package-off', 'no-handler'];
 const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
 // A package's commands with its panels' and tabs' show and close commands, which its page code and its tabs may run.
@@ -158,6 +155,8 @@ export class Packages {
   readonly #readStamps = new Map<string, string>();
   #afterWatch: (() => void) | null = null;
   readonly #sourceMaps = new SourceMaps();
+  // Each package's log, which its page code in every tab and its host write to.
+  readonly #packageLog = new PackageLog();
   readonly #desktop: Desktop | null;
 
   /**
@@ -225,8 +224,8 @@ export class Packages {
       log: options.log,
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,
-      locate: (id, frames) => this.#locate(id, frames),
-      packageLog: new PackageLog(),
+      locate: (id, frames) => this.#locate(id, 'page', frames),
+      packageLog: this.#packageLog,
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
       ...(options.ask ? { ask: options.ask } : {}),
@@ -249,6 +248,8 @@ export class Packages {
       ...(options.hosts?.limits ? { limits: options.hosts.limits } : {}),
       log: options.log,
       say: (text, tone) => this.pages.say(text, tone),
+      packageLog: this.#packageLog,
+      locate: (id, frames) => this.#locate(id, 'host', frames),
       onChange: options.onChange,
       // A note names its package, since it is not tied to the tab it shows in.
       onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancellable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancellable }))),
@@ -755,7 +756,7 @@ export class Packages {
   /** A package's log: what it handled and called, how long each took, and what failed. */
   log(id: string, args: Parameters<PackageLog['read']>[1]): ReturnType<PackageLog['read']> {
     this.#need(id);
-    return this.pages.packageLog.read(id, args);
+    return this.#packageLog.read(id, args);
   }
 
   /**
@@ -785,12 +786,14 @@ ${code}
     return this.#info(this.#need(id));
   }
 
-  // Places in a package's page file, in the developer's own source where its source map says.
-  #locate(id: string, frames: Frame[]): Located[] {
+  // Places in a package's page or host file, in the developer's own source where its source map says.
+  #locate(id: string, kind: 'page' | 'host', frames: Frame[]): Located[] {
     const p = this.#find(id);
     const m = p?.entry.manifest;
-    if (!p || !m?.page || p.entry.code === null) return [];
-    return this.#sourceMaps.places(p.entry.path, m.page, p.entry.code, frames).map((place) => ({
+    const file = m?.[kind];
+    const code = kind === 'page' ? p?.entry.code : p?.entry.hostCode;
+    if (!p || !file || typeof code !== 'string') return [];
+    return this.#sourceMaps.places(p.entry.path, file, code, frames).map((place) => ({
       at: `${place.file}:${place.line}:${place.column}`,
       file: isAbsolute(place.file) ? place.file : `${p.entry.where}/${place.file}`,
       line: place.line,
@@ -954,7 +957,7 @@ ${code}
     for (const old of this.#installed) {
       if (next.includes(old)) continue;
       this.#teardown(old);
-      if (!next.some((p) => p.id === old.id)) this.pages.packageLog.forget(old.id);
+      if (!next.some((p) => p.id === old.id)) this.#packageLog.forget(old.id);
     }
     this.#installed = next;
 
@@ -1038,7 +1041,7 @@ ${code}
     if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
     const wrong = problemWith(declared.args ?? { type: 'object' }, args);
     if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
-    return checkedAnswer(declared, m.name, await this.#forHost(owner.id, () => this.hosts.call(owner.id, id, args, caller)), hostErrors);
+    return this.#forHost(owner.id, () => this.hosts.call(owner.id, declared, args, caller));
   }
 
   // Work in a package's host for the programs whose call is running, so what the host reaches in a
