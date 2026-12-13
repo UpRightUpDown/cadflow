@@ -25,9 +25,13 @@ export class GitHubCli {
   readonly #onChange: () => void;
   #token: { value: Promise<string | null>; until: number } | null = null;
   #signingIn: Promise<void> | null = null;
+  // GitHub refused the token gh keeps, so it is not used until gh is asked again.
+  #refused = false;
+  readonly #now: () => number;
 
-  constructor(options: { run: Run | null; open: (url: string) => void; onChange: () => void }) {
+  constructor(options: { run: Run | null; open: (url: string) => void; onChange: () => void; now?: () => number }) {
     this.#run = options.run;
+    this.#now = options.now ?? Date.now;
     this.#open = options.open;
     this.#onChange = options.onChange;
     this.#state = options.run ? { cli: 'signed-out', code: null } : { cli: 'missing' };
@@ -45,24 +49,26 @@ export class GitHubCli {
    */
   async refresh(): Promise<void> {
     this.#token = null;
+    this.#refused = false;
     if (!this.#run) return;
     const answer = await this.#run(['auth', 'token', ...host]);
     if (!answer) return this.#set({ cli: 'missing' });
     const token = answer.code === 0 ? answer.out.trim() : '';
-    if (!token) return this.#set({ cli: 'signed-out', code: this.#signingIn && this.#state.cli === 'signed-out' ? this.#state.code : null });
+    if (!token) return this.#signedOut();
     let refused = false;
     const user = await this.#run(['api', 'user', ...host, '--jq', '.login'], { onError: (text) => (refused ||= /\bHTTP 401\b/.test(text)) });
-    this.#token = { value: Promise.resolve(refused ? null : token), until: Date.now() + tokenKept };
-    if (refused) return this.#set({ cli: 'signed-out', code: null });
+    this.#refused = refused;
+    this.#token = { value: Promise.resolve(token), until: this.#now() + tokenKept };
+    if (refused) return this.#signedOut();
     this.#set({ cli: 'signed-in', login: (user?.code === 0 && user.out.trim()) || null });
   }
 
   /** The person's GitHub token, or null when gh is missing or signed out. */
   token(): Promise<string | null> {
-    if (!this.#run) return Promise.resolve(null);
-    if (this.#token && this.#token.until > Date.now()) return this.#token.value;
+    if (!this.#run || this.#refused) return Promise.resolve(null);
+    if (this.#token && this.#token.until > this.#now()) return this.#token.value;
     const value = this.#run(['auth', 'token', ...host]).then((answer) => (answer?.code === 0 && answer.out.trim() ? answer.out.trim() : null));
-    this.#token = { value, until: Date.now() + tokenKept };
+    this.#token = { value, until: this.#now() + tokenKept };
     return value;
   }
 
@@ -95,6 +101,11 @@ export class GitHubCli {
     this.#set({ cli: 'signed-out', code: null });
     await this.refresh();
     if (this.#state.cli !== 'signed-in') throw new OperationError('failed', 'Signing in to GitHub did not finish. Try again, and enter the code on the page GitHub opens.');
+  }
+
+  // Signed out, keeping the one-time code on screen while a sign-in waits for the person.
+  #signedOut(): void {
+    this.#set({ cli: 'signed-out', code: this.#signingIn && this.#state.cli === 'signed-out' ? this.#state.code : null });
   }
 
   #set(state: GitHubSignIn): void {

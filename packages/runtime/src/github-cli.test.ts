@@ -49,6 +49,25 @@ describe('the GitHub CLI', () => {
     expect(await gh.token()).toBeNull();
   });
 
+  it('keeps a refused token out of use after the minute it is kept, until gh signs in again', async () => {
+    let now = 0;
+    const gh = new GitHubCli({ run: fakeGh({ login: 'acme', revoked: true }).run, open: () => {}, onChange: () => {}, now: () => now });
+    await gh.refresh();
+    now += 10 * 60_000;
+    expect(await gh.token()).toBeNull();
+  });
+
+  it('keeps the one-time code on screen when the screen asks gh again during a sign-in', async () => {
+    let finish = () => {};
+    const gh = cli(fakeGh({ login: 'acme', revoked: true, signsInAs: 'acme', signIn: new Promise((resolve) => (finish = resolve)) }).run);
+    const signingIn = gh.signIn();
+    await new Promise((resolve) => setImmediate(resolve));
+    await gh.refresh();
+    expect(gh.state).toEqual({ cli: 'signed-out', code: '4A98-51BF' });
+    finish();
+    await signingIn.catch(() => {});
+  });
+
   it('gives no token when nobody is signed in', async () => {
     const gh = cli(fakeGh().run);
     await gh.refresh();
