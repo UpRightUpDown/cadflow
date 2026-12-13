@@ -20,7 +20,7 @@ type Tab = { elementId: string; name: string; type: string };
 type Imported = { file: { elementId: string; name: string }; tabs: Tab[] };
 type Failed = { code: string; message: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
+const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const importing = async (file: { name: string; data: string }, options: Record<string, unknown> = {}) => (await evaluate(`return await cadflow.document.import(${JSON.stringify(file)}, ${JSON.stringify(options)});`)) as Imported & Failed;
 const tabAddress = (elementId: string) => document.replace(/\/e\/[0-9a-f]{24}/, `/e/${elementId}`);
 const named = (tabs: Tab[]) => tabs.map((t) => `${t.name} (${t.type})`).join(', ');

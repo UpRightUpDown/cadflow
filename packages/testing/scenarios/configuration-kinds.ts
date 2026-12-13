@@ -17,7 +17,7 @@ const { document, assembly, client } = app;
 type Configuration = { inputs: { id: string; name: string; type: string; units?: string; min?: number; max?: number; default: string | boolean }[]; values: Record<string, string | boolean> };
 // Runs code in Acme views' world, in the tab given, and answers what it returns, or the code of the
 // error it threw.
-const evaluate = (tab: number, code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`, tab);
+const evaluate = (tab: number, code: string) => app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const done = <T>(answer: unknown) => {
   const refused = answer as { code?: unknown; message?: unknown } | null;
   if (typeof refused?.code === 'string') throw new Error(`Refused: ${String(refused.message)}`);

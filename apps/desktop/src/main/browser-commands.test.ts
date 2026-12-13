@@ -22,6 +22,22 @@ describe('registerBrowserCommands', () => {
     expect(commands.available('app.forgetOnshapeLogin')).toBe(false);
   });
 
+  it('signs in to GitHub on the Packages screen, and is offered only while the GitHub CLI is signed out', async () => {
+    const commands = new Commands();
+    let screen: string | null = null;
+    const gh = { state: { cli: 'signed-out', code: null } as { cli: string }, signIn: async () => void (gh.state = { cli: 'signed-in' }) };
+    registerBrowserCommands(commands, { gh, shell: () => ({ setScreen: (s: string) => (screen = s) }) } as unknown as Browser);
+    expect(commands.available('packages.signInToGitHub')).toBe(true);
+    // The code it shows signs gh in for the whole computer, so a program that saw it could sign the person in as someone else.
+    await expect(commands.run('packages.signInToGitHub', { source: 'outside' })).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(screen).toBeNull();
+    await commands.run('packages.signInToGitHub', { source: 'shell' });
+    expect(screen).toBe('packages');
+    expect(commands.available('packages.signInToGitHub')).toBe(false);
+    gh.state = { cli: 'missing' };
+    expect(commands.available('packages.signInToGitHub')).toBe(false);
+  });
+
   describe('answering outside programs', () => {
     // Two changes wait, and two Onshape tabs are open; a package's handler hangs on every command it
     // hears, and would point the person's answer elsewhere.
@@ -135,6 +151,25 @@ describe('registerBrowserCommands', () => {
     expect(said).toEqual(['Turn the view cannot run now.']);
   });
 
+  it("leaves the failure of a command given an id from a screen to that screen, but says a key's", async () => {
+    const commands = new Commands();
+    const said: string[] = [];
+    sayFailures(commands, { log: () => {}, warn: (text) => said.push(text) });
+    commands.register({
+      id: 'packages.turnOff',
+      title: 'Turn a package off',
+      takes: "the package's id as id",
+      run: () => {
+        throw new OperationError('invalid-args', "Turn a package off needs the package's id as id.");
+      },
+    });
+    // The Packages screen shows it in the package's row.
+    await commands.run('packages.turnOff', { source: 'shell', args: { id: 'acme' } }).catch(() => {});
+    // A key cannot give the id.
+    await commands.run('packages.turnOff', { source: 'key' }).catch(() => {});
+    expect(said).toEqual(["Turn a package off needs the package's id as id."]);
+  });
+
   it('adds a package from a folder the person picks, on the Packages screen, and answers what waits for review', async () => {
     const commands = new Commands();
     const screens: unknown[] = [];
@@ -154,5 +189,38 @@ describe('registerBrowserCommands', () => {
     registerBrowserCommands(commands, { shell: () => ({ setScreen: (screen: unknown) => screens.push(screen) }), chooseFolder: async () => null } as unknown as Browser);
     expect(await commands.run('packages.addFolder', { source: 'shell' })).toEqual({ value: undefined });
     expect(screens).toEqual([]);
+  });
+
+  it('turns a package on and off, reloads, moves and installs it as commands that name the package, and refuses one that names none', async () => {
+    const commands = new Commands();
+    const did: string[] = [];
+    registerBrowserCommands(commands, {
+      packages: {
+        turnOn: (id: string) => (did.push(`on ${id}`), { id }),
+        turnOff: (id: string) => (did.push(`off ${id}`), { id }),
+        reload: (id: string) => (did.push(`reload ${id}`), { id }),
+        move: (id: string, index: number) => (did.push(`move ${id} ${index}`), [{ id }]),
+      },
+      installs: { agree: async (id: string, review?: string) => (did.push(`agree ${id} ${review}`), { id }) },
+    } as unknown as Browser);
+    const run = async (id: string, args: Record<string, string | number>) => (await commands.run(id, { args, source: 'key' })).value;
+    expect(await run('packages.turnOn', { id: 'acme.views' })).toEqual({ package: { id: 'acme.views' } });
+    expect(await run('packages.turnOff', { id: 'acme.views' })).toEqual({ package: { id: 'acme.views' } });
+    expect(await run('packages.reload', { id: 'acme.views' })).toEqual({ package: { id: 'acme.views' } });
+    expect(await run('packages.move', { id: 'acme.views', index: 0 })).toEqual({ packages: [{ id: 'acme.views' }] });
+    expect(await run('packages.agree', { id: 'acme.views', review: 'r1' })).toEqual({ package: { id: 'acme.views' } });
+    expect(did).toEqual(['on acme.views', 'off acme.views', 'reload acme.views', 'move acme.views 0', 'agree acme.views r1']);
+    // A key bound to one has no package to name.
+    await expect(run('packages.turnOff', {})).rejects.toMatchObject({ code: 'invalid-args', message: "Turn a package off needs the package's id as id." });
+    // Each keeps its operation's access, and no package's chain can stop it.
+    const specs: { id: string; takes?: string; access?: string; unchained?: boolean }[] = [];
+    registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
+    expect(specs.filter((spec) => spec.takes).map(({ id, access, unchained }) => [id, access, unchained])).toEqual([
+      ['packages.turnOn', 'full', true],
+      ['packages.turnOff', 'act', true],
+      ['packages.reload', 'full', true],
+      ['packages.move', 'act', true],
+      ['packages.agree', 'full', true],
+    ]);
   });
 });

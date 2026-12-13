@@ -3,10 +3,11 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
 // Imported, not read from disk, so a change to the api file runs this file's tests.
 import declarations from '@cadflow/api/cadflow.d.ts?raw';
+import { callErrors, hostCallErrors, packageCallErrors } from '@cadflow/contracts/package';
 import { startHost } from '@cadflow/runtime/host-runtime';
 import { startPage, tabToolkit } from '@cadflow/runtime/page-runtime';
 import { onshapeToolkit } from '@cadflow/toolkit/onshape-toolkit';
-import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
+import { apiFunctions, apiProblems, readDeclarations, tag } from './api-declarations.ts';
 
 const sample = `// A header comment, skipped.
 
@@ -139,6 +140,12 @@ describe('apiProblems', () => {
 describe('the api file', () => {
   it('has a doc comment on every item, and places and an example on every function', () => {
     expect(apiProblems(readDeclarations(declarations))).toEqual([]);
+  });
+
+  it('lists on cadflow.functions.call every error cadflow gives a call from package code, as contracts word it, and no other', () => {
+    const call = apiFunctions(readDeclarations(declarations)).find((f) => f.path === 'cadflow.functions.call');
+    const errors = { ...callErrors, ...packageCallErrors, ...hostCallErrors };
+    expect(tag(call?.member.doc ?? null, 'throws').toSorted()).toEqual(Object.entries(errors).map(([code, meaning]) => `${code} ${meaning}`).toSorted());
   });
 });
 

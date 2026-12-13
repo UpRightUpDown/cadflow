@@ -1,6 +1,6 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
-import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
+import { listenerFilter, noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import type { ToolkitAnswer, ToolkitCheck } from '@cadflow/toolkit/onshape-base';
 import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
@@ -10,11 +10,14 @@ import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
-import { jsonCopy, Listeners } from './chain.ts';
+import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
 import { worldPolicy } from './world-policy.ts';
+
+/** What code run for an outside program gave: its value as JSON text, what it threw, or why cadflow could not finish it. */
+type Evaluated = { json?: string } | { thrown: { code: string; message: string; stack: string } } | { failed: string };
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -84,8 +87,8 @@ interface RawApi {
   failed(message: string, stack: string): void;
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
   onStop(fn: () => void): void;
-  /** What code run in the world for an outside program gave: its value as JSON text, or its error. */
-  evaluated(call: number, answer: { json?: string } | { error: { message: string; stack: string } }): void;
+  /** What code run in the world for an outside program gave: its value as JSON text, what it threw, or why it gave nothing. */
+  evaluated(call: number, answer: Evaluated): void;
   /** The package's interface: what the screen library in its world calls. */
   screen: ScreenRaw;
 }
@@ -504,17 +507,8 @@ const since = (start: number) => Math.round((performance.now() - start) * 10) / 
 // The events that come from watching Onshape's page, and what each watches.
 const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model', 'dialog.opened': 'dialog' };
 
-// A plain object, from any world: its prototype is an Object.prototype, or it has none.
-const isJsonObject = (value: unknown): value is JsonObject => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value) as object | null;
-  return proto === null || Object.getPrototypeOf(proto) === null;
-};
-// The same rule the main process checks a tab's listeners against (contracts/page.ts).
-const isFilter = (value: unknown) =>
-  value === null ||
-  (isJsonObject(value) &&
-    Object.entries(value).every(([key, v]) => key.length <= 100 && (v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))));
+// A filter the main process takes: a plain object from the package's world, of the values the schema allows.
+const isFilter = (value: unknown) => value === null || (isJsonObject(value) && listenerFilter.safeParse(value).success);
 // Past this many, the main process hears only the events' names and sends every one of them; the
 // page still runs only the handlers whose filters fit.
 const mostListeners = 500;
@@ -526,7 +520,8 @@ function acceptCommand(event: CommandEvent, changed: unknown): CommandEvent {
   return { ...event, args: JSON.parse(JSON.stringify(args)) as JsonObject };
 }
 
-function failureOf(error: unknown): { code: string; message: string } {
+// What package code threw, as its caller gets it: its own code, or failed, and its own message.
+function thrownFailure(error: unknown): { code: string; message: string } {
   const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'failed';
   const text = (error as { message?: unknown })?.message;
   return { code, message: typeof text === 'string' ? text : String(error) };
@@ -958,7 +953,7 @@ export function startPage(host: PageHost): void {
     for (const [call, asked] of evaluating) {
       if (asked.pkg !== run.pkg.id) continue;
       evaluating.delete(call);
-      asked.done({ error: { message: `${run.pkg.name} stopped before the code finished.`, stack: '' } });
+      asked.done({ failed: `${run.pkg.name} stopped before the code finished.` });
     }
     // A late answer from a run already replaced must not take its replacement away.
     if (running.get(run.pkg.id) === run) running.delete(run.pkg.id);
@@ -1134,7 +1129,7 @@ export function startPage(host: PageHost): void {
       const changing = () => listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept);
       return (pkg.id === outside.id ? forOutside({}, now, changing) : changing()).then(
         (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
-        (error: unknown) => (done ? sent() : { error: failureOf(error) }),
+        (error: unknown) => (done ? sent() : { error: thrownFailure(error) }),
       );
     };
     const run = (args as { run?: unknown } | null)?.run;
@@ -1235,7 +1230,7 @@ export function startPage(host: PageHost): void {
     if (Object.hasOwn(eventKinds, name)) return { kind: eventKinds[name as EventName] };
     const owner = ownerOf(name, offerings().map((o) => o.pkg));
     if (owner) {
-      if (!mayReach({ pkg }, owner.id)) return { error: { code: 'not-needed', message: `${pkg.id} does not list ${owner.id} in its manifest's needs, so it cannot hear ${name}.` } };
+      if (!mayReach(pkg, owner.id)) return { error: { code: 'not-needed', message: `${pkg.id} does not list ${owner.id} in its manifest's needs, so it cannot hear ${name}.` } };
       const declared = owner.events.find((e) => e.id === name);
       return declared ? { kind: declared.kind } : { error: { code: 'unknown-event', message: `${owner.name} sends no event named ${name}.` } };
     }
@@ -1277,7 +1272,7 @@ export function startPage(host: PageHost): void {
         const value = jsonCopy(outcome.value);
         return { value: { ...(value === undefined ? {} : { value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) } };
       },
-      (error: unknown) => ({ error: failureOf(error) }),
+      (error: unknown) => ({ error: thrownFailure(error) }),
     );
   }
 
@@ -1339,7 +1334,7 @@ export function startPage(host: PageHost): void {
                   (value) => ({ value: jsonCopy(value) }),
                   (error: unknown) => {
                     failure = error;
-                    return { error: failureOf(error) };
+                    return { error: thrownFailure(error) };
                   },
                 )
             : undefined;
@@ -1506,7 +1501,7 @@ export function startPage(host: PageHost): void {
       .then(() => fn(args))
       .then(
         (got): FunctionAnswer => (got && typeof got === 'object' && ('value' in got || 'error' in got) ? got : { value: got }),
-        (error: unknown): FunctionAnswer => ({ error: failureOf(error) }),
+        (error: unknown): FunctionAnswer => ({ error: thrownFailure(error) }),
       );
     if ('error' in answer) {
       trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), error: failureIn(run.pkg, answer.error), values: args });
@@ -1522,7 +1517,7 @@ export function startPage(host: PageHost): void {
   // Code an outside program runs in a package's world. It is the body of an async function,
   // and says what it gave through the world's own link to cadflow, so nothing waits on how the
   // browser hands back a script's value.
-  const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
+  const evaluating = new Map<number, { pkg: string; done: (answer: Evaluated) => void }>();
   // What outside programs and packages' hosts show in this tab runs in a world of cadflow's own,
   // made when one first shows something, as a package named cadflow, an id no package may take.
   // A world that could not be made is tried again the next time.
@@ -1580,19 +1575,22 @@ export function startPage(host: PageHost): void {
       return;
     }
     const url = `cadflow-eval://${pkg}/${call}`;
-    const answer = await new Promise<{ json?: string } | { error: { message: string; stack: string } }>((done) => {
+    const answer = await new Promise<Evaluated>((done) => {
       evaluating.set(call, { pkg, done });
-      const script = `(() => { const raw = globalThis.__cadflowRaw; (async function () {\n${code}\n}).call(globalThis).then((value) => { let json; try { json = JSON.stringify(value); } catch (error) { return raw.evaluated(${call}, { error: { message: 'What the code returned cannot be turned into JSON: ' + String(error && error.message || error), stack: '' } }); } raw.evaluated(${call}, json === undefined ? {} : { json }); }, (error) => raw.evaluated(${call}, { error: { message: String(error && error.message || error), stack: String(error && error.stack || '') } })); })()`;
+      const script = `(() => { const raw = globalThis.__cadflowRaw; (async function () {\n${code}\n}).call(globalThis).then((value) => { let json; try { json = JSON.stringify(value); } catch (error) { return raw.evaluated(${call}, { failed: 'What the code returned cannot be turned into JSON: ' + String(error && error.message || error) }); } raw.evaluated(${call}, json === undefined ? {} : { json }); }, (error) => raw.evaluated(${call}, { thrown: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error), stack: String(error && error.stack || '') } })); })()`;
       host.run(run.world, { code: script, url }).catch((error: unknown) => {
         evaluating.delete(call);
-        done({ error: { message: `The code could not run: ${String(error)}`, stack: '' } });
+        done({ failed: `The code could not run: ${String(error)}` });
       });
     });
-    if ('error' in answer) {
+    if ('failed' in answer) return host.send({ type: 'error', call, code: 'failed', message: answer.failed });
+    // What the code threw is its answer, with its code, as a function's own error is.
+    if ('thrown' in answer) {
       // The code's first line is the script's second.
-      const line = framesOf(answer.error.stack, url)[0]?.line;
-      host.send({ type: 'error', call, code: 'failed', message: `${answer.error.message}${line && line > 1 ? ` (line ${line - 1} of the code)` : ''}` });
-      return;
+      const line = framesOf(answer.thrown.stack, url)[0]?.line;
+      // Cut as a function's own error is, in the page's error message.
+      const message = `${answer.thrown.message}${line && line > 1 ? ` (line ${line - 1} of the code)` : ''}`;
+      return host.send({ type: 'result', call, value: { error: { code: String(answer.thrown.code).slice(0, 40), message: message.slice(0, 2000) } } });
     }
     // The world makes the JSON text, and a package can change how its world does that.
     let value: unknown;
@@ -1602,7 +1600,7 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'error', call, code: 'failed', message: 'What the code returned did not come back as JSON.' });
       return;
     }
-    host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
+    host.send({ type: 'result', call, value: value === undefined ? {} : { result: value as never } });
   }
 
   // Runs a before-event's chain for the main process. The end of the chain is the main process's
@@ -1620,7 +1618,7 @@ export function startPage(host: PageHost): void {
       const value = jsonCopy(outcome.value);
       host.send({ type: 'chained', chain, ...(value === undefined ? {} : { value: value as never }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
     } catch (error) {
-      host.send({ type: 'chained', chain, error: failureOf(error) });
+      host.send({ type: 'chained', chain, error: thrownFailure(error) });
     } finally {
       clearInterval(alive);
       proceeding.delete(chain);

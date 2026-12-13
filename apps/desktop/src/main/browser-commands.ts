@@ -1,9 +1,15 @@
-import { reservedIds } from '@cadflow/contracts/package';
+import type { JsonObject } from '@cadflow/contracts/page';
+import type { OperationDefinition } from '@cadflow/contracts/operation';
+import { packagesMove, packagesReload, packagesTurnOff, packagesTurnOn, reservedIds } from '@cadflow/contracts/package';
+import { packagesAgree } from '@cadflow/contracts/package-install';
 import { packageTabScheme } from '@cadflow/contracts/package-tab';
 import type { Approvals } from '@cadflow/control/approvals';
 import type { Programs } from '@cadflow/control/programs';
+import type { z } from 'zod';
 import type { Commands } from '@cadflow/runtime/commands';
+import type { GitHubCli } from '@cadflow/runtime/github-cli';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
+import type { Packages } from '@cadflow/runtime/packages';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
 import type { SignBackIn } from '@cadflow/runtime/sign-back-in';
@@ -22,8 +28,10 @@ export interface Browser {
   say: (text: string) => void;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
+  packages: Packages;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
+  gh: Pick<GitHubCli, 'state' | 'signIn'>;
   /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
   copyBookmarklet: () => void;
   programs: Programs;
@@ -117,6 +125,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'packages.addFolder',
     title: 'Add a package from a folder',
+    // As packages.chooseFolder, which runs it.
+    access: 'full',
     // Answers what waits for the person's review, or nothing when they cancel.
     run: async () => {
       const path = await browser.chooseFolder();
@@ -125,6 +135,31 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
       return await browser.installs.install(path);
     },
   });
+  // What the Packages screen does to one package, named so outside control and the screen run the
+  // same command. Each takes the arguments of the operation of its name, needs its access, and
+  // answers what that operation answers.
+  const { packages, installs } = browser;
+  const forPackage = <D extends OperationDefinition>(definition: D, title: string, takes: string, run: (args: z.output<D['args']>) => unknown) =>
+    add({
+      id: definition.name,
+      title,
+      takes,
+      access: definition.access,
+      unchained: true,
+      run: (args: JsonObject) => {
+        const parsed = definition.args.safeParse(args);
+        if (!parsed.success) throw new OperationError('invalid-args', `${title} needs ${takes}.`);
+        return run(parsed.data as z.output<D['args']>);
+      },
+    });
+  const id = "the package's id as id";
+  forPackage(packagesTurnOn, 'Turn a package on', id, (args) => ({ package: packages.turnOn(args.id) }));
+  forPackage(packagesTurnOff, 'Turn a package off', id, (args) => ({ package: packages.turnOff(args.id) }));
+  forPackage(packagesReload, 'Reload a package from its folder', id, (args) => ({ package: packages.reload(args.id) }));
+  forPackage(packagesMove, 'Move a package in the order packages run in', `${id}, and its new place, counted from 0, as index`, (args) => ({ packages: packages.move(args.id, args.index) }));
+  forPackage(packagesAgree, 'Install or update a package that waits for you', `${id}, and the review you saw as review`, async (args) => ({
+    package: await installs.agree(args.id, args.review),
+  }));
   add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
   add({ id: 'bars.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   const update = () => updates.state;
@@ -156,6 +191,19 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Forget the saved Onshape login',
     available: () => browser.signBackIn.saved,
     run: () => browser.signBackIn.forget(),
+  });
+
+  add({
+    id: 'packages.signInToGitHub',
+    title: 'Sign in to GitHub for private packages',
+    // The code it shows signs gh in for the whole computer: a program that read it off the screen
+    // could sign the person in as an account of its own.
+    person: true,
+    available: () => browser.gh.state.cli === 'signed-out',
+    run: () => {
+      shell().setScreen('packages');
+      return browser.gh.signIn();
+    },
   });
 
   add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });
@@ -212,6 +260,9 @@ export function sayFailures(commands: Commands, report: { log: (text: string) =>
     // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
     // can run, so this was a second click or a race.
     if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
+    // The shell gives a command what it must be given only from a screen that waits for the answer
+    // and shows its failure there, as the Packages screen does.
+    if (event.source === 'shell' && commands.takes(event.command)) return;
     report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
     report.warn(event.error.message);
   });

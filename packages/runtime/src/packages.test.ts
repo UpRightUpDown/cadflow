@@ -523,6 +523,21 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
     });
 
+    it('runs a command that manages packages with no command.running chain, and still tells the tab it finished', async () => {
+      const { commands, tab } = listening(['command.running', 'command.finished']);
+      commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: () => 'off' });
+      await expect(commands.run('packages.turnOff', { args: { id: 'acme.views' }, source: 'shell' })).resolves.toEqual({ value: 'off' });
+      expect(tab.sent.some((m) => m.type === 'chain')).toBe(false);
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'packages.turnOff', args: { id: 'acme.views' }, source: 'shell', result: 'off' } });
+    });
+
+    it("tells the tab a command failed inside cadflow as outside programs hear it, without cadflow's own message", async () => {
+      const { commands, tab } = listening(['command.finished']);
+      commands.register({ id: 'test.break', title: 'Break', run: () => (undefined as unknown as { view: string }).view });
+      await expect(commands.run('test.break', { source: 'key' })).rejects.toThrow(TypeError);
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'test.break', args: {}, source: 'key', error: { code: 'failed', message: 'test.break failed inside cadflow.' } } });
+    });
+
     it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {
       const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
       const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
@@ -986,6 +1001,10 @@ describe('Packages calling each other', () => {
     const info = packages.callFunction('cadflow.document.info', {}, 1);
     packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });
     await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
+    // The toolkit's own not-allowed is its answer, not outside control's refusal of the same name.
+    const versions = packages.callFunction('cadflow.documents.versions', { document: 'f'.repeat(24) }, 1);
+    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' });
+    await expect(versions).resolves.toEqual({ error: { code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' } });
   });
 
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {

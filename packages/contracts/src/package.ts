@@ -317,13 +317,45 @@ const canHave = (setting: ManifestSetting, is: boolean | string | number): boole
   setting.type !== 'secret' && settingValueOf(setting).safeParse(setting.type === 'choices' || setting.type === 'list' ? [is] : is).success;
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
-// The codes cadflow gives a call itself, which a function's own errors cannot reuse.
-const callCodes = ['package-not-found', 'package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off', 'host-stopped', 'host-off'];
+/**
+ * The errors cadflow itself gives a call to a function, whoever calls: package code, host code or
+ * an outside program. A function's own errors cannot reuse these codes, nor those below.
+ */
+export const callErrors = {
+  'package-off': 'The package is off, missing or broken, or has not started in the tab on screen.',
+  'function-not-found': 'The package, or cadflow, offers no function with that id.',
+  'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
+  'no-handler': 'The package runs, but its code has not handed cadflow the function.',
+  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.",
+  failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
+};
+/** The errors cadflow also gives a call from a package's code. */
+export const packageCallErrors = {
+  'not-needed': "The calling package's manifest does not list the package in `needs`.",
+  off: 'The calling package was turned off or stopped while its code still ran.',
+};
+/** The errors cadflow also gives a call to a host function. */
+export const hostCallErrors = {
+  'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
+  'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
+};
+/** The errors cadflow also gives a call from an outside program, before the call reaches a tab or host. */
+const outsideCallErrors = {
+  'package-not-found': 'No package in the packages folder offers the function.',
+  'not-allowed': "The person has not let outside programs call the package's functions.",
+};
+/**
+ * Whether a call's answer carries one of cadflow's own codes, rather than the function's or the
+ * toolkit's own. The outside codes never come back in an answer, so the toolkit may use them too.
+ */
+export const isCallError = (code: string) => [callErrors, packageCallErrors, hostCallErrors].some((errors) => Object.hasOwn(errors, code));
+/** An error as a caller gets it back: its code and its message. */
+export const callFailure = z.object({ code: z.string(), message: z.string() });
 const errorCode = z
   .string()
   .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')
   .max(40)
-  .refine((code) => !callCodes.includes(code), "That code is one of cadflow's own for a call");
+  .refine((code) => !isCallError(code) && !Object.hasOwn(outsideCallErrors, code), "That code is one of cadflow's own for a call");
 
 const manifestFunction = z
   .object({
@@ -662,7 +694,7 @@ export const packagesList = defineOperation({
 
 export const packagesTurnOn = defineOperation({
   name: 'packages.turnOn',
-  description: 'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json.',
+  description: 'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. It runs the command of the same name.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -677,7 +709,7 @@ export const packagesTurnOn = defineOperation({
 export const packagesTurnOff = defineOperation({
   name: 'packages.turnOff',
   description:
-    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json.',
+    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. It runs the command of the same name.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -687,7 +719,7 @@ export const packagesTurnOff = defineOperation({
 export const packagesMove = defineOperation({
   name: 'packages.move',
   description:
-    'Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart.',
+    'Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart. It runs the command of the same name.',
   access: 'act',
   args: z.object({ id: z.string(), index: z.number().int().min(0).describe('Its new place. Past the end means last') }),
   result: z.object({ packages: z.array(packageInfo) }),
@@ -696,7 +728,7 @@ export const packagesMove = defineOperation({
 
 export const packagesReload = defineOperation({
   name: 'packages.reload',
-  description: 'Read a package again from its folder and restart its code in every tab, as after a rebuild.',
+  description: 'Read a package again from its folder and restart its code in every tab, as after a rebuild. It runs the command of the same name.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -734,28 +766,22 @@ export const functionsCall = defineOperation({
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
     args: z.record(z.string(), z.json()).optional().describe('Its arguments, which must fit its manifest'),
-    tab: z.number().int().positive().optional().describe("The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen"),
+    tab: tabId.optional().describe('The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen'),
   }),
   result: z.object({
     result: z.json().optional().describe('What it answered, if it answered anything'),
-    error: z
-      .object({ code: z.string(), message: z.string() })
+    error: callFailure
       .optional()
       .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
   }),
   errors: {
-    ...packageNotFound,
-    'not-allowed': "The person has not let outside programs call this package's functions.",
+    ...outsideCallErrors,
+    ...callErrors,
+    ...hostCallErrors,
     ...tabNotFound,
     'not-on-screen': 'The tab you named is not on screen: switch to it first.',
-    'function-not-found': 'The package, or cadflow, offers no function with that id.',
-    'package-off': 'The package is off, or not running in the tab on screen.',
-    'no-handler': 'The package runs, but its code did not hand cadflow the function.',
-    'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
-    'not-available': 'No tab is open, the tab you named has no page yet, or the tab on screen is not an Onshape document.',
-    failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
-    'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
-    'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
+    // An outside program can name a tab and calls no host code, so its not-available reads its own way.
+    'not-available': "No tab is open, the tab you named has no page yet, the tab is not an Onshape document or not ready, or the part of Onshape's page the function needs is off.",
   },
 });
 

@@ -1,9 +1,10 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
+import type { Access } from '@cadflow/contracts/operation';
 import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
-import { OperationError } from './operations.ts';
+import { failureOf, OperationError } from './operations.ts';
 
 /** A named action. Packages add theirs the same way. */
 interface CommandSpec {
@@ -25,6 +26,15 @@ interface CommandSpec {
    * its own changes. It runs without packages' handlers, so none can stop, change or hold what the person chose.
    */
   person?: boolean;
+  /**
+   * Runs with no command.running chain, so no package can stop it or change what it acts on: a
+   * package must not keep itself on or turn another on. Packages still hear command.finished.
+   */
+  unchained?: boolean;
+  /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
+  takes?: string;
+  /** The access an outside program needs to run it. Act when not given. */
+  access?: Access;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
 }
@@ -33,7 +43,7 @@ interface CommandSpec {
  * Runs a command's event through its chain, ending with `final`, which runs the command.
  * Packages set it; without one a command just runs.
  */
-type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
+type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained: boolean) => Promise<Outcome>;
 
 /** A command that ran, was stopped or failed: who asked, without what it was given or gave back. */
 export interface CommandFinished {
@@ -71,6 +81,11 @@ export class Commands {
     return this.#specs.has(id);
   }
 
+  /** What the command must be given, if anything. */
+  takes(id: string): string | undefined {
+    return this.#specs.get(id)?.takes;
+  }
+
   /** Whether only the person may run the command, so only they may bind a key to it. */
   forPerson(id: string): boolean {
     return this.#specs.get(id)?.person === true;
@@ -89,7 +104,13 @@ export class Commands {
       keys: bindings.filter((b) => b.command === spec.id && b.runs).map((b) => b.keys),
       available: spec.available?.() ?? true,
       ...(spec.package ? { package: spec.package } : {}),
+      ...(spec.takes ? { takes: spec.takes } : {}),
     }));
+  }
+
+  /** The access an outside program needs to run a command. */
+  access(id: string): Access {
+    return this.#specs.get(id)?.access ?? 'act';
   }
 
   /** Whether a command exists and can run now. */
@@ -129,15 +150,13 @@ export class Commands {
       return await now.run(passed.args, captured);
     });
     try {
-      // A command only the person runs answers them, as Allow does: no package's handler stands
-      // between them and it, nor holds it while a change waits for that very answer.
-      const outcome = spec.person ? { value: await final(event) } : await this.#chain(event, final);
+      // No package's handler stands between the person and a command only they run, as Allow; nor
+      // between anyone and one that manages packages, which a package must not stop or redirect.
+      const outcome = spec.person ? { value: await final(event) } : await this.#chain(event, final, spec.unchained === true);
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {
-      // An error nobody documented may name files or internals, as outside control's own calls hide.
-      const known = error instanceof OperationError;
-      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } }, error);
+      this.#tell({ ...done, error: failureOf(error, id) }, error);
       throw error;
     }
   }

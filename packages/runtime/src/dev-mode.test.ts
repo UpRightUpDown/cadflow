@@ -235,11 +235,15 @@ describe('dev mode', () => {
     expect(entries.map((e) => e.kind)).not.toContain('command');
   });
 
-  it("runs code in the package's world for an outside program, and refuses code that does not parse", async () => {
+  it("runs code in the package's world for an outside program, answers what it threw with its code, and refuses code that does not parse", async () => {
     const { packages } = await setUp();
-    await expect(packages.evaluate('acme', 'return [typeof cadflow.commands.handle, 6 * 7];', 1)).resolves.toEqual(['function', 42]);
+    await expect(packages.evaluate('acme', 'return [typeof cadflow.commands.handle, 6 * 7];', 1)).resolves.toEqual({ result: ['function', 42] });
+    await expect(packages.evaluate('acme', 'cadflow.log("ran");', 1)).resolves.toEqual({});
     await expect(packages.evaluate('acme', 'const a = 1;\nreturn a +;', 1)).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('line 2 of the code') });
-    await expect(packages.evaluate('acme', 'throw new Error("No.");', 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('No.') });
+    // What the code throws is its answer, as a function's own error is: with its code, or failed.
+    await expect(packages.evaluate('acme', 'const a = 1;\nthrow Object.assign(new Error("Not here."), { code: "wrong-place" });', 1)).resolves.toEqual({ error: { code: 'wrong-place', message: 'Not here. (line 2 of the code)' } });
+    await expect(packages.evaluate('acme', 'throw new Error("No.");', 1)).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('No.') } });
+    await expect(packages.evaluate('acme', 'return { at: 1n };', 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('cannot be turned into JSON') });
     packages.turnOff('acme');
     await expect(packages.evaluate('acme', 'return 1;', 1)).rejects.toMatchObject({ code: 'package-off' });
   });

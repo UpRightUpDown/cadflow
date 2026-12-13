@@ -12,6 +12,7 @@ import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
+import { GitHubCli, runProgram } from '@cadflow/runtime/github-cli';
 import { forkHost } from '@cadflow/runtime/host-process';
 import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
@@ -30,6 +31,7 @@ import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
+import { ghPrograms } from './gh.ts';
 import { IdleWatch } from './idle.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
@@ -198,6 +200,9 @@ const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json')
 packages.pages.setPanelPlaces({ list: () => panelPlaces.list(), set: (panel) => (panelPlaces.set(panel), push()) });
 // Packages know a page by its id; outside control knows its tab.
 packages.pages.setOutside((name, event, page) => outsideEvents.add(name, event, page === undefined ? undefined : tabOf(page)));
+const programsForGh = ghPrograms(process.env, app.getPath('home'), process.platform);
+const gh = new GitHubCli({ run: programsForGh && runProgram(programsForGh), open: (url) => void desktop.openExternal(url), onChange: () => push() });
+void gh.refresh();
 const installs = new PackageInstalls({
   userFolder: folder,
   packages,
@@ -211,11 +216,12 @@ const installs = new PackageInstalls({
 // other address is refused, and cadflow uses GitHub itself.
 function github(): GitHub {
   const test = process.env.CADFLOW_GITHUB;
+  const signIn = { token: () => gh.token(), refused: (token: string) => gh.refused(token) };
   try {
-    return new GitHub(test ? { testServer: test } : {});
+    return new GitHub(test ? { testServer: test, ...signIn } : signIn);
   } catch (error) {
     log.write('warn', 'packages', `CADFLOW_GITHUB is ignored: ${error instanceof Error ? error.message : String(error)}`);
-    return new GitHub({});
+    return new GitHub(signIn);
   }
 }
 const tour = new Tour(() => push());
@@ -290,6 +296,7 @@ function state(window: ShellWindow): ShellState {
     bindings: keymap.bindings,
     packages: packages.list(),
     installs: installs.waiting,
+    github: gh.state,
     programs: programs.list(),
     pairing: programs.waiting,
     approval: approvals.waiting,
@@ -303,6 +310,7 @@ function state(window: ShellWindow): ShellState {
 
 // Many changes come at once, such as a page loading; the shell gets one state for them.
 let pushQueued = false;
+let screenPushed: ShellState['screen'] = null;
 function push(): void {
   if (pushQueued) return;
   pushQueued = true;
@@ -316,6 +324,9 @@ function push(): void {
     });
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
+    // The person may have signed in or out of the GitHub CLI elsewhere, so the Packages screen asks it again.
+    if (shell.screen === 'packages' && screenPushed !== 'packages') void gh.refresh();
+    screenPushed = shell.screen;
     const now = state(shell);
     shell.push(now);
     updateMenu(now.commands, now.packages);
@@ -493,6 +504,7 @@ const browser = {
   documentOf: (page: number) => packages.pages.documentOf(page),
   tour,
   signBackIn,
+  gh,
   copyBookmarklet: () => {
     clipboard.writeText(bookmarklet);
     packages.pages.say('Bookmarklet copied. Paste it as a bookmark’s address.', 'info');

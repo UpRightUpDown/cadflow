@@ -4,9 +4,18 @@ import { packageInfo, packageNotFound } from './package.ts';
 
 // Getting, updating and removing packages.
 
+export const githubSignIn = z
+  .discriminatedUnion('cli', [
+    z.object({ cli: z.literal('missing') }),
+    z.object({ cli: z.literal('signed-out'), code: z.string().nullable().describe('The one-time code to enter on GitHub, while signing in') }),
+    z.object({ cli: z.literal('signed-in'), login: z.string().nullable().describe('The GitHub account, or null when GitHub could not be asked') }),
+  ])
+  .describe("The person's GitHub sign-in, borrowed from the GitHub CLI, which lets cadflow get and update packages from private repositories");
+export type GitHubSignIn = z.infer<typeof githubSignIn>;
+
 const fetchErrors = {
   'bad-address': 'The address names no GitHub repository and no folder on this computer.',
-  'no-release': 'GitHub has no release of the repository, or the repository is private.',
+  'no-release': "GitHub has no release of the repository, or the repository is private and the GitHub CLI is not signed in to an account that can read it.",
   'no-archive': 'The latest release has no cadflow-package.json, or it does not name an archive attached to the release.',
   'hash-mismatch': "The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.",
   'too-large': 'The archive is larger than cadflow takes.',
@@ -34,7 +43,7 @@ export const packagesInstall = defineOperation({
 export const packagesAgree = defineOperation({
   name: 'packages.agree',
   description:
-    'Install a package that waits for review and turn it on, or apply an update that waits because it asks for more. Installing and turning on are one step: if the package cannot be turned on, nothing is installed and it still waits. The install or update finishes whole or changes nothing.',
+    'Install a package that waits for review and turn it on, or apply an update that waits because it asks for more. Installing and turning on are one step: if the package cannot be turned on, nothing is installed and it still waits. The install or update finishes whole or changes nothing. It runs the command of the same name.',
   access: 'full',
   args: z.object({
     id: z.string().describe("The waiting package's id"),
@@ -78,7 +87,8 @@ export const packagesRemove = defineOperation({
 
 export const packagesSearch = defineOperation({
   name: 'packages.search',
-  description: 'Search GitHub for public repositories marked with the cadflow-package topic. Install one with packages.install.',
+  description:
+    "Search GitHub for repositories marked with the cadflow-package topic: public ones, and, for a caller with full access, the private ones the person's GitHub account can read when the GitHub CLI is signed in. Install one with packages.install.",
   access: 'read',
   args: z.object({ words: z.string().max(200).default('').describe('Words to search for. Empty lists every package repository') }),
   result: z.object({
@@ -106,6 +116,25 @@ export const packagesCheckUpdates = defineOperation({
     failed: z.array(z.object({ id: z.string(), message: z.string() })).describe('The packages whose check failed, each left as it was'),
   }),
   errors: {},
+});
+
+export const packagesDev = defineOperation({
+  name: 'packages.dev',
+  description:
+    "Load a package from a folder on this computer where it is, and run it: a developer's one call after each build, as `cadflow dev` makes. A package loaded from that folder is read again and restarted in every tab, or turned on if it is off. Otherwise it is installed from the folder and turned on at once, with no review, since the program asking holds full access. It runs the packages.reload, packages.turnOn or packages.agree command.",
+  access: 'full',
+  args: z.object({ folder: z.string().min(1).describe("The package folder's full path") }),
+  result: z.object({
+    package: packageInfo,
+    logAfter: z.number().int().min(-1).describe("Where the package's log stood before it started: pass it to packages.log as after to read what its start logged"),
+  }),
+  errors: {
+    ...fetchErrors,
+    ...packageNotFound,
+    needs: 'It cannot be turned on: a package it requires is missing or cannot be used. The message names it.',
+    changed: 'The folder changed while it was read. Run it again.',
+    'not-saved': 'The packages folder or packages.json could not be written. Nothing changed.',
+  },
 });
 
 export const packagesChooseFolder = defineOperation({

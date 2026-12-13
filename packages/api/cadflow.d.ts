@@ -1549,7 +1549,7 @@ export interface NoticeOptions {
 export interface CommandEvent {
   /** The command's id, such as `acme.count` or `tabs.new`. */
   command: string;
-  /** The arguments it runs with. A handler can pass on changed ones. cadflow's own commands take none. */
+  /** The arguments it runs with. A handler can pass on changed ones. Most of cadflow's own take none; the rest take an id, such as a tab's. */
   args: { [key: string]: Json };
   /** Who asked for it. */
   source: CommandSource;
@@ -1578,9 +1578,9 @@ export interface CommandFinishedEvent {
  * happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
-  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. */
+  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
   'command.running': CommandEvent;
-  /** After: a command finished, with its result or its error. Told in the tab on screen. */
+  /** After: a command finished, with its result or its error. Told in the tab on screen, for every command but those only the person runs. */
   'command.finished': CommandFinishedEvent;
   /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };
@@ -1917,16 +1917,16 @@ export interface Functions {
    * function in page code runs in the Onshape document on screen in cadflow's main window, and a
    * function of `cadflow` is not available.
    * @places onshape, app, tab
-   * @throws package-off The package is off, missing or broken, or has not started in this tab.
-   * @throws not-needed Your manifest does not list the package in `needs`.
+   * @throws package-off The package is off, missing or broken, or has not started in the tab on screen.
+   * @throws not-needed The calling package's manifest does not list the package in `needs`.
    * @throws function-not-found The package, or cadflow, offers no function with that id.
    * @throws invalid-args The arguments do not fit the function's manifest. The message names the field.
    * @throws no-handler The package runs, but its code has not handed cadflow the function.
-   * @throws failed The function failed, or answered something its manifest does not allow.
-   * @throws host-stopped The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
-   * @throws host-off The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-   * @throws not-available Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
-   * @throws off Your package was turned off or stopped while its code still ran.
+   * @throws failed The function failed, answered something its manifest does not allow, or did not finish in time.
+   * @throws host-stopped The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
+   * @throws host-off The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+   * @throws not-available The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.
+   * @throws off The calling package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });
    * cadflow.log(`${features} features failed.`);
