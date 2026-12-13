@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>The IDE for CAD.</strong><br>
-  Bend Onshape to your workflow, and let AI agents drive it with you.
+  Bend Onshape to your workflow.
 </p>
 
 <p align="center">
