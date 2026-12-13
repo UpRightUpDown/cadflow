@@ -37,6 +37,7 @@ import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
+import type { Tabs } from './tabs.ts';
 import { tabEvents } from './tab-events.ts';
 import { loginStore, signInTab } from './sign-in.ts';
 import { secretStore } from './secrets.ts';
@@ -171,7 +172,7 @@ const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json')
 // The View menu's Put panels back is offered only while a place is kept, so the menu hears each change.
 packages.pages.setPanelPlaces({ list: () => panelPlaces.list(), set: (panel) => (panelPlaces.set(panel), push()) });
 // Packages know a page by its id; outside control knows its tab.
-packages.pages.setOutside((name, event, page) => outsideEvents.add(name, event, page === undefined ? undefined : shell?.tabs.tabOf(page)));
+packages.pages.setOutside((name, event, page) => outsideEvents.add(name, event, page === undefined ? undefined : lastTabs?.tabOf(page)));
 const installs = new PackageInstalls({
   userFolder: folder,
   packages,
@@ -222,6 +223,9 @@ const approvals = new Approvals({
 let tourAnchor: TourAnchor | null = null;
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
+// The last window's tabs, kept once it closes: its pages go after it, and what they say as they go
+// still names their tab. A page's id is never reused, so an old window's tabs name no other page.
+let lastTabs: Tabs | null = null;
 
 const updates = new Updates({
   log,
@@ -414,6 +418,7 @@ function openWindow(): ShellWindow {
     closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
+  lastTabs = opened.tabs;
   if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
   else void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));

@@ -170,11 +170,8 @@ export function registerBrowserOperations(
   operations.handle(screenLabel, ({ tab, ...args }, caller) => outsideScreen.show(tabs().pageOf(tab), 'label', args as never, caller.program));
   operations.handle(screenUpdate, async ({ id, ...args }, caller) => (await outsideScreen.update(id, args as never, caller.program), {}));
   operations.handle(screenRemove, async ({ id }, caller) => (await outsideScreen.remove(id, caller.program), {}));
-  operations.handle(toolkitChecks, ({ id }) => {
-    const found = packages.pages.checks(tabs().pageOf(id));
-    if (!found) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
-    return found;
-  });
+  // Every tab's page is known to packages from the moment it has one; one that is not is not tested.
+  operations.handle(toolkitChecks, ({ id }) => packages.pages.checks(tabs().pageOf(id)) ?? { place: 'none' as const, tested: false, checks: [] });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }, caller) => {
     // A folder setting gives a package's host the files in it, and a secret is the person's to
