@@ -1589,6 +1589,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await refused({ Count: 2.5 })).toBe('Count takes a whole number, and 2.5 is not one.');
     expect(await refused({ Threaded: 'yes' })).toBe('Threaded is a checkbox input: give it true or false.');
     expect(await refused({ Note: 5 })).toBe('Note is a text input: give it text.');
+    expect(await refused({ List_size: 'Large', Size: 'Small' })).toContain('Size is given twice, by its id and its name.');
     expect(await refused({ Length: true })).toBe("Length is a number input: give it an expression with its units, such as '100 mm', or a number in millimeter.");
     expect(page.writes().length).toBe(before);
   });

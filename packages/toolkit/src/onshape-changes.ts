@@ -955,6 +955,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (list && notLists.has(ref.featureId)) throw new RangeError(`${given} is not a list input, so it has no options.`);
         return ref.featureId;
       }
+      // A name the step's earlier changes give an input, which Onshape does not show yet.
+      const planned = inputNow(given) ? undefined : plannedNames.get(given);
+      if (!ref && planned !== undefined) {
+        if (list && notLists.has(planned)) throw new RangeError(`${given} is not a list input, so it has no options.`);
+        return planned;
+      }
       const found = inputNow(given) ?? inputs().find((i) => i.getDisplayName() === given);
       if (ref || !found) throw new RangeError(`${given} is not a configuration input of this Part Studio, nor a ref an earlier change in this step gave to one. Read the inputs with partStudio.configuration().`);
       if (list && !Array.isArray(found.gbtConfigurationParameter.options)) throw new RangeError(`${found.getDisplayName()} is not a list input, so it has no options.`);
@@ -963,6 +969,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // The option names each input gains from the step's earlier changes, by the input's id, so a
     // later change can name them before Onshape has made them.
     const plannedOptions = new Map<string, string[]>();
+    // The names the step's earlier changes give inputs, to the inputs' ids.
+    const plannedNames = new Map<string, string>();
     // The inputs the step's earlier changes add that are not lists, checked as each is sent.
     const notLists = new Set<string>();
     const addsTo = (id: string, names: string[]) => plannedOptions.set(id, [...(plannedOptions.get(id) ?? []), ...names]);
@@ -994,6 +1002,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         for (let n = 2; taken.has(id) || known.has(id); n++) id = `${stem}_${n}`;
         known.set(id, { featureId: id, type: 'input' });
         if (ref) known.set(ref, { featureId: id, type: 'input', ref: true });
+        plannedNames.set(name, id);
         notLists.add(id);
         const quantityTypes = { integer: 1, real: 2, length: 3, angle: 4 } as const;
         return [
@@ -1025,6 +1034,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = `List_${randomId(14)}`;
         known.set(id, { featureId: id, type: 'input' });
         if (ref) known.set(ref, { featureId: id, type: 'input', ref: true });
+        plannedNames.set(name, id);
         // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
         // for, the first is added, Default deleted, which makes the first the default, and the rest
         // added after it, so the options stand in the order asked.
@@ -1062,6 +1072,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       if ('renameInput' in change) {
         const id = input(change.renameInput);
+        plannedNames.set(change.name, id);
         const named = () => (inputNow(id) ?? (() => { throw gone(id); })()).getDisplayName() === change.name;
         return [
           {
@@ -1948,12 +1959,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // refused, naming the inputs it does have.
   const configurationFor = (owner: string, specs: unknown, asked: Record<string, Given>, current: Record<string, Given> = {}) => {
     const inputs = described(specs);
-    for (const given of Object.keys(asked)) {
-      if (!inputs.some((input) => input.id === given || input.name === given)) throw new RangeError(`${owner} has no configuration input ${given}. Its inputs are ${inputs.map((input) => input.name).join(', ') || 'none'}.`);
+    // Each key names one input: by its id first, then by its name.
+    const byId = new Map<string, Given>();
+    for (const [given, value] of Object.entries(asked)) {
+      const input = inputs.find((i) => i.id === given) ?? inputs.find((i) => i.name === given);
+      if (!input) throw new RangeError(`${owner} has no configuration input ${given}. Its inputs are ${inputs.map((i) => i.name).join(', ') || 'none'}.`);
+      if (byId.has(input.id)) throw new RangeError(`${owner}'s ${input.name} is given twice, by its id and its name.`);
+      byId.set(input.id, value);
     }
     const values = Object.fromEntries(
       inputs.map((input) => {
-        const given = Object.hasOwn(asked, input.id) ? asked[input.id] : asked[input.name];
+        const given = byId.get(input.id);
         return [input.id, given === undefined ? (current[input.id] ?? input.fallback) : input.set(given)] as const;
       }),
     );

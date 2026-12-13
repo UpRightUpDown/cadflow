@@ -1022,6 +1022,10 @@ describe('onshapeChanges', () => {
     // By its name, as the panel shows it.
     expect(await run([{ configuration: { Size: 'Large' } }])).toHaveProperty('value');
     expect(page.configuration().current).toEqual({ [size]: 'Large' });
+    // By a name an earlier change in the step gives it, which Onshape does not show yet.
+    expect(await run([{ renameInput: size, name: 'Width' }, { configuration: { Width: 'Small' } }])).toHaveProperty('value');
+    expect(page.configuration().current).toEqual({ [size]: 'Small' });
+    expect(await run([{ renameInput: size, name: 'Size' }])).toHaveProperty('value');
     page.sent.length = 0;
     expect(await run([{ addInput: { name: 'Finish', options: ['Matte'], ref: 'f' } }, { configuration: { f: 'Matte', [size]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Size has no option Nope') } });
     expect(page.sent).toEqual([]);
