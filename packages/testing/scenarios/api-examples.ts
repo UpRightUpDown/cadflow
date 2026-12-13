@@ -7,7 +7,7 @@
 // scratch document's Assembly after the rest. An example that waits on the
 // person, as a pick does, is skipped: only the person can answer it. npm run check:docs type-checks every example, these too, without Onshape.
 import assert from 'node:assert/strict';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
@@ -137,11 +137,18 @@ try {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }
     };
+    const before = (await client.call(tabsList, {})).tabs;
     await run(`acme.example${index}`);
     const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
+    // An example that opens a tab brings it in front: close it, and go back to the document.
+    const opened = (await client.call(tabsList, {})).tabs.filter((tab) => !before.some((was) => was.id === tab.id));
+    if (opened.length > 0) {
+      for (const tab of opened) await client.call(tabsClose, { id: tab.id });
+      await client.call(tabsSwitch, { id: before.find((tab) => tab.active)!.id });
+    }
     // What the Variable Studio's examples left in it, as its table shows it.
     if (index === lastInStudio) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
   }

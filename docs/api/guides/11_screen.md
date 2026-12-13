@@ -33,7 +33,7 @@ function Counter() {
 const panel = cadflow.screen.panel('acme.panel', () => h(Counter), { onClose: () => cadflow.log('Acme closed.') });
 ```
 
-cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names.
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names. The person moves a float panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it. It stays where they put it until they run Put panels back.
 
 The close button and the close command take the panel away the same way, and both call `onClose`. Your own code can use the panel too: `panel.show()`, `panel.close()`, `panel.render()` to draw it again, and `panel.shown`. Everything you show goes when your package is turned off.
 
@@ -122,6 +122,18 @@ The components come styled; pick a variant and a size, and do not restyle them. 
 - `items-start`, `items-center`, `items-end`, `justify-start`, `justify-center`, `justify-end`, `justify-between`
 - `w-full`, `h-full`, `min-w-0`, `truncate`, `border-t`, `border-b`, `border-border`, `rounded-md`
 - `text-2xs`, `text-xs`, `text-sm`, `text-md`, `text-lg`, `font-medium`, `font-semibold`, `font-mono`, `tabular-nums`, `text-muted-foreground`, `text-destructive`, `text-warning`
+
+For a drag inside your own content, plain elements take `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerCancel`. Call `event.currentTarget.setPointerCapture(event.pointerId)` on the press, so the moves still come once the pointer leaves the element.
+
+## Copy to the clipboard
+
+`cadflow.clipboard.writeText` puts text on the system's clipboard, for the person to paste elsewhere. Reading the clipboard is not offered:
+
+```ts
+const info = await cadflow.document.info();
+await cadflow.clipboard.writeText(`${info.elementName}: ${info.documentId}`);
+cadflow.notify('Copied.');
+```
 
 ## When a component fails
 
