@@ -150,7 +150,9 @@ const bootstrap = `'use strict';
         name: pageOnlyAsync('document.name'),
         setUnits: pageOnlyAsync('document.setUnits'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
+        tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
+        workspaces: pageOnlyAsync('document.workspaces'),
       }),
       documents: freeze({
         contents: pageOnlyAsync('documents.contents'),
