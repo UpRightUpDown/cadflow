@@ -293,6 +293,7 @@ describe('onshapeShapes', () => {
     broken.remove = detach;
     kit.call('view.endEffects', { owner: 'acme.bolt' });
     expect(p.shared.children).toEqual([]);
+    expect(p.occurrences.size).toBe(0);
     kit.call('view.addShapes', copy);
     expect(p.shared.children[0]).not.toBe(broken);
   });

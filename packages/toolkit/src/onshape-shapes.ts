@@ -370,14 +370,24 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     manager.getSharedBodyNode().addChild(copy.node);
     return copy;
   }
+  // Its occurrence goes too, once it is off the view: only while its number is still its own.
+  const forget = (copy: Copy) => {
+    const { viewer } = copy;
+    if (viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name) viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
+  };
   const unstick = () => {
     stuck = stuck.filter((copy) => {
       try {
         copy.node.remove();
-        return false;
       } catch {
         return true;
       }
+      try {
+        forget(copy);
+      } catch {
+        // Off the view is what matters; an occurrence left behind draws nothing.
+      }
+      return false;
     });
   };
   // Takes a group's copies after the first `keep` off the view, and keeps their occurrences spare.
@@ -400,9 +410,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     const gone = dropped.filter((copy) => attempt(() => copy.node.remove()) || (stuck.push(copy), false));
     for (const copy of gone) {
       const emptied = attempt(() => empty(copy.node));
-      // Only while its number is still its own: since another tab showed, it may be Onshape's.
-      const { viewer } = copy;
-      const cleared = attempt(() => viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name && viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id));
+      const cleared = attempt(() => forget(copy));
       if (emptied && cleared) spare.push(copy);
     }
     if (failed !== null) throw failed;
