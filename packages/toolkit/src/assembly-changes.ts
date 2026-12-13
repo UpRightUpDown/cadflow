@@ -14,8 +14,15 @@ export type PlannedConnector = { origin: string } | { connector: string };
 type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
 type PlannedEntity = { instance: string; id: string };
+/** A part of Onshape's standard content, by the four choices its Insert dialog offers. */
+export interface StandardContent {
+  standard: string;
+  category: string;
+  type: string;
+  component: string;
+}
 export type PlannedAssemblyChange =
-  | { insert: { from: string | OtherDocumentTab; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
+  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
@@ -43,11 +50,15 @@ const entity = z.strictObject({ instance: id, id });
 const instances = z.array(id).min(1).max(100);
 const count = z.number().int().min(2).max(2500);
 const quantity = z.string().min(1).max(100);
+const from = z.union([insertFrom, z.strictObject({ standard: name, category: name, type: name, component: name })], {
+  error:
+    "give a tab of this document by its name or id, a tab in a version of another document as { documentId, versionId, elementId }, the ids in that version's address, or Onshape's standard content as { standard, category, type, component }",
+});
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
   insert: z.strictObject({
-    insert: z.strictObject({ from: insertFrom, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
+    insert: z.strictObject({ from, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
   }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
@@ -82,6 +93,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('insert' in c) {
     const { at, onto, ...rest } = c.insert;
     if (at && onto) throw new Unplannable(': give an insert at or onto, not both.');
+    if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
     return { insert: { ...rest, at: metres(at ?? [0, 0, 0]), ...(onto ? { onto } : {}) } };
   }
   if ('mate' in c) {

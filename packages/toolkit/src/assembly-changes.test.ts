@@ -38,6 +38,15 @@ describe('planAssemblyChanges', () => {
     expect(failure([{ insert: { from: { documentId: from.documentId, elementId: from.elementId }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from: give a tab of this document .* \{ documentId, versionId, elementId \}/);
   });
 
+  it("plans an insert of Onshape's standard content by the dialog's four choices, with its parameters", () => {
+    const from = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    expect(planAssemblyChanges([{ insert: { from, configuration: { Size: 'M8' }, ref: 'nut' } }])).toEqual({
+      plan: [{ insert: { from, configuration: { Size: 'M8' }, ref: 'nut', at: [0, 0, 0] } }],
+    });
+    expect(failure([{ insert: { from: { standard: 'ISO', category: 'Nuts', type: 'Hex nuts' } } }]).message).toMatch(/standard content as \{ standard, category, type, component \}/);
+    expect(failure([{ insert: { from, part: 'Part 1' } }]).message).toBe('Change 1: standard content is inserted whole, with no part.');
+  });
+
   it('plans fixing, hiding and their opposites, edits, renames and deletes', () => {
     const planned = planAssemblyChanges([{ fix: 'a' }, { unfix: 'a' }, { hide: 'b' }, { show: 'b' }, { edit: 'pair', parameters: { mateType: 'REVOLUTE', mateOffsetEnabled: true } }, { rename: 'pair', name: 'Hinge' }, { delete: 'b' }]);
     expect(planned).toEqual({
