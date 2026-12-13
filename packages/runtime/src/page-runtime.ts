@@ -6,6 +6,7 @@ import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
+import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -21,7 +22,7 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
   // The screen's first: it would also fit the shapes of the ones that only self-test and call.
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
@@ -30,6 +31,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
+  toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -249,7 +251,7 @@ const bootstrap = `(() => {
       addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
       deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
     }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
@@ -259,6 +261,7 @@ const bootstrap = `(() => {
       measure: (entities) => toolkit('assembly.measure', { entities }),
       massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
       change: (changes, options) => step('assembly.change', changes, options),
+      export: (options) => toolkit('assembly.export', options),
     }),
     view: Object.freeze({
       turnTo: (view) => toolkit('view.turnTo', { view }),
@@ -1074,12 +1077,15 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withView(
-            withDocument(
-              withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-              host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withExport(
+            withView(
+              withDocument(
+                withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+                host.toolkit(onshapeDocument, message.toolkit.fail),
+              ),
+              host.toolkit(onshapeView, message.toolkit.fail),
             ),
-            host.toolkit(onshapeView, message.toolkit.fail),
+            host.toolkit(onshapeExport, message.toolkit.fail),
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;

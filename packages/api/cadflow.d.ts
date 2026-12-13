@@ -591,6 +591,35 @@ export interface StandardContent {
   component: string;
 }
 
+/** A file format Onshape's Export dialog makes: a mesh (`stl`) or a CAD file. */
+export type ExportFormat = 'stl' | 'step' | 'parasolid' | 'iges';
+
+/** What to export and how. */
+export interface ExportOptions {
+  /** The file's format. */
+  format: ExportFormat;
+  /** Save the file where the person chooses, as Onshape's dialog downloads it, instead of answering it. */
+  save?: boolean;
+  /** An STL file's units, millimetres if left out. Only STL takes units. */
+  units?: 'millimeter' | 'centimeter' | 'meter' | 'inch' | 'foot';
+  /** How finely an STL file follows curves, as the dialog's Resolution sets it: medium if left out. Only STL takes it. */
+  resolution?: 'coarse' | 'medium' | 'fine';
+}
+
+/** What to export of a Part Studio and how. */
+export interface PartStudioExportOptions extends ExportOptions {
+  /** The parts to export, by id, as `partStudio.parts` gives them. Every part if left out. */
+  parts?: string[];
+}
+
+/** An exported file. */
+export interface ExportedFile {
+  /** The file's name, as Onshape named it. */
+  name: string;
+  /** The file's contents in base64. Left out when the file was saved. */
+  data?: string;
+}
+
 /**
  * One change to the Assembly. An instance, mate or mate connector is named by its id, as
  * `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
@@ -1058,6 +1087,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.massProperties': { args: { parts?: string[] }; result: MassProperties };
   /** The same as `cadflow.partStudio.change(changes, { elementId })`. */
   'cadflow.partStudio.change': { args: { changes: Change[]; elementId?: string }; result: ChangeResult };
+  /** The same as `cadflow.partStudio.export(options)`. */
+  'cadflow.partStudio.export': { args: PartStudioExportOptions; result: ExportedFile };
   /** The same as `cadflow.assembly.tree()`. */
   'cadflow.assembly.tree': { args: Record<string, never>; result: AssemblyTree };
   /** The same as `cadflow.assembly.configuration(instance)`. */
@@ -1074,6 +1105,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
   /** The same as `cadflow.assembly.change(changes, { elementId })`. */
   'cadflow.assembly.change': { args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult };
+  /** The same as `cadflow.assembly.export(options)`. */
+  'cadflow.assembly.export': { args: ExportOptions; result: ExportedFile };
   /** The same as `cadflow.view.turnTo(view)`. */
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
@@ -1792,6 +1825,25 @@ export interface PartStudioTools {
    * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
    */
   change(changes: Change[], options?: StepOptions): Promise<ChangeResult>;
+  /**
+   * Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's Export dialog
+   * does, in the configuration it shows. By default it answers the file in base64, so your code can
+   * read it or hand it to your host. With `save`, Onshape downloads it as its dialog does, the
+   * person chooses where in the system's Save dialog, and the answer is only the file's name.
+   * A STEP, Parasolid or IGES file is made by Onshape's translation, which can take a while.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws invalid-args A format, part id, unit or resolution is not one this function takes, or units or a resolution were given for a format other than STL.
+   * @throws rejected Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
+   * @throws too-large The file is larger than 50 MB.
+   * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
+   * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { name, data } = await cadflow.partStudio.export({ format: 'stl', units: 'millimeter' });
+   * cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
+   */
+  export(options: PartStudioExportOptions): Promise<ExportedFile>;
 }
 
 /** The Assembly on screen. Part of the toolkit. Reading never changes the model. */
@@ -1942,6 +1994,22 @@ export interface AssemblyTools {
    * await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
    */
   change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
+  /**
+   * Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An
+   * Assembly is exported whole, leaving out hidden instances, as Onshape's dialog does.
+   * @places assembly
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws invalid-args A format, unit or resolution is not one this function takes, units or a resolution were given for a format other than STL, or parts were given: an Assembly is exported whole.
+   * @throws rejected Onshape refused the export or could not make the file, such as for an Assembly with nothing visible in it. The message is Onshape's own.
+   * @throws too-large The file is larger than 50 MB.
+   * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
+   * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { name } = await cadflow.assembly.export({ format: 'step' });
+   * cadflow.log(`Exported ${name}.`);
+   */
+  export(options: ExportOptions): Promise<ExportedFile>;
 }
 
 /**

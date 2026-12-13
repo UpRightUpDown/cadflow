@@ -772,6 +772,33 @@ cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
 await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
 ```
 
+### cadflow.partStudio.export
+
+```ts
+export(options: PartStudioExportOptions): Promise<ExportedFile>;
+```
+
+Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's Export dialog does, in the configuration it shows. By default it answers the file in base64, so your code can read it or hand it to your host. With `save`, Onshape downloads it as its dialog does, the person chooses where in the system's Save dialog, and the answer is only the file's name. A STEP, Parasolid or IGES file is made by Onshape's translation, which can take a while.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `invalid-args`: A format, part id, unit or resolution is not one this function takes, or units or a resolution were given for a format other than STL.
+- `rejected`: Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
+- `too-large`: The file is larger than 50 MB.
+- `not-available`: Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
+- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { name, data } = await cadflow.partStudio.export({ format: 'stl', units: 'millimeter' });
+cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
+```
+
 ### cadflow.assembly.tree
 
 ```ts
@@ -995,6 +1022,33 @@ const { refs } = await cadflow.assembly.change([
 await cadflow.assembly.change([{ edit: refs.joint, parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } }]);
 cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
 await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
+```
+
+### cadflow.assembly.export
+
+```ts
+export(options: ExportOptions): Promise<ExportedFile>;
+```
+
+Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An Assembly is exported whole, leaving out hidden instances, as Onshape's dialog does.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not an Assembly.
+- `invalid-args`: A format, unit or resolution is not one this function takes, units or a resolution were given for a format other than STL, or parts were given: an Assembly is exported whole.
+- `rejected`: Onshape refused the export or could not make the file, such as for an Assembly with nothing visible in it. The message is Onshape's own.
+- `too-large`: The file is larger than 50 MB.
+- `not-available`: Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
+- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { name } = await cadflow.assembly.export({ format: 'step' });
+cadflow.log(`Exported ${name}.`);
 ```
 
 ### cadflow.variableStudio.variables
@@ -2383,6 +2437,42 @@ A component of Onshape's standard content, by the four choices of the Insert dia
 | `type` | `string` | The type in that category, such as `Hex nuts`. |
 | `component` | `string` | The component of that type, as the dialog lists it. |
 
+### ExportFormat
+
+A file format Onshape's Export dialog makes: a mesh (`stl`) or a CAD file.
+
+```ts
+export type ExportFormat = 'stl' | 'step' | 'parasolid' | 'iges';
+```
+
+### ExportOptions
+
+What to export and how.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | `ExportFormat` | The file's format. |
+| `save` | `boolean` | Save the file where the person chooses, as Onshape's dialog downloads it, instead of answering it. |
+| `units` | `'millimeter' \| 'centimeter' \| 'meter' \| 'inch' \| 'foot'` | An STL file's units, millimetres if left out. Only STL takes units. |
+| `resolution` | `'coarse' \| 'medium' \| 'fine'` | How finely an STL file follows curves, as the dialog's Resolution sets it: medium if left out. Only STL takes it. |
+
+### PartStudioExportOptions
+
+What to export of a Part Studio and how.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `parts` | `string[]` | The parts to export, by id, as `partStudio.parts` gives them. Every part if left out. |
+
+### ExportedFile
+
+An exported file.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | The file's name, as Onshape named it. |
+| `data` | `string` | The file's contents in base64. Left out when the file was saved. |
+
 ### AssemblyChange
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
@@ -2618,6 +2708,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.partStudio.measure` | `{ args: { ids: string[] }; result: Measurement[] }` | The same as `cadflow.partStudio.measure(ids)`. |
 | `cadflow.partStudio.massProperties` | `{ args: { parts?: string[] }; result: MassProperties }` | The same as `cadflow.partStudio.massProperties(parts)`. |
 | `cadflow.partStudio.change` | `{ args: { changes: Change[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes, { elementId })`. |
+| `cadflow.partStudio.export` | `{ args: PartStudioExportOptions; result: ExportedFile }` | The same as `cadflow.partStudio.export(options)`. |
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
 | `cadflow.assembly.configuration` | `{ args: { instance: string }; result: Configuration }` | The same as `cadflow.assembly.configuration(instance)`. |
 | `cadflow.assembly.mateValues` | `{ args: { mate: string }; result: MateValues }` | The same as `cadflow.assembly.mateValues(mate)`. |
@@ -2626,6 +2717,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.assembly.measure` | `{ args: { entities: InstanceEntity[] }; result: Measurement[] }` | The same as `cadflow.assembly.measure(entities)`. |
 | `cadflow.assembly.massProperties` | `{ args: { instances?: string[] }; result: MassProperties }` | The same as `cadflow.assembly.massProperties(instances)`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes, { elementId })`. |
+| `cadflow.assembly.export` | `{ args: ExportOptions; result: ExportedFile }` | The same as `cadflow.assembly.export(options)`. |
 | `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
 | `cadflow.selection.items` | `{ args: Record<string, never>; result: Selected[] }` | The same as `cadflow.selection.items()`. |
