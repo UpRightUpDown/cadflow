@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, packagesReload } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
-import { tabAt } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -27,7 +27,7 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.measure: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  const page = await tabAt(join(app.run, 'profile'), document.split('?')[0]!);
+  const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document.split('?')[0]!));
   // What cadflow has put in Onshape's scene: interface elements, those holding cadflow's meshes,
   // and its copies' nodes. Read
   // from the view on screen, or with `kept` from the one read last, after another tab shows.
