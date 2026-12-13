@@ -130,11 +130,13 @@ export class PackagePages {
   #outsidePackages: string[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   // `outside`: the programs a call is for, while it runs in its page.
-  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; expire: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
+  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; held: boolean; expire: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
   readonly #asking = new Map<number, { count: number; ended: AbortController }>();
+  // The programs each change waiting for the person is for, wherever it waits.
+  readonly #askedFor = new Set<readonly string[]>();
   #nextCall = 1;
   #chains = new Map<number, Chain>();
   #nextChain = 1;
@@ -375,19 +377,39 @@ export class PackagePages {
     const id = page.link.id;
     const asking = this.#asking.get(id) ?? { count: 0, ended: new AbortController() };
     this.#asking.set(id, asking);
-    // The page's calls wait on the person meanwhile, so their time runs again once nothing waits.
-    if (asking.count++ === 0) for (const pending of this.#calls.values()) if (pending.page === id) clearTimeout(pending.timer);
+    asking.count++;
+    this.#askedFor.add(programs);
+    this.#holdCalls();
     const generation = page.generation;
     void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, asking.ended.signal)
       .catch((error: unknown) => ({ allowed: false, reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}` }))
       .then((answer) => {
-        if (this.#asking.get(id) === asking && --asking.count === 0) {
-          this.#asking.delete(id);
-          for (const pending of this.#calls.values()) if (pending.page === id) pending.expire();
-        }
+        if (this.#asking.get(id) === asking && --asking.count === 0) this.#asking.delete(id);
+        this.#askedFor.delete(programs);
+        this.#holdCalls();
         // A page that loaded again since asked for nothing now.
         if (this.#pages.get(id) === page && page.generation === generation) page.link.send({ type: 'answered', ask, ...answer });
       });
+  }
+
+  // A call waits on the person while a change waits in its page, or one for a program it is for
+  // waits in another tab, as when its code went through a host to another tab's. Its time runs
+  // again, whole, once nothing it waits on does.
+  #waitsOnPerson(pending: { page: number; outside: readonly string[] }): boolean {
+    return this.#asking.has(pending.page) || [...this.#askedFor].some((programs) => programs.some((id) => pending.outside.includes(id)));
+  }
+
+  #holdCalls(): void {
+    for (const pending of this.#calls.values()) {
+      const waits = this.#waitsOnPerson(pending);
+      if (waits && !pending.held) {
+        pending.held = true;
+        clearTimeout(pending.timer);
+      } else if (!waits && pending.held) {
+        pending.held = false;
+        pending.expire();
+      }
+    }
   }
 
   #endCalls(page: number, why: string): void {
@@ -698,7 +720,7 @@ export class PackagePages {
     return new Promise((resolve, reject) => {
       // What a program shows runs no package code, so nothing else in the page is its work meanwhile.
       const outside = sent.type === 'screen' ? [] : programs;
-      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, expire: () => {}, name, keepCode, outside };
+      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, held: false, expire: () => {}, name, keepCode, outside };
       // Its time is counted while nothing in its page waits for the person.
       entry.expire = () => {
         clearTimeout(entry.timer);
@@ -707,7 +729,8 @@ export class PackagePages {
           reject(new OperationError('failed', `${name}: ${what} did not finish within ${wait / 1000} seconds.`));
         }, wait);
       };
-      if (!this.#asking.has(page.link.id)) entry.expire();
+      if (this.#waitsOnPerson(entry)) entry.held = true;
+      else entry.expire();
       this.#calls.set(call, entry);
       page.link.send(programs.length > 0 && (sent.type === 'run' || sent.type === 'call' || sent.type === 'eval') ? { ...sent, outside: [...programs] } : sent);
     });

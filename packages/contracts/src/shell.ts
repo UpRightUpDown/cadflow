@@ -226,8 +226,8 @@ export const keysAdd = defineOperation({
 
 export const keysRemove = defineOperation({
   name: 'keys.remove',
-  description: "Take a binding away, the person's own or one cadflow suggested.",
-  access: 'act',
+  description: "Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access.",
+  access: 'full',
   args: z.object({
     keys: z.string(),
     command: z.string(),

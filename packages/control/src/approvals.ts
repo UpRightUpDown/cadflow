@@ -20,6 +20,8 @@ interface Waiting {
   timer: ReturnType<typeof setTimeout>;
   // The document's name, once the tab has said it.
   name?: string;
+  // Takes away what ends it when its tab closes.
+  forget?: () => void;
 }
 
 // How long a change waits for the person before cadflow refuses it for them.
@@ -80,7 +82,10 @@ export class Approvals {
           if (this.#waiting.includes(entry)) this.#onChange();
         });
       }
-      ended?.addEventListener('abort', () => this.#end(entry, { allowed: false, reason: 'The tab closed or loaded again before you answered.' }));
+      // Asks in one tab share its signal, so each takes its listener away when it ends.
+      const closed = () => this.#end(entry, { allowed: false, reason: 'The tab closed or loaded again before you answered.' });
+      ended?.addEventListener('abort', closed, { once: true });
+      entry.forget = () => ended?.removeEventListener('abort', closed);
       this.#onChange();
     });
   }
@@ -100,7 +105,10 @@ export class Approvals {
     if (!entry) return;
     const { document, programs, page } = entry.request;
     if (document === null) return this.#end(entry, { allowed: true });
-    this.#setIn({ id: document, name: entry.name ?? (await this.#documentName(page)) }, 'allow', programs);
+    const name = entry.name ?? (await this.#documentName(page));
+    // The change may have ended, or the person chosen otherwise, while its document's name was read.
+    if (!this.#waiting.includes(entry)) return;
+    this.#setIn({ id: document, name }, 'allow', programs);
   }
 
   /** Chooses what programs at act access may do in the document in a tab, every one. */
@@ -145,6 +153,7 @@ export class Approvals {
     if (at === -1) return;
     this.#waiting.splice(at, 1);
     clearTimeout(entry.timer);
+    entry.forget?.();
     entry.answer(answer);
     this.#onChange();
   }

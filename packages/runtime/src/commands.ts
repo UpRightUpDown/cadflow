@@ -20,7 +20,10 @@ interface CommandSpec {
    * while, and the person may switch tabs meanwhile; the command still acts on what they meant.
    */
   capture?: () => unknown;
-  /** Only the person runs it, from a key or the shell: outside control is refused, as for approving its own changes. */
+  /**
+   * Only the person runs it, from a key or the shell: outside control is refused, as for approving
+   * its own changes. Its chain may stop it but not change its arguments, so what the person chose holds.
+   */
   person?: boolean;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
@@ -113,7 +116,7 @@ export class Commands {
     const final = forTheSameCaller(async (passed: CommandEvent) => {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-      return await now.run(passed.args, captured);
+      return await now.run(spec.person ? event.args : passed.args, captured);
     });
     const done = { command: id, source: options.source };
     try {

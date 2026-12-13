@@ -19,6 +19,8 @@ export interface Browser {
   checkAll: (options?: { asked?: boolean }) => Promise<CheckResult>;
   /** Shows one quiet message. */
   say: (text: string) => void;
+  /** Shows one message about something that went wrong. */
+  warn: (text: string) => void;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
   tour: Tour;
@@ -140,23 +142,36 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   // answers for itself. No key is suggested, so nothing is allowed by a stray press.
   const { approvals, programs } = browser;
   const waiting = () => approvals.waiting !== null;
-  // The bar and the Programs screen name the change the person saw; the palette answers the first.
-  const seen = (args: { id?: unknown }) => (typeof args.id === 'number' ? args.id : undefined);
-  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, run: (args) => approvals.answer(true, seen(args)) });
-  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, run: (args) => approvals.answer(false, seen(args)) });
-  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, run: (args) => approvals.allowHere(seen(args)) });
+  // The bar and the Programs screen name the change the person saw; the palette answers the first
+  // as it was when they chose, which a change ending meanwhile does not pass to the next.
+  const first = () => approvals.waiting?.id;
+  // Nothing that runs these waits on the answer, so a choice that could not be saved says so here.
+  // The change keeps waiting, for the person to try again.
+  const saving = async (choice: Promise<void>) => {
+    try {
+      await choice;
+    } catch (error) {
+      if (error instanceof OperationError && error.code === 'not-saved') browser.warn(`Your choice could not be saved, so nothing changed. ${error.message}`);
+      throw error;
+    }
+  };
+  const seen = (args: { id?: unknown }, captured: unknown) => (typeof args.id === 'number' ? args.id : (captured as number | undefined) ?? -1);
+  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(true, seen(args, captured)) });
+  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(false, seen(args, captured)) });
+  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, capture: first, run: (args, captured) => saving(approvals.allowHere(seen(args, captured))) });
   const here = () => {
     const contents = tabs().activeContents();
     const document = contents ? documentIdOf(contents.getURL()) : null;
     return contents && document ? { page: contents.id, document } : null;
   };
   const choosable = () => here() !== null && programs.list().some((p) => p.access === 'act');
-  const choose = (changes: 'read' | 'ask' | 'allow') => async () => {
-    const at = here();
+  // The document is the one on screen when the person chose, whatever tab they switch to meanwhile.
+  const choose = (changes: 'read' | 'ask' | 'allow') => async (_args: unknown, captured: unknown) => {
+    const at = captured as ReturnType<typeof here>;
     if (!at) throw new OperationError('not-available', 'The tab on screen is not an Onshape document.');
-    await approvals.setHere(at.document, at.page, changes);
+    await saving(approvals.setHere(at.document, at.page, changes));
   };
-  add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, run: choose('read') });
-  add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, run: choose('ask') });
-  add({ id: 'outside.allowHere', title: 'Let outside programs change this document', person: true, available: choosable, run: choose('allow') });
+  add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, capture: here, run: choose('read') });
+  add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, capture: here, run: choose('ask') });
+  add({ id: 'outside.allowHere', title: 'Let outside programs change this document', person: true, available: choosable, capture: here, run: choose('allow') });
 }

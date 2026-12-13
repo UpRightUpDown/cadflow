@@ -869,8 +869,10 @@ export function startPage(host: PageHost): void {
     // The person is asked about the document, by its own name rather than the tab's title.
     const named = toolkit ? await toolkit.call('document.name', {}) : null;
     const name = named && 'value' in named && typeof named.value === 'string' && named.value ? named.value.slice(0, 200) : undefined;
+    // A handler waiting on this change is not running out its time while the person decides.
+    const release = listeners.hold();
     const answer = await new Promise<{ allowed: boolean; reason?: string }>((resolve) => {
-      asks.set(ask, resolve);
+      asks.set(ask, (given) => (release(), resolve(given)));
       host.send({ type: 'ask', ask, programs: [...programs], what, ...(name ? { name } : {}) });
     });
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };

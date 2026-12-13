@@ -422,6 +422,7 @@ const browser = {
   approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
+  warn: (text: string) => packages.pages.say(text, 'warning'),
   tour,
   signBackIn,
   copyBookmarklet: () => {

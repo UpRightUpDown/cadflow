@@ -4287,7 +4287,7 @@ Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "c
 
 ### keys.remove
 
-Take a binding away, the person's own or one cadflow suggested. Access: act.
+Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access. Access: full.
 
 Arguments:
 

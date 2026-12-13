@@ -45,6 +45,33 @@ describe('Approvals', () => {
     expect(await second).toEqual({ allowed: true });
   });
 
+  it('saves no Allow for a change that ended while its document was named', async () => {
+    const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
+    const asked = programs.ask({ name: 'Program 1', access: 'act' });
+    const id = programs.approve().id;
+    await asked;
+    let name: (value: string) => void = () => {};
+    const approvals = new Approvals({ programs, documentName: () => new Promise((resolve) => (name = resolve)), onChange: () => {} });
+    const answer = approvals.ask({ page: 1, document: doc, programs: [id], what: ['Undo'] });
+    const always = approvals.allowHere(approvals.waiting!.id);
+    // Meanwhile the person makes this document read only, which refuses the change.
+    programs.setChanges(id, 'read', { id: doc, name: 'Robot Arm' });
+    name('Robot Arm');
+    await always;
+    expect(await answer).toMatchObject({ allowed: false });
+    expect(programs.changesFor(id, doc)).toBe('read');
+  });
+
+  it('lets go of a closing tab once its change is answered', async () => {
+    const { approvals, ask } = await setUp('act');
+    const ended = new AbortController();
+    const remove = vi.spyOn(ended.signal, 'removeEventListener');
+    const answer = ask(undefined, doc, ended.signal);
+    approvals.answer(true);
+    await answer;
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
   it('answers only the change the person saw, never the one after it', async () => {
     const { approvals, ask } = await setUp('act');
     const ended = new AbortController();

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
-import { commandsRun, keysAdd } from '@cadflow/contracts/shell';
+import { commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
@@ -34,10 +34,14 @@ for (const theme of ['light', 'dark'] as const) {
   const app = await launchOnshape({ devtools: true, env: { CADFLOW_THEME: theme } });
   const { client, userFolder, document } = app;
   const profile = join(app.run, 'profile');
-  const overlay = await overlayPage(profile);
-  const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
+  const opened: Page[] = [];
   let program: ControlClient | undefined;
+  // Whatever fails, quitting deletes the scenario's branch of the scratch document.
   try {
+    const overlay = await overlayPage(profile);
+    opened.push(overlay);
+    const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
+    opened.push(shell);
     const mark = await logMark(client);
     await client.call(tabsOpen, { url: document });
     await logLine(client, 'toolkit: The self-test found everything', mark);
@@ -67,6 +71,8 @@ for (const theme of ['light', 'dark'] as const) {
     // Nor can either bind a key the person would press anyway, which runs as the person.
     assert.equal(await refusal(program.call(keysAdd, { keys: 'Escape', command: 'outside.allow', inText: true })), 'not-allowed');
     assert.equal(await refusal(client.call(keysAdd, { keys: 'Escape', command: 'outside.allow', inText: true })), 'not-allowed');
+    // Nor does it take away a key the person has, such as one they bound to answer.
+    assert.equal(await refusal(program.call(keysRemove, { keys: 'Ctrl+T', command: 'tabs.new' })), 'not-allowed');
     await pressButton(shell, 'Refuse');
     assert.equal((await refused).error?.code, 'refused', JSON.stringify(await refused));
     assert.deepEqual(await units(), start, 'A refused change sends nothing.');
@@ -103,8 +109,7 @@ for (const theme of ['light', 'dark'] as const) {
     console.log(`  ${theme}: read only refused at once; always allow here let the next changes through`);
   } finally {
     await program?.close();
-    overlay.close();
-    shell.close();
+    for (const page of opened) page.close();
     await app.quit();
   }
 }
