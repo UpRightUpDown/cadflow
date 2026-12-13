@@ -261,7 +261,7 @@ describe('onshapeCommands', () => {
     const { root, log } = page();
     for (const id of ['nope', 'internalFeature', 'mate']) {
       const answer = await run(root, { id });
-      expect(answer).toEqual({ error: { code: 'command-not-found', message: expect.stringContaining(`Onshape offers no command ${id} here`) } });
+      expect(answer).toEqual({ error: { code: 'not-found', message: expect.stringContaining(`Onshape offers no command ${id} here`) } });
     }
     expect(log).toEqual([]);
   });

@@ -35,8 +35,8 @@ export async function call<D extends OperationDefinition>(definition: D, args: A
 }
 
 /** Runs a command by id, as its key would. The main process says why if it fails. */
-export async function run(id: string): Promise<void> {
-  await call(commandsRun, { id }).catch(() => {});
+export async function run(id: string, args?: Record<string, number>): Promise<void> {
+  await call(commandsRun, args ? { id, args } : { id }).catch(() => {});
 }
 
 /** The latest state from the main process, checked where it enters. */

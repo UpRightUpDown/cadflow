@@ -23,6 +23,7 @@ Gives cadflow the code to run for one of your package's commands. cadflow runs i
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-yours`: The id does not start with your package's id.
+- `invalid-args`: The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -54,6 +55,7 @@ Answers a setting's value now: the person's value, or the manifest's default. A 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `setting-not-found`: Your manifest declares no setting with that id.
+- `not-available`: The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -61,6 +63,103 @@ Answers a setting's value now: the person's value, or the manifest's default. A 
 ```ts
 const view = cadflow.settings.get('acme.view');
 cadflow.log(`The view to turn to is ${view}.`);
+```
+
+### cadflow.settings.set
+
+```ts
+set(id: string, value: SettingValue): Promise<SettingValue>;
+```
+
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json` and the **Settings** screen shows it. The change is sent to every tab and your host before this answers, so the code that asked reads the new value with `settings.get` as soon as this answers, and every tab hears `setting.changed`. A folder setting gives your host that folder, so only the person chooses one. A secret is set with `cadflow.secrets.set`.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no setting with that id.
+- `invalid-value`: The value is not one the setting takes.
+- `not-allowed`: The setting is a folder setting or a secret.
+- `not-saved`: `settings.json` could not be written. The message says why.
+- `invalid-args`: The value is not true or false, a number, a text or a list of texts.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
+cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+```
+
+### cadflow.secrets.get
+
+```ts
+get(id: string): Promise<string | null>;
+```
+
+Answers your secret, or null while none is saved.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no secret with that id.
+- `not-available`: Page code called it: only your host reads a secret.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const token = await cadflow.secrets.get('acme.token');
+if (!token) cadflow.notify('Acme needs its token: add it on the Settings screen.');
+```
+
+### cadflow.secrets.set
+
+```ts
+set(id: string, value: string | null): Promise<null>;
+```
+
+Saves your secret, as host code does with a token it gets from signing in, or clears it with null. Page code can only clear one, say from a "Sign out" button in your panel: anything typed in a tab, Onshape's code and every other package's can hear, so the person types a secret on the **Settings** screen instead.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no secret with that id.
+- `not-allowed`: Page code gave a value rather than null.
+- `invalid-args`: The value is not a text of at most 4000 characters, or null.
+- `not-saved`: The system has no key store, or it would not save the secret. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.secrets.set('acme.token', null);
+cadflow.notify('Acme forgot its token.');
+```
+
+### cadflow.tabs.open
+
+```ts
+open(url: string): Promise<number>;
+```
+
+Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. An Onshape document's address opens the document, with your package's code in it.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The address cannot be read, or is not http or https.
+- `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const tab = await cadflow.tabs.open('https://example.com/quote');
+cadflow.log(`The quote opened in tab ${tab}.`);
 ```
 
 ### cadflow.events.on
@@ -236,6 +335,54 @@ const name = await cadflow.document.name();
 cadflow.notify(`${name} is open.`);
 ```
 
+### cadflow.document.tabs
+
+```ts
+tabs(): Promise<DocumentTab[]>;
+```
+
+Answers the tabs of the open workspace, in the order of the tab bar.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read its tabs.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studios = (await cadflow.document.tabs()).filter((tab) => tab.type === 'partStudio');
+cadflow.log(`Part Studios: ${studios.map((tab) => tab.name).join(', ')}.`);
+```
+
+### cadflow.document.workspaces
+
+```ts
+workspaces(): Promise<DocumentWorkspace[]>;
+```
+
+Answers the open document's workspaces, as Onshape's Versions and history panel lists them.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The person cannot read this document's workspaces.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const workspaces = await cadflow.document.workspaces();
+cadflow.log(`Workspaces: ${workspaces.map((workspace) => workspace.name).join(', ')}.`);
+```
+
 ### cadflow.document.units
 
 ```ts
@@ -292,14 +439,19 @@ await cadflow.document.setUnits({ length: before.length });
 switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
 ```
 
-Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the workspace the document opens in next time.
+Opens another workspace of the open document in this tab, by its name or id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the workspace the document opens in next time.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: `workspace` is not a workspace id, 24 letters and digits as in the address after `/w/`.
-- `failed`: The document has no such workspace that the person can open, so Onshape opened another, or Onshape did not open it in time. The message names the workspace that is open.
+- `invalid-args`: `workspace` is not text, or is empty.
+- `not-found`: The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is opened.
+- `not-allowed`: The person cannot read this document's workspaces.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused to list the workspaces. The message says why.
+- `failed`: Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
+- `wrong-place`: Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is opened.
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -307,6 +459,7 @@ Opens another workspace of the open document in this tab, by its id, as Onshape'
 
 ```ts
 const { workspaceId } = await cadflow.document.info();
+await cadflow.document.switchWorkspace('Main');
 await cadflow.document.switchWorkspace(workspaceId);
 ```
 
@@ -358,6 +511,35 @@ Answers the text of every Feature Studio in the workspace, open or not, from any
 ```ts
 const studios = await cadflow.document.featureStudios();
 cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
+```
+
+### cadflow.document.import
+
+```ts
+import(file: FileToImport, options?: ImportOptions): Promise<ImportResult>;
+```
+
+Imports a file into the open workspace, as Onshape's Import dialog does: a STEP, Parasolid, IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other file. Onshape keeps the file in a tab of its own, and translates a model into new Part Studios and, for an assembly, an Assembly; an assembly of one instance comes in as a Part Studio alone. The tab on screen stays, and Onshape's own notification shows the import. It answers once Onshape has made the tabs, naming them, so your next step can insert or mate what it made. The file can come from your host, or from a file the person dropped on the page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list. Imports run one at a time, so each answers only the tabs its own file made; a tab someone else adds while one runs is counted with them. After an import that did not finish in time, the next waits for Onshape to finish it, up to 10 minutes more; tabs it adds after that are counted with the import running then. An outside program's call is one message of at most 1 MB, so it can send a file of about 750 KB; a larger file comes through a package.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The file has no name or its data is not base64, a choice is not one this function takes, units were given for a file that is not a mesh, or `composite` or `joinSurfaces` came with `singlePartStudio`.
+- `too-large`: The file is larger than 50 MB.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the file was sent. Nothing was imported.
+- `rejected`: Onshape refused the file or could not translate it. The message is Onshape's own. A file it could not translate keeps its tab, as Onshape leaves it.
+- `failed`: Onshape did not finish in time, its new tabs did not reach the page in time, or it took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
+- `not-available`: Onshape's page has changed and cadflow cannot import. Onshape's own Import may still work.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const step = await cadflow.partStudio.export({ format: 'step' });
+const made = await cadflow.document.import({ name: step.name, data: step.data ?? '' });
+cadflow.log(`${made.file.name} made ${made.tabs.map((tab) => tab.name).join(', ')}.`);
 ```
 
 ### cadflow.documents.find
@@ -420,7 +602,7 @@ cadflow.log(`${first.name} has ${versions.length} versions.`);
 contents(document: string, version: string): Promise<VersionTab[]>;
 ```
 
-Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts. A configured Part Studio's parts are those of its default configuration. When one of its configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is null. Each configured Part Studio takes two more calls to Onshape.
+Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts. A configured Part Studio's parts are those of its default configuration. Each configured Part Studio takes two more calls to Onshape.
 
 **Works in:** any Onshape document.
 
@@ -440,7 +622,7 @@ Answers the Part Studios and Assemblies in a version of a document, with each Pa
 const [first] = await cadflow.documents.find();
 if (first.latestVersion) {
   const tabs = await cadflow.documents.contents(first.id, first.latestVersion.id);
-  for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? (tab.parts ?? []).length : 0} parts`);
+  for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? tab.parts.length : 0} parts`);
 }
 ```
 
@@ -472,16 +654,16 @@ cadflow.log(`${failing.length} of ${features.length} features failed.`);
 ### cadflow.partStudio.feature
 
 ```ts
-feature(id: string): Promise<FeatureDetails>;
+feature(feature: string): Promise<FeatureDetails>;
 ```
 
-Answers one of Onshape's own features of the Part Studio on screen with its parameters, by the values a change sets them to.
+Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to. Name the feature by the name the feature list shows or its id.
 
 **Works in:** a Part Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The Part Studio has no feature with this id, or it is a custom feature, from a Feature Studio, which cadflow does not read.
+- `not-found`: The Part Studio has no feature by that name or id, or several by that name. The message lists them.
 - `wrong-place`: The tab on screen is not a Part Studio.
 - `not-available`: Onshape's page has changed and cadflow cannot find the feature list.
 - `failed`: Onshape refused the call. The message says why.
@@ -492,7 +674,7 @@ Answers one of Onshape's own features of the Part Studio on screen with its para
 ```ts
 const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
 if (extrude) {
-  const { parameters } = await cadflow.partStudio.feature(extrude.id);
+  const { parameters } = await cadflow.partStudio.feature(extrude.name);
   cadflow.log(`${extrude.name} is ${parameters.depth} deep.`);
 }
 ```
@@ -500,7 +682,7 @@ if (extrude) {
 ### cadflow.partStudio.sketch
 
 ```ts
-sketch(id: string): Promise<SketchRead>;
+sketch(sketch: string): Promise<SketchRead>;
 ```
 
 Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
@@ -509,7 +691,8 @@ Answers a sketch of the Part Studio on screen: its lines, circles, arcs and poin
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The Part Studio has no feature with this id, or it is not a sketch.
+- `not-found`: The Part Studio has no feature by that name or id, or several by that name. The message lists them.
+- `invalid-args`: The feature is not a sketch.
 - `wrong-place`: The tab on screen is not a Part Studio.
 - `not-available`: Onshape's page has changed and cadflow cannot find the feature list or where the 3D view draws sketches.
 - `failed`: Onshape has not built the sketch, as when it is suppressed or below the rollback bar, so cadflow cannot say where its entities are.
@@ -583,6 +766,60 @@ cadflow.events.on('selection.changed', async ({ ids }) => {
 });
 ```
 
+### cadflow.partStudio.partGeometry
+
+```ts
+partGeometry(part: string): Promise<PartGeometry>;
+```
+
+Answers every face, edge and vertex of a part of the Part Studio on screen, by the name the parts list shows or the id `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and each face's loops of edges in order. A flat face's outline comes first. cadflow works out how they meet from the points the 3D view drew them with, and waits for the view to show the model as it is now.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: The Part Studio on screen does not draw a part by that name or id, or draws several by that name.
+- `invalid-args`: `part` is not text.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn the part yet. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// A sketch on the top of the part named Part 1: its highest face that faces straight up.
+const { faces } = await cadflow.partStudio.partGeometry('Part 1');
+const [top] = faces.filter((face) => face.surface === 'plane' && face.normal?.[2] === 1).sort((a, b) => (b.origin?.[2] ?? 0) - (a.origin?.[2] ?? 0));
+if (top) await cadflow.partStudio.change([{ sketch: { on: { id: top.id }, entities: [{ circle: 'pin', center: [0, 0], radius: 2 }] } }]);
+```
+
+### cadflow.partStudio.alongLine
+
+```ts
+alongLine(line: Line): Promise<{ hits: LineHit[]; unread: string[] }>;
+```
+
+Answers where a line through the model crosses the faces of the parts of the Part Studio on screen, or with a `radius`, where the rod around it passes through them, in order along the line. Hidden parts count; sketches do not. `unread` lists the parts Onshape has not drawn yet, which the line may cross too. cadflow works it out from the 3D view's drawing of each face, true to within what Onshape draws, and waits for the view to show the model as it is now.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `line` has no point or direction, its direction is zero, or its radius is less than 0.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// Straight down through the model at x 10 mm, y 10 mm: the faces in order, the top first.
+const { hits } = await cadflow.partStudio.alongLine({ through: [10, 10, 1000], direction: [0, 0, -1] });
+for (const hit of hits) cadflow.log(`Face ${hit.face} of part ${hit.part}, at a height of ${1000 - hit.from} mm.`);
+```
+
 ### cadflow.partStudio.folders
 
 ```ts
@@ -637,7 +874,7 @@ cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || '
 configuration(): Promise<Configuration>;
 ```
 
-Answers the configuration inputs of the Part Studio on screen, and the option each list is set to in the configuration it shows. A Part Studio with no inputs answers none.
+Answers the configuration inputs of the Part Studio on screen, and the value each is set to in the configuration it shows. A Part Studio with no inputs answers none.
 
 **Works in:** a Part Studio.
 
@@ -661,7 +898,7 @@ for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? in
 featureTypes(): Promise<FeatureType[]>;
 ```
 
-Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's parameters and the kind of value each takes in a change.
+Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and the kind of value each takes in a change. Besides Onshape's own, it lists the custom features the Part Studio knows: those on your custom features toolbar, those in this document's Feature Studios, and those it already uses, after Onshape's own. Given no `from`, `change` adds the first of a type, unless the type is only custom and more than one Feature Studio has it: then it needs the `from` of the one you mean. A custom feature it does not know cannot be added: add it to your toolbar in Onshape first.
 
 **Works in:** a Part Studio.
 
@@ -704,8 +941,10 @@ Measures faces, edges and points of the Part Studio on screen, by Onshape's ids 
 ```ts
 const first = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face' });
 const second = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick another face' });
-const gap = (await cadflow.partStudio.measure([first.id, second.id])).find((m) => m.type === 'minDistance');
-if (gap) cadflow.notify(`The faces are ${gap.value} mm apart.`);
+if (first !== null && second !== null) {
+  const gap = (await cadflow.partStudio.measure([first.id, second.id])).find((m) => m.type === 'minDistance');
+  if (gap) cadflow.notify(`The faces are ${gap.value} mm apart.`);
+}
 ```
 
 ### cadflow.partStudio.massProperties
@@ -714,14 +953,14 @@ if (gap) cadflow.notify(`The faces are ${gap.value} mm apart.`);
 massProperties(parts?: string[]): Promise<MassProperties>;
 ```
 
-Answers the mass properties of parts of the Part Studio on screen together, by their ids as `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool works them out.
+Answers the mass properties of parts of the Part Studio on screen together, by their names or ids as `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool works them out.
 
 **Works in:** a Part Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio.
-- `invalid-args`: A part is not in it.
+- `not-found`: A part is not in it by that name or id, or several have that name.
 - `rejected`: Onshape could not work them out.
 - `not-available`: Onshape's page has changed and cadflow cannot read mass properties.
 - `failed`: Onshape did not answer in time, or refused the call. The message says why.
@@ -737,27 +976,30 @@ cadflow.log(mass === null ? `${withoutMaterial.length} parts have no material; t
 ### cadflow.partStudio.change
 
 ```ts
-change(changes: Change[], options?: StepOptions): Promise<ChangeResult>;
+change(changes: Change[] | ((step: Step<Change>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 ```
 
 Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change goes through Onshape's page, as its own dialogs send it, so others in the document see it and it is in the document's history. Before anything is sent, the step goes through the `model.changing` chain, and every change is checked against Onshape's own description of the feature, so a misspelt parameter fails with nothing sent.
 
 If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back what the step made, and the call fails with Onshape's own message. It takes back only the step's own entries in Onshape's undo list: if you edited the model meanwhile, it takes back nothing and says so. A change the model already shows, such as a rename to the same name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
 
-With `elementId`, the step goes to that Part Studio, from any tab of the document. If it is not on screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went to another meanwhile. Onshape's address and the window's title follow it for that moment; packages get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
+With `tab`, the step goes to that Part Studio, from any tab of the document. If it is not on screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went to another meanwhile. Onshape's address and the window's title follow it for that moment; packages get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
+
+Given a function in place of the changes, the step comes in parts, so your code can read the model between them: the function sends each part with `step.change`, and every part stays one step that one Ctrl+Z takes back. If Onshape refuses a part or the function throws, cadflow takes back every part, and the call fails, with your error's code and message when the function threw. Each part goes through `model.changing` on its own, and the step holds the tab while it runs, so each next part must come within a minute of the last one's answer. The answer is what every part added.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
-- `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
+- `not-found`: A feature, folder, part, material, variable, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
+- `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
+- `wrong-place`: Without `tab`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -805,7 +1047,7 @@ cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
 tree(): Promise<AssemblyTree>;
 ```
 
-Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is, whether it is fixed or hidden and the folder it is in; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
+Answers what is in the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance and mate lists.
 
 **Works in:** an Assembly.
 
@@ -822,6 +1064,16 @@ Answers what is at the top of the Assembly on screen: its instances, with where 
 const tree = await cadflow.assembly.tree();
 const failing = tree.mates.filter((mate) => mate.state === 'error');
 cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
+
+// Two gears mesh only if their axles are parallel and their centres sit in one plane across them.
+const all = [...(await cadflow.assembly.tree()).instances];
+for (let n = 0; n < all.length; n++) all.push(...(all[n]?.instances ?? []));
+const [a, b] = all.filter((instance) => instance.name.startsWith('Gear'));
+if (a && b) {
+  const turn = a.axes.z.reduce((sum, n, k) => sum + n * b.axes.z[k], 0);
+  const offset = b.position.reduce((sum, n, k) => sum + (n - a.position[k]) * a.axes.z[k], 0);
+  cadflow.log(Math.abs(Math.abs(turn) - 1) < 1e-6 && Math.abs(offset) < 0.01 ? 'The gears are coplanar.' : 'The gears are not coplanar.');
+}
 ```
 
 ### cadflow.assembly.configuration
@@ -830,13 +1082,14 @@ cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates
 configuration(instance: string): Promise<Configuration>;
 ```
 
-Answers the configuration an instance at the top of the Assembly on screen uses: the configuration inputs of the tab it comes from, and the option each list is set to.
+Answers the configuration an instance at the top of the Assembly on screen uses: the configuration inputs of the tab it comes from, and the value each is set to. Name the instance as `AssemblyChange` does, such as `Bolt <1>`.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: `instance` is not the id of an instance at the top of the Assembly.
+- `not-found`: The Assembly has no instance at its top by that name or id, or several by that name.
+- `invalid-args`: What `instance` names is not an instance.
 - `wrong-place`: The tab on screen is not an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
 - `rejected`: Onshape refused the call. The message says why.
@@ -853,19 +1106,77 @@ for (const instance of tree.instances) {
 }
 ```
 
+### cadflow.assembly.mate
+
+```ts
+mate(mate: string): Promise<MateDetails>;
+```
+
+Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them, so a package can read what it set. A side or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to `assembly.change` takes the id again. Name the mate by its name or id.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: The Assembly has no mate by that name or id, or several by that name.
+- `invalid-args`: What `mate` names is not a mate.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = (await cadflow.assembly.tree()).mates;
+if (first) {
+  const mate = await cadflow.assembly.mate(first.id);
+  if ('limits' in mate) cadflow.log(`${mate.name}: limits ${JSON.stringify(mate.limits)}`);
+}
+```
+
+### cadflow.assembly.connector
+
+```ts
+connector(connector: string): Promise<ConnectorDetails>;
+```
+
+Answers where a mate connector made in the Assembly on screen sits and its settings, in the shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to `assembly.change` takes the id again. Name the connector by its name or id.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: The Assembly has no mate connector made in it by that name or id, or several by that name.
+- `invalid-args`: What `connector` names is not a mate connector.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = (await cadflow.assembly.tree()).connectors;
+if (first) cadflow.log(JSON.stringify((await cadflow.assembly.connector(first.id)).on));
+```
+
 ### cadflow.assembly.mateValues
 
 ```ts
 mateValues(mate: string): Promise<MateValues>;
 ```
 
-Answers where a mate at the top of the Assembly on screen holds its instances: the value of each move it allows, as Onshape shows them on the mate in the 3D view. An angle reads between -180 and 180 degrees. A fastened or ball mate answers no values.
+Answers where a mate at the top of the Assembly on screen holds its instances: the value of each move it allows, as Onshape shows them on the mate in the 3D view. An angle reads between -180 and 180 degrees. A fastened or ball mate answers no values. Name the mate by its name or id.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: `mate` is not the id of a mate in the Assembly.
+- `not-found`: The Assembly has no mate by that name or id, or several by that name.
+- `invalid-args`: What `mate` names is not a mate.
 - `wrong-place`: The tab on screen is not an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot read mates.
 - `rejected`: The mate fails to solve or is suppressed, or Onshape refused the call. The message says why.
@@ -894,7 +1205,7 @@ Answers the rows of the Assembly's Bill of Materials, as its pane lists them: ea
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The tab on screen is not an Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot read the Bill of Materials.
 - `failed`: Onshape did not send the Bill of Materials in time, or refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -918,10 +1229,11 @@ Sets the part number of one row of the Bill of Materials, which is that part's n
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
+- `invalid-args`: The number is not text of at most 200 characters.
+- `not-found`: The Bill of Materials has no row with that id.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape did not set the part number.
-- `wrong-place`: No workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
+- `wrong-place`: The tab on screen is not an Assembly, no workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
 - `failed`: Onshape did not show the new number in time, or another tab or workspace opened before it was shown. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the Bill of Materials.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -939,14 +1251,15 @@ if (row) await cadflow.assembly.setPartNumber(row.id, row.partNumber);
 measure(entities: InstanceEntity[]): Promise<Measurement[]>;
 ```
 
-Measures faces, edges and points of instances at the top of the Assembly on screen, each by its instance and Onshape's id for it on the instance's part, as Onshape's Measure tool does for what is selected, and answers each of its measurements.
+Measures faces, edges and points of instances in the Assembly on screen, those inside sub-assemblies too, each by its instance, as `InstanceEntity` names it, and Onshape's id for it on the instance's part, as Onshape's Measure tool does for what is selected, and answers each of its measurements.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not an Assembly.
-- `invalid-args`: `entities` is not a list of at least one `{ instance, id }`, or an instance is not at the Assembly's top.
+- `invalid-args`: `entities` is not a list of at least one `InstanceEntity`.
+- `not-found`: An instance, or the first of a path, is not at the Assembly's top by that name or id, or several have that name.
 - `rejected`: An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find on its instance and measures the rest.
 - `not-available`: Onshape's page has changed and cadflow cannot measure.
 - `failed`: Onshape did not answer in time, or refused the call. The message says why.
@@ -955,11 +1268,120 @@ Measures faces, edges and points of instances at the top of the Assembly on scre
 **Example:**
 
 ```ts
-// JIO is a face of the scratch document's Part 1, by the id selection.changed gives in its Part Studio.
-const [a, b] = (await cadflow.assembly.tree()).instances;
-if (a && b && a.source.partId === b.source.partId) {
-  const measured = await cadflow.assembly.measure([{ instance: a.id, id: 'JIO' }, { instance: b.id, id: 'JIO' }]);
+// How far apart the tops of the first two instances of parts are: each one's highest face that faces up.
+const instances = (await cadflow.assembly.tree()).instances.filter((instance) => instance.source.partId !== '' && !instance.suppressed).slice(0, 2);
+const [a, b] = await Promise.all(
+  instances.map(async (instance) => {
+    const { faces } = await cadflow.assembly.partGeometry({ path: instance.path });
+    return faces.filter((face) => face.surface === 'plane' && face.normal?.[2] === 1).sort((x, y) => (y.origin?.[2] ?? 0) - (x.origin?.[2] ?? 0))[0];
+  }),
+);
+if (a && b) {
+  const measured = await cadflow.assembly.measure([a, b]);
   cadflow.log(measured.map((m) => `${m.type}: ${m.value}`).join(', '));
+}
+```
+
+### cadflow.assembly.geometry
+
+```ts
+geometry(items: InstanceEntity[]): Promise<(Item | null)[]>;
+```
+
+Answers what each face, edge and vertex is, as `partStudio.geometry` does, on any instance of a part in the Assembly on screen, those inside sub-assemblies too, in the order of `items`. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and its `path`. An id that is not a face, edge or vertex of that instance's part answers null. cadflow reads them as the 3D view drew them, and waits for the view to show the model as it is now.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `items` is not a list of `InstanceEntity`, or an instance is of an Assembly.
+- `not-found`: An instance is not in the Assembly, or is suppressed.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn an instance's part yet. The message names the instances.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge');
+for (const edge of await cadflow.assembly.geometry(edges)) {
+  if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centred at ${edge.center?.join(', ')}.`);
+}
+```
+
+### cadflow.assembly.partGeometry
+
+```ts
+partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
+```
+
+Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does, on any instance of a part in the Assembly on screen, by its name or id, `{ instance }`, or by its path from the top, `{ path }`, as `tree` gives it. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and the instance's `path`, so `geometry` takes it back.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The instance is of an Assembly.
+- `not-found`: The instance is not in the Assembly, or is suppressed.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn the instance's part yet. The message names the instance.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { instances } = await cadflow.assembly.tree();
+const plate = instances.find((instance) => instance.source.partId !== '' && !instance.suppressed);
+if (plate) {
+  const { faces, vertices } = await cadflow.assembly.partGeometry({ path: plate.path });
+  // The flat face with the most loops, and the corners of its outline in order around it.
+  const [face] = faces.filter((f) => f.surface === 'plane').sort((a, b) => b.loops.length - a.loops.length);
+  const at = new Map(vertices.map((vertex) => [vertex.id, vertex.point]));
+  if (face?.loops[0]) cadflow.log(`Corners: ${face.loops[0].vertices.map((id) => at.get(id)?.join(', ')).join(' / ')}. Holes: ${face.loops.length - 1}.`);
+}
+```
+
+### cadflow.assembly.alongLine
+
+```ts
+alongLine(line: Line): Promise<{ hits: (LineHit & { path: string[] })[]; unread: string[][] }>;
+```
+
+Answers where a line through the Assembly on screen crosses the faces of every instance of a part, those inside sub-assemblies too, or with a `radius`, where the rod around it passes through them, in order along the line, as `partStudio.alongLine` does. Each hit has the instance's `path`. Hidden instances count; suppressed ones do not. `unread` lists the paths of the instances Onshape has not drawn yet, which the line may cross too.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `line` has no point or direction, its direction is zero, or its radius is less than 0.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// Along a hex shaft drawn on its own z axis: a rod wider than the shaft across its flats meets
+// the bore of each bearing and spacer on it, and the gaps between them are bare shaft.
+const { instances } = await cadflow.assembly.tree();
+const shaft = instances.find((instance) => instance.name.startsWith('Hex shaft'));
+if (shaft) {
+  const { hits } = await cadflow.assembly.alongLine({ through: shaft.position, direction: shaft.axes.z, radius: 7 });
+  const spans = new Map();
+  for (const hit of hits) {
+    const on = hit.path.join(' > ');
+    if (on === shaft.path.join(' > ')) continue;
+    const span = spans.get(on) ?? { from: hit.from, to: hit.to };
+    spans.set(on, { from: Math.min(span.from, hit.from), to: Math.max(span.to, hit.to) });
+  }
+  let end = null;
+  for (const [on, span] of [...spans].sort((a, b) => a[1].from - b[1].from)) {
+    cadflow.log(`${on} from ${span.from} to ${span.to} mm${end === null ? '' : `, ${span.from - end} mm after the last`}.`);
+    end = Math.max(end ?? span.to, span.to);
+  }
 }
 ```
 
@@ -969,14 +1391,14 @@ if (a && b && a.source.partId === b.source.partId) {
 massProperties(instances?: string[]): Promise<MassProperties>;
 ```
 
-Answers the mass properties of instances at the top of the Assembly on screen together, by their ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass properties tool works them out. Suppressed instances count for nothing.
+Answers the mass properties of instances at the top of the Assembly on screen together, by their names or ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass properties tool works them out. Suppressed instances count for nothing.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not an Assembly.
-- `invalid-args`: An instance is not at its top.
+- `not-found`: An instance is not at its top by that name or id, or several have that name.
 - `rejected`: Onshape could not work them out.
 - `not-available`: Onshape's page has changed and cadflow cannot read mass properties.
 - `failed`: Onshape did not answer in time, or refused the call. The message says why.
@@ -992,23 +1414,24 @@ if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${cen
 ### cadflow.assembly.change
 
 ```ts
-change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
+change(changes: AssemblyChange[] | ((step: Step<AssemblyChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 ```
 
-Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, each change goes through Onshape's page as its own tools send it, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document. With `elementId`, the step goes to that Assembly from any tab of the document, as `partStudio.change` does.
+Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, each change goes through Onshape's page as its own tools send it, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document. With `tab`, the step goes to that Assembly from any tab of the document, and given a function the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
-- `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+- `invalid-args`: A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
+- `not-found`: A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
+- `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+- `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
+- `wrong-place`: Without `tab`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1019,7 +1442,7 @@ const { refs } = await cadflow.assembly.change([
   { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } },
   { mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'base' }], ref: 'joint' } },
 ]);
-await cadflow.assembly.change([{ edit: refs.joint, parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } }]);
+await cadflow.assembly.change([{ edit: refs.joint, settings: { offset: [0, 0, 25] } }]);
 cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
 await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
 ```
@@ -1054,16 +1477,16 @@ cadflow.log(`Exported ${name}.`);
 ### cadflow.variableStudio.variables
 
 ```ts
-variables(): Promise<StudioVariable[]>;
+variables(): Promise<Variable[]>;
 ```
 
 Answers the variables of the Variable Studio on screen, as its table lists them.
 
-**Works in:** any Onshape document.
+**Works in:** a Variable Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The tab on screen is not a Variable Studio.
+- `wrong-place`: The tab on screen is not a Variable Studio.
 - `failed`: Onshape did not send the variables in time, or refused the call. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot read the variable table.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1078,19 +1501,20 @@ cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || '
 ### cadflow.variableStudio.setVariable
 
 ```ts
-setVariable(name: string, expression: string): Promise<StudioVariable>;
+setVariable(name: string, expression: string): Promise<Variable>;
 ```
 
 Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it. It is one entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back. An expression Onshape cannot build is set back and refused, which leaves two entries.
 
-**Works in:** any Onshape document.
+**Works in:** a Variable Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
+- `invalid-args`: The expression is empty.
+- `not-found`: The Variable Studio has no variable by that name.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
-- `wrong-place`: No Variable Studio was open when you asked, or another tab or workspace opened before the expression was sent. Nothing was changed.
+- `wrong-place`: The tab on screen is not a Variable Studio, or another tab or workspace opened before the expression was sent. Nothing was changed.
 - `failed`: Onshape did not answer or show the new expression in time, or another tab or workspace opened after it was sent. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the variable table.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1105,19 +1529,19 @@ if (first) await cadflow.variableStudio.setVariable(first.name, first.expression
 ### cadflow.variableStudio.addVariable
 
 ```ts
-addVariable(name: string, expression: string, type?: VariableType): Promise<StudioVariable>;
+addVariable(name: string, expression: string, type?: VariableType): Promise<Variable>;
 ```
 
 Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them. Each is an entry in Onshape's undo list: the new row, its type unless it is a length, and its expression. A variable whose type or expression Onshape refuses or cannot build is taken out again and refused.
 
-**Works in:** any Onshape document.
+**Works in:** a Variable Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The tab on screen is not a Variable Studio, it has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
+- `invalid-args`: It has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused the variable, or refused or could not build its type or expression and it was taken out again. The message says which.
-- `wrong-place`: No Variable Studio was open when you asked, or another tab or workspace opened before the variable was sent. Nothing was changed.
+- `wrong-place`: The tab on screen is not a Variable Studio, or another tab or workspace opened before the variable was sent. Nothing was changed.
 - `failed`: Onshape did not answer or show the variable in time, or another tab or workspace opened after it was sent. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the variable table.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1137,14 +1561,14 @@ deleteVariable(name: string): Promise<void>;
 
 Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does, and answers once the table no longer shows it. It is one entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back.
 
-**Works in:** any Onshape document.
+**Works in:** a Variable Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The tab on screen is not a Variable Studio, or it has no such variable.
+- `not-found`: The Variable Studio has no variable by that name.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused to delete it.
-- `wrong-place`: No Variable Studio was open when you asked, or another tab or workspace opened before the delete was sent. Nothing was changed.
+- `wrong-place`: The tab on screen is not a Variable Studio, or another tab or workspace opened before the delete was sent. Nothing was changed.
 - `failed`: Onshape did not answer or take the row away in time, or another tab or workspace opened after the delete was sent. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the variable table.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1159,7 +1583,7 @@ await cadflow.variableStudio.deleteVariable(spare.name);
 ### cadflow.view.turnTo
 
 ```ts
-turnTo(view: StandardView): Promise<{ view: StandardView }>;
+turnTo(view: StandardView): Promise<void>;
 ```
 
 Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it.
@@ -1177,14 +1601,13 @@ Turns the view to a standard view, as Onshape's view cube does, and answers once
 **Example:**
 
 ```ts
-const shown = await cadflow.view.turnTo('top');
-cadflow.log(`Turned to ${shown.view}.`);
+await cadflow.view.turnTo('top');
 ```
 
 ### cadflow.view.fit
 
 ```ts
-fit(): Promise<Record<string, never>>;
+fit(): Promise<void>;
 ```
 
 Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
@@ -1230,7 +1653,7 @@ cadflow.log(`Looking from ${camera.eye.join(', ')} mm.`);
 ### cadflow.view.setCamera
 
 ```ts
-setCamera(camera: { eye: Point; direction: [number, number, number]; up: [number, number, number]; perspective?: boolean; height?: number | null }): Promise<Camera>;
+setCamera(camera: Partial<Pick<Camera, 'perspective' | 'height'>> & Pick<Camera, 'eye' | 'direction' | 'up'>): Promise<Camera>;
 ```
 
 Turns the view to look from a camera, as a named view does, and answers the camera once Onshape shows it. `up` need not be square to `direction`: the view keeps as much of it as it can. Left out, `perspective` and `height` stay as the view has them. A view that is not in perspective looks the same from anywhere along its direction, and Onshape may move its eye there: the answer says where it is.
@@ -1280,7 +1703,7 @@ cadflow.log(`This tab has ${names.length} named views.`);
 ### cadflow.view.showNamedView
 
 ```ts
-showNamedView(name: string): Promise<{ name: string }>;
+showNamedView(name: string): Promise<void>;
 ```
 
 Turns the view to one of the tab's named views, with its section planes, as Onshape's Named views dialog does, and answers once Onshape shows it.
@@ -1306,7 +1729,7 @@ if (first !== undefined) await cadflow.view.showNamedView(first);
 ### cadflow.view.renderMode
 
 ```ts
-renderMode(): Promise<{ mode: RenderMode | 'analysis' }>;
+renderMode(): Promise<RenderMode | 'analysis'>;
 ```
 
 Answers how Onshape draws the model now. `analysis` means one of its analyses, such as zebra stripes, has the view.
@@ -1322,17 +1745,17 @@ Answers how Onshape draws the model now. `analysis` means one of its analyses, s
 **Example:**
 
 ```ts
-const { mode } = await cadflow.view.renderMode();
+const mode = await cadflow.view.renderMode();
 cadflow.log(`The view is ${mode}.`);
 ```
 
 ### cadflow.view.setRenderMode
 
 ```ts
-setRenderMode(mode: RenderMode): Promise<{ mode: RenderMode }>;
+setRenderMode(mode: RenderMode): Promise<RenderMode>;
 ```
 
-Draws the model in a render mode, as Onshape's view menu does, without changing the mode the person set as their default.
+Draws the model in a render mode, as Onshape's view menu does, without changing the mode the person set as their default, and answers the mode the view is drawn in.
 
 **Works in:** a Part Studio, an Assembly.
 
@@ -1354,7 +1777,7 @@ await cadflow.view.setRenderMode('shaded');
 ### cadflow.view.section
 
 ```ts
-section(): Promise<{ planes: SectionPlane[] }>;
+section(): Promise<SectionPlane[]>;
 ```
 
 Answers the planes that cut the view, none when it is not cut.
@@ -1370,17 +1793,17 @@ Answers the planes that cut the view, none when it is not cut.
 **Example:**
 
 ```ts
-const { planes } = await cadflow.view.section();
+const planes = await cadflow.view.section();
 cadflow.log(planes.length === 0 ? 'The view is not cut.' : `${planes.length} planes cut the view.`);
 ```
 
 ### cadflow.view.setSection
 
 ```ts
-setSection(planes: SectionPlane[]): Promise<{ planes: SectionPlane[] }>;
+setSection(planes: SectionPlane[]): Promise<SectionPlane[]>;
 ```
 
-Cuts the view with planes, as Onshape's section view does, in place of any before. With none, the view is whole again. Onshape cuts with at most three.
+Cuts the view with planes, as Onshape's section view does, in place of any before, and answers the planes that cut it then, as `section` does. With none, the view is whole again. Onshape cuts with at most three.
 
 **Works in:** a Part Studio, an Assembly.
 
@@ -1448,19 +1871,21 @@ await cadflow.view.setGraphics(null);
 ### cadflow.view.setPartLook
 
 ```ts
-setPartLook(part: string, look: PartLook | null): Promise<Record<string, never>>;
+setPartLook(part: string, look: PartLook | null): Promise<void>;
 ```
 
-Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
+Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is held for this tab in this workspace, and stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
 
-**Works in:** a Part Studio.
+In an Assembly, `part` is an instance, a mate or a mate connector, by its name or id as `assembly.tree` lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone, use `hide` in `assembly.change`.
+
+**Works in:** a Part Studio, an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The look has none of color, opacity and hidden, or one of them is not right.
-- `not-found`: The Part Studio on screen has no such part.
-- `wrong-place`: The tab on screen is not a Part Studio.
-- `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts.
+- `invalid-args`: The look has none of color, opacity and hidden, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
+- `not-found`: The Part Studio on screen has no part by that name or id, or the Assembly no such item, or several have that name.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts. Giving `null` in an Assembly still takes yours back.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1471,21 +1896,29 @@ if (part !== undefined) {
   await cadflow.view.setPartLook(part.id, { color: '#e63c3c', opacity: 0.4 });
   await cadflow.view.setPartLook(part.id, null);
 }
+
+const { origin } = await cadflow.assembly.tree();
+if (!origin.hidden) {
+  await cadflow.view.setPartLook('origin', { hidden: true });
+  await cadflow.view.setPartLook('origin', null);
+}
 ```
 
 ### cadflow.view.highlight
 
 ```ts
-highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
+highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;
 ```
 
-Highlights items in the 3D view in Onshape's own highlight, in place of your package's last highlight. It is the blue Onshape uses for a comment's items, apart from the person's selection. Each package's highlight shows beside the others'. An empty list clears yours. Answers the items shown.
+Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. To show items in several looks at once, give a list of groups instead, each with its own `color` and `outline`, and no `options`. Each call takes the place of your package's last highlight, every colour of it, and an empty list clears it. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlight shows beside the others'.
 
 **Works in:** a Part Studio, an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes. Nothing of the call shows.
+- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
+- `busy`: The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1496,13 +1929,18 @@ Highlights items in the 3D view in Onshape's own highlight, in place of your pac
 const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
+const [first, second] = await cadflow.partStudio.parts();
+await cadflow.view.highlight([
+  { items: [first.id], color: '#e6a23c' },
+  { items: [second.id], color: '#9b6fe6', outline: true },
+]);
 await cadflow.view.highlight([]);
 ```
 
 ### cadflow.view.isolate
 
 ```ts
-isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
+isolate(items: ViewItem[], options?: IsolateOptions): Promise<void>;
 ```
 
 Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open. Give parts in a Part Studio and instances in an Assembly. Each call replaces your last isolate, and an empty list ends it. The person can change the panel's controls or close it, which ends your isolate. What you set of the panel's controls lasts only while your isolate shows and is never saved to the person's account.
@@ -1512,6 +1950,7 @@ Isolates items with Onshape's own Isolate: they show as they are, and the rest o
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
 - `busy`: The person, or another package, is isolating something in this tab.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its isolate.
@@ -1524,6 +1963,32 @@ const [part] = await cadflow.partStudio.parts();
 await cadflow.view.isolate([part.id], { opacity: 0.3 });
 cadflow.log(`Isolated ${part.name}.`);
 await cadflow.view.isolate([]);
+```
+
+### cadflow.view.picture
+
+```ts
+picture(options?: PictureOptions): Promise<Picture>;
+```
+
+Takes a picture of the model as the view draws it, from a camera of its own and with only some parts or instances, and leaves the view as it is: the person never sees the picture's camera or the parts it leaves out. It shows the view's render mode, section, looks and highlights, and leaves out Onshape's view cube. Nothing is sent to Onshape.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find how its view draws a picture.
+- `failed`: The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
+cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
 ```
 
 ### cadflow.selection.items
@@ -1601,22 +2066,70 @@ if (part) {
 }
 ```
 
+### cadflow.drawing.selection
+
+```ts
+selection(): Promise<string[]>;
+```
+
+Answers the handles of what is selected in the Drawing on screen.
+
+**Works in:** a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Drawing.
+- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot find its selection.
+- `failed`: The Drawing answered in a shape cadflow does not expect.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const selected = await cadflow.drawing.selection();
+cadflow.log(`${selected.length} selected`);
+```
+
+### cadflow.drawing.entities
+
+```ts
+entities(): Promise<DrawingEntity[]>;
+```
+
+Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
+
+**Works in:** a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Drawing.
+- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot find its entities.
+- `failed`: The Drawing did not finish loading its sheet in time, or answered in a shape cadflow does not expect.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const views = (await cadflow.drawing.entities()).filter((entity) => entity.type === 'OnshapeViewObject');
+cadflow.log(`${views.length} views on this sheet`);
+```
+
 ### cadflow.onshape.commands
 
 ```ts
 commands(): Promise<OnshapeCommand[]>;
 ```
 
-Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
+Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open. In a Drawing, it lists the Drawing's own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labelled with its id, since the Drawing names them no other way. Onshape's own start with `OS`.
 
-**Works in:** a Part Studio, an Assembly.
+**Works in:** a Part Studio, an Assembly, a Drawing.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing.
 - `busy`: Onshape is still loading the tab.
-- `not-available`: Onshape's page has changed and cadflow cannot find its commands.
-- `failed`: Onshape refused the call. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape refused the call, or the Drawing did not list its commands in time. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1632,20 +2145,20 @@ cadflow.log(commands.map((command) => command.label).join(', '));
 run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
 ```
 
-Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person.
+Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person. In a Drawing, it runs one of the Drawing's commands and answers once the Drawing has started it, with `dialog` true while it stays open for a dialog or a pick on the sheet. A Drawing's commands take no `values`.
 
-**Works in:** a Part Studio, an Assembly.
+**Works in:** a Part Studio, an Assembly, a Drawing.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `command-not-found`: Onshape offers no command with that id in the tab on screen.
-- `invalid-args`: A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
+- `not-found`: Onshape offers no command with that id in the tab on screen.
+- `invalid-args`: A Drawing's command was given values, or a value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
 - `rejected`: Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and says whether cadflow closed the dialog.
-- `busy`: A dialog is open in Onshape, which running another command would commit: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
+- `busy`: A dialog is open in Onshape, which running another command would commit, or a command is open in the Drawing: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
 - `cannot-edit`: The person can only view this document.
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
-- `not-available`: Onshape's page has changed and cadflow cannot find its commands.
-- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in. The message says whether cadflow closed the dialog.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in, or the Drawing did not start the command in time. The message says whether cadflow closed the dialog.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1656,53 +2169,22 @@ const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', opposi
 if (dialog) await cadflow.onshape.closeDialog();
 ```
 
-### cadflow.onshape.commit
-
-```ts
-commit(id: string, values?: Parameters): Promise<ChangeResult>;
-```
-
-Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes through `model.changing`, and a feature Onshape leaves failing is taken back. `values` are its parameters as `partStudio.change` takes them, geometry included, and parameters left out keep the defaults Onshape's dialog starts with.
-
-**Works in:** a Part Studio.
-
-**Errors:** each is a `CadflowError` with this `code`.
-
-- `command-not-found`: Onshape offers no command with that id in the tab on screen.
-- `invalid-args`: The command is not one of Onshape's own Part Studio features, or a value does not fit. The message names it.
-- `cancelled`: A package's `model.changing` handler stopped the step.
-- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change.
-- `cannot-edit`: The person can only view this document.
-- `rejected`: Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not a Part Studio, or it changed while cadflow looked the command up or during the step and nothing of it is left.
-- `not-available`: Onshape's page has changed and cadflow cannot find its commands or what changing needs.
-- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step. The message says what to do.
-- `off`: Your package was turned off or stopped while its code still ran.
-
-**Example:**
-
-```ts
-const { refs } = await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, ref: 'square', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } }]);
-const { added } = await cadflow.onshape.commit('extrude', { entities: [{ sketchRegions: refs.square }], depth: '5 mm' });
-await cadflow.partStudio.change([{ delete: added[0] }, { delete: refs.square }]);
-```
-
 ### cadflow.onshape.closeDialog
 
 ```ts
 closeDialog(): Promise<{ closed: boolean }>;
 ```
 
-Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one.
+Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one. In a Drawing, it cancels the command open there, as Escape does.
 
-**Works in:** a Part Studio, an Assembly.
+**Works in:** a Part Studio, an Assembly, a Drawing.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `busy`: Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
-- `not-available`: Onshape's page has changed and cadflow cannot find its dialogs.
-- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape answered. Nothing was closed.
+- `not-available`: Onshape's page has changed and cadflow cannot find its dialogs, or the Drawing's editor has not loaded yet.
+- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time, or the Drawing has not closed its command in time. The message says what to check.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1772,27 +2254,54 @@ await cadflow.onshape.redo();
 show(where: Where, node: ScreenNode): Shown;
 ```
 
-Shows `node` in a place on screen and answers a handle to draw it again, move it or close it. Panels beside the document stack in one column, and the document makes room for it. What you show goes when your package is turned off, and when its tab loads again.
+Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or close it. What you show goes when your package is turned off, and when its tab loads again.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The place is not one of these, a panel has no title, or a point is not three numbers.
+- `invalid-args`: The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
-const { React, ui } = cadflow.screen;
-const h = React.createElement;
-const panel = cadflow.screen.show({ place: 'side', title: 'Acme' }, h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')));
 const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
 label.move([10, 0, 0]);
-panel.render(h('p', null, 'Done.'));
+label.render('Moved');
 label.close();
-panel.close();
+```
+
+### cadflow.screen.panel
+
+```ts
+panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
+```
+
+Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its title and close button; a `side` panel stacks in the column beside the document, which makes room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as acme.panel.show, calls `draw` and shows what it answers; its close command and close button take it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: Your manifest declares no panel with that id, or `draw` or `onClose` is not a function.
+- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// manifest.json: "panels": [{ "id": "acme.panel", "title": "Acme", "place": "side" }]
+const { React, ui } = cadflow.screen;
+const h = React.createElement;
+let done = false;
+const panel = cadflow.screen.panel('acme.panel', () => h('div', { className: 'flex flex-col gap-2' }, h('p', null, done ? 'Done.' : 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')), {
+  onClose: () => cadflow.log('Acme closed.'),
+});
+panel.show();
+done = true;
+panel.render();
 ```
 
 ### cadflow.screen.progress
@@ -1850,18 +2359,17 @@ cadflow.log(choice === null ? 'The person pressed Esc.' : `The person chose ${ch
 ### cadflow.screen.pick
 
 ```ts
-pick<K extends PickKind, C extends PickCount | undefined = undefined>(options: { kind: K | K[]; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean>; count?: C }): Promise<C extends PickCount ? (ItemOf<K> & { at: Point | null })[] : ItemOf<K> & { at: Point | null }>;
+pick<K extends PickKind, C extends PickCount | undefined = undefined>(options: { kind: K | K[]; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean>; count?: C }): Promise<(C extends PickCount ? (ItemOf<K> & { at: Point | null })[] : ItemOf<K> & { at: Point | null }) | null>;
 ```
 
 Asks the person to pick an item in the 3D view, and answers it, typed, with `at`, the point in the model they clicked. `kind` is one kind or a list of them. The prompt shows at the top of the view; as the pointer moves, a label by it says what a click would pick. Give `filter` to allow only some items: it gets each item under the pointer and answers whether it can be picked. In an Assembly, positions and directions are the assembly's, where the instance is.
 
-Give `count` to ask for several items and answer them as a list, in the order picked: a number for exactly that many, or `{ min, max }`, each 1 or more. Each item picked shows its number where it was clicked, and clicking it again takes it off. The pick answers once `max` are picked, or when the person presses Enter with at least `min`. While picking, your package holds the keyboard and pointer over the view, and Esc cancels.
+Give `count` to ask for several items and answer them as a list, in the order picked: a number for exactly that many, or `{ min, max }`, each 1 or more. Each item picked shows its number where it was clicked, and clicking it again takes it off. The pick answers once `max` are picked, or when the person presses Enter with at least `min`. While picking, your package holds the keyboard and pointer over the view. It answers null when the person presses Esc or moves to another place, as `ask` does.
 
 **Works in:** a Part Studio, an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `cancelled`: The person pressed Esc, or moved to another place.
 - `invalid-args`: A kind is not face, edge or vertex, there is no prompt, `filter` is not a function, or `count` is not a whole number or `{ min, max }` with 1 <= min <= max.
 - `busy`: Another package holds the keyboard and pointer.
 - `wrong-place`: There is no 3D view on screen.
@@ -1871,14 +2379,11 @@ Give `count` to ask for several items and answer them as a list, in the order pi
 **Example:**
 
 ```ts
-try {
-  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
-  cadflow.notify(`That face is ${((face.radius ?? 0) * 2).toFixed(1)} mm across.`);
-  const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick 2 to 4 edges or vertices', count: { min: 2, max: 4 } });
-  cadflow.notify(`You picked ${ends.length}.`);
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'cancelled')) throw error;
-}
+// A face cadflow could not read fully has no radius: the filter leaves it out.
+const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' && item.radius !== undefined });
+if (face?.radius !== undefined) cadflow.notify(`That face is ${(face.radius * 2).toFixed(1)} mm across.`);
+const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick 2 to 4 edges or vertices', count: { min: 2, max: 4 } });
+if (ends !== null) cadflow.notify(`You picked ${ends.length}.`);
 ```
 
 ### cadflow.screen.takeInput
@@ -1984,6 +2489,29 @@ Adds your commands to the 3D view's right-click menu, in place of those you adde
 ```ts
 cadflow.screen.menu([{ command: 'acme.count' }]);
 cadflow.screen.menu([]);
+```
+
+### cadflow.screen.css
+
+```ts
+css(text: string): void;
+```
+
+Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your package is turned off. The CSS names Onshape's page as it is today, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The CSS is not text, or longer than 100,000 characters.
+- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+cadflow.screen.css('');
 ```
 
 ### cadflow.files.dataFolder
@@ -2154,24 +2682,49 @@ const git = await cadflow.programs.run('git', ['--version']);
 cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 ```
 
+### cadflow.clipboard.writeText
+
+```ts
+writeText(text: string): Promise<void>;
+```
+
+Puts text on the system's clipboard in place of what was there, as the person's own copy does, so they can paste it in any program.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `text` is not text, or is longer than a million characters.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const info = await cadflow.document.info();
+await cadflow.clipboard.writeText(JSON.stringify(info, null, 2));
+cadflow.log('Copied the document info.');
+```
+
 ### cadflow.notify
 
 ```ts
-notify(text: string): void;
+notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
 
 **Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
+- `invalid-args`: The options are not `system` and `sound` as `NoticeOptions` says.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
 cadflow.notify('Acme is ready.');
+cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
 ```
 
 ### cadflow.log
@@ -2198,10 +2751,10 @@ The types the functions take and answer. Page code seldom names them: TypeScript
 
 ### Place
 
-A place a function or command works in. `onshape` is any Onshape document. `partStudio` and `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there.
+A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there.
 
 ```ts
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
 ```
 
 ### SettingValue
@@ -2263,6 +2816,27 @@ Where the 3D view looks from, in the model's coordinates, in millimetres.
 | `up` | `[number, number, number]` | The direction that is up on screen. |
 | `perspective` | `boolean` | Whether the view is in perspective. |
 | `height` | `number \| null` | How much of the model it shows top to bottom, or null in perspective, which shows more the further away. |
+
+### PictureOptions
+
+What `view.picture` draws. Left out, the picture is the view as the person sees it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `camera` | `{ eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number }` | Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the view's own camera. |
+| `items` | `ViewItem[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out, everything the view shows. |
+| `fit` | `boolean` | Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. |
+
+### Picture
+
+A picture of the 3D view.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | `'png'` | The file type of `data`. |
+| `data` | `string` | The picture as a PNG file, in base64. Where nothing is drawn it is see-through. |
+| `width` | `number` | Its width in pixels, the view's own. |
+| `height` | `number` | Its height in pixels, the view's own. |
 
 ### SectionPlane
 
@@ -2356,6 +2930,37 @@ The document open in the tab, and the tab of it on screen.
 | `place` | `Place` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
+### DocumentTab
+
+A tab of the open workspace.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | Its id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Part Studio 1`. |
+| `type` | `'partStudio' \| 'assembly' \| 'drawing' \| 'variableStudio' \| 'featureStudio' \| 'other'` | What kind of tab it is. `other` is an imported file or another app's tab. |
+
+### DocumentWorkspace
+
+A workspace of the open document, as Onshape's Versions and history panel lists it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in the address after `/w/`. |
+| `name` | `string` | Its name, such as `Main`. |
+
+### PartSource
+
+Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name when the tab is in this workspace. A part's id is unique only within its tab, so two sources are of the same part only when all their ids match, though maybe in different configurations: `assembly.configuration` reads an instance's. These are read in a workspace; in a version of the document, Onshape may name the version in a row's source and not in an instance's.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `documentId` | `string` | The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. |
+| `versionId` | `string` | The version's id, or `''` when it follows a tab of a workspace or is at a point in a workspace's history, or the address is not read. |
+| `elementId` | `string` | The tab's id. |
+| `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version, a point in history, another workspace or another document, and for a tab this workspace no longer has. `documents.contents` names a version's tabs. |
+| `partId` | `string` | The part's id, or `''` for an Assembly. |
+
 ### Units
 
 The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace units dialog sets them.
@@ -2383,11 +2988,12 @@ A feature with its parameters, as `partStudio.feature` reads it. Each parameter 
 
 | Field | Type | Meaning |
 |---|---|---|
+| `from` | `string \| null` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. `null` for one of Onshape's own. |
 | `parameters` | `Parameters` | Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a sketch. A parameter cadflow cannot read so that setting it back keeps it, such as a reference to another document or a list whose items' selections Onshape does not give, is left out. |
 
 ### Geometry
 
-Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, by its feature id or by the `ref` an earlier change in the same step gave it.
+Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, named as `Change` names a feature.
 
 ```ts
 export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
@@ -2395,7 +3001,7 @@ export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | {
 
 ### FeatureReference
 
-A feature in a feature list, such as the features a pattern copies: its id, or a `ref` from the same step.
+A feature in a feature list, such as the features a pattern copies, named as `Change` names a feature.
 
 ```ts
 export type FeatureReference = { feature: string };
@@ -2403,7 +3009,7 @@ export type FeatureReference = { feature: string };
 
 ### ParameterValue
 
-A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items.
+A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`, or the name its dialog shows, such as `'Through all'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items. - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's, takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs to check each value before anything is sent; one it cannot read takes its inputs by id, and so does a feature an earlier change in the same part of a step adds, which is not there yet. Inputs left out keep their values. An input passed through from this Part Studio's configuration takes the value and follows it no more. cadflow sets only a reference that points at a Part Studio already, as Onshape's dialog makes one.
 
 ```ts
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
@@ -2414,7 +3020,15 @@ export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 A value an array's item holds in one of its parameters: any value but another list of items.
 
 ```ts
-export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: string };
+export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: ConfigurationValue };
+```
+
+### ConfigurationValue
+
+The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name. - `checkbox`: `true` or `false`. - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in the input's own units. - `integer` and `real`: a number, or an expression with no units. - `text`: its text.
+
+```ts
+export type ConfigurationValue = string | number | boolean;
 ```
 
 ### FeatureTypeParameter
@@ -2425,7 +3039,7 @@ A parameter of a kind of feature, as `partStudio.featureTypes` lists it.
 |---|---|---|
 | `id` | `string` | The id a change sets it by. |
 | `name` | `string` | The name Onshape's dialog shows. |
-| `kind` | `'boolean' \| 'choice' \| 'quantity' \| 'text' \| 'geometry' \| 'features' \| 'lookup' \| 'list' \| 'other'` | The kind of value it takes. cadflow cannot set an `other` one. |
+| `kind` | `'boolean' \| 'choice' \| 'quantity' \| 'text' \| 'geometry' \| 'features' \| 'lookup' \| 'list' \| 'partStudio' \| 'other'` | The kind of value it takes. cadflow cannot set an `other` one. |
 | `options` | `{ id: string; name: string }[]` | A choice's options, by the id that sets it and the name Onshape shows. |
 | `items` | `FeatureTypeParameter[]` | A list's parameters, which each of its items has. |
 
@@ -2437,6 +3051,7 @@ A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
 |---|---|---|
 | `type` | `string` | The type a change adds it by, such as `extrude`. |
 | `name` | `string` | The name Onshape shows, such as `Extrude`. |
+| `from` | `string \| null` | For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own. |
 | `parameters` | `FeatureTypeParameter[]` | Its parameters, in the order of its dialog. |
 
 ### Parameters
@@ -2449,11 +3064,12 @@ export type Parameters = { [id: string]: ParameterValue };
 
 ### NewFeature
 
-A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`. Parameters left out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from a later change in the same step.
+A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, or a custom feature's type that `partStudio.featureTypes` lists. Parameters left out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from a later change in the same step.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `type` | `string` | Onshape's name for the kind of feature, such as `extrude`. |
+| `type` | `string` | The kind of feature, such as `extrude`, or a custom feature's, such as `hexShaft`. |
+| `from` | `string \| null` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. Needed only when the Part Studio knows the type from more than one. `null` is one of Onshape's own. |
 | `name` | `string` | The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. |
 | `ref` | `string` | A name later changes in the same step use for this feature, and the answer's `refs` key. |
 | `parameters` | `Parameters` | The parameters to set. |
@@ -2479,42 +3095,54 @@ A variable to add with a Variable feature at the end of the feature list, as Ons
 
 ### Variable
 
-A variable a Variable feature in the Part Studio on screen sets with an expression.
+A variable set with an expression: by a Variable feature in a Part Studio, or in a Variable Studio's table.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | `string` | Its name, without the `#`. |
 | `type` | `VariableType` | What it holds. |
 | `expression` | `string` | Its expression, as Onshape keeps it, such as `'40 mm'`. |
-| `feature` | `string` | The id of the Variable feature that sets it. |
+| `description` | `string` | Its description, or `''`. |
+| `feature` | `string` | In a Part Studio, the id of the Variable feature that sets it. A Variable Studio's variable has none. |
 
 ### ConfigurationInput
 
-A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a quantity or text. A list gives its options and its default. cadflow reads and sets only lists.
+A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a number or text, with its default as `Configuration` gives values.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `string` | Its id, which configurations name it by. |
 | `name` | `string` | The name shown in the configuration panel, such as `Size`. |
-| `type` | `'list' \| 'checkbox' \| 'quantity' \| 'text'` | What kind of input it is. |
+| `type` | `'list' \| 'checkbox' \| 'text' \| 'integer' \| 'real' \| 'length' \| 'angle'` | What kind of input it is, in the words a new input takes: a number is an `integer`, a `real` number, a `length` or an `angle`. |
 | `options` | `{ id: string; name: string }[]` | A list's options, by the id that sets it and the name shown. |
-| `default` | `string` | The id of a list's default option. |
+| `units` | `Units['length'] \| Units['angle'] \| ''` | A number's units, as Onshape names them, such as `inch`, or `''` for an integer or a real number. |
+| `min` | `number` | The smallest value a number takes, in its units. |
+| `max` | `number` | The largest value a number takes, in its units. |
+| `default` | `string \| boolean` | Its default: a list's option id, a checkbox's `true` or `false`, a number's expression or a text's text. |
 
 ### Configuration
 
-A configuration: the inputs, and the option each list is set to, by the input's id.
+A configuration: the inputs, and the value each is set to, by the input's id: a list's option id, a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `inputs` | `ConfigurationInput[]` | The inputs, in the order of the configuration panel. |
-| `values` | `{ [input: string]: string }` | The id of the option each list input is set to, by the input's id. |
+| `values` | `{ [input: string]: string \| boolean }` | The value each input is set to, by the input's id. |
 
 ### SketchEntity
 
-A line, circle or rectangle in a sketch. Positions are millimetres in the sketch's own plane. Each entity has an `id` that constraints use, and its points are named after it: `<id>.start` and `<id>.end` for a line, `<id>.center` for a circle. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two level and two upright.
+An entity of a new sketch. Positions are millimetres in the sketch's own plane.
+
+Lines, circles, rectangles, arcs, points and ellipses have an `id` that constraints use, and their points are named after it: `<id>.start` and `<id>.end` for a line or an arc, `<id>.center` for a circle, an arc or an ellipse. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two level and two upright.
+
+- An arc is centred on `center` and runs from `from` round to the direction of `to`, counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless `radius` gives another. - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees counter-clockwise.
+
+Splines, slots and text are drawn by Onshape's own sketch tools, which add the constraints they add when you draw them, and name what they draw themselves, so these take no `id`. `partStudio.sketch` reads the names Onshape gave them.
+
+- A spline runs through its points, at least 2, with the end slopes Onshape's spline tool gives it. A closed one goes through at least 3. - A slot of `width` goes round a line or arc of the same sketch, named by its id. The path is often a construction line. - Text starts `at` its lower left corner and is `height` tall, as wide as its letters make it, in a font Onshape offers, such as `OpenSans-Regular.ttf`, the one it uses unless you give another. A font Onshape does not offer is refused, and the message lists the ones it does.
 
 ```ts
-export type SketchEntity = { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] };
+export type SketchEntity = | { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] } | { arc: string; center: [number, number]; from: [number, number]; to: [number, number]; radius?: number; clockwise?: boolean; construction?: boolean } | { point: string; at: [number, number]; construction?: boolean } | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean } | { spline: [number, number][]; closed?: boolean; construction?: boolean } | { slot: string; width: number; construction?: boolean } | { text: string; at: [number, number]; height: number; font?: string; construction?: boolean };
 ```
 
 ### SketchConstraint
@@ -2567,15 +3195,19 @@ A sketch to add at the end of the feature list. It goes `on` a default plane or 
 | `on` | `Geometry` | The plane or planar face it is drawn on. |
 | `name` | `string` | The name in the feature list. Left out, Onshape numbers it, such as `Sketch 2`. |
 | `ref` | `string` | A name later changes in the same step use for this sketch, and the answer's `refs` key. |
-| `entities` | `SketchEntity[]` | Its lines, circles and rectangles. |
+| `entities` | `SketchEntity[]` | What it draws. |
 | `constraints` | `SketchConstraint[]` | Its constraints and dimensions. |
 
 ### Material
 
-A part's material: one of your own, by its name and density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's material, such as one from a library, by that part's id.
+A part's material, as Onshape's material dialog sets one:
+
+- `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such as `'Aluminum - 6061'`. - `{ name, library }` picks one from another material library your account has, by the library's name. - `{ name, density }` makes one of your own, in kilograms per cubic metre, as the dialog's Custom tab does. - `{ from }` copies another part's material, by that part's id.
+
+A library material comes from the library's latest version, with every property it defines.
 
 ```ts
-export type Material = { name: string; density: number } | { from: string };
+export type Material = { name: string } | { name: string; library: string } | { name: string; density: number } | { from: string };
 ```
 
 ### PartChange
@@ -2598,23 +3230,35 @@ A folder in the feature list, around features that sit together in it, and folde
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | `string` | The folder's name. |
-| `holds` | `string[]` | The features and folders it holds, by id or ref. They must sit together in the feature list. |
+| `holds` | `string[]` | The features and folders it holds. They must sit together in the feature list. |
 | `ref` | `string` | A name later changes in the same step use for this folder, and the answer's `refs` key. |
 
 ### Change
 
-One change to the Part Studio. A feature or folder is named by its id, as `partStudio.features` and `partStudio.folders` give it, or by the `ref` an earlier change in the same step gave it.
+One change to the Part Studio. A feature, folder, part, configuration input or option is named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for it, as `partStudio.features`, `partStudio.parts` and `partStudio.configuration` give it, or the name Onshape shows, when exactly one has it. Names are read when the step starts, so something an earlier change in the step made or renamed is named by its ref or id. A name none or several have throws `not-found`, which lists the names there are or the ids of the several.
 
-- `move` puts a feature after another feature or a whole folder, or first with `after: null`, or last `into` a folder. After a feature in a folder is in that folder. - `rename` renames a feature or a folder. - `part` sets a part's name, material, colour, opacity and whether it is hidden. - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was. - `insert` adds a part from another Part Studio of this document, by the tab's name or id, or from a tab in a version of another document, by the ids in its address, as a Derived feature, the way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
+- `move` puts a feature after another feature or a whole folder, or first with `after: null`, or last `into` a folder. After a feature in a folder is in that folder. - `rename` renames a feature or a folder. - `part` sets a part's name, material, colour, opacity and whether it is hidden. - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was. - `insert` adds a part from another Part Studio of this document, or from a tab in a version of another document, by the ids in its address, as a Derived feature, the way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
 
-A Part Studio's configuration: `addInput` adds a list input with its options, the first its default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete one; `configuration` shows the Part Studio in an option of each input named, by the option's id or name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
+A Part Studio's configuration: `addInput` adds an input, as `NewInput` says; `addOption` adds an option to a list input; `renameInput` and `deleteInput` rename and delete one; `configuration` shows the Part Studio with each input named set to a `ConfigurationValue`. Onshape makes an option's id from its name, such as `Extra_large`. An input or option an earlier change in the step adds or renames is named by its new name too, as an option has no ref.
 
-`useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document, by the tab's name or id, as the variable table's Insert Variable Studio does. Two Variable Studios with the same name are refused: the Part Studio tells them apart only by name.
+`passThrough` makes a feature's reference to another Part Studio, such as a Derived feature's, follow an input of this Part Studio's configuration: the input of the same name in the Part Studio it points at takes this input's value, as Onshape's Input propagation dialog sets it. Onshape matches two lists only when every option of this one is an option of that one, and says why when it cannot. Setting the reference's value with `edit` makes it follow no more. Onshape matches nothing for a reference `insert` made, which it builds whole rather than as its dialog does, so `passThrough` takes a reference made in Onshape's dialog.
+
+A tab of this document is named by the name it shows or its id. `useVariableStudio` makes the Part Studio use every variable of a Variable Studio, as the variable table's Insert Variable Studio does. Two Variable Studios with the same name are refused: the Part Studio tells them apart only by name.
 
 A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is when the change is sent. A name that no Variable feature, or more than one, sets is refused: set one of several with `edit` and its feature's id.
 
 ```ts
-export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string } | { addInput: { name: string; options: string[]; ref?: string } } | { addOption: string; name: string } | { renameInput: string; name: string } | { deleteInput: string } | { configuration: { [input: string]: string } } | { useVariableStudio: string } | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: string }; name?: string; ref?: string } };
+export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string } | { addInput: NewInput } | { addOption: string; name: string } | { renameInput: string; name: string } | { deleteInput: string } | { configuration: { [input: string]: ConfigurationValue } } | { passThrough: string; to: string } | { useVariableStudio: string } | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: ConfigurationValue }; name?: string; ref?: string } };
+```
+
+### NewInput
+
+A configuration input to add, by its name, with a `ref` a later change can name it by: - a list, with its `options` by name, the first its default; - a `checkbox`, with its `default`, `false` if left out; - `text`, with its `default`, empty if left out; - a `length` or `angle`, with its `default`, `min` and `max` in its `units`, millimetres or degrees if left out; - an `integer` or a `real` number, with its `default`, `min` and `max`.
+
+An input that is not a list takes its id from its name, as Onshape's dialog does, such as `Shaft_length`.
+
+```ts
+export type NewInput = { name: string; ref?: string } & ( | { options: string[] } | { type: 'checkbox'; default?: boolean } | { type: 'text'; default?: string } | { type: 'length'; default: number; min: number; max: number; units?: Units['length'] } | { type: 'angle'; default: number; min: number; max: number; units?: Units['angle'] } | { type: 'integer' | 'real'; default: number; min: number; max: number } );
 ```
 
 ### Part
@@ -2641,13 +3285,21 @@ A folder in the feature list, or in the Assembly's instance list.
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
 | `holds` | `string[]` | The ids of the features, instances and folders directly in it, in order. |
 
+### Step
+
+What a step in parts gives its function. Each `change` sends one part of the step and answers what that part added. A ref an earlier part gave works in a later one.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `change` | `change(changes: C[]): Promise<ChangeResult>;` | Sends one part of the step: the changes, in order, through the `model.changing` chain as any step's are. Send the next part only once this one answered. |
+
 ### StepOptions
 
 Where a step of `partStudio.change` or `assembly.change` goes.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `elementId` | `string` | The id of the tab to change, as in its address after `/e/` or as `document.info()` gives it while that tab is on screen. Without it, the step goes to the tab on screen. |
+| `tab` | `string` | The tab to change, by the name it shows or its id, as in its address after `/e/`. Without it, the step goes to the tab on screen. |
 
 ### ChangeResult
 
@@ -2668,10 +3320,10 @@ export type Point = [number, number, number];
 
 ### MateType
 
-The kinds of mate `assembly.change` makes.
+The kinds of mate `assembly.change` makes between two connectors. Tangent and width mates take other sides: see `AssemblyChange`.
 
 ```ts
-export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'planar' | 'parallel';
+export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'pinSlot' | 'planar' | 'ball' | 'parallel';
 ```
 
 ### RelationType
@@ -2693,22 +3345,87 @@ Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along
 | `z` | `number` | Along the mate's z axis, in millimetres. |
 | `angle` | `number` | About the mate's z axis, in degrees. |
 
-### Connector
+### InferredPoint
 
-Where a mate attaches: an instance's own origin, by the instance's id or ref, or a mate connector in the Assembly, by its id or ref.
+A point Onshape infers on a face, edge or vertex of an instance, as its mate and mate connector dialogs offer them. A connector there has its z along the face's normal or the edge's axis.
+
+- `center`: the centre of a round edge, such as a hole's rim. - `centroid`: the middle of a flat face. - `point`: a vertex, or the tip of a conical face, such as where a chamfer's sides would meet. - `midpoint`: the middle of a straight edge. - `axisTop`, `axisMiddle` and `axisBottom`: the ends and middle of a round face's axis, such as a bore's. - `loopCenter`: the centre of a hole's loop of straight edges in a flat face, such as a square hole's. Give the face as `id` and one edge of the loop as `second`. A round hole's is `center` on its rim. - `virtualSharp`: on a flat face, the corner a rounded edge cut off, where the straight edges either side of it would meet. Give the face as `id` and the rounded edge as `second`.
 
 ```ts
-export type Connector = { origin: string } | { connector: string };
+export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axisTop' | 'axisMiddle' | 'axisBottom' | 'loopCenter' | 'virtualSharp';
 ```
 
-### InstanceEntity
+### Connector
 
-A face or edge of an instance, by the instance's id or ref and Onshape's id of the face or edge, as `selection.changed` gives it.
+Where a mate or mate connector attaches, as Onshape's own mate dialog lets you pick it. An instance or connector is named as `AssemblyChange` names it.
+
+- `{ origin }`: an instance's own origin. - `{ instance, id, at }`: a point Onshape infers on a face, edge or vertex of an instance, by Onshape's id of it, as `selection.changed` gives it. It follows the face or edge when the part changes, as a bolt mated to a hole's rim moves with the hole. - `{ instance, partConnector }`: a mate connector of the part's own, by the id of its feature in the part's Part Studio, which `partStudio.features()` there gives with its name. An Assembly holds a part's connectors by id only, so cadflow cannot find one by name from there. - `{ assemblyOrigin }`: the Assembly's own origin, with the connector's z along its x, y or z axis. - `{ connector }`: a mate connector made in the Assembly.
+
+```ts
+export type Connector = | { origin: string } | { instance: string; id: string; at: InferredPoint; second?: string } | { instance: string; partConnector: string } | { assemblyOrigin: 'x' | 'y' | 'z' } | { connector: string };
+```
+
+### Rotation
+
+A turn about one of a connector's or mate's own axes, in degrees.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `instance` | `string` | The instance's id, or the ref an earlier change in the step gave it. |
-| `id` | `string` | Onshape's id of the face or edge on the instance. |
+| `axis` | `'x' \| 'y' \| 'z'` | The axis it turns about. |
+| `angle` | `number` | How far, in degrees. |
+
+### ConnectorSettings
+
+How a mate connector is turned and moved from where it sits, as the settings of Onshape's mate connector dialog. A setting left out stays as it is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `offset` | `Point` | Moves it along its own x, y and z, in millimetres. |
+| `rotation` | `Rotation \| null` | Turns it about one of its own axes. `null` turns it back, as a read gives for one not turned. |
+| `flip` | `boolean` | Turns its z axis round, as Flip primary axis does. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where its x axis points, as Reorient secondary axis sets it: along `+x`, `+y`, `-x` or `-y` of where it sits. |
+| `align` | `{ primary?: InstanceEntity; secondary?: InstanceEntity } \| null` | Lines its z axis up with `primary` and its x axis with `secondary`, faces or edges of instances, as Realign does. In an edit, an axis left out stays as it is. `null` takes that away. |
+| `between` | `InstanceEntity \| null` | Puts it halfway between where it sits and this face, as the dialog's Between entities does. `null` takes that away. |
+
+### MateLimit
+
+The least and most a mate may move along or about one axis, in millimetres or degrees. An end left out or `null` is no limit that way, except in an edit to a mate whose limits are already on, where an end left out stays as it is. An end given alone is checked against the one it keeps.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `min` | `number \| null` | The least, or `null` for none. |
+| `max` | `number \| null` | The most, or `null` for none. |
+
+### MateSettings
+
+The settings of a mate between two connectors, as Onshape's mate dialog has them. A setting left out stays as it is. Onshape offers each only on the kinds of mate it fits, and a setting a kind does not have is refused before anything is sent:
+
+- `offset` along x and y: fastened and slider; along z: fastened, revolute, planar and pin slot. - `rotation`: fastened, slider, revolute, planar and pin slot, but never about an axis the mate turns freely about, such as a revolute's z: Onshape leaves such a mate failing. An edit to a mate already turned so, such as one made by hand, goes through. - `limits`: `x` on a pin slot, planar or parallel; `y` on a planar or parallel; `z` on a slider, cylindrical or parallel; `angle` on a revolute, cylindrical, pin slot, planar or parallel; `cone`, the most a ball tilts, on a ball.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `flip` | `boolean` | Turns the first side round, as Flip primary axis does. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where the first side's x axis points against the second's, as Reorient secondary axis sets it. |
+| `offset` | `Point` | Moves the first side from the second along the mate's own x, y and z, in millimetres. |
+| `rotation` | `Rotation \| null` | Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. |
+| `limits` | `{ x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } \| null` | How far the mate may move, in millimetres and degrees. `null` takes its limits away. |
+
+### TangentSettings
+
+The settings of a tangent mate. A setting left out stays as it is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `flip` | `boolean` | Turns which side of the face or edge the other touches, as Flip primary axis does. |
+| `propagate` | `boolean` | Carries the touch on across faces tangent to the one given, as Tangent propagation does. |
+
+### InstanceEntity
+
+A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the part. Name the instance at the top as `AssemblyChange` names it, as `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`, which reaches inside sub-assemblies; a path of one id is an instance at the top. Name it one way, not both. An `Item` that `screen.pick` or `cadflow.selection` gives in an Assembly is one as it is, since it has its `path`.
+
+```ts
+export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
+```
 
 ### Measurement
 
@@ -2740,7 +3457,7 @@ A row of an Assembly's Bill of Materials: a part in one configuration.
 | `id` | `string` | The row's id, which `setPartNumber` takes. |
 | `name` | `string` | The part's name. |
 | `partNumber` | `string` | Its part number in this row's configuration, or `''` when it has none. |
-| `source` | `{ elementId: string; partId: string; configuration: string }` | The part: its Part Studio's id, the part's id, and the configuration, `''` for the default one. |
+| `source` | `PartSource & { configuration: string }` | Where the part comes from, as an instance's `source` says, and its configuration as Onshape encodes it, such as `List_size=Large`, or `''` for the default one. An instance's source has no configuration, so when one part is in the Bill of Materials in two configurations, its rows cannot be told apart by an instance's source alone. |
 
 ### OtherDocumentTab
 
@@ -2799,39 +3516,93 @@ An exported file.
 | `name` | `string` | The file's name, as Onshape named it. |
 | `data` | `string` | The file's contents in base64. Left out when the file was saved. |
 
+### FileToImport
+
+A file to import: its name, whose extension tells Onshape what kind of file it is, and its contents.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | The file's name, such as `bracket.step`. Onshape names the new tabs after it. |
+| `data` | `string` | The file's contents in base64, as an export gives them, at most 50 MB. |
+
+### ImportOptions
+
+The choices Onshape's Import dialog offers for a file imported into a document. Each is left as the dialog first shows it when left out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `singlePartStudio` | `boolean` | Combine an assembly's parts into a single Part Studio, with no Assembly, as the dialog's "Combine to a single Part Studio" does. |
+| `units` | `Units['length']` | A mesh file's units, such as an STL file's, which the file does not say. Millimetres if left out, or metres for OBJ, as the dialog first offers. Only a mesh file takes units. |
+| `yAxisUp` | `boolean` | Orient the model with its Y axis up, for a file from a program that works that way. |
+| `appearances` | `boolean` | Import the appearances the file gives its parts. On if left out. |
+| `materialDensity` | `boolean` | Import the material density the file gives its parts, where its kind of file can say it. |
+| `composite` | `boolean` | Make a composite part of the bodies in each Part Studio. Not with `singlePartStudio`. |
+| `joinSurfaces` | `boolean` | Join surfaces whose edges meet into one. Not with `singlePartStudio`. |
+| `igesPostprocessing` | `boolean` | Clean up an IGES file's shapes, which can take longer. |
+
+### ImportedTab
+
+A Part Studio or Assembly an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in its address after `/e/`, which an Assembly's `insert` takes as `from`. |
+| `name` | `string` | The tab's name. |
+| `type` | `'partStudio' \| 'assembly'` | The kind of tab. |
+
+### ImportResult
+
+What an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `file` | `{ elementId: string; name: string }` | The tab that holds the file itself, which Onshape makes for every file it imports. |
+| `tabs` | `ImportedTab[]` | The Part Studios and Assemblies Onshape made from the file. Empty for a file it does not translate into a model, such as an image or a PDF. |
+
+### InsertSource
+
+What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of this document, a tab in a version of another document, or standard content; the part, for a Part Studio; and its `configuration`, a `ConfigurationValue` for each input.
+
+```ts
+export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
+```
+
 ### AssemblyChange
 
-One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
+One change to the Assembly. An instance, mate, mate connector, relation, pattern or folder is named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for it, as `assembly.tree` gives it, or the name Onshape shows, such as `Bolt <1>`, when exactly one of that kind in the Assembly's own tree or mate list has it, not inside a sub-assembly. A tab, part, configuration input or option is named by the name Onshape shows or its id too. Names are read when the step starts, so something an earlier change in the step made is named by its ref. A name none or several have throws `not-found`, which lists the names there are or the ids of the several.
 
-- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
+- `insert` puts a part from a Part Studio of this document, or a whole Assembly of this document, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, with the settings of `MateSettings`, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. A connector can sit anywhere `Connector` names, so a bolt mated to the centre of a hole's rim follows the hole when the part changes. - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair. - `connector` makes a mate connector where `on` names: an instance's origin, by the instance, or anywhere `Connector` names, another connector too, turned and moved by the settings of `ConnectorSettings`. - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, such as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type` too. A relation is edited by its `parameters`, Onshape's ids for them, such as a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. A mate or mate connector given `parameters` is refused, since its settings reach all it has. A width mate has no settings to edit: make it again to change it. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts an instance or mate last in a folder, and with `after` right after another instance, mate or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, or one in the mate list holding mates, mate connectors and relations, and `unpack` takes a folder away, leaving what it held where it was. A folder holds things of one list only. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide something from this view alone, use `view.setPartLook`. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: a `ConfigurationValue` for each input named, as `assembly.configuration` gives them. Inputs left out keep their values. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
 
 A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
 
-A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only from a Part Studio whose inputs are all lists. From another document, Onshape names neither the inputs nor the options, so give their ids: Onshape offers a configured Part Studio's parts only for a configuration, and passes over an input id it does not have.
+A part from a configured Part Studio is inserted in the `configuration` asked for: a `ConfigurationValue` for each input; inputs left out take their defaults. From another document, a configuration takes one more call to Onshape, to read its inputs, and a configured Part Studio inserted with none is refused: Onshape offers its parts only for a configuration.
 
-Standard content takes its `configuration` by the dialog's names or Onshape's ids for its parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest, such as material, keep the component's defaults. A name Onshape does not offer at any level is refused before anything is made, with the names it does offer.
+Standard content takes its `configuration` by the dialog's names or Onshape's ids for its parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest, such as material, keep the component's defaults. Its lengths are lists too, so a number names the option written as that number, such as `{ Length: 3 }`. A name Onshape does not offer at any level is refused before anything is made, with the names it does offer.
 
 A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard content. When it answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
 
 ```ts
-export type AssemblyChange = | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } } | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: string } }; all?: boolean } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
+export type AssemblyChange = | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } } | { replace: string; with: InsertSource; all?: boolean } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } & MateSettings } | { mate: { type: 'tangent'; between: [InstanceEntity, InstanceEntity]; name?: string; ref?: string } & TangentSettings } | { mate: { type: 'width'; tab: [Connector, Connector]; width: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string | Connector; name?: string; ref?: string } & ConnectorSettings } | { edit: string; parameters: Parameters } | { edit: string; settings: (MateSettings & { type?: MateType }) | TangentSettings | ConnectorSettings } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: ConfigurationValue } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
 ### Instance
 
-An instance at the top of the Assembly on screen, or in one of its folders.
+An instance in the Assembly on screen: at its top, in one of its folders, or inside an instance of another Assembly. Every instance's `position` and `axes` are in the frame of the Assembly on screen, wherever it sits.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `string` | Its id, which stays the same when it moves. |
+| `path` | `string[]` | The ids of the instances from the top of the Assembly down to it, ending with its own, as an `Item`'s `path` names them. Folders are not in it. |
 | `name` | `string` | The name shown in the instance list, such as `Part 1 <1>`. |
-| `source` | `{ documentId: string; elementId: string; partId: string; versionId: string }` | Where it comes from: the document and tab, the part's id, empty for an Assembly, and the version of the document, empty when it follows a tab of this workspace. |
+| `source` | `PartSource` | Where it comes from. `assembly.configuration` reads the configuration it is in. |
 | `outOfDate` | `boolean` | Whether it comes from a version of a document that has a newer version, as Onshape's instance list marks it. Onshape checks a moment after the Assembly opens, and false until then. `assembly.change` with `update` moves it to the newest version. |
 | `position` | `Point` | Where its origin is, in millimetres. |
+| `axes` | `{ x: Point; y: Point; z: Point }` | Which way its own x, y and z axes point, as unit vectors. With `position` they place every point of its part: a point `p` of the part is at `position + p[0] * x + p[1] * y + p[2] * z`. |
 | `fixed` | `boolean` | Whether it is fixed where it is. |
 | `hidden` | `boolean` | Whether it is hidden in the 3D view. |
 | `suppressed` | `boolean` | Whether it is suppressed. |
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
+| `instances` | `Instance[]` | For an instance of an Assembly, the instances in it, in the order of its instance list. An instance of a part has none: check that it is there before going through it. |
 
 ### Mate
 
@@ -2841,10 +3612,12 @@ A mate in the Assembly on screen.
 |---|---|---|
 | `id` | `string` | Its feature id, which stays the same when it is renamed. |
 | `name` | `string` | The name shown in the mate list, such as `Fastened 1`. |
-| `type` | `string` | Its kind, such as `fastened` or `pinSlot`. |
+| `type` | `MateType \| 'tangent' \| 'width' \| 'other'` | Its kind, or `other` for a kind of Onshape's that cadflow does not name. |
 | `state` | `FeatureState` | Whether it solved, with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
 | `instances` | `(string \| null)[]` | The ids of the instances each of its two connectors sits on, or null where Onshape does not say. |
+| `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
 ### MateConnector
 
@@ -2854,9 +3627,11 @@ A mate connector at the top of the Assembly on screen.
 |---|---|---|
 | `id` | `string` | Its feature id, which stays the same when it is renamed. |
 | `name` | `string` | The name shown in the mate list, such as `Mate connector 1`. |
-| `instance` | `string \| null` | The id of the instance it sits on, or null where Onshape does not say. |
+| `instance` | `string \| null` | The id of the instance it sits on, or null on the Assembly's origin or where Onshape does not say. |
 | `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
+| `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
 ### MateRelation
 
@@ -2870,19 +3645,62 @@ A mate relation in the Assembly on screen.
 | `mates` | `string[]` | The ids of the mates it ties together. |
 | `state` | `FeatureState` | Whether it solved, with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
 ### AssemblyTree
 
-What `assembly.tree` answers: what is at the top of the Assembly.
+What `assembly.tree` answers: what is in the Assembly, at the top and in folders.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `instances` | `Instance[]` | The instances, in the order of the instance list. |
+| `origin` | `{ hidden: boolean }` | The Assembly's own origin: whether it is hidden, as the eye of its row in the instance list sets it. |
+| `instances` | `Instance[]` | The instances at the top and in its folders, in the order of the instance list. |
 | `mates` | `Mate[]` | The mates, in the order of the mate list. |
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 | `relations` | `MateRelation[]` | The mate relations, in the order of the mate list. |
 | `folders` | `Folder[]` | The folders of the instance list. |
+| `mateFolders` | `Folder[]` | The folders of the mate list. |
 | `patterns` | `AssemblyPattern[]` | The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. |
+
+### EntityRead
+
+A face or edge of an instance as `assembly.mate` and `assembly.connector` read it back: the instance's id, or for one inside a sub-assembly its path from the top. Onshape answers no id for the face or edge, so only its instance is known.
+
+```ts
+export type EntityRead = { instance: string } | { path: string[] };
+```
+
+### ConnectorRead
+
+Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as Onshape answers no id for the face, edge or vertex.
+
+```ts
+export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint };
+```
+
+### MateDetails
+
+What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes them. A side Onshape holds in a way cadflow does not name is null.
+
+```ts
+export type MateDetails = | ({ id: string; name: string; type: MateType; between: [ConnectorRead | null, ConnectorRead | null] } & Required<Pick<MateSettings, 'flip' | 'reorient' | 'offset'>> & { rotation: Rotation | null; limits: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null }) | ({ id: string; name: string; type: 'tangent'; between: [EntityRead | null, EntityRead | null] } & Required<TangentSettings>) | { id: string; name: string; type: 'width'; tab: [ConnectorRead | null, ConnectorRead | null]; width: [ConnectorRead | null, ConnectorRead | null] };
+```
+
+### ConnectorDetails
+
+What `assembly.connector` answers: where a mate connector made in the Assembly sits, and its settings.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its feature id. |
+| `name` | `string` | Its name. |
+| `on` | `ConnectorRead \| null` | Where it sits, or null where Onshape holds it in a way cadflow does not name. |
+| `offset` | `Point` | How far it is moved along its own axes, in millimetres. |
+| `rotation` | `Rotation \| null` | How it is turned, or null when it is not. |
+| `flip` | `boolean` | Whether its z axis is turned round. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where its x axis points. |
+| `align` | `{ primary?: EntityRead; secondary?: EntityRead } \| null` | The faces or edges its axes are lined up with, or null when they are not. |
+| `between` | `EntityRead \| null` | The face it sits halfway to, or null. |
 
 ### AssemblyPattern
 
@@ -2892,7 +3710,7 @@ A pattern, mirror or replicate in an Assembly.
 |---|---|---|
 | `id` | `string` | Its id. |
 | `name` | `string` | Its name, such as `Linear pattern 1`. |
-| `state` | `'ok' \| 'info' \| 'warning' \| 'error' \| 'suppressed'` | Whether it builds, is suppressed or fails. |
+| `state` | `FeatureState` | Whether it builds, is suppressed or fails. |
 | `message` | `string` | Onshape's message when it has one. |
 
 ### ModelChangingEvent
@@ -2902,6 +3720,15 @@ A step about to be sent to Onshape, as `model.changing` carries it: the changes,
 ```ts
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 ```
+
+### NoticeOptions
+
+How a notice reaches the person besides cadflow's shell.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
+| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. |
 
 ### CommandEvent
 
@@ -2938,7 +3765,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
-| `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
+| `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
 | `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
 | `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
@@ -2946,6 +3773,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
 | `model.changing` | `ModelChangingEvent` | Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
+| `dialog.opened` | `{ feature: string; featureId: string; isNew: boolean; parameters: string[] }` | After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the rows it shows as it opens, such as `depth`, which change as the person works. A dialog with no rows is not told. Your code may add to the dialog in Onshape's page, as any script on it can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes the dialog and what you added out of the page as it closes. These names are Onshape's, which it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops coming and the person is told once that part of cadflow is off, but if Onshape renames the dialog, its rows or what the controller says of the feature, the event stops coming and nothing says so. |
 
 ### EventName
 
@@ -3014,59 +3842,71 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.document.name` | `{ args: Record<string, never>; result: string }` | The same as `cadflow.document.name()`. |
 | `cadflow.document.units` | `{ args: Record<string, never>; result: Units }` | The same as `cadflow.document.units()`. |
 | `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
+| `cadflow.document.tabs` | `{ args: Record<string, never>; result: DocumentTab[] }` | The same as `cadflow.document.tabs()`. |
+| `cadflow.document.workspaces` | `{ args: Record<string, never>; result: DocumentWorkspace[] }` | The same as `cadflow.document.workspaces()`. |
 | `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
 | `cadflow.document.addVariableStudio` | `{ args: Record<string, never>; result: { elementId: string; name: string } }` | The same as `cadflow.document.addVariableStudio()`. |
 | `cadflow.documents.find` | `{ args: { search?: string; limit?: number }; result: OtherDocument[] }` | The same as `cadflow.documents.find(options)`. |
 | `cadflow.documents.versions` | `{ args: { document: string }; result: DocumentVersion[] }` | The same as `cadflow.documents.versions(document)`. |
 | `cadflow.documents.contents` | `{ args: { document: string; version: string }; result: VersionTab[] }` | The same as `cadflow.documents.contents(document, version)`. |
 | `cadflow.document.featureStudios` | `{ args: Record<string, never>; result: FeatureStudio[] }` | The same as `cadflow.document.featureStudios()`. |
-| `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: StudioVariable[] }` | The same as `cadflow.variableStudio.variables()`. |
-| `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: StudioVariable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
-| `cadflow.variableStudio.addVariable` | `{ args: { name: string; expression: string; type?: VariableType }; result: StudioVariable }` | The same as `cadflow.variableStudio.addVariable(name, expression, type)`. |
+| `cadflow.document.import` | `{ args: ImportOptions & { file: FileToImport }; result: ImportResult }` | The same as `cadflow.document.import(file, options)`. |
+| `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.variableStudio.variables()`. |
+| `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: Variable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
+| `cadflow.variableStudio.addVariable` | `{ args: { name: string; expression: string; type?: VariableType }; result: Variable }` | The same as `cadflow.variableStudio.addVariable(name, expression, type)`. |
 | `cadflow.variableStudio.deleteVariable` | `{ args: { name: string }; result: void }` | The same as `cadflow.variableStudio.deleteVariable(name)`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
 | `cadflow.partStudio.feature` | `{ args: { id: string }; result: FeatureDetails }` | The same as `cadflow.partStudio.feature(id)`. |
 | `cadflow.partStudio.sketch` | `{ args: { id: string }; result: SketchRead }` | The same as `cadflow.partStudio.sketch(id)`. |
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.geometry` | `{ args: { ids: string[] }; result: (Item \| null)[] }` | The same as `cadflow.partStudio.geometry(ids)`. |
+| `cadflow.partStudio.partGeometry` | `{ args: { part: string }; result: PartGeometry }` | The same as `cadflow.partStudio.partGeometry(part)`. |
+| `cadflow.partStudio.alongLine` | `{ args: { line: Line }; result: { hits: LineHit[]; unread: string[] } }` | The same as `cadflow.partStudio.alongLine(line)`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
 | `cadflow.partStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.partStudio.variables()`. |
 | `cadflow.partStudio.configuration` | `{ args: Record<string, never>; result: Configuration }` | The same as `cadflow.partStudio.configuration()`. |
 | `cadflow.partStudio.featureTypes` | `{ args: Record<string, never>; result: FeatureType[] }` | The same as `cadflow.partStudio.featureTypes()`. |
 | `cadflow.partStudio.measure` | `{ args: { ids: string[] }; result: Measurement[] }` | The same as `cadflow.partStudio.measure(ids)`. |
 | `cadflow.partStudio.massProperties` | `{ args: { parts?: string[] }; result: MassProperties }` | The same as `cadflow.partStudio.massProperties(parts)`. |
-| `cadflow.partStudio.change` | `{ args: { changes: Change[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes, { elementId })`. |
+| `cadflow.partStudio.change` | `{ args: { changes: Change[]; tab?: string }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes, { tab })`. |
 | `cadflow.partStudio.export` | `{ args: PartStudioExportOptions; result: ExportedFile }` | The same as `cadflow.partStudio.export(options)`. |
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
 | `cadflow.assembly.configuration` | `{ args: { instance: string }; result: Configuration }` | The same as `cadflow.assembly.configuration(instance)`. |
 | `cadflow.assembly.mateValues` | `{ args: { mate: string }; result: MateValues }` | The same as `cadflow.assembly.mateValues(mate)`. |
+| `cadflow.assembly.mate` | `{ args: { mate: string }; result: MateDetails }` | The same as `cadflow.assembly.mate(mate)`. |
+| `cadflow.assembly.connector` | `{ args: { connector: string }; result: ConnectorDetails }` | The same as `cadflow.assembly.connector(connector)`. |
 | `cadflow.assembly.billOfMaterials` | `{ args: Record<string, never>; result: BillOfMaterialsRow[] }` | The same as `cadflow.assembly.billOfMaterials()`. |
 | `cadflow.assembly.setPartNumber` | `{ args: { row: string; partNumber: string }; result: BillOfMaterialsRow }` | The same as `cadflow.assembly.setPartNumber(row, partNumber)`. |
 | `cadflow.assembly.measure` | `{ args: { entities: InstanceEntity[] }; result: Measurement[] }` | The same as `cadflow.assembly.measure(entities)`. |
+| `cadflow.assembly.geometry` | `{ args: { items: InstanceEntity[] }; result: (Item \| null)[] }` | The same as `cadflow.assembly.geometry(items)`. |
+| `cadflow.assembly.partGeometry` | `{ args: { instance: string } \| { path: string[] }; result: PartGeometry }` | The same as `cadflow.assembly.partGeometry(instance)`. |
+| `cadflow.assembly.alongLine` | `{ args: { line: Line }; result: { hits: (LineHit & { path: string[] })[]; unread: string[][] } }` | The same as `cadflow.assembly.alongLine(line)`. |
 | `cadflow.assembly.massProperties` | `{ args: { instances?: string[] }; result: MassProperties }` | The same as `cadflow.assembly.massProperties(instances)`. |
-| `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes, { elementId })`. |
+| `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[]; tab?: string }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes, { tab })`. |
 | `cadflow.assembly.export` | `{ args: ExportOptions; result: ExportedFile }` | The same as `cadflow.assembly.export(options)`. |
-| `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
-| `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
+| `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: void }` | The same as `cadflow.view.turnTo(view)`. |
+| `cadflow.view.fit` | `{ args: Record<string, never>; result: void }` | The same as `cadflow.view.fit()`. |
 | `cadflow.view.camera` | `{ args: Record<string, never>; result: Camera }` | The same as `cadflow.view.camera()`. |
-| `cadflow.view.setCamera` | `{ args: { camera: { eye: Point; direction: [number, number, number]; up: [number, number, number]; perspective?: boolean; height?: number \| null } }; result: Camera }` | The same as `cadflow.view.setCamera(camera)`. |
+| `cadflow.view.setCamera` | `{ args: { camera: Partial<Pick<Camera, 'perspective' \| 'height'>> & Pick<Camera, 'eye' \| 'direction' \| 'up'> }; result: Camera }` | The same as `cadflow.view.setCamera(camera)`. |
 | `cadflow.view.namedViews` | `{ args: Record<string, never>; result: string[] }` | The same as `cadflow.view.namedViews()`. |
-| `cadflow.view.showNamedView` | `{ args: { name: string }; result: { name: string } }` | The same as `cadflow.view.showNamedView(name)`. |
-| `cadflow.view.renderMode` | `{ args: Record<string, never>; result: { mode: RenderMode \| 'analysis' } }` | The same as `cadflow.view.renderMode()`. |
-| `cadflow.view.setRenderMode` | `{ args: { mode: RenderMode }; result: { mode: RenderMode } }` | The same as `cadflow.view.setRenderMode(mode)`. |
-| `cadflow.view.section` | `{ args: Record<string, never>; result: { planes: SectionPlane[] } }` | The same as `cadflow.view.section()`. |
-| `cadflow.view.setSection` | `{ args: { planes: SectionPlane[] }; result: { planes: SectionPlane[] } }` | The same as `cadflow.view.setSection(planes)`. |
+| `cadflow.view.showNamedView` | `{ args: { name: string }; result: void }` | The same as `cadflow.view.showNamedView(name)`. |
+| `cadflow.view.renderMode` | `{ args: Record<string, never>; result: RenderMode \| 'analysis' }` | The same as `cadflow.view.renderMode()`. |
+| `cadflow.view.setRenderMode` | `{ args: { mode: RenderMode }; result: RenderMode }` | The same as `cadflow.view.setRenderMode(mode)`. |
+| `cadflow.view.section` | `{ args: Record<string, never>; result: SectionPlane[] }` | The same as `cadflow.view.section()`. |
+| `cadflow.view.setSection` | `{ args: { planes: SectionPlane[] }; result: SectionPlane[] }` | The same as `cadflow.view.setSection(planes)`. |
 | `cadflow.view.graphics` | `{ args: Record<string, never>; result: Graphics }` | The same as `cadflow.view.graphics()`. |
 | `cadflow.view.setGraphics` | `{ args: { graphics: Partial<Graphics> \| null }; result: Graphics }` | The same as `cadflow.view.setGraphics(graphics)`, held for the caller. |
-| `cadflow.view.setPartLook` | `{ args: { part: string; look: PartLook \| null }; result: Record<string, never> }` | The same as `cadflow.view.setPartLook(part, look)`, held for the caller. |
+| `cadflow.view.setPartLook` | `{ args: { part: string; look: PartLook \| null }; result: void }` | The same as `cadflow.view.setPartLook(part, look)`, held for the caller. |
 | `cadflow.selection.items` | `{ args: Record<string, never>; result: Selected[] }` | The same as `cadflow.selection.items()`. |
 | `cadflow.selection.pointer` | `{ args: Record<string, never>; result: { item: Selected \| null; at: Point \| null } }` | The same as `cadflow.selection.pointer()`. |
 | `cadflow.selection.set` | `{ args: { ids: string[]; add?: boolean }; result: Selected[] }` | The same as `cadflow.selection.set(ids, { add })`. |
-| `cadflow.view.highlight` | `{ args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
-| `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.isolate(items, options)`. |
+| `cadflow.view.highlight` | `{ args: { items: ViewItem[] \| HighlightGroup[]; outline?: boolean; color?: string }; result: void }` | The same as `cadflow.view.highlight(items, options)`. |
+| `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void }` | The same as `cadflow.view.isolate(items, options)`. |
+| `cadflow.view.picture` | `{ args: PictureOptions; result: Picture }` | The same as `cadflow.view.picture(options)`. |
+| `cadflow.drawing.selection` | `{ args: Record<string, never>; result: string[] }` | The same as `cadflow.drawing.selection()`. |
+| `cadflow.drawing.entities` | `{ args: Record<string, never>; result: DrawingEntity[] }` | The same as `cadflow.drawing.entities()`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
-| `cadflow.onshape.commit` | `{ args: { id: string; values?: Parameters }; result: ChangeResult }` | The same as `cadflow.onshape.commit(id, values)`. |
 | `cadflow.onshape.closeDialog` | `{ args: Record<string, never>; result: { closed: boolean } }` | The same as `cadflow.onshape.closeDialog()`. |
 | `cadflow.onshape.undo` | `{ args: Record<string, never>; result: { entries: string[] } }` | The same as `cadflow.onshape.undo()`. |
 | `cadflow.onshape.redo` | `{ args: Record<string, never>; result: { entries: string[] } }` | The same as `cadflow.onshape.redo()`. |
@@ -3128,7 +3968,7 @@ A Part Studio in a version of a document.
 | `elementId` | `string` | The tab's id, as in the address after `/e/`. |
 | `name` | `string` | Its name, such as `Part Studio 1`. |
 | `type` | `'partStudio'` | What kind of tab it is. |
-| `parts` | `{ id: string; name: string }[] \| null` | Its parts, by id and name, or null when cadflow cannot read them. |
+| `parts` | `{ id: string; name: string }[]` | Its parts, by id and name. |
 
 ### VersionAssembly
 
@@ -3148,20 +3988,9 @@ A Part Studio or Assembly in a version of a document.
 export type VersionTab = VersionPartStudio | VersionAssembly;
 ```
 
-### StudioVariable
-
-A variable of a Variable Studio, as its table lists it.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `name` | `string` | Its name, without the `#`. |
-| `type` | `string` | What it holds, such as `length`, `angle`, `number` or `any`. |
-| `expression` | `string` | Its expression, as Onshape keeps it, such as `'40 mm'`. |
-| `description` | `string` | Its description, or `''`. |
-
 ### ViewItem
 
-Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed` and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance.
+Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A text that is no part's or instance's name is read as an id, such as a face's, and one that several have throws `not-found`. The answer gives ids.
 
 ```ts
 export type ViewItem = string | InstanceEntity;
@@ -3169,11 +3998,20 @@ export type ViewItem = string | InstanceEntity;
 
 ### HighlightOptions
 
-How `view.highlight` draws: filled, or with `outline` only the edges around each item.
+How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `outline` | `boolean` | Draws only the edges around each item. |
+| `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
+
+### HighlightGroup
+
+Items that `view.highlight` draws in one look, beside groups in other looks.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | `ViewItem[]` | The items to draw in this group's look. |
 
 ### IsolateOptions
 
@@ -3193,7 +4031,18 @@ One of Onshape's own commands, as Onshape's tool search offers it in the tab on 
 |---|---|---|
 | `id` | `string` | The command's id, which stays the same across reloads: Onshape's name for it, such as `extrude` or `fillet`, then its details when it has some, such as `mate:FASTENED` for one of an Assembly's mates, or a custom feature's Feature Studio. |
 | `label` | `string` | The name Onshape shows for it, such as `Extrude`. |
-| `feature` | `string` | For one of Onshape's own Part Studio features, its kind, which `partStudio.change` adds and `onshape.commit` makes, such as `extrude`. |
+| `feature` | `string` | For one of Onshape's own Part Studio features, its kind, which an `add` in `partStudio.change` takes as its `type` to make the feature with no dialog, such as `extrude`. |
+
+### DrawingEntity
+
+One thing on the sheet a Drawing shows.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `handle` | `string` | Its handle, which the Drawing keeps for as long as the entity exists, such as `'100000EA'`. |
+| `type` | `string` | Its kind, as the Drawing names it: `OnshapeViewObject` for a view, or a CAD kind such as `AcDbLine`, `AcDbMText` or `AcDbCircle`. |
+| `layer` | `string` | The name of its layer, such as `Viewports` or `TITLE_BLOCK`. |
+| `hidden` | `boolean` | Whether the Drawing hides it. |
 
 ### ScreenElement
 
@@ -3221,12 +4070,30 @@ A component: a function that takes its props and answers what to draw.
 export type Component<P> = (props: P) => ScreenNode;
 ```
 
+### ElementPointerEvent
+
+A press, move or release of the pointer on one of your elements. For a drag, call `currentTarget.setPointerCapture(pointerId)` on the press, so the moves and the release still come while the pointer is outside the element.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `clientX` | `number` | Across the page, in pixels. |
+| `clientY` | `number` | Down the page, in pixels. |
+| `button` | `number` | The button that changed: 0 is the main one. |
+| `buttons` | `number` | The buttons held, one bit each: 1 is the main one. |
+| `pointerId` | `number` | Which pointer it is, for `setPointerCapture`. |
+| `shiftKey` | `boolean` | Whether Shift was held. |
+| `ctrlKey` | `boolean` | Whether Ctrl was held. |
+| `altKey` | `boolean` | Whether Alt was held. |
+| `metaKey` | `boolean` | Whether the Windows or Command key was held. |
+| `currentTarget` | `{ setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; getBoundingClientRect(): { left: number; top: number; width: number; height: number } }` | The element the handler is on. |
+| `preventDefault` | `() => void` | Stops the browser's own reaction, such as selecting text while dragging. |
+
 ### ElementProps
 
-What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists.
+What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release.
 
 ```ts
-export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 ```
 
 ### ReactApi
@@ -3269,6 +4136,19 @@ A text box's props.
 | `disabled` | `boolean` | Greys the box out. |
 | `aria-label` | `string` | What a screen reader says the box is for. |
 
+### TextareaProps
+
+A text box for several lines' props. Enter starts a new line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `string` | The text in the box, when your component keeps it in state. |
+| `onChange` | `(event: { target: { value: string } }) => void` | Runs on each change; read the text from `event.target.value`. |
+| `placeholder` | `string` | Grey text shown while the box is empty. |
+| `rows` | `number` | How many lines tall it starts. It grows with its text, up to about twelve lines, then scrolls. |
+| `disabled` | `boolean` | Greys the box out. |
+| `aria-label` | `string` | What a screen reader says the box is for. |
+
 ### SwitchProps
 
 A switch's props.
@@ -3304,22 +4184,26 @@ cadflow's components, as the shell uses them, in cadflow's design and Onshape's 
 | `NativeSelect` | `Component<NativeSelectProps>` | The system's own list to choose from. |
 | `Progress` | `Component<{ value: number }>` | How much of a task is done, from 0 to 1. |
 | `Switch` | `Component<SwitchProps>` | An on and off switch. |
-
-### Corner
-
-A corner of the 3D view, for a floating panel.
-
-```ts
-export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-```
+| `Textarea` | `Component<TextareaProps>` | A text box for several lines, such as notes or a longer prompt. |
 
 ### Where
 
-Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs when the person closes it. `point` is a label pinned to a point in the model, which follows the view as it turns, and `pointer` a label by the pointer over the view.
+Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your manifest and drawn with `screen.panel`.
 
 ```ts
-export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
 ```
+
+### Panel
+
+A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its close button, work on it too. The person moves a `float` panel by its title and sizes it from its lower right corner, or with the arrow keys on its title, and cadflow shows it where they last left it, in every tab, until they choose Put panels back.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `show` | `() => void` | Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it while another answer of `screen.panel` for the same id shows it fails with `invalid-args`. |
+| `close` | `() => void` | Takes it away, without calling `onClose`. Closing it twice does nothing. |
+| `render` | `() => void` | Calls your function again and draws what it answers, while it shows. |
+| `shown` | `boolean` | Whether it shows now. |
 
 ### Shown
 
@@ -3350,15 +4234,55 @@ export type PickKind = 'face' | 'edge' | 'vertex';
 
 ### Item
 
-A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it, with Onshape's id for it, such as `selection.changed` gives. Positions are points in the model, directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a plane or a sketch is on no part. `feature` is the feature that made it.
+A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it, with Onshape's id for it, such as `selection.changed` gives. cadflow reads a face, edge or vertex of a part the same way however it was found: the same face picked and listed by `partGeometry` has the same fields, beside pick's `at` and how `partGeometry` says they meet, a face's `loops` and an edge's `faces` and `vertices`, which only it gives. Positions are points in the model, directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a plane or a sketch is on no part. `feature` is the feature that made it.
 
-In an Assembly, every instance of a part has the same ids, so `path` says which instance the item is on: the ids of the instances from the top of the Assembly down to the part's. Positions and directions are where the instance puts them. For a part at the top, `{ instance: item.path[0], id: item.id }` names the face or edge in `assembly.change`.
+In an Assembly, every instance of a part has the same ids, so `path` says which instance the item is on: the ids of the instances from the top of the Assembly down to the part's. Positions and directions are where the instance puts them. Such an item is an `InstanceEntity` as it is, so `assembly.change`, `assembly.measure`, `assembly.geometry` and `view.highlight` take it.
 
 A round face's `axis` runs through `origin`. A cylinder's `hole` is true when the part is outside it, as in a hole, and false when the part is inside it, as in a boss or a shaft; its `ends` are the two points on its axis where the face starts and stops, so a hole's depth is the distance between them. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no direction for it.
 
 ```ts
 export type Item = ( | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; hole?: boolean; ends?: [Point, Point] } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point?: Point } ) & { part?: string; feature?: string; path?: string[] };
 ```
+
+### PartGeometry
+
+Every face, edge and vertex of one part, each an `Item`, with how they meet. An edge has the `faces` it bounds and its `vertices`, a line's from its start to its end. A face has its `loops`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `faces` | `(ItemOf<'face'> & { loops: Loop[] })[]` | The part's faces, each with its loops. |
+| `edges` | `(ItemOf<'edge'> & { faces: string[]; vertices: string[] })[]` | The part's edges, each with the faces it bounds and its vertices. |
+| `vertices` | `ItemOf<'vertex'>[]` | The part's vertices. |
+
+### Loop
+
+A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. An edge that closes on itself, such as a whole circle, is a loop alone, with no vertex. A face's largest loop comes first. On a flat face that is its outline, which runs anticlockwise seen from the side the face faces, and the loops inside it, its holes and cutouts, run clockwise.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `edges` | `string[]` | The edges in order around the loop. |
+| `vertices` | `string[]` | The vertex each edge starts at, in the same order. |
+
+### Line
+
+A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimetres. With a `radius`, a rod of that radius around the line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `through` | `Point` | A point the line passes through. |
+| `direction` | `Point` | The way the line runs. |
+| `radius` | `number` | The rod's radius, in millimetres. None, or 0, for the line alone. |
+
+### LineHit
+
+Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part` it is on, and how far along the line the meeting starts and stops, in millimetres from the line's point in its direction: the line runs both ways, so a meeting behind the point is less than 0. A line that crosses a face meets it at one point, so `from` and `to` are the same. A line that crosses a face twice, as across a hole, meets it twice.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `face` | `string` | Onshape's id of the face. |
+| `part` | `string` | The part the face is on. |
+| `from` | `number` | Where along the line the meeting starts. |
+| `to` | `number` | Where along the line the meeting stops. |
 
 ### PickCount
 
@@ -3446,6 +4370,7 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `host` | `string` | no | The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while. |
 | `asks` | `{ data?: boolean; network?: string[]; programs?: string[] }` | no | What your host code may reach: its own data folder, hosts on the network, and programs. |
 | `commands` | `object[]` | no | The commands it adds. Each entry is described below. Without it: `[]`. |
+| `panels` | `object[]` | no | The panels its page code draws beside the document or over the 3D view. Each entry is described below. Without it: `[]`. |
 | `settings` | `object[]` | no | The settings it adds, in the order the Settings screen shows them. Each entry is described below. Without it: `[]`. |
 | `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |
 | `events` | `object[]` | no | The events it sends, which other packages can hear. Each entry is described below. Without it: `[]`. |
@@ -3459,7 +4384,7 @@ A command your code handles with cadflow.commands.handle: your page code, or you
 |---|---|---|---|
 | `commands[].id` | `string` | yes | The command's id: your package's id, a dot, then a name of its own, such as acme.count. |
 | `commands[].title` | `string` | yes | What the palette and the Keys screen show, such as Count the features. |
-| `commands[].places` | `("app" \| "onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. app stands alone. Without it: `["onshape"]`. |
+| `commands[].places` | `("app" \| "onshape" \| "partStudio" \| "assembly" \| "variableStudio" \| "drawing")[]` | no | Where it works. cadflow offers it and runs its keys only there. app stands alone. Without it: `["onshape"]`. |
 | `commands[].keys` | `string[]` | no | Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them. |
 
 ### Settings
@@ -3670,6 +4595,22 @@ A folder the person chooses on the Settings screen. Your code reads its full pat
 }
 ```
 
+#### secret
+
+A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"secret"` | yes | A secret, such as an API key. |
+
+```json
+{
+  "id": "acme.key",
+  "title": "Acme API key",
+  "type": "secret"
+}
+```
+
 ### Functions
 
 A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle.
@@ -3820,6 +4761,13 @@ The manifest of acme, the made-up package every example uses:
       "places": [
         "app"
       ]
+    }
+  ],
+  "panels": [
+    {
+      "id": "acme.panel",
+      "title": "Acme",
+      "place": "side"
     }
   ],
   "settings": [
@@ -4145,7 +5093,7 @@ Errors:
 
 ### screen.pick
 
-Let the person pick faces, edges or vertices in the 3D view of a tab, with the prompt shown, and answer what they picked, each as cadflow.d.ts's Item with the point they clicked. Enter finishes a pick of several. Fails as cancelled when they press Esc or nobody finishes within five minutes. Access: act.
+Let the person pick faces, edges or vertices in the 3D view of a tab, with the prompt shown, and answer what they picked, each as cadflow.d.ts's Item with the point they clicked, or null when they pressed Esc or nobody finished within five minutes. Enter finishes a pick of several. Access: act.
 
 Arguments:
 
@@ -4154,7 +5102,7 @@ Arguments:
 - `count` (optional): `number | { min?: number; max?: number }`. How many: exactly a number, or { min, max }. Without it, one.
 - `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
 
-Answers: `{ picked: { [key: string]: JSON }[] }`
+Answers: `{ picked: { [key: string]: JSON }[] | null }`
 
 Errors:
 
@@ -4163,7 +5111,6 @@ Errors:
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 - `wrong-place`: The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.
-- `cancelled`: The person pressed Esc, or nobody finished within five minutes.
 
 ### screen.progress
 
@@ -4234,11 +5181,13 @@ Errors:
 
 - `command-not-found`: There is no command with that id.
 - `not-available`: The command cannot run now, or not in the place on screen.
+- `not-allowed`: Only the person can run this command, from a key or the palette.
+- `refused`: The person refused a change the command made, or it may only read; what it did before that stays done.
 - `failed`: The command ran and failed. The message says why.
 
 ### keys.add
 
-Bind keys to a command. The binding is saved to keys.json. Access: act.
+Bind keys to a command. The binding is saved to keys.json. A key runs its command as the person, without asking, so it needs full access. Access: full.
 
 Arguments:
 
@@ -4251,12 +5200,13 @@ Answers: `{}`
 Errors:
 
 - `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
 - `command-not-found`: There is no command with that id.
 - `invalid-keys`: cadflow cannot read those keys.
 
 ### keys.change
 
-Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. Access: act.
+Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. A key runs its command as the person, without asking, so it needs full access. Access: full.
 
 Arguments:
 
@@ -4271,6 +5221,7 @@ Answers: `{}`
 Errors:
 
 - `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
 - `invalid-keys`: cadflow cannot read the new keys.
 - `binding-not-found`: No binding has those keys and that command.
 
@@ -4280,11 +5231,11 @@ List every binding with its command, keys, place and source, and any mistakes in
 
 Arguments: none.
 
-Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "cadflow" | "you"; inText: boolean; runs: boolean; runsInText: boolean; clashesWith: string[]; entry?: number; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "cadflow" | "you"; inText: boolean; runs: boolean; runsInText: boolean; clashesWith: string[]; entry?: number; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### keys.remove
 
-Take a binding away, the person's own or one cadflow suggested. Access: act.
+Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access. Access: full.
 
 Arguments:
 
@@ -4308,7 +5259,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -4323,40 +5274,52 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### settings.reset
 
-Put a setting back to its default. Access: act.
+Put a setting back to its default. For a secret, clear it. Access: act.
 
 Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
 - `setting-not-found`: There is no setting with that id.
 - `not-saved`: settings.json could not be written.
+- `not-allowed`: An outside program needs full access to clear a secret.
 
 ### settings.set
 
-Change a setting. It applies at once and is saved to settings.json. Access: act.
+Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it. Access: act.
 
 Arguments:
 
 - `id`: `string`.
 - `value`: `boolean | string | number | string[]`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
 - `setting-not-found`: There is no setting with that id.
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
-- `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
+- `not-allowed`: A folder setting gives a package's host its files, and a secret is the person's to give a package or take away, so an outside program needs full access to set either.
+
+### shell.notify
+
+Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `system` (optional): `boolean`. Also the computer's own notification, while cadflow is not in front.
+
+Answers: `{}`
 
 ### shell.show
 
@@ -4417,7 +5380,7 @@ Arguments:
 - `id`: `string`.
 - `allowed`: `boolean`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -4446,7 +5409,7 @@ List the packages in the user folder's packages folder, with what each adds and 
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### packages.move
 
@@ -4457,7 +5420,7 @@ Arguments:
 - `id`: `string`.
 - `index`: `number`. Its new place. Past the end means last.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[] }`
 
 Errors:
 
@@ -4473,7 +5436,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -4487,7 +5450,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -4502,7 +5465,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -4519,7 +5482,7 @@ Arguments:
 
 - `id` (optional): `number`. The tab's id, from tabs.list.
 
-Answers: `{ place: "none" | "onshape" | "partStudio" | "assembly"; tested: boolean; checks: { piece: string; ok: boolean; message?: string }[] }`
+Answers: `{ place: "none" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing"; tested: boolean; checks: { piece: string; ok: boolean; message?: string }[] }`
 
 Errors:
 
@@ -4536,7 +5499,7 @@ Arguments:
 - `id`: `string`. The waiting package's id.
 - `review` (optional): `string`. The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -4564,7 +5527,7 @@ Ask the person to pick a package folder in a dialog, then get it ready to instal
 
 Arguments: none.
 
-Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string }; stoppedBy?: string }`
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string }; stoppedBy?: string }`
 
 Errors:
 
@@ -4600,7 +5563,7 @@ Arguments:
 
 - `from`: `string`. A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -4616,7 +5579,7 @@ Errors:
 
 ### packages.remove
 
-Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Access: full.
+Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Its secrets are cleared either way. Access: full.
 
 Arguments:
 
@@ -4628,7 +5591,7 @@ Answers: `{}`
 Errors:
 
 - `package-not-found`: No package in the user folder has that id.
-- `not-saved`: The package or packages.json could not be changed. Nothing changed.
+- `not-saved`: The package, its secrets, its settings or packages.json could not be changed. The message says whether the package is still installed, and whether its secrets are cleared.
 
 ### packages.search
 
@@ -4690,7 +5653,7 @@ Arguments:
 
 - `access` (optional): `"read" | "act" | "full"`. The access to give it, no more than it asked for. Leave it out to give what it asked for.
 
-Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null } }`
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
 
 Errors:
 
@@ -4717,7 +5680,7 @@ List the paired programs, and the program waiting to pair if one is. Access: ful
 
 Arguments: none.
 
-Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
+Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
 
 ### programs.revoke
 
@@ -4733,3 +5696,23 @@ Errors:
 
 - `program-not-found`: No paired program has that id.
 - `not-saved`: programs.json could not be written. The program is unpaired until cadflow closes.
+
+### programs.setChanges
+
+Choose what a program at act access may do to models: read, ask before each change, or allow. With document, only in that document, and null changes forgets the choice there. Only the person can choose, on the Programs screen or the palette. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+- `changes`: `"read" | "ask" | "allow" | null`.
+- `document` (optional): `{ id: string; name: string }`.
+
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
+
+Errors:
+
+- `program-not-found`: No paired program has that id.
+- `not-allowed`: An outside program asked. Only the person can choose.
+- `not-act`: The program does not have act access: one at read access only reads, one at full access changes freely.
+- `invalid-args`: null changes needs a document: a program always has a choice of its own.
+- `not-saved`: programs.json could not be written. Nothing changed.

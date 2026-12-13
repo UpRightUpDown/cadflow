@@ -1,10 +1,11 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
-import type { Tab } from '@cadflow/contracts/operations';
+import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
-import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -16,7 +17,9 @@ import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
+import { documentIdOf } from '@cadflow/runtime/package-pages';
 import { Packages } from '@cadflow/runtime/packages';
+import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
@@ -36,11 +39,14 @@ import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabEvents } from './tab-events.ts';
 import { loginStore, signInTab } from './sign-in.ts';
+import { secretStore } from './secrets.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPackaged));
+// Windows names a notification's app by this id: the installer's shortcut carries the appId, and a run from source has none.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.upright.cadflow' : process.execPath);
 
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front.
@@ -114,7 +120,7 @@ const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime()
 // Looked for while a package listens or an outside program reads it.
 const watchIdle = () =>
   idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active') || outsideEvents.watching().some((name) => name === 'person.idle' || name === 'person.active'));
-const settings = new Settings(browserSettings, join(folder, 'settings.json'));
+const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 // Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
 const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
   warn: (message) => log.write('warn', 'cadflow', message),
@@ -142,8 +148,28 @@ const packages = new Packages({
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },
+  // A change an outside program asked for waits in its tab for the person's answer.
+  ask: (request, ended) => approvals.ask(request, ended),
+  desktop: {
+    openTab: async (url) => {
+      if (!shell) throw new OperationError('not-available', 'cadflow has no window open.');
+      return (await shell.tabs.open(url)).id;
+    },
+    tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
+    alert: systemNotice,
+    play: (data) => {
+      if (!shell || shell.window.isDestroyed()) return;
+      // A run an agent started makes no sound, as it shows nothing on the person's screen.
+      shell.window.webContents.setAudioMuted(unseen);
+      shell.send({ type: 'sound', data });
+    },
+  },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
+packages.pages.setClipboard((text) => clipboard.writeText(text));
+const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json'));
+// The View menu's Put panels back is offered only while a place is kept, so the menu hears each change.
+packages.pages.setPanelPlaces({ list: () => panelPlaces.list(), set: (panel) => (panelPlaces.set(panel), push()) });
 // A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
 // is kept until the page is gone, since a closing tab leaves the list before its page detaches.
 const tabOfPage = new Map<number, number>();
@@ -182,6 +208,23 @@ programs.subscribe(() => {
   pairingShown = programs.waiting !== null;
   push();
 });
+// The changes outside programs asked for that wait for the person, named by their document. A tab
+// not on screen is named by its title, which also names the Part Studio or Assembly.
+const approvals = new Approvals({
+  programs,
+  documentName: async (page, document) => {
+    // The tab may have gone to another document, before or while it answered: a name is saved only with its own document.
+    const shows = () => documentIdOf(webContents.fromId(page)?.getURL() ?? '') === document;
+    if (!shows()) return 'this document';
+    const named = await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined }));
+    if (!shows()) return 'this document';
+    return typeof named.result === 'string' ? named.result : webContents.fromId(page)?.getTitle() || 'this document';
+  },
+  onChange: () => {
+    shell?.setAsking(approvals.waiting !== null);
+    push();
+  },
+});
 // Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
 let tourAnchor: TourAnchor | null = null;
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
@@ -213,7 +256,12 @@ const checkAll = async ({ asked = false }: { asked?: boolean } = {}) => {
 const schedule = new UpdateSchedule(checkAll);
 powerMonitor.on('resume', () => schedule.woke());
 
-const problems = () => [...settings.problems, ...keymap.problems, ...packages.problems];
+// Each source's problems are listed on its own screen, which clicking one in the toolbar opens.
+const problems = (): ShellProblem[] => [
+  ...settings.problems.map((p) => ({ ...p, screen: 'settings' as const })),
+  ...keymap.problems.map((p) => ({ ...p, screen: 'keys' as const })),
+  ...packages.problems.map((p) => ({ ...p, screen: 'packages' as const })),
+];
 
 function state(window: ShellWindow): ShellState {
   return {
@@ -231,10 +279,12 @@ function state(window: ShellWindow): ShellState {
     installs: installs.waiting,
     programs: programs.list(),
     pairing: programs.waiting,
+    approval: approvals.waiting,
     notice: packages.notice,
     tour: tour.step,
     tourAnchor,
     topRow: packages.pages.topRow(),
+    progress: packages.pages.step(),
   };
 }
 
@@ -398,13 +448,23 @@ const browser = {
   packages,
   installs,
   programs,
+  approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
+  warn: (text: string) => packages.pages.say(text, 'warning'),
   tour,
   signBackIn,
   copyBookmarklet: () => {
     clipboard.writeText(bookmarklet);
     packages.pages.say('Bookmarklet copied. Paste it as a bookmark’s address.', 'info');
+  },
+  panels: {
+    moved: () => panelPlaces.list().length > 0,
+    reset: () => {
+      panelPlaces.clear();
+      packages.pages.panelsChanged();
+      push();
+    },
   },
   chooseFolder: async (title = 'Choose a package folder') => {
     const window = (shell ?? openWindow()).window;
@@ -420,14 +480,31 @@ sayFailures(commands, {
     if (packages.notice?.text !== text) packages.pages.say(text, 'warning');
   },
 });
+// Stops what is running in a tab: a step of changes stops before its next change and takes back
+// what it made, so it has no default key.
+commands.register({
+  id: 'app.stop',
+  title: 'Stop what is running',
+  available: () => packages.pages.step() !== null,
+  // The tab it was asked in, though its chain may run while the person switches tabs.
+  capture: () => packages.pages.activeId(),
+  run: (_args, tab) => {
+    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'Nothing is running in that tab.');
+  },
+});
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
+operations.handle(shellNotify, ({ text, system }) => {
+  packages.pages.say(`An outside program: ${text}`, 'info');
+  if (system) systemNotice('cadflow', text);
+  return {};
+});
 
 // A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
 function fileChanged(): void {
-  const text = problems().map((p) => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.message}`).join('\n');
+  const text = problems().map(problemText).join('\n');
   if (text && text !== lastProblems) log.write('warn', 'settings', text);
   lastProblems = text;
   push();
@@ -538,6 +615,28 @@ function bringForward(): void {
     window.center();
   }
   window.focus();
+}
+
+// Held until clicked or closed, or Electron could let one go and its click would do nothing.
+const notifications = new Set<Notification>();
+
+/**
+ * The computer's own notification, for a package to reach the person while cadflow is not in front;
+ * a click on it brings cadflow forward. A run an agent started shows none, and logs it instead.
+ */
+function systemNotice(title: string, body: string): void {
+  const window = shell?.window;
+  if (window && !window.isDestroyed() && window.isFocused()) return;
+  if (unseen) return log.write('info', 'cadflow', `A notification, not shown since this run is unseen: ${title}: ${body}`);
+  if (!Notification.isSupported()) return;
+  const shown = new Notification({ title, body });
+  notifications.add(shown);
+  shown.on('click', () => {
+    notifications.delete(shown);
+    bringForward();
+  });
+  shown.on('close', () => notifications.delete(shown));
+  shown.show();
 }
 
 /** Opens the Onshape page a cadflow link names in a new tab, or says why it did not. */

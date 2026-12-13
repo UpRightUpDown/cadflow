@@ -3,24 +3,28 @@
 // example of host code; the scenario runs it, then runs each command the example handed to
 // cadflow.commands.handle, and fails on the first that throws. Then it changes a
 // setting, which calls the setting.changed listeners the examples registered. Examples of the
-// Variable Studio run in one the run adds to its branch, and examples of the Assembly run in the
-// scratch document's Assembly after the rest. An example that waits on the
+// Variable Studio run in one the run adds to its branch, examples of the Assembly run in the
+// scratch document's Assembly after the rest, and examples of the Drawing run last, in a Drawing the
+// run adds to its branch. An example that waits on the
 // person, as a pick does, is skipped: only the person can answer it. npm run check:docs type-checks every example, these too, without Onshape.
 import assert from 'node:assert/strict';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { join } from 'node:path';
+import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { addDrawing } from '../src/scratch-branch.ts';
 
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio.');
-const placeOf = (example: (typeof examples)[number]) => (example.host ? 'app' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : 'partStudio');
-// A Variable Studio is no place a command names: its commands run anywhere in Onshape.
-const placesOf = (example: (typeof examples)[number]) => [placeOf(example) === 'variableStudio' ? 'onshape' : placeOf(example)];
-const stage = { app: 0, partStudio: 0, variableStudio: 1, assembly: 2 };
+const inDrawing = (code: string) => code.includes('cadflow.drawing.');
+const placeOf = (example: (typeof examples)[number]) =>
+  example.host ? 'app' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : inDrawing(example.code) ? 'drawing' : 'partStudio';
+const placesOf = (example: (typeof examples)[number]) => [placeOf(example)];
+const stage = { app: 0, partStudio: 0, variableStudio: 1, assembly: 2, drawing: 3 };
 const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
@@ -34,7 +38,8 @@ const manifest = {
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
-    { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['onshape'] },
+    { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['variableStudio'] },
+    { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
     ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) })),
@@ -52,6 +57,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   return ids;
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
+cadflow.commands.handle('acme.place', async () => (await cadflow.document.info()).place);
 cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
@@ -84,6 +90,7 @@ let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
 let inStudioTab = false;
 let inAssemblyTab = false;
+let inDrawingTab = false;
 let tidied = false;
 let skipped = 0;
 try {
@@ -111,7 +118,8 @@ try {
       await logLine(client, 'acme: Started in a tab', opened);
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inStudioTab = true;
-      console.log(`  opened ${studio.name}, added to the run's branch`);
+      assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
+      console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
       const opened = await logMark(client);
@@ -120,6 +128,23 @@ try {
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
+      // A command for Variable Studios is not offered in an Assembly.
+      await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'not-available', message: /cannot run now/ });
+    }
+    if (placeOf(example) === 'drawing' && !inDrawingTab) {
+      // The Assembly is left as it was while its tab is still on screen.
+      if (inAssemblyTab && keepInAssembly) {
+        console.log(`  took out what the examples added to the Assembly: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } })).result)}`);
+        keepInAssembly = null;
+      }
+      // The run's branch is deleted when it quits, and the Drawing with it.
+      const drawing = await addDrawing(client, join(app.run, 'profile'), document, 'cadflow examples drawing');
+      const opened = await logMark(client);
+      await client.call(tabsOpen, { url: drawing });
+      await logLine(client, 'acme: Started in a tab', opened);
+      await logLine(client, 'toolkit: The self-test found everything', opened);
+      inDrawingTab = true;
+      console.log("  opened a Drawing, added to the run's branch");
     }
     if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
       console.log(`  skipped ${example.where}: it waits on the person`);
@@ -133,11 +158,18 @@ try {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }
     };
+    const before = (await client.call(tabsList, {})).tabs;
     await run(`acme.example${index}`);
     const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
+    // An example that opens a tab brings it in front: close it, and go back to the document.
+    const opened = (await client.call(tabsList, {})).tabs.filter((tab) => !before.some((was) => was.id === tab.id));
+    if (opened.length > 0) {
+      for (const tab of opened) await client.call(tabsClose, { id: tab.id });
+      await client.call(tabsSwitch, { id: before.find((tab) => tab.active)!.id });
+    }
     // What the Variable Studio's examples left in it, as its table shows it.
     if (index === lastInStudio) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
   }
@@ -149,7 +181,7 @@ try {
   await app.screenshot('after-examples');
 } finally {
   // Leaves the Assembly and the Part Studio as they were.
-  const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
+  const cleanup = inDrawingTab ? null : inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
   if (cleanup) {
     const left = await client.call(commandsRun, cleanup).catch((error: unknown) => ({ result: String(error) }));
     console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);

@@ -1,5 +1,8 @@
 import { reservedIds } from '@cadflow/contracts/package';
+import type { Approvals } from '@cadflow/control/approvals';
+import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
+import { documentIdOf } from '@cadflow/runtime/package-pages';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
@@ -17,12 +20,19 @@ export interface Browser {
   checkAll: (options?: { asked?: boolean }) => Promise<CheckResult>;
   /** Shows one quiet message. */
   say: (text: string) => void;
+  /** Shows one message about something that went wrong. */
+  warn: (text: string) => void;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
   /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
   copyBookmarklet: () => void;
+  programs: Programs;
+  /** The changes outside programs asked for that wait for the person. */
+  approvals: Approvals;
+  /** Where the person left packages' floating panels. */
+  panels: { moved: () => boolean; reset: () => void };
 }
 
 const mac = process.platform === 'darwin';
@@ -128,8 +138,47 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     run: () => browser.signBackIn.forget(),
   });
 
+  add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });
   add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
+
+  // The person's answer to a change an outside program asked for, and what programs may do in the
+  // document on screen. Only the person runs these or binds a key to them, so a program never
+  // answers for itself. No key is suggested, so nothing is allowed by a stray press.
+  const { approvals, programs } = browser;
+  const waiting = () => approvals.waiting !== null;
+  // The bar and the Programs screen name the change the person saw; the palette answers the first
+  // as it was when they chose, which a change ending meanwhile does not pass to the next.
+  const first = () => approvals.waiting?.id;
+  // Nothing that runs these waits on the answer, so a choice that could not be saved says so here.
+  // The change keeps waiting, for the person to try again.
+  const saving = async (choice: Promise<void>) => {
+    try {
+      await choice;
+    } catch (error) {
+      if (error instanceof OperationError && error.code === 'not-saved') browser.warn(`Your choice could not be saved, so nothing changed. ${error.message}`);
+      throw error;
+    }
+  };
+  const seen = (args: { id?: unknown }, captured: unknown) => (typeof args.id === 'number' ? args.id : (captured as number | undefined) ?? -1);
+  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(true, seen(args, captured)) });
+  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(false, seen(args, captured)) });
+  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, capture: first, run: (args, captured) => saving(approvals.allowHere(seen(args, captured))) });
+  const here = () => {
+    const contents = tabs().activeContents();
+    const document = contents ? documentIdOf(contents.getURL()) : null;
+    return contents && document ? { page: contents.id, document } : null;
+  };
+  const choosable = () => here() !== null && programs.list().some((p) => p.access === 'act');
+  // The document is the one on screen when the person chose, whatever tab they switch to meanwhile.
+  const choose = (changes: 'read' | 'ask' | 'allow') => async (_args: unknown, captured: unknown) => {
+    const at = captured as ReturnType<typeof here>;
+    if (!at) throw new OperationError('not-available', 'The tab on screen is not an Onshape document.');
+    await saving(approvals.setHere(at.document, at.page, changes));
+  };
+  add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, capture: here, run: choose('read') });
+  add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, capture: here, run: choose('ask') });
+  add({ id: 'outside.allowHere', title: 'Let outside programs change this document', person: true, available: choosable, capture: here, run: choose('allow') });
 }
 
 /**

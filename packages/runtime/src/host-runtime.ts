@@ -5,6 +5,7 @@ import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep }
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
 import { OperationError } from './operations.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
@@ -89,6 +90,14 @@ const bootstrap = `'use strict';
       if (!send({ ...fields, op, id })) { asked.delete(id); reject(fail('invalid-args', 'Give it values that can be written as JSON.')); }
     });
     const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
+    const noticeOf = (options) => {
+      if (options === undefined) return {};
+      const wrong = () => fail('invalid-args', 'notify takes { system, sound }: system is true or false, and sound is the path of a sound file in your package.');
+      if (typeof options !== 'object' || options === null) throw wrong();
+      const { system, sound, ...rest } = options;
+      if (Object.keys(rest).length > 0 || (system !== undefined && typeof system !== 'boolean') || (sound !== undefined && (typeof sound !== 'string' || sound.length === 0 || sound.length > 200))) throw wrong();
+      return { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) };
+    };
     const commands = new M();
     const functions = new M();
     const timers = new M();
@@ -112,15 +121,23 @@ const bootstrap = `'use strict';
     };
     globalThis.cadflow = freeze({
       assembly: freeze({
+        alongLine: pageOnlyAsync('assembly.alongLine'),
         billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'),
         change: pageOnlyAsync('assembly.change'),
         configuration: pageOnlyAsync('assembly.configuration'),
+        connector: pageOnlyAsync('assembly.connector'),
         export: pageOnlyAsync('assembly.export'),
+        geometry: pageOnlyAsync('assembly.geometry'),
         massProperties: pageOnlyAsync('assembly.massProperties'),
+        mate: pageOnlyAsync('assembly.mate'),
         mateValues: pageOnlyAsync('assembly.mateValues'),
         measure: pageOnlyAsync('assembly.measure'),
+        partGeometry: pageOnlyAsync('assembly.partGeometry'),
         setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
         tree: pageOnlyAsync('assembly.tree'),
+      }),
+      clipboard: freeze({
+        writeText: pageOnlyAsync('clipboard.writeText'),
       }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
@@ -128,16 +145,23 @@ const bootstrap = `'use strict';
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
         featureStudios: pageOnlyAsync('document.featureStudios'),
+        import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
         setUnits: pageOnlyAsync('document.setUnits'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
+        tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
+        workspaces: pageOnlyAsync('document.workspaces'),
       }),
       documents: freeze({
         contents: pageOnlyAsync('documents.contents'),
         find: pageOnlyAsync('documents.find'),
         versions: pageOnlyAsync('documents.versions'),
+      }),
+      drawing: freeze({
+        entities: pageOnlyAsync('drawing.entities'),
+        selection: pageOnlyAsync('drawing.selection'),
       }),
       events: freeze({
         emit: pageOnlyAsync('events.emit'),
@@ -161,16 +185,16 @@ const bootstrap = `'use strict';
           return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
         },
       }),
-      notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      notify: (text, options) => { send({ op: 'notice', text: S(text), ...noticeOf(options) }); },
       onshape: freeze({
         closeDialog: pageOnlyAsync('onshape.closeDialog'),
         commands: pageOnlyAsync('onshape.commands'),
-        commit: pageOnlyAsync('onshape.commit'),
         redo: pageOnlyAsync('onshape.redo'),
         run: pageOnlyAsync('onshape.run'),
         undo: pageOnlyAsync('onshape.undo'),
       }),
       partStudio: freeze({
+        alongLine: pageOnlyAsync('partStudio.alongLine'),
         change: pageOnlyAsync('partStudio.change'),
         configuration: pageOnlyAsync('partStudio.configuration'),
         export: pageOnlyAsync('partStudio.export'),
@@ -181,6 +205,7 @@ const bootstrap = `'use strict';
         geometry: pageOnlyAsync('partStudio.geometry'),
         massProperties: pageOnlyAsync('partStudio.massProperties'),
         measure: pageOnlyAsync('partStudio.measure'),
+        partGeometry: pageOnlyAsync('partStudio.partGeometry'),
         parts: pageOnlyAsync('partStudio.parts'),
         sketch: pageOnlyAsync('partStudio.sketch'),
         variables: pageOnlyAsync('partStudio.variables'),
@@ -190,13 +215,19 @@ const bootstrap = `'use strict';
       }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
+        css: pageOnly('screen.css'),
         menu: pageOnly('screen.menu'),
+        panel: pageOnly('screen.panel'),
         pick: pageOnlyAsync('screen.pick'),
         progress: pageOnly('screen.progress'),
         show: pageOnly('screen.show'),
         takeInput: pageOnly('screen.takeInput'),
         toolbar: pageOnly('screen.toolbar'),
         topRow: pageOnly('screen.topRow'),
+      }),
+      secrets: freeze({
+        get: (id) => ask('service', { request: { name: 'secrets.get', id: S(id) } }),
+        set: (id, value) => ask('service', { request: { name: 'secrets.set', id: S(id), value } }),
       }),
       selection: freeze({
         items: pageOnlyAsync('selection.items'),
@@ -205,9 +236,14 @@ const bootstrap = `'use strict';
       }),
       settings: freeze({
         get: (id) => {
+          if (start.secrets.includes(id)) throw fail('not-available', S(id) + ' is a secret: read it with cadflow.secrets.get.');
           if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
           return settings[id];
         },
+        set: (id, value) => ask('service', { request: { name: 'settings.set', id: S(id), value } }),
+      }),
+      tabs: freeze({
+        open: (url) => ask('service', { request: { name: 'tabs.open', url: S(url) } }),
       }),
       variableStudio: freeze({
         addVariable: pageOnlyAsync('variableStudio.addVariable'),
@@ -222,6 +258,7 @@ const bootstrap = `'use strict';
         highlight: pageOnlyAsync('view.highlight'),
         isolate: pageOnlyAsync('view.isolate'),
         namedViews: pageOnlyAsync('view.namedViews'),
+        picture: pageOnlyAsync('view.picture'),
         renderMode: pageOnlyAsync('view.renderMode'),
         section: pageOnlyAsync('view.section'),
         setCamera: pageOnlyAsync('view.setCamera'),
@@ -283,7 +320,8 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string() }),
   z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
-  z.object({ op: z.literal('notice'), text: z.string() }),
+  z.object({ op: z.literal('notice'), text: z.string(), ...noticeOptions.shape }),
+  z.object({ op: z.literal('service'), id, request: z.unknown() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
@@ -354,7 +392,14 @@ export function startHost(port: HostPort): void {
       case 'log':
         return port.post({ type: 'log', level: m.level, message: m.message });
       case 'notice':
-        return port.post({ type: 'notice', text: m.text });
+        return port.post({ type: 'notice', text: m.text, ...(m.system === undefined ? {} : { system: m.system }), ...(m.sound === undefined ? {} : { sound: m.sound }) });
+      case 'service': {
+        const asked = packageRequest.safeParse(m.request);
+        if (!asked.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.`)));
+        const call = nextCall++;
+        calls.set(call, m.id);
+        return port.post({ type: 'service', call, request: asked.data });
+      }
       case 'timer': {
         const fire = () => {
           if (!m.repeat) timers.delete(m.id);
@@ -434,7 +479,7 @@ export function startHost(port: HostPort): void {
         const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });
         try {
           const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (send: unknown, start: string) => [(text: string) => void, (run: unknown) => void];
-          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
+          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, secrets: pkg.secrets, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
           // Compiling runs none of the package's code; begin runs it, from the strict bootstrap.
           const code: unknown = new Script(guardHostCode(pkg.code), { filename: pkg.file }).runInContext(context);
           deliver = take;

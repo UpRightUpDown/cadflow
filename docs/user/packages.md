@@ -28,7 +28,7 @@ An update comes only from the repository you installed the package from. If that
 
 ## Remove a package
 
-Choose the bin beside the package on the **Packages** screen. **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again. **Remove with its settings** takes those too. A package you added from a folder is only forgotten: cadflow never deletes your folder.
+Choose the bin beside the package on the **Packages** screen. **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again. Its secrets, such as an API key, are cleared either way, since a package installed later could take its id. **Remove with its settings** takes the rest too. A package you added from a folder is only forgotten: cadflow never deletes your folder.
 
 ## Turn a package on or off
 

@@ -1,10 +1,11 @@
-import { CircleAlert, FolderOpen, Star } from 'lucide-react';
+import { FolderOpen, Star } from 'lucide-react';
 import { useState } from 'react';
 import type { PackageInfo } from '@cadflow/contracts/package';
 import { packagesAgree, packagesChooseFolder, packagesDecline, packagesInstall, packagesSearch } from '@cadflow/contracts/package-install';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { Kbd } from '@cadflow/ui/components/kbd';
+import { Notice } from '@cadflow/ui/components/notice';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 
@@ -36,15 +37,6 @@ export function Adds({ item, limit = 6, className = 'mt-1.5' }: { item: PackageI
       {item.commands.length > shown.length && <li className="text-muted-foreground">and {item.commands.length - shown.length} more</li>}
       {item.settings.length > 0 && <li className="text-muted-foreground">{item.settings.length === 1 ? '1 setting' : `${item.settings.length} settings`}</li>}
     </ul>
-  );
-}
-
-export function Alert({ text }: { text: string }) {
-  return (
-    <p role="alert" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
-      <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
-      <span>{text}</span>
-    </p>
   );
 }
 
@@ -88,7 +80,11 @@ function Review({ item }: { item: PackageInfo }) {
           </>
         )}
       </dl>
-      {error && <Alert text={error} />}
+      {error && (
+        <Notice tone="error" className="mt-1">
+          {error}
+        </Notice>
+      )}
       <div className="mt-3 flex gap-2">
         <Button disabled={busy} onClick={agree}>
           Install and turn on
@@ -197,7 +193,7 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
           </Button>
         </Tooltip>
       </form>
-      {error && <Alert text={error} />}
+      {error && <Notice tone="error">{error}</Notice>}
       {busy === 'search' && <p className="text-xs text-muted-foreground">Searching GitHub…</p>}
       {found && busy !== 'search' && (
         <ul aria-label="Found on GitHub" className="divide-y divide-border">

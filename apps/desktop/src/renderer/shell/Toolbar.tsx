@@ -1,8 +1,10 @@
 import { ArrowLeft, ArrowRight, CircleAlert, Menu, RotateCw, X } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { tabsNavigate, type Tab } from '@cadflow/contracts/operations';
+import { problemText, tabsNavigate, type Tab } from '@cadflow/contracts/operations';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Input } from '@cadflow/ui/components/input';
+import { Progress } from '@cadflow/ui/components/progress';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, run, useShellEvent } from '../bridge.ts';
 import { shownAddress } from './address.ts';
@@ -71,8 +73,9 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
           if (to) void call(tabsNavigate, { to }).catch(() => {});
         }}
       >
-        <input
+        <Input
           ref={input}
+          variant="address"
           aria-label="Address"
           spellCheck={false}
           autoComplete="off"
@@ -91,7 +94,6 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
             setTyped(null);
             event.currentTarget.blur();
           }}
-          className="h-8 w-full min-w-0 rounded-lg border border-transparent bg-field px-3 text-sm text-foreground outline-none transition-[background-color,border-color] duration-150 ease-out hover:duration-0 placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-surface disabled:opacity-40"
         />
       </form>
       {state.notice && (
@@ -111,14 +113,20 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
             variant="ghost"
             size="sm"
             className="max-w-[40%] text-warning"
-            onClick={() => run(problem.file === 'keys.json' ? 'keys.open' : problem.file === 'settings.json' ? 'settings.open' : 'packages.open')}
+            onClick={() => run(`${problem.screen}.open`)}
           >
             <CircleAlert className="size-3.5" strokeWidth={1.75} />
-            <span className="truncate">
-              {problem.file}
-              {problem.line ? `, line ${problem.line}` : ''}: {problem.message}
-            </span>
+            <span className="truncate">{problemText(problem)}</span>
           </Button>
+        </Tooltip>
+      )}
+      {state.progress && (
+        // A quiet readout: the palette, a key or outside control stops it, so it has no button.
+        <Tooltip side="left" label={state.progress.text}>
+          <div role="status" className="flex max-w-[40%] shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground tabular-nums">
+            <span className="truncate">{state.progress.text}</span>
+            <Progress value={state.progress.done} aria-label={state.progress.text} className="w-16 shrink-0" />
+          </div>
         </Tooltip>
       )}
       <TopRow items={state.topRow} />

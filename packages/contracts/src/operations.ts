@@ -102,8 +102,12 @@ export const problem = z.object({
   file: z.string().describe('The file in the user folder, such as settings.json or packages/acme.views/manifest.json'),
   line: z.number().int().positive().optional(),
   message: z.string(),
+  package: z.string().optional().describe('The package it is about, which shows it with its own entry; absent for a mistake in a file of cadflow\'s own, such as packages.json'),
 });
 export type Problem = z.infer<typeof problem>;
+
+/** A problem as one line of text, such as "keys.json, line 3: There is no command named tabs.nwe." */
+export const problemText = (p: Problem) => `${p.file}${p.line ? `, line ${p.line}` : ''}: ${p.message}`;
 
 const logLine = z.object({
   seq: z.number().int().nonnegative().describe('Counts up from 0 each time cadflow starts'),
