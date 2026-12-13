@@ -276,20 +276,21 @@ try {
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'sharp', at: [0, -200, 0] } },
     { mate: { type: 'fastened', between: [{ origin: 'sharp' }, { instance: plate, id: cone.id, at: 'point' }], ref: 'onTip' } },
     { insert: { from: 'Part Studio 1', part: 'Part 3', ref: 'tab' } },
-    { fix: 'tab' },
+    { mate: { type: 'fastened', between: [{ origin: 'tab' }, { origin: plate }], ref: 'tabbed' } },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'pointer', at: [0, -250, 0] } },
     { mate: { type: 'fastened', between: [{ origin: 'pointer' }, { instance: 'tab', id: tabTop.id, at: 'virtualSharp', second: roundedEdge.id }], ref: 'onCorner' } },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'ringed', at: [0, -300, 0] } },
     { mate: { type: 'fastened', between: [{ origin: 'ringed' }, { instance: 'tab', id: tabTop.id, at: 'loopCenter', second: squareEdge.id }], ref: 'onLoop' } },
   ]);
-  assert.deepEqual(await Promise.all(['capped', 'onTip', 'onCorner', 'onLoop'].map(async (ref) => (await mate(placed.refs[ref]!)).state)), ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(await Promise.all(['capped', 'onTip', 'tabbed', 'onCorner', 'onLoop'].map(async (ref) => (await mate(placed.refs[ref]!)).state)), ['ok', 'ok', 'ok', 'ok', 'ok']);
   assert.deepEqual(((await call('cadflow.assembly.connector', { connector: placed.refs.above })) as { on: unknown }).on, { connector: motor.refs.circle });
   // The cone runs from the bore's 4 mm radius at 19 mm to 5 mm at the back face, so its sides meet
   // 4 mm in front of where it starts, on the bore's axis.
   const placedAt = (ref: string) => tree().then((t) => t.instances.find((i) => i.id === placed.refs[ref])!.position);
   const sharpAt = await placedAt('sharp');
   assert.ok(near(sharpAt, [30, 15, 12.5]), `The part on the cone's tip is at ${JSON.stringify(sharpAt)}.`);
-  // The tab sits where its Part Studio made it, so the corner it lost is at 80, 40 on its 5 mm top.
+  // The tab sits where its Part Studio made it, origin on the block's, so the corner it lost is at
+  // 80, 40 on its 5 mm top.
   const pointerAt = await placedAt('pointer');
   assert.ok(near(pointerAt, [80, 40, 5]), `The part on the tab's virtual sharp is at ${JSON.stringify(pointerAt)}.`);
   const ringedAt = await placedAt('ringed');
