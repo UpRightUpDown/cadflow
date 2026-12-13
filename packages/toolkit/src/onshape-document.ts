@@ -738,7 +738,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       const values = inputs.map((input) => {
         const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
         const range = (input.rangeAndDefault ?? {}) as { units?: string; defaultValue?: number };
-        // A quantity as a change sets one, by its expression and units alone.
+        // A quantity as a change sets one: by its expression and units, which Onshape works out.
         const parameterId = input.parameterId;
         if (kind === 'Enum') return make('bsedit.GBTMParameterEnum', { parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' });
         if (kind === 'Quantity') {

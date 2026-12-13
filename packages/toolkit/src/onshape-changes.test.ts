@@ -1026,6 +1026,9 @@ describe('onshapeChanges', () => {
     expect(await run([{ renameInput: size, name: 'Width' }, { configuration: { Width: 'Small' } }])).toHaveProperty('value');
     expect(page.configuration().current).toEqual({ [size]: 'Small' });
     expect(await run([{ renameInput: size, name: 'Size' }])).toHaveProperty('value');
+    expect(await run([{ configuration: { [size]: 'Large', Size: 'Small' } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Size is given twice, by its id and its name.' } });
+    expect(await run([{ addInput: { name: 'Hollow', type: 'checkbox' } }])).toHaveProperty('value');
+    expect(await run([{ renameInput: 'Hollow', name: 'Flag' }, { addOption: 'Flag', name: 'Big' }])).toMatchObject({ error: { code: 'invalid-args', message: 'Flag is not a list input, so it has no options.' } });
     page.sent.length = 0;
     expect(await run([{ addInput: { name: 'Finish', options: ['Matte'], ref: 'f' } }, { configuration: { f: 'Matte', [size]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Size has no option Nope') } });
     expect(page.sent).toEqual([]);

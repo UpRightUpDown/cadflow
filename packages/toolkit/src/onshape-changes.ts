@@ -958,7 +958,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // A name the step's earlier changes give an input, which Onshape does not show yet.
       const planned = inputNow(given) ? undefined : plannedNames.get(given);
       if (!ref && planned !== undefined) {
-        if (list && notLists.has(planned)) throw new RangeError(`${given} is not a list input, so it has no options.`);
+        const now = inputNow(planned);
+        if (list && (notLists.has(planned) || (now && !Array.isArray(now.gbtConfigurationParameter.options)))) throw new RangeError(`${given} is not a list input, so it has no options.`);
         return planned;
       }
       const found = inputNow(given) ?? inputs().find((i) => i.getDisplayName() === given);
@@ -1109,6 +1110,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       type Wrapper = { getParameterId(): string; gbtConfigurationParameter: Msg };
       const specsNow = () => (call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => Wrapper[] } | undefined)?.getConfigurationParameters?.()?.map((w) => w.gbtConfigurationParameter) ?? [];
       const asked = Object.entries(change.configuration).map(([given, value]) => [input(given), value] as const);
+      const twice = asked.find(([id], i) => asked.findIndex(([other]) => other === id) !== i);
+      if (twice) throw new RangeError(`${inputNow(twice[0])?.getDisplayName() ?? twice[0]} is given twice, by its id and its name.`);
       // Each value is checked against the input as it is when the change is sent, since an earlier
       // change in the step can add the input or its options.
       const wanted = () =>
