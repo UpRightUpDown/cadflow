@@ -10,6 +10,9 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.document.units()` | Answers the workspace's length, angle and mass units | Any Onshape document |
 | `cadflow.document.setUnits(units)` | Sets the workspace's length, angle or mass units, as Onshape's Workspace units dialog does | Any Onshape document |
 | `cadflow.document.switchWorkspace(id)` | Opens another workspace of the document in this tab | Any Onshape document |
+| `cadflow.documents.find(options)` | Answers documents the person can open, newest change first or matching a search, as the Insert dialog lists them | Any Onshape document |
+| `cadflow.documents.versions(document)` | Answers a document's versions | Any Onshape document |
+| `cadflow.documents.contents(document, version)` | Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts | Any Onshape document |
 | `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
 | `cadflow.partStudio.parts()` | Answers the Part Studio's parts, with each one's name, material, colour and opacity | A Part Studio |
 | `cadflow.partStudio.folders()` | Answers the folders of the feature list, in order, with what each holds | A Part Studio |
