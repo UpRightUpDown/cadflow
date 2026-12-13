@@ -7,31 +7,22 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client, document } = app;
-const features = async () => (await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result as { id: string }[] | undefined;
+const features = async () => ((await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result ?? []) as { id: string }[];
 const stoppable = async () => (await client.call(commandsList, {})).commands.find((command) => command.id === 'toolkit.stop')?.available === true;
-// Waits for something Onshape or cadflow shows a moment after it is asked.
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
-  const end = Date.now() + 30_000;
-  for (;;) {
-    const value = await read().catch(() => undefined as T);
-    if (done(value)) return value;
-    if (Date.now() > end) throw new Error(`${what} did not happen; last read ${JSON.stringify(value)}.`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
 
 try {
   await client.call(tabsOpen, { url: document });
   // A Part Studio's feature list is empty for a moment after its tab opens.
-  const before = (await until(features, (list) => (list?.length ?? 0) > 0, 'the Part Studio showing its features')) ?? [];
+  const before = await poll('the Part Studio showing its features', async () => ((await features()).length > 0 ? features() : null), 30_000);
   assert.equal(await stoppable(), false, 'Stop the change in progress can run with no step running.');
 
   const changes = Array.from({ length: 12 }, (_, i) => ({ addVariable: { name: `stop${i + 1}`, expression: `${i + 1} mm` } }));
   const step = client.call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes } });
-  await until(stoppable, Boolean, 'Stop the change in progress becoming available');
+  await poll('Stop the change in progress becoming available', stoppable, 30_000);
   await app.windowShot('step-running');
   await client.call(commandsRun, { id: 'toolkit.stop' });
   const answer = await step;
@@ -40,8 +31,11 @@ try {
   assert.match(answer.error.message, /^Stopped (after \d+ of 12 changes\. cadflow took them back\.|before the first change\. Nothing was changed\.)$/);
 
   // Taken back: the features are as they were, and nothing is left to stop.
-  const after = await until(features, (list) => list?.length === before.length, 'the Part Studio showing the step taken back');
-  assert.deepEqual(after?.map((f) => f.id), before.map((f) => f.id));
+  const after = await poll('the Part Studio showing the step taken back', async () => {
+    const now = await features();
+    return now.length === before.length ? now : null;
+  }, 30_000);
+  assert.deepEqual(after.map((f) => f.id), before.map((f) => f.id));
   assert.equal(await stoppable(), false);
   await app.windowShot('step-stopped');
   console.log(`  ${before.length} features before and after`);

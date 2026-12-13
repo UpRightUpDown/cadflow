@@ -823,7 +823,7 @@ describe('startPage', () => {
       const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
       await page.send(packages([pkg('acme.a', code)]));
       expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
-      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', tab: 'e2' } }]);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', progress: expect.any(Function), tab: 'e2' } }]);
       await page.settle();
       expect(page.of('log').map((m) => m.message)).toEqual(['none to assembly']);
       // What packages watch is set up again once the step is back.
