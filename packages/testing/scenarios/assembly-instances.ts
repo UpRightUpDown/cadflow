@@ -19,7 +19,10 @@ const app = await launchOnshape({
 });
 const { client } = app;
 // Runs code in Acme pairs' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.pairs', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = async (code: string) => {
+  const { result, error } = await client.call(packagesEval, { id: 'acme.pairs', code });
+  return (error ?? result);
+};
 const screw = JSON.stringify({ standard: 'ISO', category: 'Bolts & screws', type: 'Socket head screws', component: 'Hex socket head cap screw ISO 4762' });
 type Tree = { instances: { id: string; name: string }[]; mates: { id: string; name: string; state: string; instances: string[] }[] };
 const tree = async () => (await evaluate('return await cadflow.assembly.tree();')) as Tree;

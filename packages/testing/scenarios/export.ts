@@ -17,7 +17,10 @@ const app = await launchOnshape({
 const { client, document, assembly } = app;
 type Exported = { name: string; data?: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = async (code: string) => {
+  const { result, error } = await client.call(packagesEval, { id: 'acme.views', code });
+  return (error ?? result);
+};
 const bytes = (file: Exported) => Buffer.from(file.data ?? '', 'base64');
 
 try {

@@ -29,7 +29,11 @@ const app = await launchOnshape({
   },
 });
 const { client, document } = app;
-const evaluate = async (code: string) => (await client.call(packagesEval, { id, code })).result;
+const evaluate = async (code: string) => {
+  const { result, error } = await client.call(packagesEval, { id, code });
+  if (error) throw new Error(`The code threw ${error.code}: ${error.message}`);
+  return result;
+};
 const features = async () => (await evaluate('return await cadflow.partStudio.features();')) as { id: string; name: string; state: string }[];
 // The slots go in the order page-dom.ts appends them: the view is the second child of cadflow's
 // layer, and in it the point labels are the first, the pointer label the second, the prompt the seventh.

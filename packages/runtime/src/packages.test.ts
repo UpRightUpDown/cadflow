@@ -401,6 +401,13 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
     });
 
+    it("tells the tab a command failed inside cadflow as outside programs hear it, without cadflow's own message", async () => {
+      const { commands, tab } = listening(['command.finished']);
+      commands.register({ id: 'test.break', title: 'Break', run: () => (undefined as unknown as { view: string }).view });
+      await expect(commands.run('test.break', { source: 'key' })).rejects.toThrow(TypeError);
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'test.break', args: {}, source: 'key', error: { code: 'failed', message: 'test.break failed inside cadflow.' } } });
+    });
+
     it('runs a command straight away when no package in the tab on screen listens', async () => {
       const { commands, tab } = listening(['place.changed']);
       commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
@@ -833,6 +840,10 @@ describe('Packages calling each other', () => {
     const off = packages.callFunction('acme.views.count', {});
     packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'invalid-args', message: 'view: wrong.' });
     await expect(off).rejects.toMatchObject({ code: 'invalid-args', message: 'view: wrong.' });
+    // The code a page gives when the calling package was turned off is cadflow's, not the function's own.
+    const turnedOff = packages.callFunction('acme.views.count', {});
+    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'off', message: 'Acme views is turned off.' });
+    await expect(turnedOff).rejects.toMatchObject({ code: 'off' });
 
     await expect(packages.callFunction('acme.views.nothing', {})).rejects.toMatchObject({ code: 'function-not-found' });
     await expect(packages.callFunction('initech.none.count', {})).rejects.toMatchObject({ code: 'package-not-found' });

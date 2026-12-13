@@ -255,13 +255,40 @@ function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string 
 }
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
-// The codes cadflow gives a call itself, which a function's own errors cannot reuse.
-const callCodes = ['package-not-found', 'package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off', 'host-stopped', 'host-off'];
+/**
+ * The errors cadflow itself gives a call to a function, from package code, host code or an outside
+ * program, besides the function's own. A function's own errors cannot reuse these codes, nor those
+ * of `hostCallErrors` and `outsideCallErrors`.
+ */
+export const callErrors = {
+  'not-needed': "The calling package's manifest does not list the package in `needs`.",
+  'package-off': 'The package is off, missing or broken, or has not started in the tab on screen.',
+  'function-not-found': 'The package, or cadflow, offers no function with that id.',
+  'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
+  'no-handler': 'The package runs, but its code did not hand cadflow the function.',
+  'not-available': 'It needs an Onshape document in the tab on screen and there is none, or it works only in page code.',
+  off: 'The calling package was turned off before the call ended.',
+  failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
+};
+/** The errors cadflow also gives a call to a host function. */
+export const hostCallErrors = {
+  'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
+  'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
+};
+/** The errors cadflow also gives a call from an outside program. */
+export const outsideCallErrors = {
+  'package-not-found': 'No package in the packages folder offers the function.',
+  'not-allowed': "The person has not let outside programs call the package's functions.",
+};
+/** Whether an error code is one cadflow gives a call itself, rather than the function's own. */
+export const isCallError = (code: string) => [callErrors, hostCallErrors, outsideCallErrors].some((errors) => Object.hasOwn(errors, code));
+/** An error as a caller gets it back: its code and its message. */
+export const callFailure = z.object({ code: z.string(), message: z.string() });
 const errorCode = z
   .string()
   .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')
   .max(40)
-  .refine((code) => !callCodes.includes(code), "That code is one of cadflow's own for a call");
+  .refine((code) => !isCallError(code), "That code is one of cadflow's own for a call");
 
 const manifestFunction = z
   .object({
@@ -624,29 +651,15 @@ export const functionsCall = defineOperation({
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
     args: z.record(z.string(), z.json()).optional().describe('Its arguments, which must fit its manifest'),
-    tab: z.number().int().positive().optional().describe("The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen"),
+    tab: tabId.optional().describe('The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen'),
   }),
   result: z.object({
     result: z.json().optional().describe('What it answered, if it answered anything'),
-    error: z
-      .object({ code: z.string(), message: z.string() })
+    error: callFailure
       .optional()
       .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
   }),
-  errors: {
-    ...packageNotFound,
-    'not-allowed': "The person has not let outside programs call this package's functions.",
-    ...tabNotFound,
-    'not-on-screen': 'The tab you named is not on screen: switch to it first.',
-    'function-not-found': 'The package, or cadflow, offers no function with that id.',
-    'package-off': 'The package is off, or not running in the tab on screen.',
-    'no-handler': 'The package runs, but its code did not hand cadflow the function.',
-    'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
-    'not-available': 'No tab is open, or the tab on screen is not an Onshape document.',
-    failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
-    'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
-    'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
-  },
+  errors: { ...outsideCallErrors, ...callErrors, ...hostCallErrors, ...tabNotFound, 'not-on-screen': 'The tab you named is not on screen: switch to it first.' },
 });
 
 export const toolkitCheck = z.object({

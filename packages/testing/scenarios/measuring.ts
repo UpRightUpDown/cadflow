@@ -18,7 +18,10 @@ const app = await launchOnshape({
 const { document, assembly } = app;
 const { client } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = async (code: string) => {
+  const { result, error } = await client.call(packagesEval, { id: 'acme.views', code });
+  return (error ?? result);
+};
 const outside = async (id: string, args: Record<string, unknown> = {}) => (await client.call(functionsCall, { id, args: args as never })).result;
 const open = async (url: string) => {
   const mark = await logMark(client);

@@ -2,7 +2,7 @@ import type { Manifest } from '@cadflow/contracts/package';
 import type { JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import { problemWith, type ValueType } from '@cadflow/contracts/value-type';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
-import { jsonCopy } from './chain.ts';
+import { isJsonObject, jsonCopy } from './chain.ts';
 
 // Calls between packages in one tab. Every call goes through here, which knows
 // who is calling, so a package reaches only the packages its manifest says it needs, gets only
@@ -25,16 +25,18 @@ export interface Offering {
 type Caller = { pkg: PagePackage } | 'outside' | { host: string };
 
 const failure = (code: string, message: string) => ({ error: { code, message } });
+/** What a call is told when its arguments are not an object. */
+export const notAnObject = 'Give a function its arguments as an object, such as { view: "top" }.';
 const noArgs: ValueType = { type: 'object' };
 
 /** The package a dotted id belongs to: the one whose id, then a dot, starts it. */
 export const ownerOf = <T extends { id: string }>(id: string, packages: Iterable<T>): T | undefined => [...packages].find((p) => id.startsWith(`${p.id}.`));
 
-/**
- * Whether `caller` may reach what belongs to `owner`: its own, or a package its manifest needs.
- * Outside programs are checked by the main process, against the person's choice.
- */
-export const mayReach = (caller: Caller, owner: string) => caller === 'outside' || 'host' in caller || owner === caller.pkg.id || caller.pkg.needs.some((need) => need.id === owner);
+/** Whether a package may reach what belongs to `owner`: its own, or a package its manifest needs. */
+export const mayReach = (from: { id: string; needs: readonly { id: string }[] }, owner: string) => owner === from.id || from.needs.some((need) => need.id === owner);
+
+// Outside programs are checked by the main process, against the person's choice, and host code by the main process too.
+const callerReaches = (caller: Caller, owner: string) => caller === 'outside' || 'host' in caller || mayReach(caller.pkg, owner);
 
 const nameOf = (caller: Caller) => (caller === 'outside' ? 'outside' : 'host' in caller ? caller.host : caller.pkg.id);
 
@@ -54,7 +56,7 @@ export async function callFunction(options: {
 }): Promise<FunctionAnswer> {
   const { id, caller } = options;
   const args = options.args === undefined ? {} : jsonCopy(options.args);
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return failure('invalid-args', 'Give a function its arguments as an object, such as { view: "top" }.');
+  if (!isJsonObject(args)) return failure('invalid-args', notAnObject);
   if (id.startsWith('cadflow.') && (caller === 'outside' || 'pkg' in caller)) {
     const answer = await options.toolkit(id.slice('cadflow.'.length), args);
     if ('error' in answer && answer.error.code === 'unknown-function') return failure('function-not-found', `cadflow has no function named ${id}.`);
@@ -63,7 +65,7 @@ export async function callFunction(options: {
   // A host function runs in its package's host, wherever its page code runs or does not.
   const host = ownerOf(id, options.hosts?.() ?? []);
   if (host && options.callHost && host.functions.some((f) => f.id === id && f.host)) {
-    if (!mayReach(caller, host.id)) return failure('not-needed', `${nameOf(caller)} does not list ${host.id} in its manifest's needs, so it cannot call ${id}.`);
+    if (!callerReaches(caller, host.id)) return failure('not-needed', `${nameOf(caller)} does not list ${host.id} in its manifest's needs, so it cannot call ${id}.`);
     return options.callHost(id, args as JsonObject);
   }
   const running = [...options.running()];
@@ -74,7 +76,7 @@ export async function callFunction(options: {
     if (caller === 'outside' || 'host' in caller) return failure('package-off', `No package that offers ${id} runs in the tab on screen.`);
     return failure('not-needed', `${id} belongs to no package that ${caller.pkg.id} lists in its manifest's needs.`);
   }
-  if (!mayReach(caller, owner.id)) return failure('not-needed', `${nameOf(caller)} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
+  if (!callerReaches(caller, owner.id)) return failure('not-needed', `${nameOf(caller)} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
   const declared = owner.functions.find((f) => f.id === id);
   if (!declared) return failure('function-not-found', `${owner.name} offers no function named ${id}.`);
   const wrong = problemWith(declared.args ?? noArgs, args);

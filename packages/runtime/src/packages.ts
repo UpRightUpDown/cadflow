@@ -4,14 +4,15 @@ import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { hostCallErrors, isCallError, manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import type { Evaluation } from '@cadflow/contracts/package-dev';
 import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
-import { OperationError } from './operations.ts';
-import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
+import { failureOf, OperationError } from './operations.ts';
+import { checkedAnswer, mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
 import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
@@ -84,10 +85,8 @@ const builtFiles = (folder: string) => [
 // The files as they are on disk.
 const stampsOf = (files: readonly string[]) => files.map(stampOf).join('|');
 
-// The errors of a function call that are cadflow's own; any other is the function's.
-const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed', 'host-stopped', 'host-off']);
 // The errors a host gives for itself, which reach a caller as they are.
-const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
+const hostErrors = [...Object.keys(hostCallErrors), 'package-off', 'no-handler'];
 const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
@@ -566,7 +565,7 @@ export class Packages {
     if (m.functions.some((f) => f.id === id && f.host)) {
       const answer = await this.#callHost('outside', id, args as JsonObject);
       if (!('error' in answer)) return answer.value === undefined ? {} : { result: answer.value };
-      if (callErrors.has(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
+      if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
     return this.#callInTab(id, args);
@@ -593,7 +592,7 @@ export class Packages {
       const value = await this.pages.callFunction(id, args as never);
       return value === undefined ? {} : { result: value };
     } catch (error) {
-      if (!(error instanceof OperationError) || callErrors.has(error.code)) throw error;
+      if (!(error instanceof OperationError) || isCallError(error.code)) throw error;
       return { error: { code: error.code, message: error.message } };
     }
   }
@@ -627,9 +626,9 @@ export class Packages {
 
   /**
    * Runs code in a package's world in a tab, for an outside program, and answers what it
-   * returned. The code is the body of an async function.
+   * returned, or what it threw. The code is the body of an async function.
    */
-  async evaluate(id: string, code: string, page: number | null): Promise<unknown> {
+  async evaluate(id: string, code: string, page: number | null): Promise<Evaluation> {
     const p = this.#need(id);
     const name = p.entry.manifest?.name ?? id;
     try {
@@ -895,9 +894,7 @@ ${code}
     const m = owner?.entry.manifest;
     const declared = m?.functions.find((f) => f.id === id);
     if (!owner || !m || !declared?.host) return failure('function-not-found', `No package offers a host function named ${id}.`);
-    if (caller !== 'outside' && caller !== owner.id && !this.#find(caller)?.entry.manifest?.needs.some((need) => need.id === owner.id)) {
-      return failure('not-needed', `${caller} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
-    }
+    if (caller !== 'outside' && !mayReach(this.#reacher(caller), owner.id)) return failure('not-needed', `${caller} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
     if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
     const wrong = problemWith(declared.args ?? { type: 'object' }, args);
     if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
@@ -909,8 +906,7 @@ ${code}
   async #callOut(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
     if (id.startsWith('cadflow.')) return failure('not-available', `${id} works in page code, in a document tab, not in the host.`);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
-    const needs = this.#find(from)?.entry.manifest?.needs ?? [];
-    if (!owner || (owner.id !== from && !needs.some((need) => need.id === owner.id))) return failure('not-needed', `${id} belongs to no package that ${from} lists in its manifest's needs.`);
+    if (!owner || !mayReach(this.#reacher(from), owner.id)) return failure('not-needed', `${id} belongs to no package that ${from} lists in its manifest's needs.`);
     const declared = owner.entry.manifest!.functions.find((f) => f.id === id);
     if (!declared) return failure('function-not-found', `${owner.entry.manifest!.name} offers no function named ${id}.`);
     if (declared.host) return this.#callHost(from, id, args);
@@ -919,8 +915,13 @@ ${code}
     try {
       return { value: await this.pages.callFunction(id, args, from) };
     } catch (error) {
-      return failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error));
+      return { error: failureOf(error, id) };
     }
+  }
+
+  // A package as `mayReach` reads it: its id and what its manifest needs.
+  #reacher(id: string): { id: string; needs: readonly { id: string }[] } {
+    return { id, needs: this.#find(id)?.entry.manifest?.needs ?? [] };
   }
 
   #addCommands(p: Installed): void {

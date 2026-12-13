@@ -2,7 +2,7 @@ import { hostMessage, type HostPackage, type MainToHost } from '@cadflow/contrac
 import type { JsonObject } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
 import { programPathsOf } from './host-runtime.ts';
-import { OperationError } from './operations.ts';
+import { failureOf, OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';
 
@@ -178,7 +178,7 @@ export class Hosts {
       await running.started;
     } catch (error) {
       running.calls.delete(call);
-      return { error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } };
+      return { error: failureOf(error, `${spec.name}'s host`) };
     }
     // It may have stopped while it started.
     if (running.calls.has(call)) running.process.post(message(call));

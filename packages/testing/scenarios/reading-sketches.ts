@@ -12,7 +12,10 @@ import { logLine, logMark } from '../src/logs.ts';
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, document } = app;
 // Runs code in Acme views' world and answers what it returns, or the code and message of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result as Record<string, unknown>;
+const evaluate = async (code: string) => {
+  const { result, error } = await client.call(packagesEval, { id: 'acme.views', code });
+  return (error ?? result) as Record<string, unknown>;
+};
 
 try {
   const mark = await logMark(client);

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
+import { callErrors, hostCallErrors } from '@cadflow/contracts/package';
+import { apiFunctions, apiProblems, readDeclarations, tag } from './api-declarations.ts';
 import { root } from './run.ts';
 
 const sample = `// A header comment, skipped.
@@ -118,6 +119,13 @@ describe('the api file', () => {
   it('has a doc comment on every item, and places and an example on every function', () => {
     const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
     expect(apiProblems(readDeclarations(source))).toEqual([]);
+  });
+
+  it("lists on cadflow.functions.call every error cadflow gives a call from package code, and no other", () => {
+    const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
+    const call = apiFunctions(readDeclarations(source)).find((f) => f.path === 'cadflow.functions.call');
+    const codes = tag(call?.member.doc ?? null, 'throws').map((text) => text.split(' ')[0]);
+    expect(codes.toSorted()).toEqual([...Object.keys(callErrors), ...Object.keys(hostCallErrors)].toSorted());
   });
 });
 

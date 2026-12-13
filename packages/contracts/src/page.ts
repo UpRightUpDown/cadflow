@@ -88,7 +88,10 @@ export type MainToPage =
    * `watched`. `packages` are those whose own events it sends as `packageEvent`.
    */
   | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
-  /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
+  /**
+   * Runs code in a package's world, for an outside program. The page answers `result`, with what the
+   * code returned as `{ result }` or what it threw as `{ error }`, or `error` when the code could not finish.
+   */
   | { type: 'eval'; call: number; package: string; code: string }
   /**
    * Shows or changes what an outside program shows in the page, in cadflow's world for outside
@@ -99,7 +102,10 @@ export type MainToPage =
 
 export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 
-const packageId = z.string().max(60);
+// A package's id as a page names it. The main process looks the package up, so only its length is checked here.
+const packageField = z.string().max(60);
+/** What a package's listener asks of an event: plain values its fields must have, or null for every event. */
+export const listenerFilter = z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean(), z.null()])).nullable();
 /** A text cut to `max` characters, for what a page or a host sends. */
 export const text = (max: number) => z.string().transform((s) => s.slice(0, max));
 const frames = z.array(frame).max(20);
@@ -115,7 +121,7 @@ export type TopRowItem = z.infer<typeof topRowItem>;
 
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
 const traceEntry = z.object({
-  package: packageId,
+  package: packageField,
   revision: z.number().int(),
   kind: z.enum(['event', 'command', 'function', 'call', 'sent']),
   name: text(200),
@@ -130,10 +136,10 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('place'), place: pagePlace }),
   // Every kit's pieces: a page that cannot tell the place reports them all at once.
   z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(100) }),
-  z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
+  z.object({ type: z.literal('started'), package: packageField, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),
-    package: packageId,
+    package: packageField,
     revision: z.number().int(),
     message: text(2000),
     line: z.number().int().positive().optional(),
@@ -141,14 +147,14 @@ export const pageMessage = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
-  z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
-  z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
+  z.object({ type: z.literal('log'), package: packageField, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
+  z.object({ type: z.literal('notice'), package: packageField, text: text(300) }),
   // The events some package in the page listens for, with their filters, so the main process sends
   // only the events that some handler would run for.
   z.object({
     type: z.literal('listening'),
     listeners: z
-      .array(z.object({ name: z.string().max(100), filter: z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean(), z.null()])).nullable() }))
+      .array(z.object({ name: z.string().max(100), filter: listenerFilter }))
       .max(500),
   }),
   // An event an outside program reads that only the page sees, which it was asked to watch for.
@@ -157,7 +163,7 @@ export const pageMessage = z.discriminatedUnion('type', [
     z.object({ type: z.literal('watched'), name: z.literal('selection.changed'), event: z.object({ ids: z.array(z.string().max(200)).max(10_000) }) }),
   ]),
   // A package's own event, for an outside program that reads it, from a package it was told of.
-  z.object({ type: z.literal('packageEvent'), package: packageId, name: z.string().max(100), event: z.record(z.string(), z.json()) }),
+  z.object({ type: z.literal('packageEvent'), package: packageField, name: z.string().max(100), event: z.record(z.string(), z.json()) }),
   // A chain is still running in the page: its handlers are working or waiting on the person.
   z.object({ type: z.literal('chainAlive'), chain: z.number().int() }),
   z.object({ type: z.literal('proceed'), chain: z.number().int(), event: z.record(z.string(), z.json()) }),
@@ -165,12 +171,12 @@ export const pageMessage = z.discriminatedUnion('type', [
     type: z.literal('chained'),
     chain: z.number().int(),
     value: z.json().optional(),
-    stoppedBy: packageId.optional(),
+    stoppedBy: packageField.optional(),
     error: z.object({ code: text(40), message: text(2000) }).optional(),
   }),
   z.object({
     type: z.literal('handlerFailed'),
-    package: packageId,
+    package: packageField,
     // The code the handler belonged to: a failure of code since replaced is not mapped through the new code's source map.
     revision: z.number().int().optional(),
     name: text(100),
@@ -182,13 +188,13 @@ export const pageMessage = z.discriminatedUnion('type', [
   // Entries of the package log, a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
   // A package's page code calls a host function. The main process checks the call and answers `hostAnswer`.
-  z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageField, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
-  z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
+  z.object({ type: z.literal('screenFailed'), package: packageField, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.
-  z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
+  z.object({ type: z.literal('topRow'), package: packageField, item: topRowItem.nullable() }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
-  z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  z.object({ type: z.literal('runCommand'), package: packageField, command: z.string().max(200) }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

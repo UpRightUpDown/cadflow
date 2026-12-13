@@ -2,12 +2,12 @@ import { z } from 'zod';
 import { outsideEventNames, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
-import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
+import type { Evaluation, PackageLogEntry } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type OutsideAction, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
-import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
+import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
-import { OperationError } from './operations.ts';
+import { failureOf, OperationError } from './operations.ts';
 import { failureLine, type PackageLog } from './package-log.ts';
 
 /** A place in a package's source, as an error names it: `at` for its log, `file` and `line` for its problem. */
@@ -93,7 +93,6 @@ function documentIdOf(url: string): string | null {
   return isOnshapeDocument(url) ? (/\/documents\/([0-9a-f]{24})/.exec(url)?.[1] ?? null) : null;
 }
 
-const plainArgs = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 const slow = 'A package in this tab did not answer in time';
 
 /**
@@ -222,14 +221,14 @@ export class PackagePages {
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
       const args = (changed as { args?: unknown } | null)?.args;
-      return plainArgs(args) ? { ...event, args } : event;
+      return isJsonObject(args) ? { ...event, args } : event;
     };
     try {
       const outcome = await this.before(page?.link.id ?? null, 'command.running', event, final, accept);
       if (page) this.#tell(page, 'command.finished', { ...event, ...(outcome.value === undefined ? {} : { result: outcome.value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
       return outcome;
     } catch (error) {
-      if (page) this.#tell(page, 'command.finished', { ...event, error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } });
+      if (page) this.#tell(page, 'command.finished', { ...event, error: failureOf(error, event.command) });
       throw error;
     }
   }
@@ -311,7 +310,7 @@ export class PackagePages {
         const copy = jsonCopy(value);
         answer({ type: 'proceeded', chain, ...(copy === undefined ? {} : { value: copy }) });
       },
-      (error: unknown) => answer({ type: 'proceeded', chain, error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } }),
+      (error: unknown) => answer({ type: 'proceeded', chain, error: failureOf(error, 'What the event is about') }),
     );
   }
 
@@ -606,11 +605,14 @@ export class PackagePages {
     return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
-  /** Runs code in a package's world in a page, or the tab on screen, for an outside program. */
-  evaluate(pageId: number | null, pkg: string, code: string): Promise<unknown> {
+  /**
+   * Runs code in a package's world in a page for an outside program, and answers what it returned
+   * as `{ result }`, or what it threw as `{ error }`.
+   */
+  evaluate(pageId: number | null, pkg: string, code: string): Promise<Evaluation> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab is not an Onshape document, where packages run.'));
-    return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code }));
+    return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code })) as Promise<Evaluation>;
   }
 
   /**

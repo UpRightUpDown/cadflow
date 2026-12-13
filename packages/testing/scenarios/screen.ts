@@ -26,7 +26,11 @@ const app = await launchOnshape({
 const { document } = app;
 const { client } = app;
 const run = async (id: string) => (await client.call(commandsRun, { id })).result;
-const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;
+const evaluate = async (id: string, code: string) => {
+  const { result, error } = await client.call(packagesEval, { id, code });
+  if (error) throw new Error(`The code threw ${error.code}: ${error.message}`);
+  return result;
+};
 // The centre of one of cadflow's elements on the page, read in a package's world, which shares the page's DOM.
 const centre = async (selector: string, id = 'acme.measure') =>
   (await evaluate(id, `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`)) as { x: number; y: number } | null;

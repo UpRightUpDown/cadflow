@@ -13,6 +13,15 @@ export class OperationError extends Error {
   }
 }
 
+/**
+ * An error as `{ code, message }`, for package code, an outside program or the package log. An
+ * OperationError says what went wrong in words meant for them. Anything else is a bug in cadflow,
+ * whose message may name files or internals, so it says only that `what` failed.
+ */
+export function failureOf(error: unknown, what: string): { code: string; message: string } {
+  return error instanceof OperationError ? { code: error.code, message: error.message } : { code: 'failed', message: `${what} failed inside cadflow.` };
+}
+
 interface Caller {
   access: Access;
   /** Where the call came from: cadflow's own shell, or an outside program. */

@@ -5,6 +5,8 @@ import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep }
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { isJsonObject } from './chain.ts';
+import { notAnObject } from './functions.ts';
 import { OperationError } from './operations.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
@@ -371,7 +373,7 @@ export function startHost(port: HostPort): void {
         const call = nextCall++;
         calls.set(call, m.id);
         const args = m.args;
-        if (typeof args !== 'object' || args === null || Array.isArray(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', 'Give a function its arguments as an object.')));
+        if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', notAnObject)));
         return port.post({ type: 'call', call, function: m.function, args: args as never });
       }
       case 'files.read':

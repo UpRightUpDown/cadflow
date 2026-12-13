@@ -13,7 +13,11 @@ const app = await launchOnshape({
   files: { 'packages.json': '{ "on": ["acme.measure", "globex.panel"] }\n' },
 });
 const { client, document } = app;
-const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;
+const evaluate = async (id: string, code: string) => {
+  const { result, error } = await client.call(packagesEval, { id, code });
+  if (error) throw new Error(`The code threw ${error.code}: ${error.message}`);
+  return result;
+};
 // Two frames of the page, so what was just drawn is on screen for a picture.
 const drawn = (id: string) => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
 // Whether Onshape's Isolate panel is on the page, read in a package's world, which shares the page's DOM.
@@ -45,8 +49,8 @@ try {
   await drawn('acme.measure');
   await app.screenshot('isolate');
   assert.ok(await panelOpen('acme.measure'), "Onshape's Isolate panel did not open.");
-  const refused = (await evaluate('globex.panel', `try { await cadflow.view.isolate(${items}); return 'isolated'; } catch (error) { return error.code; }`)) as string;
-  assert.equal(refused, 'busy');
+  const refused = await client.call(packagesEval, { id: 'globex.panel', code: `await cadflow.view.isolate(${items}); return 'isolated';` });
+  assert.equal(refused.error?.code, 'busy');
 
   // Turning Acme measure off ends its effects, so Globex panel may isolate now.
   const off = await logMark(client);
