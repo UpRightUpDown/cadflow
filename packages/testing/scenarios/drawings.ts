@@ -170,12 +170,13 @@ try {
   }, 30_000);
   console.log(`  after the tab moved to the Assembly, moving the drawing: ${ended}`);
 
-  // 8. In the Assembly, a copy of an instance draws beside it.
+  // 8. In the Assembly, a copy of an instance draws beside it. Its edits say not-available until
+  // the Assembly has loaded.
   const inserted = (await evaluate(
     'globex.panel',
     `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 500))) {
       try { return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a; }
-      catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) throw error; }
+      catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
     }`,
   )) as string;
   await evaluate('globex.panel', `await new Promise((r) => setTimeout(r, 3000)); globalThis.copy = await cadflow.view.draw({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } }); await cadflow.view.fit(); return null;`);
