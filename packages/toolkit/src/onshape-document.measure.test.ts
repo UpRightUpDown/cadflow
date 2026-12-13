@@ -226,6 +226,18 @@ describe('measure', () => {
     ]);
   });
 
+  it('measures a face of an instance inside a sub-assembly by its path, as a picked item has it', async () => {
+    const { kit, sent } = measurePage({ elementType: 1 });
+    const picked = { kind: 'face', id: 'JIW', surface: 'plane', path: ['I2'] };
+    expect(await kit.call('assembly.measure', { entities: [{ path: ['I1', 'S2'], id: 'JIO' }, picked] })).toEqual({ value: measured });
+    expect((sent[0]!.fields.entityQueries as Record<string, unknown>[]).map((q) => [q.path, q.deterministicIds])).toEqual([
+      [['I1', 'S2'], ['JIO']],
+      [['I2'], ['JIW']],
+    ]);
+    expect(await kit.call('assembly.measure', { entities: [{ path: ['I9', 'S2'], id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('I9') } });
+    expect(await kit.call('assembly.measure', { entities: [{ instance: 'I1', path: ['I1'], id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
   it('refuses before sending what is not a list of ids, or an instance the Assembly does not have', async () => {
     const { kit, sent } = measurePage({ elementType: 1 });
     expect(await kit.call('assembly.measure', { entities: [{ instance: 'I9', id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('I9') } });

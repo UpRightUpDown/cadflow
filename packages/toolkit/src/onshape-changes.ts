@@ -1927,6 +1927,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly or in one of its folders, nor a ref an earlier change in this step gave.`);
       return () => given;
     };
+    // A face or edge's instance, by its id or ref, or by its path from the top, whose first step may
+    // be a ref too.
+    const ownerOf = (given: { instance: string } | { path: string[] }): (() => string[]) => {
+      const path = 'path' in given ? given.path : [given.instance];
+      const top = instance(path[0]!);
+      return () => [top(), ...path.slice(1)];
+    };
     const feature = (given: string, connectorOnly = false): (() => string) => {
       const ref = known.get(given);
       if (ref?.kind === 'instance' || ref?.kind === 'folder' || ref?.kind === 'parametric') throw new RangeError(`${given} is ${ref.kind === 'folder' ? 'a folder' : ref.kind === 'parametric' ? 'a pattern or mirror' : 'an instance'}, not a mate or mate connector.`);
@@ -2165,9 +2172,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const parameter = (f: Msg, id: string) => (f.parameters as Msg[]).find((p) => p.parameterId === id) ?? (() => { throw shapeless(); })();
         const seedsOf = (ids: string[]) => ids.map(instance);
         const occurrences = (ids: (() => string)[]) => ids.map((id) => make('assembly.GBTMIndividualOccurrenceQuery', { path: [id()] }));
-        const onInstance = (given: { instance: string; id: string }) => {
-          const owner = instance(given.instance);
-          return () => make('assembly.GBTMIndividualQueryWithOccurrence', { path: [owner()], deterministicIds: [given.id], entityQuery: '' });
+        const onInstance = (given: ({ instance: string } | { path: string[] }) & { id: string }) => {
+          const owner = ownerOf(given);
+          return () => make('assembly.GBTMIndividualQueryWithOccurrence', { path: owner(), deterministicIds: [given.id], entityQuery: '' });
         };
         const quantity = (text: string, kind: 'distance' | 'angle') => {
           const literal = /^\s*(\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
@@ -2243,7 +2250,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         } else {
           const seeds = seedsOf(change.mirror.seeds);
           const face = change.mirror.plane;
-          const owner = instance(face.instance);
+          const owner = ownerOf(face);
           ({ ref } = change.mirror);
           kind = 'parametric';
           what = 'Mirror';
@@ -2251,7 +2258,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const f = feature('assembly.mirror.GBTMAssemblyMirrorFeature', 'assemblyMirror');
             parameter(f, 'seedInstances').queries = occurrences(seeds);
             // The plane is a mate connector Onshape makes on the face, as its dialog does.
-            const plane = () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: [owner()], deterministicIds: [face.id], inferenceType: 2 });
+            const plane = () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: owner(), deterministicIds: [face.id], inferenceType: 2 });
             return { node: make('assembly.mirror.GBTAssemblyMirror', { mirrorFeature: f }), feature: f, plane };
           };
         }

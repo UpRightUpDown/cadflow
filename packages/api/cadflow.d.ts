@@ -575,23 +575,14 @@ export interface MateValues {
 export type Connector = { origin: string } | { connector: string };
 
 /**
- * A face, edge or vertex of any instance of a part, by the instance's path from the top of the
- * Assembly, as an `Item`'s `path` gives it, and Onshape's id of the face, edge or vertex on the part.
+ * A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the
+ * part. Name the instance by its id at the top, or the ref an earlier change in the step gave it, as
+ * `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`,
+ * which reaches inside sub-assemblies; a path of one id is an instance at the top. Name it one way,
+ * not both. An `Item` that `screen.pick` or `cadflow.selection` gives in an Assembly is one as it
+ * is, since it has its `path`.
  */
-export interface InstanceItem {
-  /** The ids of the instances from the top of the Assembly down to the part's. */
-  path: string[];
-  /** Onshape's id of the face, edge or vertex on the part. */
-  id: string;
-}
-
-/** A face or edge of an instance, by the instance's id or ref and Onshape's id of the face or edge, as `selection.changed` gives it. */
-export interface InstanceEntity {
-  /** The instance's id, or the ref an earlier change in the step gave it. */
-  instance: string;
-  /** Onshape's id of the face or edge on the instance. */
-  id: string;
-}
+export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
 
 /**
  * One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A
@@ -1203,7 +1194,7 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.assembly.measure(entities)`. */
   'cadflow.assembly.measure': { args: { entities: InstanceEntity[] }; result: Measurement[] };
   /** The same as `cadflow.assembly.geometry(items)`. */
-  'cadflow.assembly.geometry': { args: { items: (InstanceEntity | InstanceItem)[] }; result: (Item | null)[] };
+  'cadflow.assembly.geometry': { args: { items: InstanceEntity[] }; result: (Item | null)[] };
   /** The same as `cadflow.assembly.partGeometry(instance)`. */
   'cadflow.assembly.partGeometry': { args: { instance: string } | { path: string[] }; result: PartGeometry };
   /** The same as `cadflow.assembly.alongLine(line)`. */
@@ -2110,12 +2101,12 @@ export interface AssemblyTools {
    */
   setPartNumber(row: string, partNumber: string): Promise<BillOfMaterialsRow>;
   /**
-   * Measures faces, edges and points of instances at the top of the Assembly on screen, each by its
-   * instance and Onshape's id for it on the instance's part, as Onshape's Measure tool does for what
-   * is selected, and answers each of its measurements.
+   * Measures faces, edges and points of instances in the Assembly on screen, those inside
+   * sub-assemblies too, each by its instance and Onshape's id for it on the instance's part, as
+   * Onshape's Measure tool does for what is selected, and answers each of its measurements.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
-   * @throws invalid-args `entities` is not a list of at least one `{ instance, id }`, or an instance is not at the Assembly's top.
+   * @throws invalid-args `entities` is not a list of at least one `InstanceEntity`, or an instance, or the first of a path, is not at the Assembly's top.
    * @throws rejected An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find on its instance and measures the rest.
    * @throws not-available Onshape's page has changed and cadflow cannot measure.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
@@ -2131,26 +2122,24 @@ export interface AssemblyTools {
   measure(entities: InstanceEntity[]): Promise<Measurement[]>;
   /**
    * Answers what each face, edge and vertex is, as `partStudio.geometry` does, on any instance of a
-   * part in the Assembly on screen, those inside sub-assemblies too, in the order of `items`. Name
-   * each by its instance's id at the top, `{ instance, id }`, or by its instance's path from the top,
-   * `{ path, id }`, as an `Item` from the selection or a pick gives it. Positions and directions are
+   * part in the Assembly on screen, those inside sub-assemblies too, in the order of `items`.
+   * Positions and directions are
    * the Assembly's, where the instance puts them, and each item has the `part` it is on and its
    * `path`. An id that is not a face, edge or vertex of that instance's part answers null. cadflow
    * reads them as the 3D view drew them, and waits for the view to show the model as it is now.
    * @places assembly
-   * @throws invalid-args `items` is not a list of `{ instance, id }` or `{ path, id }`, an instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+   * @throws invalid-args `items` is not a list of `InstanceEntity`, an instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
    * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn an instance's part yet. The message names the instances.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const items = await cadflow.selection.items();
-   * const edges = items.flatMap((item) => (item.kind === 'edge' && item.path ? [{ path: item.path, id: item.id }] : []));
+   * const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge');
    * for (const edge of await cadflow.assembly.geometry(edges)) {
    *   if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centred at ${edge.center?.join(', ')}.`);
    * }
    */
-  geometry(items: (InstanceEntity | InstanceItem)[]): Promise<(Item | null)[]>;
+  geometry(items: InstanceEntity[]): Promise<(Item | null)[]>;
   /**
    * Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does,
    * on any instance of a part in the Assembly on screen, by its id at the top, `{ instance }`, or by
@@ -2273,7 +2262,8 @@ export interface AssemblyTools {
 
 /**
  * Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed`
- * and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance.
+ * and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance
+ * as an `InstanceEntity`, a picked `Item` included.
  */
 export type ViewItem = string | InstanceEntity;
 
@@ -2855,8 +2845,8 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  *
  * In an Assembly, every instance of a part has the same ids, so `path` says which instance the item
  * is on: the ids of the instances from the top of the Assembly down to the part's. Positions and
- * directions are where the instance puts them. For a part at the top, `{ instance: item.path[0], id:
- * item.id }` names the face or edge in `assembly.change`.
+ * directions are where the instance puts them. Such an item is an `InstanceEntity` as it is, so
+ * `assembly.change`, `assembly.measure`, `assembly.geometry` and `view.highlight` take it.
  *
  * A round face's `axis` runs through `origin`. A cylinder's `hole` is true when the part is outside
  * it, as in a hole, and false when the part is inside it, as in a boss or a shaft; its `ends` are the

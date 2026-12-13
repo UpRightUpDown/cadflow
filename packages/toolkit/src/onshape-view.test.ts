@@ -473,6 +473,16 @@ describe('view.highlight', () => {
     expect(view.call('view.highlight', { owner: 'acme', items: [{ id: 'JHC' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  it('names a face of an instance inside a sub-assembly by its path, as a picked item has it', () => {
+    const { view, shown } = effectsPage(1);
+    const picked = { kind: 'face', id: 'JHC', surface: 'plane', path: ['Msub', 'Minst3'] };
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({
+      value: { items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, { path: ['Msub', 'Minst3'], id: 'JHC' }] },
+    });
+    expect(shown()).toEqual(['COMMENT JHC.Msub.Minst3', 'COMMENT JHD.Msub.Minst3']);
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Msub', path: ['Msub', 'Minst3'], id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
   it('draws its highlight again after Onshape clears its own comment highlight, which clears every one of the type', () => {
     const { view, comments, redrawn } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHD'] });

@@ -497,12 +497,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     };
     return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] }));
   };
-  // An instance by its path, or an instance at the top by its id.
+  // An instance at the top by its id, or any instance by its path from the top, as a picked Item has it.
   const pathOf = (given: unknown): string[] => {
     const { instance, path } = (given ?? {}) as { instance?: unknown; path?: unknown };
-    if (typeof instance === 'string' && instance !== '') return [instance];
-    if (Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== '')) return path as string[];
-    throw new RangeError('Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them.');
+    if (path === undefined && typeof instance === 'string' && instance !== '') return [instance];
+    if (instance === undefined && Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== '')) return path as string[];
+    throw new RangeError('Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them, but not both.');
   };
   // The bodies that make parts: each part's own, and a composite part's with it.
   const madeOf = (parts: string[], bodies: Body[]) =>

@@ -914,6 +914,20 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual([]);
   });
 
+  it('patterns along an edge and mirrors across a face of an instance named by its path, its first step a ref', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      { pattern: { type: 'linear', seeds: ['a'], direction: { path: ['a', 'Minner'], id: 'JHl' }, distance: '30 mm', count: 2, ref: 'row' } },
+      { mirror: { seeds: ['b'], plane: { path: ['b'], id: 'JHK' }, ref: 'm' } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    const direction = page.state().parametric[refs.row!]!.parameters.find((p) => p.parameterId === 'direction')!;
+    expect((direction.queries as Fields[]).map((q) => [q.path, q.deterministicIds])).toEqual([[[refs.a, 'Minner'], ['JHl']]]);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0', 'Linear pattern 1', 'Mirror 2']);
+  });
+
   it('relates mates with a gear and a screw, named, as one step that one undo takes back', async () => {
     const page = assembly();
     const answer = await step(page, [

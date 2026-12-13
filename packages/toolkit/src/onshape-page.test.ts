@@ -404,6 +404,7 @@ describe('onshapePage', () => {
     await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
     await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
     expect(read([{ id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(read([{ instance: 'A', path: ['A'], id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(read('hole')).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
