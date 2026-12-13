@@ -1955,11 +1955,8 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
-const [first, second] = await cadflow.partStudio.parts();
-await cadflow.view.highlight([
-  { items: [first.id], color: '#e6a23c' },
-  { items: [second.id], color: '#9b6fe6', outline: true },
-]);
+const parts = await cadflow.partStudio.parts();
+await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
 await cadflow.view.highlight([]);
 ```
 
@@ -2936,7 +2933,7 @@ What a request answered when you asked for `as: 'base64'`.
 | `status` | `number` | The status, such as 200. |
 | `ok` | `boolean` | Whether the status is from 200 to 299. |
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. |
+| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. |
 
 ### FetchOptions
 
@@ -4830,6 +4827,11 @@ The manifest of acme, the made-up package every example uses:
       "id": "acme.panel",
       "title": "Acme",
       "place": "side"
+    },
+    {
+      "id": "acme.bolt",
+      "title": "Bolt",
+      "place": "side"
     }
   ],
   "settings": [
@@ -4876,6 +4878,12 @@ The manifest of acme, the made-up package every example uses:
       "title": "Parts folder",
       "description": "The folder that holds parts.csv.",
       "type": "folder"
+    },
+    {
+      "id": "acme.token",
+      "title": "Acme token",
+      "description": "Your token for Acme's site.",
+      "type": "secret"
     }
   ],
   "functions": [
