@@ -3,7 +3,7 @@ import { defineOperation } from './operation.ts';
 import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo } from './package.ts';
 import { topRowItem } from './page.ts';
-import { pairingInfo, programInfo } from './programs.ts';
+import { approvalInfo, pairingInfo, programInfo } from './programs.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
@@ -102,6 +102,7 @@ export const shellState = z.object({
   installs: z.array(packageInfo).describe('Packages waiting for the person to review and agree to install'),
   programs: z.array(programInfo).describe('The outside programs the person paired'),
   pairing: pairingInfo.nullable().describe('The program waiting for the person to approve it, if one is'),
+  approval: approvalInfo.nullable().describe('The first change outside programs asked for that waits for the person, if one does'),
   notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
   tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
   tourAnchor: tourAnchor.nullable().describe("Where the control the tour's step points at sits, or null when the step points at none"),

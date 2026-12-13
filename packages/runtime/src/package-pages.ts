@@ -7,6 +7,7 @@ import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type 
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
+import { programsNow } from './on-behalf.ts';
 import { OperationError } from './operations.ts';
 import { failureLine, type PackageLog } from './package-log.ts';
 
@@ -76,6 +77,12 @@ interface Chain {
   timer: NodeJS.Timeout;
 }
 
+/** What a page asks the person about: a change outside programs asked for in it, by id, and the document it is in. */
+export type Asker = (
+  request: { page: number; document: string | null; programs: string[]; what: string[] },
+  ended: AbortSignal,
+) => Promise<{ allowed: boolean; reason?: string }>;
+
 /** Package code runs only in Onshape documents, never on the sign-in page or other sites. */
 function isOnshapeDocument(url: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)?onshape\.com\/documents\/[0-9a-f]{24}(\/|$)/.test(url);
@@ -118,7 +125,11 @@ export class PackagePages {
   #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
   #outsideWatch: WatchedOutside[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
-  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
+  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; expire: () => void; name: string; keepCode: boolean }>();
+  readonly #askPerson: Asker;
+  // Each page's changes waiting for the person: its calls wait as long as the person takes, and
+  // what waits ends with the page.
+  readonly #asking = new Map<number, { count: number; ended: AbortController }>();
   #nextCall = 1;
   #chains = new Map<number, Chain>();
   #nextChain = 1;
@@ -142,7 +153,10 @@ export class PackagePages {
     callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
     runCommand: (pkg: string, command: string) => void;
+    /** Asks the person about a change outside programs asked for in a page. Left out, every such change is refused. */
+    ask?: Asker;
   }) {
+    this.#askPerson = options.ask ?? (() => Promise.resolve({ allowed: false, reason: 'cadflow cannot ask you about changes here, so it refused this one.' }));
     this.#runCommand = options.runCommand;
     this.#locate = options.locate;
     this.packageLog = options.packageLog;
@@ -179,6 +193,7 @@ export class PackagePages {
   detach(id: number): void {
     const page = this.#pages.get(id);
     this.#pages.delete(id);
+    this.#endAsks(id);
     this.#endCalls(id, 'the tab closed before the command finished.');
     this.#endChains(id);
     if (page) this.#closeDocument(page);
@@ -338,6 +353,32 @@ export class PackagePages {
     for (const other of this.#pages.values()) if (other !== page) this.#tell(other, 'document.closed', { documentId, inThisTab: false });
   }
 
+  // What waited for the person in a page that closed or loaded again is refused; its page is gone.
+  #endAsks(page: number): void {
+    this.#asking.get(page)?.ended.abort();
+    this.#asking.delete(page);
+  }
+
+  // A page asks the person about a change outside programs asked for, and gets the answer.
+  #asked(page: PageState, ask: number, programs: string[], what: string[]): void {
+    const id = page.link.id;
+    const asking = this.#asking.get(id) ?? { count: 0, ended: new AbortController() };
+    this.#asking.set(id, asking);
+    // The page's calls wait on the person meanwhile, so their time runs again once nothing waits.
+    if (asking.count++ === 0) for (const pending of this.#calls.values()) if (pending.page === id) clearTimeout(pending.timer);
+    const generation = page.generation;
+    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), programs, what }, asking.ended.signal)
+      .catch((error: unknown) => ({ allowed: false, reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}` }))
+      .then((answer) => {
+        if (this.#asking.get(id) === asking && --asking.count === 0) {
+          this.#asking.delete(id);
+          for (const pending of this.#calls.values()) if (pending.page === id) pending.expire();
+        }
+        // A page that loaded again since asked for nothing now.
+        if (this.#pages.get(id) === page && page.generation === generation) page.link.send({ type: 'answered', ask, ...answer });
+      });
+  }
+
   #endCalls(page: number, why: string): void {
     for (const [call, pending] of this.#calls) {
       if (pending.page !== page) continue;
@@ -385,6 +426,7 @@ export class PackagePages {
     switch (message.type) {
       case 'hello':
         page.generation += 1;
+        this.#endAsks(id);
         this.#endCalls(id, 'the tab loaded again before the command finished.');
         this.#endChains(id);
         this.#closeDocument(page);
@@ -519,6 +561,9 @@ export class PackagePages {
         if (message.item) page.topRow.set(message.package, message.item);
         else page.topRow.delete(message.package);
         break;
+      case 'ask':
+        this.#asked(page, message.ask, message.programs, message.what);
+        return;
       case 'runCommand': {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.
         const declared = this.#commandsOf(message.package);
@@ -605,13 +650,22 @@ export class PackagePages {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
     const call = this.#nextCall++;
+    // Work an outside program asked for says which programs it is for, so its changes wait for the person.
+    const programs = programsNow();
+    const sent = message(call);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#calls.delete(call);
-        reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
-      }, longestRun);
-      this.#calls.set(call, { page: page.link.id, resolve, reject, timer, name, keepCode });
-      page.link.send(message(call));
+      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, expire: () => {}, name, keepCode };
+      // Its time is counted while nothing in its page waits for the person.
+      entry.expire = () => {
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => {
+          this.#calls.delete(call);
+          reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
+        }, longestRun);
+      };
+      if (!this.#asking.has(page.link.id)) entry.expire();
+      this.#calls.set(call, entry);
+      page.link.send(programs.length > 0 && (sent.type === 'run' || sent.type === 'call' || sent.type === 'eval') ? { ...sent, outside: [...programs] } : sent);
     });
   }
 

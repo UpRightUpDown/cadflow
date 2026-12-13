@@ -18,7 +18,8 @@ import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog } from './package-log.ts';
-import { PackagePages, type Located } from './package-pages.ts';
+import { onBehalfOf, programsNow } from './on-behalf.ts';
+import { PackagePages, type Asker, type Located } from './package-pages.ts';
 import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
@@ -107,6 +108,9 @@ export class Packages {
   /** The hosts of the packages that have host code. */
   readonly hosts: Hosts;
   readonly #guarded: Guarded;
+  // Outside programs' calls running in each package's host. Host code is another process, so what
+  // it asks of a tab meanwhile is counted as theirs, as a tab counts its packages' changes.
+  readonly #hostWork = new Map<string, Set<readonly string[]>>();
   readonly #dir: string;
   readonly #file: JsoncFile;
   readonly #commands: Commands;
@@ -166,6 +170,8 @@ export class Packages {
     toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
     hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string };
+    /** Asks the person about a change outside programs asked for in a tab. Left out, every such change is refused. */
+    ask?: Asker;
   }) {
     this.#dir = join(options.userFolder, 'packages');
     this.#guarded = { userFolder: options.userFolder, ...(options.hosts?.profileFolder ? { profileFolder: options.hosts.profileFolder } : {}) };
@@ -186,6 +192,7 @@ export class Packages {
       packageLog: new PackageLog(),
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
+      ...(options.ask ? { ask: options.ask } : {}),
       runCommand: (pkg, command) =>
         void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
@@ -886,12 +893,26 @@ ${code}
     if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
     const wrong = problemWith(declared.args ?? { type: 'object' }, args);
     if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
-    return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
+    const programs = programsNow();
+    if (programs.length === 0) return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
+    const working = this.#hostWork.get(owner.id) ?? new Set();
+    this.#hostWork.set(owner.id, working.add(programs));
+    try {
+      return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
+    } finally {
+      working.delete(programs);
+      if (working.size === 0 && this.#hostWork.get(owner.id) === working) this.#hostWork.delete(owner.id);
+    }
   }
 
   // A function host code called: a host function, or a page function in the tab on screen, of its
   // own package or one it needs.
   async #callOut(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
+    const programs = [...new Set([...(this.#hostWork.get(from) ?? [])].flat())];
+    return programs.length === 0 ? this.#callOutNow(from, id, args) : onBehalfOf(programs, () => this.#callOutNow(from, id, args));
+  }
+
+  async #callOutNow(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
     if (id.startsWith('cadflow.')) return failure('not-available', `${id} works in page code, in a document tab, not in the host.`);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     const needs = this.#find(from)?.entry.manifest?.needs ?? [];

@@ -6,6 +6,8 @@ import type { MainToPage } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
+import { onBehalfOf } from './on-behalf.ts';
+import type { Asker } from './package-pages.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
 
@@ -25,7 +27,7 @@ const views = {
 };
 const other = { id: 'acme.other', name: 'Acme other', version: '1.0.0', developer: 'Acme', page: 'page.js', settings: [{ id: 'acme.other.secret', title: 'Secret', type: 'text', default: 's' }] };
 
-function setUp(files: { packagesJson?: string; more?: Record<string, object> } = {}) {
+function setUp(files: { packagesJson?: string; more?: Record<string, object>; ask?: Asker } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
   for (const [name, manifest] of [['views', views], ['other', other], ...Object.entries(files.more ?? {})] as const) {
     mkdirSync(join(folder, 'packages', name), { recursive: true });
@@ -50,6 +52,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
     log: (_level, source, message) => logged.push(`${source}: ${message}`),
     onChange: () => changes++,
     toolkitFail: [],
+    ...(files.ask ? { ask: files.ask } : {}),
   });
   packages.load();
   return { folder, commands, settings, keymap, packages, logged, changes: () => changes };
@@ -1072,5 +1075,74 @@ describe('outside control', () => {
     expect(heard.filter(([name]) => name === 'model.changed' || name === 'selection.changed')).toEqual([['model.changed', { elementId: 'e1' }, 1]]);
     packages.pages.watchOutside([]);
     expect(tab.last('outside')).toEqual({ type: 'outside', events: [] });
+  });
+});
+
+describe('changes outside programs ask for', () => {
+  const docId = '0123456789abcdef01234567';
+  const ready = (packages: Packages) => {
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.setActive(() => 1);
+    return tab;
+  };
+
+  it("says which programs a call is for as it reaches a tab, and nothing for the person's own", () => {
+    const { packages } = setUp();
+    const tab = ready(packages);
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
+    expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.setUnits', outside: ['p1'] });
+    void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
+    expect(tab.last('call')).not.toHaveProperty('outside');
+  });
+
+  it('asks the person about a change a tab holds, with its document, and tells the tab the answer', async () => {
+    const asked: unknown[] = [];
+    const { packages } = setUp({ ask: async (request) => (asked.push(request), { allowed: false, reason: 'No.' }) });
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'ask', ask: 7, programs: ['p1'], what: ['Undo'] });
+    await vi.waitFor(() => expect(tab.last('answered')).toEqual({ type: 'answered', ask: 7, allowed: false, reason: 'No.' }));
+    expect(asked).toEqual([{ page: 1, document: docId, programs: ['p1'], what: ['Undo'] }]);
+  });
+
+  it('refuses every change when nothing can ask the person', async () => {
+    const { packages } = setUp();
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Undo'] });
+    await vi.waitFor(() => expect(tab.last('answered')).toMatchObject({ ask: 1, allowed: false }));
+  });
+
+  it("lets a tab's calls wait as long as the person takes, then counts their time again", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: { allowed: boolean }) => void = () => {};
+      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
+      ready(packages);
+      const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
+      const failed = call.catch((error: unknown) => error);
+      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      await vi.advanceTimersByTimeAsync(120_000);
+      let settled = false;
+      void failed.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      answer({ allowed: true });
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await failed).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends what waits for the person when its tab closes or loads again', () => {
+    const signals: AbortSignal[] = [];
+    const { packages } = setUp({ ask: (_request, ended) => (signals.push(ended), new Promise(() => {})) });
+    ready(packages);
+    packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Undo'] });
+    packages.pages.receive(1, { type: 'hello' });
+    expect(signals[0]?.aborted).toBe(true);
+    packages.pages.receive(1, { type: 'ask', ask: 2, programs: ['p1'], what: ['Undo'] });
+    packages.pages.detach(1);
+    expect(signals[1]?.aborted).toBe(true);
   });
 });

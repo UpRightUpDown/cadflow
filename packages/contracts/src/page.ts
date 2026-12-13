@@ -68,12 +68,14 @@ export type MainToPage =
    */
   | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean; toolkit: { fail: string[] } }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
-  | { type: 'run'; call: number; package: string; command: string; args: JsonObject }
+  | { type: 'run'; call: number; package: string; command: string; args: JsonObject; outside?: string[] }
   /**
    * Calls a package's function for an outside program, or for a package's host code, named as
    * `caller` once the main process checked it may. The page answers `result` or `error`, as for `run`.
+   * `outside` on `run`, `call` and `eval` names the paired programs the work is for, by id: what the
+   * model is changed with while it runs waits for the person's answer to `ask`.
    */
-  | { type: 'call'; call: number; function: string; args: JsonObject; caller?: string }
+  | { type: 'call'; call: number; function: string; args: JsonObject; caller?: string; outside?: string[] }
   /** The answer to a page's `hostCall`. */
   | { type: 'hostAnswer'; call: number; value?: unknown; error?: { code: string; message: string } }
   | { type: 'navigated' }
@@ -86,7 +88,9 @@ export type MainToPage =
   /** The events an outside program reads that only the page sees: it watches for them and answers `watched`. */
   | { type: 'outside'; events: WatchedOutside[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'eval'; call: number; package: string; code: string };
+  | { type: 'eval'; call: number; package: string; code: string; outside?: string[] }
+  /** The person's answer to the page's `ask`, or cadflow's for them. */
+  | { type: 'answered'; ask: number; allowed: boolean; reason?: string };
 
 const packageId = z.string().max(60);
 /** A text cut to `max` characters, for what a page or a host sends. */
@@ -174,6 +178,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.
   z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
+  // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
+  z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
 ]);

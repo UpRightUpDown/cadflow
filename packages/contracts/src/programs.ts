@@ -20,10 +20,22 @@ export const pairAnswer = z.union([
 ]);
 export type PairAnswer = z.infer<typeof pairAnswer>;
 
+/**
+ * What a program may do to a model: only read it, ask the person before each change, or change it.
+ * A program at read access only reads, and one at full access changes freely, as it could install code that does.
+ */
+export const changes = z.enum(['read', 'ask', 'allow']);
+export type Changes = z.infer<typeof changes>;
+
+/** An Onshape document by the id in its address, with the name its tab had when the person chose. */
+export const documentRef = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/), name: z.string().max(200) });
+
 export const programInfo = z.object({
   id: z.string(),
   name: z.string(),
   access,
+  changes: changes.describe('What it may do to a model in a document with no choice of its own'),
+  documents: z.array(documentRef.extend({ changes })).describe('Documents where the person chose differently'),
   paired: z.string().describe('When the person approved it, as an ISO time'),
   lastActed: z.string().nullable().describe('When it last called an operation, as an ISO time, or null if it never has'),
 });
@@ -66,6 +78,31 @@ export const programsDecline = defineOperation({
   result: z.object({}),
   errors: nothingWaiting,
 });
+
+export const programsSetChanges = defineOperation({
+  name: 'programs.setChanges',
+  description:
+    'Choose what a program at act access may do to models: read, ask before each change, or allow. With document, only in that document, and null changes forgets the choice there. Only the person can choose, on the Programs screen or the palette.',
+  access: 'full',
+  args: z.object({ id: z.string(), changes: changes.nullable(), document: documentRef.optional() }),
+  result: z.object({ program: programInfo }),
+  errors: {
+    'program-not-found': 'No paired program has that id.',
+    'not-allowed': 'An outside program asked. Only the person can choose.',
+    'not-act': 'The program does not have act access: one at read access only reads, one at full access changes freely.',
+    'invalid-args': 'null changes needs a document: a program always has a choice of its own.',
+    'not-saved': 'programs.json could not be written. Nothing changed.',
+  },
+});
+
+/** A change outside programs asked for, waiting for the person: who asked, where, and what it does. */
+export const approvalInfo = z.object({
+  programs: z.array(z.string()).describe('The names of the programs it is for'),
+  document: documentRef.nullable().describe('The document it changes, or null when its tab has none'),
+  what: z.array(z.string()).describe('What it does, a line each'),
+  more: z.number().int().min(0).describe('How many more wait after it'),
+});
+export type ApprovalInfo = z.infer<typeof approvalInfo>;
 
 export const programsRevoke = defineOperation({
   name: 'programs.revoke',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandEvent } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
+import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { OperationError } from './operations.ts';
 
 describe('Commands', () => {
@@ -78,5 +79,25 @@ describe('Commands', () => {
     await expect(commands.run('tabs.close', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
     await expect(commands.run('tabs.none', { source: 'key' })).rejects.toMatchObject({ code: 'command-not-found' });
     expect(chained).toBe(0);
+  });
+});
+
+describe('Commands for outside programs', () => {
+  it('refuses a command only the person runs when outside control asks for it', async () => {
+    const commands = new Commands();
+    let ran = 0;
+    commands.register({ id: 'outside.allow', title: 'Allow the change', person: true, run: () => ran++ });
+    await expect(commands.run('outside.allow', { source: 'outside' })).rejects.toMatchObject({ code: 'not-allowed', message: expect.stringContaining('Only you can allow the change') });
+    await commands.run('outside.allow', { source: 'key' });
+    expect(ran).toBe(1);
+  });
+
+  it('runs a command for the programs that asked, even when a tab ends its chain', async () => {
+    const commands = new Commands();
+    // A tab's answer ends the chain, from code that knows nothing of who asked.
+    commands.setChain((event, final) => new Promise((resolve) => setTimeout(() => void final(event).then((value) => resolve({ value })), 0)));
+    commands.register({ id: 'acme.build', title: 'Build', run: () => programsNow() });
+    expect((await onBehalfOf(['p1'], () => commands.run('acme.build', { source: 'outside' }))).value).toEqual(['p1']);
+    expect((await commands.run('acme.build', { source: 'key' })).value).toEqual([]);
   });
 });

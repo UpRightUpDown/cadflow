@@ -1354,3 +1354,82 @@ describe('startPage', () => {
     });
   });
 });
+
+describe('changes for outside programs', () => {
+  const extrude = [{ add: { type: 'extrude', parameters: { depth: '25 mm' } } }];
+  // A tab whose toolkit records what it was sent and answers each write.
+  function recording() {
+    const sent: { name: string; args: unknown }[] = [];
+    const page = tab({ element: () => 'e1', call: (name: string, args: unknown) => (sent.push({ name, args }), { value: name === 'document.info' ? { name: 'Arm' } : { added: ['F1'], refs: {} } }) });
+    return { page, sent, names: () => sent.map((s) => s.name) };
+  }
+
+  it("holds an outside program's step until the person allows it, then sends it", async () => {
+    const { page, names } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([{ type: 'ask', ask: expect.any(Number), programs: ['p1'], what: ['Add extrude'] }]));
+    expect(names()).toEqual([]);
+    expect(page.of('result')).toEqual([]);
+    await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
+    await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { added: ['F1'], refs: {} } }]));
+    expect(names()).toEqual(['partStudio.change']);
+  });
+
+  it('sends nothing when the person refuses, and answers refused with their reason', async () => {
+    const { page, names } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.document.setUnits', args: { units: { length: 'inch' } }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+    expect(page.of('ask')[0]!.what).toEqual(['Set units: length inch']);
+    await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: false, reason: 'You refused it.' });
+    await vi.waitFor(() => expect(page.of('error')).toEqual([{ type: 'error', call: 1, code: 'refused', message: 'You refused it.' }]));
+    expect(names()).toEqual([]);
+  });
+
+  it('asks about what the step is after every package passed it on, as that is what is sent', async () => {
+    const { page, sent } = recording();
+    await page.send(packages([pkg('globex.b', "cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: [...event.changes, { rename: 'F1', name: 'Boss' }] }));")]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+    expect(page.of('ask')[0]!.what).toEqual(['Add extrude', 'Rename F1 to Boss']);
+    await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('never asks about reading or the view, nor about a call with no program, which is the person', async () => {
+    const { page, names } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.document.info', args: {}, outside: ['p1'] });
+    await page.send({ type: 'call', call: 2, function: 'cadflow.view.fit', args: {}, outside: ['p1'] });
+    await page.send({ type: 'call', call: 3, function: 'cadflow.document.setUnits', args: { units: { length: 'inch' } } });
+    await vi.waitFor(() => expect(page.of('result')).toHaveLength(3));
+    expect(page.of('ask')).toEqual([]);
+    expect(names()).toEqual(['document.info', 'view.fit', 'document.setUnits']);
+  });
+
+  it('asks about every change any package makes while an outside call into package code runs, and none after', async () => {
+    const { page, names } = recording();
+    const code = `cadflow.functions.handle('acme.a.build', async () => { globalThis.release = null; await new Promise((done) => (globalThis.release = done)); return 'built'; });
+      globalThis.change = () => cadflow.onshape.undo();`;
+    await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.build', description: 'Builds' }] as never })]));
+    await page.send({ type: 'call', call: 1, function: 'acme.a.build', args: {}, outside: ['p1', 'p2'] });
+    const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
+    await vi.waitFor(() => expect(world.release).toEqual(expect.any(Function)));
+    // The person's own package acting in the meantime cannot be told apart, so it asks too.
+    void (world.change as () => Promise<unknown>)();
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([{ type: 'ask', ask: expect.any(Number), programs: ['p1', 'p2'], what: ['Undo'] }]));
+    (world.release as () => void)();
+    await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'built' }]));
+    void (world.change as () => Promise<unknown>)();
+    await vi.waitFor(() => expect(names()).toEqual(['onshape.undo']));
+    expect(page.of('ask')).toHaveLength(1);
+  });
+
+  it("asks about every toolkit function it does not know to leave the model alone, so a new one cannot slip through", async () => {
+    const { page } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.assembly.someNewWrite', args: { a: 1 }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ what: ['assembly.someNewWrite {"a":1}'] })]));
+  });
+});
