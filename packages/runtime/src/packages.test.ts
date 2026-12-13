@@ -1067,12 +1067,30 @@ describe('Packages with hosts', () => {
 
   it('refuses a new file picked to save behind a folder link into the user folder', async () => {
     const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
-    const { packages } = withHosts(undefined, (folder) => {
-      symlinkSync(folder, join(links, 'into'), 'junction');
-      return join(links, 'into', 'new.csv');
-    });
-    packages.allowOutside('acme.parts', true);
-    await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    try {
+      const { packages } = withHosts(undefined, (folder) => {
+        symlinkSync(folder, join(links, 'into'), 'junction');
+        return join(links, 'into', 'new.csv');
+      });
+      packages.allowOutside('acme.parts', true);
+      await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a file picked to save that is a link to what is not yet in the user folder', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
+    try {
+      const { packages } = withHosts(undefined, (folder) => {
+        symlinkSync(join(folder, 'not-yet'), join(links, 'into'), 'junction');
+        return join(links, 'into');
+      });
+      packages.allowOutside('acme.parts', true);
+      await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
   });
 });
 

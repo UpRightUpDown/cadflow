@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { z } from 'zod';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
@@ -108,7 +109,14 @@ const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) 
 });
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
-const testPicks = process.env.CADFLOW_PICK ? (JSON.parse(process.env.CADFLOW_PICK) as string[]) : null;
+// A test run answers hosts' file dialogs with these paths, in turn; a value that is not a list of paths is ignored.
+const testPicks = (() => {
+  try {
+    return z.array(z.string()).parse(JSON.parse(process.env.CADFLOW_PICK ?? ''));
+  } catch {
+    return null;
+  }
+})();
 const packages = new Packages({
   userFolder: folder,
   commands,

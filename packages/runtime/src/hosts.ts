@@ -33,7 +33,7 @@ export interface PickRequest {
   filters: { name: string; extensions: string[] }[];
 }
 
-/** A progress note a host's code shows, for the tab on screen and the command that cancels it. */
+/** A progress note a host's code shows, for every tab and the command that cancels it. */
 export interface HostTask {
   /** The package's id and the note's number: `acme/2`. */
   id: string;

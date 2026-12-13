@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { readlinkSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { HostGrants } from '@cadflow/contracts/host';
 import type { Manifest } from '@cadflow/contracts/package';
@@ -16,13 +16,21 @@ export interface Guarded {
 const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
 
 // The real path, through any link. For a path that does not exist yet, such as a file picked to
-// save, the nearest folder of it that does is followed, so a link in its folders cannot hide where it is.
-const real = (path: string) => {
+// save, the nearest folder of it that does is followed, and a link to what is not there yet is
+// followed to where it points, so no link can hide where the path is.
+const real = (path: string, depth = 0): string => {
   const rest: string[] = [];
   for (let at = resolve(path); ; at = dirname(at)) {
     try {
       return join(realpathSync.native(at), ...rest.toReversed());
     } catch {
+      if (depth < 40) {
+        try {
+          return join(real(resolve(dirname(at), readlinkSync(at)), depth + 1), ...rest.toReversed());
+        } catch {
+          // Not a link: its folder is looked at next.
+        }
+      }
       if (dirname(at) === at) return resolve(path);
       rest.push(basename(at));
     }

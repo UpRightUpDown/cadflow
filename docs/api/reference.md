@@ -1801,7 +1801,7 @@ panel.close();
 progress(text: string, options?: { onCancel?: () => void }): ProgressNote;
 ```
 
-Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your code stops its task. In host code, the note shows in every tab, after your package's name, and your host keeps running until you end it; the person can also cancel the newest such note with the command Cancel what a package is doing.
+Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your code stops its task. In host code, the note shows at the bottom of every tab, after your package's name, and your host keeps running until you end it; the person can also cancel the newest such note with the command Cancel what a package is doing.
 
 **Works in:** any Onshape document, host code.
 
