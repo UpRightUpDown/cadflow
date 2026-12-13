@@ -108,6 +108,7 @@ export const shellState = z.object({
   tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
   tourAnchor: tourAnchor.nullable().describe("Where the control the tour's step points at sits, or null when the step points at none"),
   topRow: z.array(z.object({ package: z.string(), item: topRowItem })).describe("What packages show in the toolbar row for the tab on screen, in the person's order of packages"),
+  progress: z.object({ text: z.string(), done: z.number().min(0).max(1) }).nullable().describe('What is running for the tab on screen and how much of it is done, from 0 to 1, or null when nothing runs'),
 });
 export type ShellState = z.infer<typeof shellState>;
 

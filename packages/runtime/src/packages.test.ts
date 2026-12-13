@@ -66,11 +66,26 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
 
 function page(packages: Packages, id: number, url = doc) {
   const sent: MainToPage[] = [];
+  const answering = new Map<number, (answer: MainToPage) => void>();
   let at = url;
   let reloads = 0;
-  packages.pages.attach({ id, url: () => at, send: (message) => sent.push(message), reload: () => reloads++ });
+  packages.pages.attach({
+    id,
+    url: () => at,
+    send: (message) => {
+      sent.push(message);
+      if (message.type === 'answer') answering.get(message.call)?.(message);
+    },
+    reload: () => reloads++,
+  });
   return {
     sent,
+    /** The answer to a call, once the page is sent it. */
+    answer: (call: number) => new Promise<MainToPage>((resolve) => {
+      const found = sent.find((m) => m.type === 'answer' && m.call === call);
+      if (found) resolve(found);
+      else answering.set(call, resolve);
+    }),
     reloads: () => reloads,
     last: <T extends MainToPage['type']>(type: T) => sent.filter((m): m is Extract<MainToPage, { type: T }> => m.type === type).at(-1),
     go: (next: string) => {
@@ -175,6 +190,37 @@ describe('Packages', () => {
     expect(tab.reloads()).toBe(1);
     packages.pages.receive(2, { type: 'hello' });
     expect(tab.last('packages')?.packages).toEqual([]);
+  });
+
+  it('says how far the step running in the tab on screen has got, and stops it there', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const one = page(packages, 1);
+    const two = page(packages, 2);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(2, { type: 'hello' });
+    expect(packages.pages.step()).toBeNull();
+    expect(packages.pages.stopStep()).toBe(false);
+    packages.pages.receive(1, { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 3, of: 12 } });
+    expect(packages.pages.step()).toEqual({ text: 'Acme views is changing the Part Studio: 3 of 12', done: 0.25 });
+    packages.pages.receive(2, { type: 'step', step: { package: 'outside', place: 'assembly', done: 0, of: 4 } });
+    active = 2;
+    expect(packages.pages.step()).toEqual({ text: 'An outside program is changing the Assembly: 0 of 4', done: 0 });
+    expect(packages.pages.stopStep()).toBe(true);
+    expect(two.last('stopStep')).toEqual({ type: 'stopStep' });
+    expect(one.last('stopStep')).toBeUndefined();
+    // A stop asked for in a tab goes to that tab, though another is on screen by the time it runs.
+    active = 1;
+    expect(packages.pages.stopStep(2)).toBe(true);
+    expect(one.last('stopStep')).toBeUndefined();
+    active = 2;
+    packages.pages.receive(2, { type: 'step', step: null });
+    expect(packages.pages.step()).toBeNull();
+    // A tab that loads again has no step running.
+    active = 1;
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.pages.step()).toBeNull();
   });
 
   it('reloads no page that loaded a new document of its own', () => {
@@ -1022,7 +1068,7 @@ describe('Packages with hosts', () => {
     expect(tab.last('packages')?.hosts.map((h) => h.id)).toEqual(['acme.stock', 'acme.parts']);
     const ask = (call: number, from: string, file: string) => {
       packages.pages.receive(1, { type: 'hostCall', call, package: from, function: 'acme.parts.read', args: { file } });
-      return vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === call));
+      return tab.answer(call);
     };
     expect(await ask(1, 'initech.reader', 'bolts.csv')).toEqual({ type: 'answer', call: 1, value: 'bolt,4' });
     expect(await ask(2, 'acme.parts', 'none')).toEqual({ type: 'answer', call: 2, error: { code: 'no-file', message: 'Not there.' } });
@@ -1030,7 +1076,7 @@ describe('Packages with hosts', () => {
     expect(await ask(4, 'initech.reader', 'number')).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('manifest does not allow') } });
     expect(await ask(5, 'acme.stock', 'bolts.csv')).toMatchObject({ error: { code: 'not-needed' } });
     packages.pages.receive(1, { type: 'hostCall', call: 6, package: 'initech.reader', function: 'acme.parts.read', args: {} });
-    expect(await vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === 6))).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await tab.answer(6)).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it("lets host code read and set its own secret, which host settings never carry", async () => {
@@ -1199,7 +1245,7 @@ describe("packages asking cadflow for its services", () => {
     const ask = (call: number, from: string, request: PackageRequest) => {
       const revision = tab.last('packages')!.packages.find((p) => p.id === from)!.revision;
       set.packages.pages.receive(1, { type: 'service', call, package: from, revision, request });
-      return vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === call));
+      return tab.answer(call);
     };
     return { ...set, tab, ask };
   }
@@ -1214,15 +1260,13 @@ describe("packages asking cadflow for its services", () => {
   });
 
   // A page still running code a reload replaced asks as the package that replaced it would not.
-  it('ignores what code since replaced asks', async () => {
-    const { packages, settings, tab, ask } = running();
+  it('refuses what code since replaced asks, as code that was stopped', () => {
+    const { packages, settings, tab } = running();
     const old = tab.last('packages')!.packages.find((p) => p.id === 'acme.switches')!.revision;
     packages.reload('acme.switches');
     packages.pages.receive(1, { type: 'service', call: 1, package: 'acme.switches', revision: old, request: { name: 'settings.set', id: 'acme.switches.on', value: true } });
     expect(settings.get('acme.switches.on')).toBe(false);
-    // Answers keep their order, so once the current code's answer is here, the old one's never comes.
-    await ask(2, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' });
-    expect(tab.sent.filter((m) => m.type === 'answer').map((m) => m.call)).toEqual([2]);
+    expect(tab.sent.filter((m) => m.type === 'answer')).toEqual([{ type: 'answer', call: 1, error: { code: 'off', message: expect.any(String) } }]);
   });
 
   it("refuses another package's setting, a folder setting, and a value the setting does not take", async () => {
@@ -1257,6 +1301,22 @@ describe("packages asking cadflow for its services", () => {
     expect(await ask(2, 'acme.switches', { name: 'tabs.open', url: 'file:///C:/Windows/win.ini' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await ask(3, 'acme.switches', { name: 'tabs.open', url: 'not an address' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(desktop.opened).toEqual(['https://example.com/quote']);
+  });
+
+  // A package that opens a document as it starts would start again in that tab, and open another.
+  it('refuses a package more tabs once it opened several in a few seconds', async () => {
+    const { desktop, ask } = running();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let call = 1; call <= 5; call++) expect(await ask(call, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
+      expect(await ask(6, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ error: { code: 'not-allowed' } });
+      expect(await ask(7, 'acme.views', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
+      vi.setSystemTime(Date.now() + 10_000);
+      expect(await ask(8, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
+      expect(desktop.opened).toHaveLength(7);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows a notice in the shell, the computer's notification when asked, and plays a sound file from the package's folder", () => {
