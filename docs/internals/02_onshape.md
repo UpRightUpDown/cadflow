@@ -204,6 +204,14 @@ Onshape's Export dialog sends no socket message: it asks its services for the fi
 - **What the dialog sends** is in the toolkit's code, read from the dialog's own requests. An Assembly's leaves hidden instances out. A bad part id is refused at once with Onshape's message.
 - **Callers stop waiting first.** An outside call, a command and host code give up after a minute, and a translation can take longer. A file ready after that keeps its notification, so the person can download it from Onshape's.
 
+## Importing
+
+Onshape's Import dialog sends no socket message either: the document's Import asks `UploadService.uploadFiles` to upload the files, which opens the dialog through `TranslationOptionsService.askImportOptions`, then hands the files and the dialog's answers to `UploadService.uploadFilesWithImportOptions`. `onshape-import.ts` makes a `File` of the package's bytes and calls that last step with the answers the dialog gives for a file imported into a document, from a function of its own so that a missing service turns off only import.
+
+- **The upload is told of on the event bus** under an id the service makes: `FILE_UPLOAD_START`, then `FILE_UPLOAD_SUCCESS` or `FILE_UPLOAD_ERROR`. cadflow knows its own upload by its `File` in `UploadService.uploadsById`. Success names the new tab that holds the file, and a `translationEventKey` when Onshape translates the file; an image or a PDF has none and is done.
+- **The translation ends with a notification** under that key, polled as export's are: its `upload.state` is `documentImportSuccess`, with an `importedDocumentLink` to one tab it made, or ends in `Failed`, with a message. Onshape leaves the file's tab even when the translation fails. The tabs reach the document model a moment after the notification, so cadflow waits for the linked one, then answers every Part Studio and Assembly that was not there before.
+- **What the dialog sends** is in the toolkit's code, read from the dialog's own answers. The dialog asks for units only for a mesh file, through `someFilesCanSpecifyUnits`, and sends them by name, such as `Inch`. Splitting into documents and preserving source ids are offered only outside a document.
+
 ## The screen
 
 `onshape-screen.ts` is a third self-contained function in the page's world, for packages' interfaces, so reading and changing keep working when a piece only the screen needs is missing.

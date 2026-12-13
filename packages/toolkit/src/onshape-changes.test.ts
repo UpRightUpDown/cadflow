@@ -1073,7 +1073,9 @@ describe('onshapeChanges', () => {
     // A feature made before its type had a parameter is refused that parameter, not left as it was.
     made('shaft').parameters.splice(0);
     const sent = page.sent.length;
-    expect(await run([{ edit: refs.shaft, parameters: { length: '5 in' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('was made before its type had the parameter length') } });
+    expect(await run([{ edit: refs.hole, parameters: { diameter: '9 mm' } }, { edit: refs.shaft, parameters: { length: '5 in' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('was made before its type had the parameter length') },
+    });
     expect(page.sent).toHaveLength(sent);
   });
 
