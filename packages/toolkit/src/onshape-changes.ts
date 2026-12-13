@@ -755,7 +755,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       if (spec && has(spec, 'getBTFeatureSpec')) return spec;
       if (from) throw new RangeError(`This Part Studio knows no feature of type ${type} from ${from}. partStudio.featureTypes lists the features it knows and where each is from.`);
-      throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet, or a custom feature partStudio.featureTypes lists.`);
+      throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet, or a custom feature partStudio.featureTypes lists. A custom feature it does not list goes on your custom features toolbar in Onshape first.`);
     };
     const isFolder = (given: string) => known.get(given)?.type === 'folder' || layout().names.has(given);
     const target = (given: string) => {
