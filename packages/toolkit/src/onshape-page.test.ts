@@ -160,6 +160,12 @@ describe('onshapePage', () => {
     });
   });
 
+  it('is not available for a tab without an id, rather than answer a made-up one', () => {
+    const { root } = page();
+    Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ name: 'Part Studio 1', elementType: 0 })] });
+    expect(onshapePage({ fail: [] }, root).call('document.tabs', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
     const { root, element } = page();
     // A Variable feature's parameters, as its feature message keeps them.

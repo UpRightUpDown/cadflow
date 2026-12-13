@@ -298,12 +298,13 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const tabKinds: Record<number, string> = { 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' };
   const tabsOf = (document: unknown) => {
     if (!isFunction(document, 'getElements')) throw new Missing("Found the document, but not its tabs.");
-    return (document as { getElements(): unknown[] })
-      .getElements()
+    const tabs = (document as { getElements(): unknown[] }).getElements();
+    if (!tabs.every((tab) => typeof get(tab, 'elementId') === 'string' && typeof get(tab, 'name') === 'string')) throw new Missing("Found the document's tabs, but not in the shape cadflow expects.");
+    return tabs
       .toSorted((a, b) => Number(get(a, 'index') ?? 0) - Number(get(b, 'index') ?? 0))
       .map((tab) => ({
-        elementId: String(get(tab, 'elementId')),
-        name: String(get(tab, 'name') ?? ''),
+        elementId: get(tab, 'elementId') as string,
+        name: get(tab, 'name') as string,
         type: get(tab, 'dataType') === 'onshape-app/drawing' ? 'drawing' : (tabKinds[Number(get(tab, 'elementType'))] ?? 'other'),
       }));
   };
@@ -1292,7 +1293,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const occurrences = use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>;
         const documentId = String(get(use('documentModel'), 'documentId'));
         // The tabs' names are extra: without them a source still has its ids.
-        const tabNames = new Map(isFunction(use('documentModel'), 'getElements') ? tabsOf(use('documentModel')).map((tab) => [tab.elementId, tab.name]) : []);
+        // Tab names are extra: a tab list cadflow cannot read leaves a source its ids.
+        const tabNames = new Map<string, string>();
+        try {
+          for (const tab of tabsOf(use('documentModel'))) tabNames.set(tab.elementId, tab.name);
+        } catch {}
         // Onshape's own word on each version an instance comes from, by the version's id and the
         // tab's, as its instance list marks it. Onshape fills it a moment after the Assembly opens,
         // and never marks standard content or an instance from a revision this way.

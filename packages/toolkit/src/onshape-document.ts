@@ -337,7 +337,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const before = use('documentModel') as Model;
     // `from` is the workspace open when the package asked, which may be before its turn came.
     const moved = (typeof args.from === 'string' && !workspaces.some((w) => w.id === args.from)) || before.get('documentId') !== asked.get('documentId');
-    if (moved) throw fail('wrong-place', 'Another document opened in this tab after the workspace was asked for, so nothing was opened.');
+    if (moved) throw fail('wrong-place', 'Another document opened in this tab, or the workspace it was asked from is gone, so nothing was opened.');
     const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
     if (before.get('workspaceId') === workspace) return { workspaceId: workspace };
     const navigation = use('navigation');
@@ -441,7 +441,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // them a source has its ids.
   const tabNames = () => {
     const model = use('documentModel') as Model & { getElements?: () => { get(key: string): unknown }[] };
-    const names = new Map(typeof model.getElements === 'function' ? model.getElements().map((tab) => [String(tab.get('elementId')), String(tab.get('name') ?? '')]) : []);
+    const tabs = typeof model.getElements === 'function' ? model.getElements() : [];
+    const names = new Map(tabs.flatMap((tab) => (typeof tab.get('elementId') === 'string' && typeof tab.get('name') === 'string' ? [[tab.get('elementId') as string, tab.get('name') as string]] : [])));
     return { documentId: model.get('documentId'), workspaceId: model.get('workspaceId'), names };
   };
   // A row's part, from the address Onshape keeps its metadata at: its document, workspace or
