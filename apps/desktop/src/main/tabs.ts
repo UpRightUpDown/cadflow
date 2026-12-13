@@ -331,13 +331,14 @@ export class Tabs {
     });
     // A page that closes itself, as a popup may, closes its tab.
     contents.on('destroyed', () => {
-      this.#tabOfPage.delete(page);
       if (this.#entries.get(entry.id)?.view !== view) return;
       this.#remove(entry.id, false);
       this.#options.onPageClosed();
     });
     this.#options.onContents(contents);
     this.#options.onPage(contents);
+    // After onPage's own listeners, so what the page says as it goes still names its tab.
+    contents.on('destroyed', () => this.#tabOfPage.delete(page));
     view.setVisible(false);
     // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);

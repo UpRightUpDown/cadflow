@@ -34,13 +34,13 @@ vi.mock('electron', () => ({ WebContentsView: FakeView }));
 const { Tabs } = await import('./tabs.ts');
 
 let minimised = false;
-function tabs() {
+function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
   const window = Object.assign(new EventEmitter(), {
     contentView: { addChildView: () => {}, removeChildView: () => {} },
     getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
     isMinimized: () => minimised,
   }) as unknown as BrowserWindow;
-  return new Tabs(window, { preload: '', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}) });
+  return new Tabs(window, { preload: '', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: async () => ({}) });
 }
 
 describe('Tabs.captureImage', () => {
@@ -98,5 +98,14 @@ describe('Tabs.pageOf and tabOf', () => {
     expect(strip.tabOf(page)).toBe(tab.id);
     views.at(-1)!.webContents.emit('destroyed');
     expect(strip.tabOf(page)).toBeUndefined();
+  });
+
+  it("still names a page's tab to the page's own listeners as it goes, so its last events name the tab", async () => {
+    let said: number | undefined;
+    const strip = tabs((contents) => contents.once('destroyed', () => (said = strip.tabOf(contents.id))));
+    const tab = await strip.open('https://example.com/');
+    await strip.close(tab.id);
+    views.at(-1)!.webContents.emit('destroyed');
+    expect(said).toBe(tab.id);
   });
 });
