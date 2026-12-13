@@ -634,9 +634,9 @@ export interface ConnectorSettings {
 }
 
 /**
- * The least and most a mate may move along or about one axis, in millimetres or degrees. On a new
- * mate, an end left out or `null` is no limit that way. In an edit, an end left out stays as it is
- * and `null` takes it away.
+ * The least and most a mate may move along or about one axis, in millimetres or degrees. An end
+ * left out or `null` is no limit that way, except in an edit to a mate whose limits are already on,
+ * where an end left out stays as it is. An end given alone is checked against the one it keeps.
  */
 export interface MateLimit {
   /** The least, or `null` for none. */
@@ -935,8 +935,8 @@ export interface Mate {
   id: string;
   /** The name shown in the mate list, such as `Fastened 1`. */
   name: string;
-  /** Its kind. */
-  type: MateType | 'tangent' | 'width';
+  /** Its kind, or `other` for a kind of Onshape's that cadflow does not name. */
+  type: MateType | 'tangent' | 'width' | 'other';
   /** Whether it solved, with a warning, failed or is suppressed. */
   state: FeatureState;
   /** Onshape's message about it, if it has one. */

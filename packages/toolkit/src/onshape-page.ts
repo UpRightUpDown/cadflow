@@ -821,14 +821,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           String(type ?? '')
             .toLowerCase()
             .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
-        // A tangent mate holds faces, not connectors, and its tree node names its instances.
+        // A tangent mate holds faces, not connectors, and its tree node names its instances. A kind
+        // the api does not name, such as one Onshape adds later, reads as other.
         const mateTypes: Record<string, string> = { geometryMate: 'tangent', widthMate: 'width' };
+        const known = ['fastened', 'revolute', 'slider', 'cylindrical', 'pinSlot', 'planar', 'ball', 'parallel'];
+        const kindOf = (type: string | undefined) => mateTypes[String(type)] ?? (known.includes(camel(type)) ? camel(type) : 'other');
         const mates = features
           .filter(([, node]) => kind(node) === 'Mate')
           .map(([id, node, path]) => ({
             id,
             name: String(node.displayName ?? ''),
-            type: mateTypes[String(node.mateType)] ?? camel(node.mateType),
+            type: kindOf(node.mateType),
             ...state(node),
             instances: node.mateType === 'geometryMate' ? [...(node.occurrences ?? [])] : (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
             folder: mateParent(path),

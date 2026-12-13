@@ -2792,7 +2792,7 @@ How a mate connector is turned and moved from where it sits, as the settings of 
 
 ### MateLimit
 
-The least and most a mate may move along or about one axis, in millimetres or degrees. On a new mate, an end left out or `null` is no limit that way. In an edit, an end left out stays as it is and `null` takes it away.
+The least and most a mate may move along or about one axis, in millimetres or degrees. An end left out or `null` is no limit that way, except in an edit to a mate whose limits are already on, where an end left out stays as it is. An end given alone is checked against the one it keeps.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -2962,7 +2962,7 @@ A mate in the Assembly on screen.
 |---|---|---|
 | `id` | `string` | Its feature id, which stays the same when it is renamed. |
 | `name` | `string` | The name shown in the mate list, such as `Fastened 1`. |
-| `type` | `MateType \| 'tangent' \| 'width'` | Its kind. |
+| `type` | `MateType \| 'tangent' \| 'width' \| 'other'` | Its kind, or `other` for a kind of Onshape's that cadflow does not name. |
 | `state` | `FeatureState` | Whether it solved, with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
 | `instances` | `(string \| null)[]` | The ids of the instances each of its two connectors sits on, or null where Onshape does not say. |

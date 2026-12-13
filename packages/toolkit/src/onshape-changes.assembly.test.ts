@@ -1528,6 +1528,33 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes().slice(before)).toEqual(['ui.assembly.GBTUiCreateInferencedMate']);
   });
 
+  it('cancels a width mate it opened once another edit is sent while Onshape makes its connector', async () => {
+    let person = () => {};
+    const page = assembly({ onSend: (name) => name === 'ui.assembly.GBTUiCreateMateConnector' && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(50, 'Undo : 1 steps');
+    const answer = await step(page, [{ mate: { type: 'width', tab: [{ instance: refs.b!, id: 'JTG', at: 'centroid' }, { instance: refs.b!, id: 'JTK', at: 'centroid' }], width: [{ origin: refs.a! }, { origin: refs.a! }] } }], changing);
+    expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow cancelled the change it had opened.' } });
+    expect(page.writes().at(-1)).toBe('ui.GBTUiCancel');
+    expect(page.writes()).not.toContain('ui.GBTUiCommit');
+  });
+
+  it('checks an edit to a mate or connector the same step makes before anything is sent', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const before = page.writes().length;
+    const mate = { mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }], ref: 'joint' } };
+    expect(await step(page, [mate, { edit: 'joint', settings: { limits: { z: { max: 4 } } } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'joint is a fastened mate, which Onshape gives no limits.' } });
+    expect(await step(page, [mate, { edit: 'joint', settings: { type: 'revolute', rotation: { axis: 'z', angle: 30 } } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('turns freely about its z axis') } });
+    expect(await step(page, [mate, { edit: 'joint', parameters: { mateOffsetEnabled: true } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('joint is a mate: give its settings') } });
+    expect(await step(page, [{ connector: { on: refs.a!, ref: 'c' } }, { edit: 'c', settings: { limits: null } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'c is a mate connector, which has no limits setting.' } });
+    expect(page.writes().slice(before)).toEqual([]);
+  });
+
   it('claims no undo for a step that made nothing', async () => {
     let person = () => {};
     const page = assembly({ onRead: (count) => count === 2 && person() });
@@ -1860,12 +1887,43 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in folder)) throw new Error(folder.error.message);
     expect(await step(page, [{ unpack: folder.value.refs.f! }], noInstanceFolders)).toMatchObject({ value: expect.any(Object) });
     expect(await step(page, [{ folder: { name: 'Parts', holds: [refs.a!] } }], noInstanceFolders)).toMatchObject({ error: { code: 'not-available' } });
+    // Each of the mate list's folder changes needs only its own piece.
+    const noUnpack = onshapeChanges({ fail: ['mateUnpacks'] }, page.root);
+    const kept = await step(page, [{ folder: { name: 'Joints', holds: [refs.pair!], ref: 'f' } }, { move: refs.turn!, into: 'f' }], noUnpack);
+    if (!('value' in kept)) throw new Error(kept.error.message);
+    expect(await step(page, [{ unpack: kept.value.refs.f! }], noUnpack)).toMatchObject({ error: { code: 'not-available' } });
+    const noMoves = onshapeChanges({ fail: ['mateMoves'] }, page.root);
+    expect(await step(page, [{ move: refs.turn!, after: refs.pair! }], noMoves)).toMatchObject({ error: { code: 'not-available' } });
+    expect(await step(page, [{ unpack: kept.value.refs.f! }], noMoves)).toMatchObject({ value: expect.any(Object) });
     // Without groups, patterns and mirrors, a connector is still built from the specs.
     const noPatterns = onshapeChanges({ fail: ['assemblyFeatures'] }, page.root);
     expect(await step(page, [{ connector: { on: refs.a!, ref: 'c' } }], noPatterns)).toMatchObject({ value: expect.any(Object) });
+    // A width mate of connectors alone needs no hidden ones.
+    const noPoints = onshapeChanges({ fail: ['widthPoints'] }, page.root);
+    const sides = await step(page, [0, 1, 2, 3].map((i) => ({ connector: { on: i < 2 ? refs.b! : refs.a!, ref: `s${i}` } })), noPoints);
+    if (!('value' in sides)) throw new Error(sides.error.message);
+    const [s0, s1, s2, s3] = ['s0', 's1', 's2', 's3'].map((ref) => ({ connector: (sides.value.refs as Record<string, string>)[ref]! }));
+    expect(await step(page, [{ mate: { type: 'width', tab: [s0!, s1!], width: [s2!, s3!] } }], noPoints)).toMatchObject({ value: expect.any(Object) });
+    expect(await step(page, [{ mate: { type: 'width', tab: [s0!, s1!], width: [s2!, { origin: refs.a! }] } }], noPoints)).toMatchObject({ error: { code: 'not-available' } });
     // Without what a step sends, a mate still reads back.
     const noSteps = onshapeChanges({ fail: ['assemblyClasses'] }, page.root);
     expect(await noSteps.call('assembly.mate', { mate: refs.turn! })).toMatchObject({ value: { type: 'revolute' } });
+  });
+
+  it('reads no mate while the socket is closed, at once rather than after a wait', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const connection = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().elementConnection as { connection: { isClosed?: () => boolean } };
+    connection.connection.isClosed = () => true;
+    const before = page.writes().length;
+    const started = Date.now();
+    expect(await changing.call('assembly.mate', { mate: refs.pair! })).toEqual({ error: { code: 'failed', message: "Onshape's connection to the document is closed for the moment, so cadflow sent nothing more. Try again once it is back." } });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(page.writes().length).toBe(before);
+    connection.connection.isClosed = () => false;
+    expect(await changing.call('assembly.mate', { mate: refs.pair! })).toMatchObject({ value: { id: refs.pair } });
   });
 
   it('takes a mate and a connector back as they read, and a turn of null turns one back', async () => {
@@ -1984,6 +2042,25 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes().filter((name) => name.endsWith('CreateMateConnector'))).toHaveLength(3);
     expect(await step(page, [{ edit: refs.t!, settings: { limits: null } }])).toEqual({ error: { code: 'invalid-args', message: 'Cam is a tangent mate, which has no limits setting.' } });
     expect(await step(page, [{ edit: refs.w!, settings: { flip: true } }])).toEqual({ error: { code: 'invalid-args', message: 'Width 3 is a width mate, which has no flip setting.' } });
+  });
+
+  it('starts limits it turns on from none, and checks an end given alone against the one it keeps', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const joint = made.value.refs.pair!;
+    const limits = async () => ((await changing.call('assembly.mate', { mate: joint })) as { value: { limits: unknown } }).value.limits;
+    expect(await step(page, [{ edit: joint, settings: { type: 'slider', limits: { z: { min: 0, max: 10 } } } }], changing)).toMatchObject({ value: expect.any(Object) });
+    expect(await step(page, [{ edit: joint, settings: { limits: { z: { min: 20 } } } }], changing)).toEqual({
+      error: { code: 'invalid-args', message: "Pair's z limit would run from 20 mm to 10.0 mm: its min is more than its max." },
+    });
+    expect(await step(page, [{ edit: joint, settings: { limits: { z: { min: 5 } } } }], changing)).toMatchObject({ value: expect.any(Object) });
+    expect(await limits()).toEqual({ z: { min: 5, max: 10 } });
+    // Taken away, then turned on again with one end: the max taken away does not come back.
+    expect(await step(page, [{ edit: joint, settings: { limits: null } }], changing)).toMatchObject({ value: expect.any(Object) });
+    expect(await step(page, [{ edit: joint, settings: { limits: { z: { min: 2 } } } }], changing)).toMatchObject({ value: expect.any(Object) });
+    expect(await limits()).toEqual({ z: { min: 2, max: null } });
   });
 
   it('edits a mate and a connector by their settings, sends nothing for what already holds, and reads back what it set', async () => {

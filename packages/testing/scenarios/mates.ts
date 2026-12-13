@@ -39,7 +39,7 @@ type Tree = {
   connectors: { id: string; name: string; instance: string | null; state: string }[];
   mateFolders: { id: string; name: string; holds: string[] }[];
 };
-const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) < 1e-3);
+const near = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < 1e-3);
 const change = async (changes: unknown[]) => (await call('cadflow.assembly.change', { changes })) as { added: string[]; refs: Record<string, string> };
 const tree = async () => (await call('cadflow.assembly.tree')) as Tree;
 // Pictures show the whole Assembly, so the parts that moved are in them. The fit turns the camera
@@ -51,7 +51,7 @@ const picture = async (name: string) => {
   await poll('the view to settle', async () => {
     await call('cadflow.view.fit');
     const camera = numbers(await call('cadflow.view.camera'));
-    const settled = camera.length > 0 && camera.length === last.length && near(camera, last);
+    const settled = camera.length > 0 && near(camera, last);
     last = camera;
     return settled;
   }, 20_000);
@@ -101,7 +101,7 @@ try {
     poll(`the 3D view to show ${what}`, async () => {
       const ids = await page.read<string[]>(
         // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
-        `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => ${feature === undefined ? 'true' : `m.featureIds?.includes(${JSON.stringify(feature)})`}).map(([id]) => id)`,
+        `Object.entries(btTs.graphics.viewer.getActiveViewer()?.getModelViewManagers()?.getManager()?.displayedPartStudio?.bodyComponent?.idToMetaData ?? {}).filter(([, m]) => ${feature === undefined ? 'true' : `m.featureIds?.includes(${JSON.stringify(feature)})`}).map(([id]) => id)`,
       );
       const items = ids.length > 0 ? ((await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[]) : [];
       return items.find((item): item is Item => item !== null && test(item));

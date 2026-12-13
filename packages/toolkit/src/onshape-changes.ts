@@ -171,8 +171,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     mateConnectors: ['assembly.GBTMMateConnector', 'assembly.GBTMIndividualQueryWithOccurrence'],
     partConnectors: ['assembly.GBTMPartStudioMateConnectorQuery'],
     tangentMates: ['assembly.GBTMGeometryMate', 'assembly.GBTMIndividualQueryWithOccurrence'],
-    widthMates: ['assembly.GBTMWidthMate', 'ui.assembly.GBTUiCreateMateConnector'],
-    mateFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyReorderMates', 'assembly.GBTFeatureReference'],
+    widthMates: ['assembly.GBTMWidthMate'],
+    // A width mate's side at a point Onshape infers, which gets a hidden connector of its own.
+    widthPoints: ['ui.assembly.GBTUiCreateMateConnector'],
+    mateFolders: ['ui.assembly.GBTUiCreateAssemblyFolder'],
+    mateMoves: ['ui.assembly.GBTUiAssemblyReorderMates', 'assembly.GBTFeatureReference'],
   };
   const classesFor = (piece: string) => {
     const found = findClasses();
@@ -319,10 +322,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return use('assemblySpecs');
     },
     partConnectors: () => classesFor('partConnectors'),
-    // The mate list's folders: made, renamed and unpacked as the instance list's are, and filled
-    // with Onshape's own reorder of mates.
-    mateFolders: () => {
-      classesFor('mateFolders');
+    widthPoints: () => classesFor('widthPoints'),
+    // The mate list's folders: made and unpacked as the instance list's are, and filled with
+    // Onshape's own reorder of mates. Each needs only its own.
+    mateFolders: () => classesFor('mateFolders'),
+    mateMoves: () => classesFor('mateMoves'),
+    mateUnpacks: () => {
       if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
     },
     // Onshape's mate value display works out where a mate holds its instances with a class of its
@@ -475,6 +480,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return found.tables.get(elementId) ?? [];
   }
   function send(message: Msg): Promise<unknown> {
+    // A call written while the socket is closed is never answered, so it is not written at all.
+    const raw = (use('connection') as Any).connection as Any | undefined;
+    if (has(raw, 'isClosed') && call(raw, 'isClosed') === true) return Promise.reject(fail('failed', "Onshape's connection to the document is closed for the moment, so cadflow sent nothing more. Try again once it is back."));
     sending.add(message);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(fail('failed', 'Onshape did not answer in time. The change may still be made: look at the feature list.')), answerWithin);
@@ -701,8 +709,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
    */
   interface Started {
     description: string;
-    /** `still` throws once the step can no longer go on: a change that waits on Onshape between writes calls it before the next. */
-    send(this: Started, still: () => void): Promise<void>;
+    /** `still` throws once the step can no longer go on: a change that waits on Onshape between writes calls it before the next, saying whether it has an edit open. */
+    send(this: Started, still: (opened?: boolean) => void): Promise<void>;
   }
   interface Prepared {
     start(): Started | null | Promise<Started | null>;
@@ -1685,7 +1693,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const unitSize: Record<string, number> = { millimeter: 1, centimeter: 10, meter: 1000, inch: 25.4, foot: 304.8, degree: 1, radian: 180 / Math.PI };
   // A quantity's number with its unit, as an Assembly solves with it: its value in its units.
   const literal = (text: string, what: string) => {
-    const found = /^\s*(-?\d+(?:\.\d+)?(?:e-?\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
+    const found = /^\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
     if (!found) throw new RangeError(`${what} takes a number with its unit, such as '10 mm' or '30 deg'.`);
     return { expression: text.trim(), value: Number(found[1]), units: units[found[2]!]! };
   };
@@ -1798,16 +1806,26 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (mate && turned(now) && !turned((id) => parameters.find((p) => p.parameterId === id))) throw turnedAboutZ(what, type!);
     if (s.limits === null) set('limitsEnabled', { value: false });
     else if (s.limits) {
+      // As with the offset box, limits this edit turns on start from none, so an end taken away
+      // before does not come back; under limits already on, an end left out stays as it is.
+      const fresh = now('limitsEnabled')?.value !== true;
+      const unset = (id: string) => now(id)?.getMessageName() === 'bsedit.GBTMParameterNullableQuantity' && now(id)?.isNull !== true && set(id, { isNull: true });
       set('limitsEnabled', { value: true });
       for (const axis of ['x', 'y', 'z', 'angle'] as const) {
         for (const end of ['min', 'max'] as const) {
           const value = s.limits[axis]?.[end];
           const id = `${limitIds[axis]}${end === 'min' ? 'Min' : 'Max'}`;
-          if (value === null) set(id, { isNull: true });
+          if (value === null || (value === undefined && fresh)) unset(id);
           else if (value !== undefined) quantity(id, value);
+        }
+        // An end given alone is checked against the one it keeps.
+        const [min, max] = [now(`${limitIds[axis]}Min`), now(`${limitIds[axis]}Max`)];
+        if (s.limits[axis] && min && max && min.isNull !== true && max.isNull !== true && amountOf(min) > amountOf(max)) {
+          throw new RangeError(`${what}'s ${axis === 'angle' ? 'turn' : axis} limit would run from ${String(min.expression)} to ${String(max.expression)}: its min is more than its max.`);
         }
       }
       if (s.limits.cone !== undefined) quantity('limitEulerConeAngleMax', s.limits.cone);
+      else if (fresh) unset('limitEulerConeAngleMax');
     }
     if (s.align === null) set('realign', { value: false });
     else if (s.align) {
@@ -2118,7 +2136,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return insertable;
   }
   // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
-  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'mateFolder' | 'parametric'; id?: string; assembly?: true; joint?: true };
+  // `feature` is the feature type of a mate or connector the step makes, `type` a mate's kind.
+  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'mateFolder' | 'parametric'; id?: string; assembly?: true; joint?: true; feature?: string; type?: string };
   const knownWords: Record<Known['kind'], string> = { instance: 'an instance', mate: 'a mate', connector: 'a mate connector', folder: 'a folder', mateFolder: 'a folder', parametric: 'a pattern or mirror' };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
@@ -2328,10 +2347,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               post(add);
               try {
                 for (const c of connectors) {
-                  still();
+                  still(true);
                   await send(make('ui.assembly.GBTUiCreateMateConnector', { elementId, inferenceQuery: c.query(), parameterId: c.parameterId, editDescription: 'Create mate connector' }));
                 }
-                still();
+                still(true);
                 await send(commit);
               } catch (error) {
                 await send(make('ui.GBTUiCancel', { elementId, featureNodeId: f.nodeId })).catch(() => {});
@@ -2353,7 +2372,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // Refused before anything is sent; an edit is checked against what it leaves, in applySettings.
       if (settings.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type) && literal(settings.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(what, type);
       const made = keep(ref, 'mate');
-      made.joint = true;
+      Object.assign(made, { joint: true, feature: 'mate', type });
       const creating: Prepared = {
         start: () => {
           const commit = make('ui.GBTUiCommit', { elementId });
@@ -2440,6 +2459,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return { node: f, feature: f };
           }, name),
         );
+        if (ref) known.get(ref)!.feature = 'geometryMate';
       } else if ('mate' in change && change.mate.type === 'WIDTH') {
         const { tab, width, name, ref } = change.mate;
         use('widthMates');
@@ -2450,6 +2470,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           query: attach(side),
           direct: 'connector' in side || 'partConnector' in side || 'assemblyOrigin' in side,
         }));
+        if (sides.some((side) => !side.direct)) use('widthPoints');
         prepared.push(
           ...adding('mate', ref, 'Width', () => {
             const f = startFeature('widthMates', 'assembly.GBTMWidthMate', 'widthMate');
@@ -2457,6 +2478,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return { node: f, feature: f, connectors: sides.filter((s) => !s.direct) };
           }, name),
         );
+        if (ref) known.get(ref)!.feature = 'widthMate';
       } else if ('replace' in change) {
         use('instanceReplace');
         const id = instance(change.replace);
@@ -2659,19 +2681,32 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return { node: f, feature: f };
           }, name),
         );
+        if (ref) known.get(ref)!.feature = 'mateConnector';
       } else if ('edit' in change) {
         const id = feature(change.edit);
         const settings = 'settings' in change ? change.settings : undefined;
         const queries = settings ? settingQueries(settings) : {};
+        // Settings reach everything a mate or mate connector has, in plain words.
+        const settingsOnly = (name: string, featureType: string) => {
+          if (!settings && settingsKinds.includes(featureType)) throw new RangeError(`${name} is ${featureWords[featureType]}: give its settings, such as { settings: { offset: [0, 0, 10] } }, not Onshape's parameters.`);
+        };
         const wantedOf = (node: Msg, parameters = node.parameters as Msg[]) => {
           if (settings) return applySettings(String(node.featureType), parameters, settings, String(featureOf(id()).name_), queries);
-          // Settings reach everything a mate or mate connector has, in plain words.
-          if (settingsKinds.includes(String(node.featureType))) throw new RangeError(`${String(featureOf(id()).name_)} is ${featureWords[String(node.featureType)]}: give its settings, such as { settings: { offset: [0, 0, 10] } }, not Onshape's parameters.`);
+          settingsOnly(String(featureOf(id()).name_), String(node.featureType));
           return filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
         };
         // Checked now against the feature as it is, when it is already there, as earlier edits in
-        // the step leave it.
-        if (!known.has(change.edit)) {
+        // the step leave it. One the step makes is checked against what it will be.
+        const making = known.get(change.edit);
+        if (making?.feature) {
+          settingsOnly(change.edit, making.feature);
+          if (settings) {
+            const type = settings.type ?? making.type;
+            checkSettings(making.feature, type, settings, change.edit);
+            if (settings.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type!) && literal(settings.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(change.edit, type!);
+            making.type = type;
+          }
+        } else if (!making) {
           const node = await definition(id());
           const before = leftWith.get(change.edit) ?? (node.parameters as Msg[]);
           leftWith.set(change.edit, replaced(before, wantedOf(node, before)));
@@ -2732,7 +2767,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (anything(change.rename).kind === 'instance') throw new RangeError(`Onshape does not rename instances, and ${change.rename} is one. Rename mates, mate connectors and folders.`);
         prepared.push(renaming(feature(change.rename), change.name));
       } else if ('move' in change && !('to' in change) && mateListed(change.move)) {
-        use('mateFolders');
+        use('mateMoves');
         const id = mateListed(change.move)!;
         const into = 'into' in change;
         const target = into ? mateFolder(change.into) : (mateListed(change.after) ?? (() => { throw new RangeError(`${change.after} is not a mate, mate connector, relation or folder of the mate list, nor a ref an earlier change in this step gave.`); })());
@@ -2968,7 +3003,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         });
       } else if ('unpack' in change) {
         const ofMates = isMateListFolder(change.unpack);
-        use(ofMates ? 'mateFolders' : 'assemblyFolders');
+        use(ofMates ? 'mateUnpacks' : 'assemblyFolders');
         const id = ofMates ? mateFolder(change.unpack) : treeFolder(change.unpack);
         const isFolder = ofMates ? isMateFolder : isTreeFolder;
         prepared.push({
@@ -3180,9 +3215,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const foreign = () => others !== othersAtStart;
     // Reading what a change needs can take a while: another edit sent meanwhile stops the step
     // before this one goes or is passed over, as what it read may already be gone.
-    const still = () => {
+    const still = (opened = false) => {
       if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
-      if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
+      if (kind !== 'assembly' || !foreign()) return;
+      const cancelled = 'cadflow cancelled the change it had opened';
+      if (made.length > 0) throw fail('failed', opened ? `${cancelled} and sent nothing more.` : 'cadflow sent nothing more.');
+      throw fail('failed', `Another edit was sent from this tab during the step, so ${opened ? `${cancelled}.` : 'cadflow sent nothing.'}`);
     };
     // Whether the model shows a change; a look that fails is not yet a showing.
     const shown = async (pending: Prepared) => {
@@ -3553,8 +3591,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'mateConnectors',
       'tangentMates',
       'widthMates',
+      'widthPoints',
       'partConnectors',
       'mateFolders',
+      'mateMoves',
+      'mateUnpacks',
     ],
   };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
