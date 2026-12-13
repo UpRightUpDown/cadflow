@@ -106,6 +106,8 @@ try {
   const copying = await logMark(client);
   await click(page, centre(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')));
   console.log(`  ${await logLine(client, 'Copied', copying)}`);
+  // The same copy, by its command, as the palette and a key run it.
+  assert.deepEqual(await run('acme.notes.copy'), { copied: true });
   await boxOf(page, 'The Copied button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copied');
   await drawn();
   await app.screenshot('note');
@@ -148,6 +150,12 @@ try {
   await drawn();
   const back = await panelOf(page);
   assert.ok(near(back.left + back.width, corner.left + corner.width) && near(back.top + back.height, corner.top + corner.height), `Put panels back left the panel at ${JSON.stringify(back)}.`);
+  // At its own size too: as it shows when opened afresh, since the note, and so its width, went with the reload.
+  await run('acme.notes.panel.close');
+  await run('acme.notes.panel.show');
+  await drawn();
+  const fresh = await panelOf(page);
+  assert.ok(near(back.left, fresh.left) && near(back.top, fresh.top) && near(back.width, fresh.width) && near(back.height, fresh.height), `Put panels back left the panel at ${JSON.stringify(back)}, not where it opens, ${JSON.stringify(fresh)}.`);
   await evaluate("await cadflow.view.fit(); return null;");
 
   // Review marks in two colours, and the person's selection over one of them.
@@ -164,8 +172,17 @@ try {
   // only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}`);
-  // Buttons fade to the theme's colours.
-  await evaluate('await new Promise((r) => setTimeout(r, 400)); return null;');
+  // The pointer, left where a drag ended, would show a button hovered: it rests on an empty part of the view.
+  await mouse(page, 'mouseMoved', { x: 700, y: 130 }, false);
+  // The panel takes the theme, and its buttons fade to the theme's colours.
+  const themed = `(() => {
+    const hosts = [...document.querySelectorAll('[data-cadflow-screen]')];
+    const fading = document.getAnimations().some((a) => a.effect?.target?.getRootNode?.().host?.hasAttribute('data-cadflow-screen'));
+    return hosts.length > 0 && hosts.every((h) => h.getAttribute('data-theme') === ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}) && !fading;
+  })()`;
+  for (const until = Date.now() + 10_000; (await drawn(), !(await page.read<boolean>(themed))); ) {
+    assert.ok(Date.now() < until, 'The panel did not take the other theme within 10 s.');
+  }
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
   await run('acme.notes.mark', { question: [], change: [] });

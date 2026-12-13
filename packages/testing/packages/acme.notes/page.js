@@ -5,12 +5,19 @@ const h = React.createElement;
 
 let note = '';
 
+// The tab's details and the note, for a bug report: from the panel's button, or the command.
+async function copyDetails() {
+  const info = await cadflow.document.info();
+  await cadflow.clipboard.writeText([`${info.elementName}, ${info.place}`, `document ${info.documentId}`, `workspace ${info.workspaceId}`, `tab ${info.elementId}`, '', note].join('\n'));
+  return { copied: true };
+}
+cadflow.commands.handle('acme.notes.copy', copyDetails);
+
 function Notes() {
   const [text, setText] = React.useState(note);
   const [copied, setCopied] = React.useState(false);
   const copy = async () => {
-    const info = await cadflow.document.info();
-    await cadflow.clipboard.writeText([`${info.elementName}, ${info.place}`, `document ${info.documentId}`, `workspace ${info.workspaceId}`, `tab ${info.elementId}`, '', text].join('\n'));
+    await copyDetails();
     setCopied(true);
   };
   const change = (event) => {

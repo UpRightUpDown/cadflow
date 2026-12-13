@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +24,17 @@ describe('PanelPlaces', () => {
     places.clear();
     expect(places.list()).toEqual([]);
     expect(new PanelPlaces(path).list()).toEqual([]);
+  });
+
+  it('keeps the places it had when a write fails, so the person can try again', () => {
+    const path = file();
+    const places = new PanelPlaces(path);
+    places.set(timer);
+    rmSync(path);
+    mkdirSync(path);
+    // Renaming onto a folder fails: EPERM on Windows, EISDIR elsewhere.
+    expect(() => places.clear()).toThrow(/EPERM|EISDIR/);
+    expect(places.list()).toEqual([timer]);
   });
 
   it('starts empty from a file that is missing or not its shape, and skips entries that are not', () => {

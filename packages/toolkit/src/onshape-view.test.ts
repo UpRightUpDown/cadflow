@@ -309,7 +309,7 @@ class SelectionList {
   }
 }
 
-function effectsPage(elementType = 0, fail: string[] = []) {
+function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}) {
   const known = new Set(['JHD', 'JJD', 'JHC']);
   const selection = (id: string, occurrence?: string): Selection => ({
     id,
@@ -424,6 +424,7 @@ function effectsPage(elementType = 0, fail: string[] = []) {
       .toSorted();
   // The kinds whose colour is not their own.
   const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
+  change(reference.highlights);
   return { view: onshapeView({ fail }, root), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
 }
 
@@ -616,6 +617,39 @@ describe('view.highlight in a colour', () => {
     view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac });
     profileInspector.reset();
     expect(redrawn).toEqual([['JJD']]);
+  });
+
+  it('gives a kind back when drawing it again after Onshape cleared it fails, and draws it anew with the next call', () => {
+    const { view, profileInspector, manager, lent, shown } = effectsPage();
+    ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color }));
+    view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac });
+    expect(lent()).toContain('PROFILE_INSPECTOR');
+    const reset = manager.resetSelectionListHighlights;
+    manager.resetSelectionListHighlights = () => {
+      throw new Error('The view manager is gone.');
+    };
+    profileInspector.reset();
+    expect(lent()).not.toContain('PROFILE_INSPECTOR');
+    manager.resetSelectionListHighlights = reset;
+    view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac });
+    expect(shown()).toContain(`${lilac} JJD`);
+  });
+
+  it("draws Onshape's own lists of a lent kind again when cadflow gives the kind back", () => {
+    const { view, profileInspector, redrawn, lent } = effectsPage();
+    profileInspector.add([{ id: 'JHC', suppressInteriorHighlight: false, getIdForCollection: () => 'JHC' }]);
+    ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff'].forEach((color, i) => view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color }));
+    expect(lent()).toContain('PROFILE_INSPECTOR');
+    view.call('view.endEffects', {});
+    expect(redrawn).toContainEqual(['JHC']);
+  });
+
+  it("leaves colours off when a kind's look is not in the shape cadflow knows, and the comment blue on", () => {
+    const { view, shown, lent } = effectsPage(0, [], (looks) => delete looks.FILTERED_ENTITIES!.colorBorder);
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac })).toMatchObject({ error: { code: 'not-available' } });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(shown()).toEqual(['COMMENT JHD']);
+    expect(lent()).toEqual([]);
   });
 
   it("draws a face of an instance in a colour without Onshape's outline of its part, as a comment does", () => {

@@ -94,6 +94,9 @@ describe('PageScreen', () => {
       a.moveFloat(timer, { left: 600, top: 500, width: 300, height: 200 }, { done: true, sized: true });
       expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 });
       expect(sent.at(-1)).toEqual({ type: 'panelPlaced', package: 'acme.a', panel: 'acme.a.float', place: { corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 } });
+      // Sized from past the view's edge, as when the view shrank during the drag.
+      a.moveFloat(timer, { left: 900, top: 650, width: 120, height: 80 }, { done: true, sized: true });
+      expect(pageMessage.safeParse(sent.at(-1)).success).toBe(true);
     });
 
     it('keeps a place in whole pixels when the view is not, as with display scaling', () => {

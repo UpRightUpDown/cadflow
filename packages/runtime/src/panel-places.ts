@@ -24,17 +24,17 @@ export class PanelPlaces {
   }
 
   set(panel: PlacedPanel): void {
-    this.#panels = [...this.#panels.filter((p) => p.panel !== panel.panel), panel].slice(-most);
-    this.#save();
+    this.#save([...this.#panels.filter((p) => p.panel !== panel.panel), panel].slice(-most));
   }
 
   clear(): void {
-    this.#panels = [];
-    this.#save();
+    this.#save([]);
   }
 
-  #save(): void {
-    writeWhole(this.#path, `${JSON.stringify({ panels: this.#panels }, null, 2)}\n`);
+  // Kept only once written, so a write that fails leaves the places as the file has them.
+  #save(panels: PlacedPanel[]): void {
+    writeWhole(this.#path, `${JSON.stringify({ panels }, null, 2)}\n`);
+    this.#panels = panels;
   }
 }
 

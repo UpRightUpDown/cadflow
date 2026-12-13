@@ -529,8 +529,9 @@ function placeIn(view: Rect, box: { left: number; top: number; width: number; he
   const room = { width: Math.floor(view.width), height: Math.floor(view.height) };
   const sized = before === null;
   // A panel being sized stops at the view's edge, where it stands; a panel being moved stops at the edge too.
-  const fromLeft = Math.max(box.left - view.left, 0);
-  const fromTop = Math.max(box.top - view.top, 0);
+  // Within the view, which may have shrunk since the drag began.
+  const fromLeft = Math.min(Math.max(box.left - view.left, 0), room.width);
+  const fromTop = Math.min(Math.max(box.top - view.top, 0), room.height);
   const width = Math.round(Math.min(Math.max(box.width, 0), sized ? room.width - fromLeft : room.width));
   const height = Math.round(Math.min(Math.max(box.height, 0), sized ? room.height - fromTop : room.height));
   const left = Math.max(0, Math.round(Math.min(fromLeft, room.width - width)));

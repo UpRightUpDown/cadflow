@@ -232,7 +232,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         const resources = has(found, 'getResources') ? call(found, 'getResources') : null;
         if (!reference || !resources) throw new Missing('Not found.');
         if (!has(reference, 'updateHighlightColor') || typeof (reference as Any).highlights !== 'object' || !has(resources, 'invalidateHighlightTexture')) throw shapeless();
-        if (!spareKinds.every((kind) => Array.isArray(((reference as Kinds['reference']).highlights[kind] as Any | undefined)?.color1))) throw shapeless();
+        const look = (kind: string) => (reference as Kinds['reference']).highlights[kind] as Any | undefined;
+        if (!spareKinds.every((kind) => Array.isArray(look(kind)?.color1) && Array.isArray(look(kind)?.colorBorder))) throw shapeless();
         return { reference, resources } as Kinds;
       },
     },
@@ -833,10 +834,11 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
 
   // The kind each colour in `wanted` takes: the one it has, or a free one. Throws when there are not enough.
   // Onshape's own lists of a kind, which a lent kind's colour would show on too.
-  const onshapeLists = (kit: Highlights, kind: string) =>
+  const onshapeNamed = (kit: Highlights, kind: string) =>
     [...kit.manager.selectionListNameToListAndHighlightType]
       .filter(([name, entry]) => !name.startsWith('cadflow') && entry.highlightType === kind && entry.selectionList)
-      .map(([, entry]) => entry.selectionList!);
+      .map(([name, entry]) => [name, entry.selectionList!] as const);
+  const onshapeLists = (kit: Highlights, kind: string) => onshapeNamed(kit, kind).map(([, list]) => list);
 
   // A free kind Onshape shows nothing in is lent first, so its tool's own items keep their colour.
   function kindsFor(wanted: Map<string, Highlighted[]>, kit: Highlights): Map<string | null, string> {
@@ -901,6 +903,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     // The colour goes back even when Onshape's view manager was made anew and the list went with it.
     try {
       kit.manager.removeSelectionListHandler(listNameOf(kind));
+      // Taking cadflow's list away clears its whole kind, so Onshape's own lists of it are drawn again.
+      for (const [name, list] of onshapeNamed(kit, kind)) kit.manager.resetSelectionListHighlights(list, name, kind);
     } finally {
       if (entry?.color != null) paint(kind, null);
     }
@@ -970,7 +974,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
           const entry = drawn.get(kind);
           if (entry && kit.manager.selectionListNameToListAndHighlightType.has(listNameOf(kind))) asComment(kit, kind, () => kit.manager.resetSelectionListHighlights(entry.list, listNameOf(kind), kind));
         } catch {
-          // The highlight shows again with the next change.
+          // The kind goes back to Onshape, and the next highlight call draws cadflow's list anew.
+          try {
+            giveBack(kit, kind);
+          } catch {
+            drawn.delete(kind);
+          }
         }
       });
     }
