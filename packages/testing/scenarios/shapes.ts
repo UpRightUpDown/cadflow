@@ -71,32 +71,32 @@ try {
     { cylinder: { from: [0, 0, ${-size}], to: [0, 0, ${size * 1.2}], radius: ${size / 10} }, opacity: 0.7 },
     { cylinder: { from: [0, 0, ${size * 1.2}], to: [0, 0, ${size * 1.45}], radius: ${size / 5}, sides: 6 }, opacity: 0.7 },
   ]`;
-  await evaluate('acme.measure', `globalThis.bolt = await cadflow.view.addShapes(${bolt}, { frame: { origin: [${cx}, ${cy}, ${cz}] } }); return globalThis.bolt.id;`);
+  await evaluate('acme.measure', `({ id: globalThis.bolt } = await cadflow.view.addShapes(${bolt}, { frame: { origin: [${cx}, ${cy}, ${cz}] } })); return globalThis.bolt;`);
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   await drawn('acme.measure');
   await app.screenshot('bolt');
   assert.equal((await scene()).ours, before.ours + 1, 'The bolt is one interface element in the scene.');
 
   // 2. Moving it places it again without drawing its shapes again, and an update recolours it.
-  await evaluate('acme.measure', `await globalThis.bolt.move({ origin: [${cx + size / 3}, ${cy}, ${cz}] }); return null;`);
+  await evaluate('acme.measure', `await cadflow.view.moveShapes(globalThis.bolt, { origin: [${cx + size / 3}, ${cy}, ${cz}] }); return null;`);
   await drawn('acme.measure');
   await app.screenshot('bolt-moved');
-  await evaluate('acme.measure', `await globalThis.bolt.update(${bolt}.map((shape) => ({ ...shape, color: '#22c55e' }))); return null;`);
+  await evaluate('acme.measure', `await cadflow.view.updateShapes(globalThis.bolt, ${bolt}.map((shape) => ({ ...shape, color: '#22c55e' }))); return null;`);
   await drawn('acme.measure');
   await app.screenshot('bolt-green');
 
   // 3. A see-through copy of the part beside it. A click on the copy picks nothing; one on the part does.
   const beside = [cx + size * 2, cy, cz];
-  await evaluate('acme.measure', `globalThis.copy = await cadflow.view.addShapes({ copy: ${JSON.stringify(part.id)}, opacity: 0.4 }, { frame: { origin: [${size * 2}, 0, 0] } }); return null;`);
+  await evaluate('acme.measure', `({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(part.id)}, opacity: 0.4 }, { frame: { origin: [${size * 2}, 0, 0] } })); return null;`);
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   await drawn('acme.measure');
   await app.screenshot('copy');
   const copies = (await scene()).copies;
   assert.equal(copies.length, 1, 'The copy is one node in the scene.');
   // A preview drawn again at each move of the mouse: each time at the same occurrence.
-  await evaluate('acme.measure', `for (let i = 0; i < 5; i++) await globalThis.copy.update({ copy: ${JSON.stringify(part.id)}, opacity: 0.4 }); return null;`);
+  await evaluate('acme.measure', `for (let i = 0; i < 5; i++) await cadflow.view.updateShapes(globalThis.copy, { copy: ${JSON.stringify(part.id)}, opacity: 0.4 }); return null;`);
   assert.deepEqual((await scene()).copies, copies, 'Drawing a copy again makes no new occurrence.');
-  await evaluate('acme.measure', 'await globalThis.bolt.remove(); await cadflow.selection.set([]); return null;');
+  await evaluate('acme.measure', 'await cadflow.view.removeShapes(globalThis.bolt); await cadflow.selection.set([]); return null;');
   // Behind the copy is only Onshape's own planes, which a click through it may pick.
   const planes = new Set(['Top', 'Front', 'Right', 'Origin']);
   const selected = async () => (await evaluate('acme.measure', 'return await cadflow.selection.items();')) as { feature?: string }[];
@@ -136,7 +136,7 @@ try {
 
   // 7. Shapes end when their tab moves to the Assembly: moving it then finds nothing.
   const draw = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
-    try { globalThis.mark = await cadflow.view.addShapes({ sphere: { center: [${cx}, ${cy}, ${cz + size}], radius: ${size / 4} } }); return 'drawn'; }
+    try { ({ id: globalThis.mark } = await cadflow.view.addShapes({ sphere: { center: [${cx}, ${cy}, ${cz + size}], radius: ${size / 4} } })); return 'drawn'; }
     catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) return error.code + ': ' + error.message; }
   }`;
   assert.equal(await evaluate('globex.panel', draw), 'drawn');
@@ -165,7 +165,7 @@ try {
   // The page runtime takes it away by itself, before anything asks for it again.
   await poll('the shapes gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
   const ended = await poll('the shapes ended', async () => {
-    const answer = (await evaluate('globex.panel', 'try { await globalThis.mark.move({ origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
+    const answer = (await evaluate('globex.panel', 'try { await cadflow.view.moveShapes(globalThis.mark, { origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
     return answer === 'not-found' ? answer : undefined;
   }, 30_000);
   console.log(`  after the tab moved to the Assembly, moving the shapes: ${ended}`);
@@ -179,11 +179,11 @@ try {
       catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
     }`,
   )) as string;
-  await evaluate('globex.panel', `await new Promise((r) => setTimeout(r, 3000)); globalThis.copy = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } }); await cadflow.view.fit(); return null;`);
+  await evaluate('globex.panel', `await new Promise((r) => setTimeout(r, 3000)); ({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); await cadflow.view.fit(); return null;`);
   await drawn('globex.panel');
   await app.screenshot('assembly-copy');
   assert.equal((await scene()).copies.length, 1, 'The instance copy is one node in the scene.');
-  await evaluate('globex.panel', 'await globalThis.copy.remove(); return null;');
+  await evaluate('globex.panel', 'await cadflow.view.removeShapes(globalThis.copy); return null;');
   assert.equal((await scene()).copies.length, 0);
   page.close();
   console.log('shapes: passed');

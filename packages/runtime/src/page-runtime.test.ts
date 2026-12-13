@@ -398,17 +398,17 @@ describe('startPage', () => {
         pkg(
           'acme.a',
           `cadflow.commands.handle('acme.a.go', async () => {
-             const bolt = await cadflow.view.addShapes([{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], { frame: { origin: [0, 0, 0] }, owner: 'initech' });
-             await bolt.move({ origin: [10, 0, 0] });
-             await bolt.update({ sphere: { center: [0, 0, 0], radius: 2 } });
-             const removed = await bolt.remove();
-             return [bolt.id, removed === undefined];
+             const { id } = await cadflow.view.addShapes([{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], { frame: { origin: [0, 0, 0] }, owner: 'initech' });
+             await cadflow.view.moveShapes(id, { origin: [10, 0, 0] });
+             await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 2 } });
+             await cadflow.view.removeShapes(id);
+             return id;
            });`,
         ),
       ]),
     );
     await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
-    expect(page.of('result')[0]?.value).toEqual(['shapes1', true]);
+    expect(page.of('result')[0]?.value).toBe('shapes1');
     expect(calls.filter((c) => c.name.startsWith('view.'))).toEqual([
       { name: 'view.addShapes', args: { frame: { origin: [0, 0, 0] }, shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], owner: 'acme.a' } },
       { name: 'view.moveShapes', args: { id: 'shapes1', frame: { origin: [10, 0, 0] }, owner: 'acme.a' } },

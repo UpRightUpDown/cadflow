@@ -629,7 +629,6 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
           }
           throw error;
         }
-        return { id: group.id };
       },
     },
     'view.moveShapes': {
@@ -643,7 +642,6 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
         group.element?.setTransform(frame);
         for (const copy of group.copies) placeCopy(copy, frame, scene);
         scene.viewer.requestDraw();
-        return {};
       },
     },
     'view.removeShapes': {
@@ -651,7 +649,6 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
       run: (args, owner) => {
         // Gone already is as good as removed.
         if (typeof args.id === 'string' && groups.get(args.id)?.owner === owner) erase(args.id);
-        return {};
       },
     },
   };

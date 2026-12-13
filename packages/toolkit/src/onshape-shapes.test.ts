@@ -182,11 +182,11 @@ describe('onshapeShapes', () => {
     expect(Array.from(element.transform!).slice(8, 11)).toEqual([1, 0, 0]);
     expect(Array.from(element.transform!).slice(12)).toEqual([0.01, 0.02, 0.03, 1]);
     const meshes = element.meshes.get('shape0-lines')!.mesh;
-    expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id, frame: { origin: [0, 0, 5] } })).toEqual({ value: {} });
+    expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id, frame: { origin: [0, 0, 5] } })).toEqual({ value: undefined });
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
     expect(element.meshes.get('shape0-lines')!.mesh).toBe(meshes);
     expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 }, color: '#00ff00' }] })).toEqual({ value: { id } });
+    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 }, color: '#00ff00' }] })).toEqual({ value: undefined });
     expect(p.elements.size).toBe(1);
     expect([...element.meshes.keys()]).toEqual(['shape0-triangles']);
     expect(Array.from(element.meshes.get('shape0-triangles')!.mesh.colors!.slice(0, 4))).toEqual([0, 255, 0, 255]);
@@ -204,7 +204,7 @@ describe('onshapeShapes', () => {
     kit.call('view.addShapes', { owner: 'acme.two', shapes: shape });
     expect(kit.call('view.moveShapes', { owner: 'acme.two', id: one, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
     // Another caller's remove leaves it, and the owner's own takes it away; again is no error.
-    expect(kit.call('view.removeShapes', { owner: 'acme.two', id: one })).toEqual({ value: {} });
+    expect(kit.call('view.removeShapes', { owner: 'acme.two', id: one })).toEqual({ value: undefined });
     expect(p.elements.size).toBe(2);
     kit.call('view.endEffects', { owner: 'acme.one' });
     expect(p.elements.size).toBe(1);
@@ -353,7 +353,7 @@ describe('onshapeShapes', () => {
     const kit = onshapeShapes({ fail: ['scene'] }, p.root);
     expect(kit.selfTest()).toEqual([expect.objectContaining({ piece: 'scene', ok: false }), expect.objectContaining({ piece: 'copies', ok: false })]);
     expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(kit.call('view.removeShapes', { owner: 'acme.bolt', id: 'shapes1' })).toEqual({ value: {} });
+    expect(kit.call('view.removeShapes', { owner: 'acme.bolt', id: 'shapes1' })).toEqual({ value: undefined });
     const copiesOff = onshapeShapes({ fail: ['copies'] }, page().root);
     expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-available' } });
     expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ value: { id: expect.any(String) } });

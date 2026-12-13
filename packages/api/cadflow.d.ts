@@ -1816,14 +1816,14 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void };
   /** The same as `cadflow.view.picture(options)`. */
   'cadflow.view.picture': { args: PictureOptions; result: Picture };
-  /** The same as `cadflow.view.addShapes(shapes, { frame })`, answering the group's id. The group is the caller's. */
+  /** The same as `cadflow.view.addShapes(shapes, { frame })`. The shapes are the caller's. */
   'cadflow.view.addShapes': { args: { shapes: Shape | Shape[]; frame?: Frame }; result: { id: string } };
-  /** The same as a group's `update(shapes, { frame })`, for the caller's group `id`. */
-  'cadflow.view.updateShapes': { args: { id: string; shapes: Shape | Shape[]; frame?: Frame }; result: { id: string } };
-  /** The same as a group's `move(frame)`, for the caller's group `id`. */
-  'cadflow.view.moveShapes': { args: { id: string; frame: Frame }; result: Record<string, never> };
-  /** The same as a group's `remove()`, for the caller's group `id`. */
-  'cadflow.view.removeShapes': { args: { id: string }; result: Record<string, never> };
+  /** The same as `cadflow.view.updateShapes(id, shapes, { frame })`. */
+  'cadflow.view.updateShapes': { args: { id: string; shapes: Shape | Shape[]; frame?: Frame }; result: void };
+  /** The same as `cadflow.view.moveShapes(id, frame)`. */
+  'cadflow.view.moveShapes': { args: { id: string; frame: Frame }; result: void };
+  /** The same as `cadflow.view.removeShapes(id)`. */
+  'cadflow.view.removeShapes': { args: { id: string }; result: void };
   /** The same as `cadflow.drawing.selection()`. */
   'cadflow.drawing.selection': { args: Record<string, never>; result: string[] };
   /** The same as `cadflow.drawing.entities()`. */
@@ -3063,25 +3063,6 @@ export interface Frame {
   x?: Point;
 }
 
-/** The shapes one `view.addShapes` call drew: change them, move them or take them away. */
-export interface ShapeGroup {
-  /** The group's id, for your own bookkeeping. */
-  readonly id: string;
-  /**
-   * Draws other shapes in its place. With `frame` it moves there too; without one it stays where it is.
-   * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
-   * @throws invalid-args A shape or the frame is not as `view.addShapes` takes them; the group stays as it was.
-   */
-  readonly update: (shapes: Shape | Shape[], options?: { frame?: Frame }) => Promise<void>;
-  /**
-   * Puts it in another frame, without drawing its shapes again.
-   * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
-   */
-  readonly move: (frame: Frame) => Promise<void>;
-  /** Takes it out of the view. Taking it away twice does nothing. */
-  readonly remove: () => Promise<void>;
-}
-
 /**
  * The 3D view: where it looks from, how it draws the model, how a part looks in it, and what
  * stands out in it. Part of the toolkit. Nothing here changes the model, or the person's own
@@ -3348,7 +3329,7 @@ export interface ViewTools {
    */
   picture(options?: PictureOptions): Promise<Picture>;
   /**
-   * Draws shapes in the 3D view and answers them as a group, to change, move or take away. Onshape
+   * Draws shapes in the 3D view and answers their group's id, to change, move or take them away. Onshape
    * draws them with the model, in its camera and depth, so the model hides what is behind them.
    * They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and
    * clicks pass through them to the model. Use them to show what a change will make before it is
@@ -3366,12 +3347,46 @@ export interface ViewTools {
    *   { cylinder: { from: [0, 0, 0], to: [0, 0, -20], radius: 3 }, opacity: 0.6 },
    *   { cylinder: { from: [0, 0, 0], to: [0, 0, 4], radius: 5.5, sides: 6 }, opacity: 0.6 },
    * ];
-   * const shown = await cadflow.view.addShapes(bolt, { frame: { origin: [0, 0, 20] } });
-   * await shown.move({ origin: [10, 0, 20], z: [0, 0, 1] });
-   * await shown.update(bolt.map((shape) => ({ ...shape, color: '#3cb371' })), { frame: { origin: [10, 0, 20] } });
-   * await shown.remove();
+   * const { id } = await cadflow.view.addShapes(bolt, { frame: { origin: [0, 0, 20] } });
+   * await cadflow.view.moveShapes(id, { origin: [10, 0, 20], z: [0, 0, 1] });
+   * await cadflow.view.updateShapes(id, bolt.map((shape) => ({ ...shape, color: '#3cb371' })));
+   * await cadflow.view.removeShapes(id);
    */
-  addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<ShapeGroup>;
+  addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<{ id: string }>;
+  /**
+   * Draws other shapes in place of a group's. With `frame` the group moves there too; without one it
+   * stays where it is.
+   * @places partStudio, assembly
+   * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
+   * @throws invalid-args A shape or the frame is not as `addShapes` takes them; the group stays as it was.
+   * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { id } = await cadflow.view.addShapes({ sphere: { center: [0, 0, 0], radius: 2 } });
+   * await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 4 }, color: '#3cb371' });
+   */
+  updateShapes(id: string, shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<void>;
+  /**
+   * Puts a group in another frame, without drawing its shapes again: cheap enough to follow the
+   * pointer.
+   * @places partStudio, assembly
+   * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
+   * @throws invalid-args The frame is not as `addShapes` takes it.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { id } = await cadflow.view.addShapes({ arrow: { from: [0, 0, 0], to: [0, 0, 10] } });
+   * await cadflow.view.moveShapes(id, { origin: [5, 0, 0], z: [1, 0, 0] });
+   */
+  moveShapes(id: string, frame: Frame): Promise<void>;
+  /**
+   * Takes a group out of the view. Taking it away twice does nothing.
+   * @places partStudio, assembly
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { id } = await cadflow.view.addShapes({ box: { from: [0, 0, 0], to: [10, 10, 10] } });
+   * await cadflow.view.removeShapes(id);
+   */
+  removeShapes(id: string): Promise<void>;
 }
 
 /** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and selecting never changes the model. */
