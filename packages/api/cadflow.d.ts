@@ -1552,7 +1552,8 @@ export interface DocumentTools {
    * or mate what it made. The file can come from your host, or from a file the person dropped on the
    * page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list.
    * Imports run one at a time, so each answers only the tabs its own file made; a tab someone else
-   * adds while one runs is counted with them. An outside program's call is one message of at most
+   * adds while one runs is counted with them. After an import that did not finish in time, the next
+   * waits for Onshape to finish it, up to 10 minutes more. An outside program's call is one message of at most
    * 1 MB, so it can send a file of about 750 KB; a larger file comes through a package.
    * @places onshape
    * @throws invalid-args The file has no name or its data is not base64, a choice is not one this function takes, units were given for a file that is not a mesh, or `composite` or `joinSurfaces` came with `singlePartStudio`.
@@ -1560,7 +1561,7 @@ export interface DocumentTools {
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the file was sent. Nothing was imported.
    * @throws rejected Onshape refused the file or could not translate it. The message is Onshape's own. A file it could not translate keeps its tab, as Onshape leaves it.
-   * @throws failed Onshape did not finish in time, or took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
+   * @throws failed Onshape did not finish in time, its new tabs did not reach the page in time, or it took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
    * @throws not-available Onshape's page has changed and cadflow cannot import. Onshape's own Import may still work.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

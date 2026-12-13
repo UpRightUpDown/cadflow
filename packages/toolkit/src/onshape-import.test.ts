@@ -12,7 +12,7 @@ const base64 = (text: string) => btoa(text);
 type Listener = (event: unknown) => void;
 type Tab = { elementId: string; name: string; elementType: number };
 
-function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'never'; upload?: 'error'; noUpload?: boolean; makes?: Tab[] } = {}) {
+function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'never'; upload?: 'error'; noUpload?: boolean; makes?: Tab[]; takes?: number[]; tabLost?: boolean } = {}) {
   const uploads: { files: File[]; options: Record<string, unknown> }[] = [];
   const broadcasts: string[] = [];
   const listeners = new Map<string, Set<Listener>>();
@@ -50,13 +50,13 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
         if (!translates || options.translation === 'never') return;
         setTimeout(() => {
           const failed = options.translation === 'failed';
-          if (!failed) tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
+          if (!failed && !options.tabLost) tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
           const others = { btNotification: { eventKey: 'someone-else', upload: { state: 'documentImportSuccess' } } };
           const mine = failed
             ? { btNotification: { eventKey: key, upload: { state: 'documentImportFailed' }, stageResultMap: { TRANSLATION: 'FAILURE' }, message: `${file.name} failed to translate.` } }
-            : { btNotification: { eventKey: key, upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/${made}'>${file.name}</a> was translated successfully.`, importedDocumentLink: `/documents/d1/w/w1/e/${made}` } };
+            : { btNotification: { eventKey: key, upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/${made}'>${file.name}</a> was translated successfully.`, importedDocumentLink: `/documents/d1/w/w1/e/${options.tabLost ? 'a'.repeat(24) : made}` } };
           emit('USER_NOTIFICATIONS_UPDATED', { notifications: [others, mine] });
-        }, 10);
+        }, options.takes?.[n - 1] ?? 10);
       }, 5);
     },
   };
@@ -176,6 +176,28 @@ describe('onshapeImport', () => {
     const answer = run(p, { file: { name: 'big.step', data: base64('x') } });
     await vi.runAllTimersAsync();
     expect(await answer).toMatchObject({ error: { code: 'failed' } });
+    expect(p.listening()).toBe(0);
+  });
+
+  it('holds the next import until one that timed out ends, so the next does not answer its tabs', async () => {
+    vi.useFakeTimers();
+    // The first finishes a minute after cadflow stops waiting; the second takes two minutes.
+    const p = page({ takes: [11 * 60_000, 2 * 60_000] });
+    const kit = onshapeImport({ fail: [] }, p.root);
+    const first = kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } });
+    const second = kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } });
+    await vi.runAllTimersAsync();
+    expect(await first).toMatchObject({ error: { code: 'failed' } });
+    expect(await second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: 'ps3', name: 'b', type: 'partStudio' }] } });
+    expect(p.listening()).toBe(0);
+  });
+
+  it('fails when the tab Onshape links to never reaches the page', async () => {
+    vi.useFakeTimers();
+    const p = page({ tabLost: true });
+    const answer = run(p, { file: { name: 'a.step', data: base64('x') } });
+    await vi.runAllTimersAsync();
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not reach this page') } });
     expect(p.listening()).toBe(0);
   });
 

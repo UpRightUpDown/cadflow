@@ -70,8 +70,10 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
   const off = new Map<string, string>();
   let lastMissing = '';
   // One import at a time: an import knows its tabs as the ones that were not there before it, so
-  // two at once would each count the other's.
+  // two at once would each count the other's. An import that timed out may still finish in Onshape
+  // and add its tabs, so the next one also waits for it to end, up to the same time again.
   let queue: Promise<unknown> = Promise.resolve();
+  let lingering: Promise<unknown> = Promise.resolve();
   function use(piece: string): unknown {
     try {
       if (off.has(piece)) throw new Missing(off.get(piece));
@@ -207,6 +209,12 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
         }
       }),
     ];
+    let lingers = false;
+    const cleanUp = () => {
+      clearInterval(poll);
+      for (const timer of timers) clearTimeout(timer);
+      for (const subscription of subscriptions) subscription.unsubscribe();
+    };
     const poll = setInterval(() => call(bus, 'broadcast', 'TRANSLATE_REQUESTED'), pollAgainEvery);
     const timers: ReturnType<typeof setTimeout>[] = [];
     const within = <T>(promise: Promise<T>, ms: number, message: string) =>
@@ -214,18 +222,22 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
     try {
       call(service, 'uploadFilesWithImportOptions', [file], { documentId, workspaceId, documentName, insideDocument: true, uploadType: intoDocument, processingOptions });
       await within(start, startWithin, 'Onshape did not start the upload in time. Nothing was imported.');
-      const ended = await within(done, importWithin, 'Onshape did not finish importing in time. It may still: its notifications say when, and the new tabs appear in the document.');
+      const ended = await within(done, importWithin, 'Onshape did not finish importing in time. It may still: its notifications say when, and the new tabs appear in the document.').catch((error: unknown) => {
+        lingers = true;
+        lingering = within(done, importWithin, '').catch(() => undefined).finally(cleanUp);
+        throw error;
+      });
       if (ended instanceof Failure) throw ended;
       // The tab the notification links to reaches the page a moment later; the rest come with it.
       const linked = /\/e\/([0-9a-f]{24})/.exec(ended?.link ?? '')?.[1];
       const end = Date.now() + tabsWithin;
-      if (linked) while (!tabsOf(model).some((tab) => tab.elementId === linked) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 200));
+      const arrived = () => tabsOf(model).some((tab) => tab.elementId === linked);
+      if (linked) while (!arrived() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 200));
+      if (linked && !arrived()) throw fail('failed', 'Onshape finished importing, but its new tabs did not reach this page in time. They may still appear in the document.');
       const made = tabsOf(model).filter((tab) => !before.has(tab.elementId) && tab.elementId !== fileTab.elementId && Object.hasOwn(kinds, tab.type));
       return { file: fileTab, tabs: made.map((tab) => ({ elementId: tab.elementId, name: tab.name, type: kinds[tab.type] })) };
     } finally {
-      clearInterval(poll);
-      for (const timer of timers) clearTimeout(timer);
-      for (const subscription of subscriptions) subscription.unsubscribe();
+      if (!lingers) cleanUp();
     }
   }
 
@@ -258,7 +270,7 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
         return { error: { code: 'failed', message: `${name} failed: ${error instanceof Error ? error.message : String(error)}` } };
       };
       const turn = queue.then(() => fn.run(typeof args === 'object' && args !== null ? (args as Any) : {}));
-      queue = turn.catch(() => undefined);
+      queue = turn.catch(() => undefined).then(() => lingering);
       return turn.then((value: unknown) => ({ value }), failure);
     },
   };
