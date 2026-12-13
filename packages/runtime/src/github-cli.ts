@@ -25,8 +25,12 @@ export class GitHubCli {
   readonly #onChange: () => void;
   #token: { value: Promise<string | null>; until: number } | null = null;
   #signingIn: Promise<void> | null = null;
-  // GitHub refused the token gh keeps, so it is not used until gh is asked again.
-  #refused = false;
+  // The token GitHub refused. gh keeps giving it until the person signs in again, and a new one is used.
+  #refused: string | null = null;
+  // Counts refreshes, so one that finishes after a newer one leaves the newer answer standing.
+  #generation = 0;
+  // The token the shown sign-in was read with. gh giving another, as after switching accounts, is read again.
+  #seen: string | null = null;
   readonly #now: () => number;
 
   constructor(options: { run: Run | null; open: (url: string) => void; onChange: () => void; now?: () => number }) {
@@ -48,16 +52,20 @@ export class GitHubCli {
    * is signed out, so the person can sign in again.
    */
   async refresh(): Promise<void> {
+    const generation = ++this.#generation;
+    const stale = () => generation !== this.#generation;
     this.#token = null;
-    this.#refused = false;
     if (!this.#run) return;
     const answer = await this.#run(['auth', 'token', ...host]);
+    if (stale()) return;
     if (!answer) return this.#set({ cli: 'missing' });
     const token = answer.code === 0 ? answer.out.trim() : '';
+    this.#seen = token || null;
     if (!token) return this.#signedOut();
     let refused = false;
     const user = await this.#run(['api', 'user', ...host, '--jq', '.login'], { onError: (text) => (refused ||= /\bHTTP 401\b/.test(text)) });
-    this.#refused = refused;
+    if (stale()) return;
+    this.#refused = refused ? token : null;
     this.#token = { value: Promise.resolve(token), until: this.#now() + tokenKept };
     if (refused) return this.#signedOut();
     this.#set({ cli: 'signed-in', login: (user?.code === 0 && user.out.trim()) || null });
@@ -65,11 +73,23 @@ export class GitHubCli {
 
   /** The person's GitHub token, or null when gh is missing or signed out. */
   token(): Promise<string | null> {
-    if (!this.#run || this.#refused) return Promise.resolve(null);
-    if (this.#token && this.#token.until > this.#now()) return this.#token.value;
-    const value = this.#run(['auth', 'token', ...host]).then((answer) => (answer?.code === 0 && answer.out.trim() ? answer.out.trim() : null));
-    this.#token = { value, until: this.#now() + tokenKept };
-    return value;
+    if (!this.#run) return Promise.resolve(null);
+    if (!this.#token || this.#token.until <= this.#now()) {
+      const value = this.#run(['auth', 'token', ...host]).then((answer) => (answer?.code === 0 && answer.out.trim() ? answer.out.trim() : null));
+      this.#token = { value, until: this.#now() + tokenKept };
+    }
+    return this.#token.value.then((token) => {
+      if (token && token !== this.#seen) void this.refresh();
+      return token === this.#refused ? null : token;
+    });
+  }
+
+  /** GitHub refused `token` for a request: the sign-in shows signed out, unless gh has a newer token by now. */
+  refused(token: string): void {
+    if (token !== this.#seen) return;
+    this.#refused = token;
+    this.#token = null;
+    this.#signedOut();
   }
 
   /**
@@ -88,8 +108,11 @@ export class GitHubCli {
 
   async #signIn(run: Run): Promise<void> {
     let opened = false;
+    // gh's output can arrive in pieces, so the code is looked for in all of it.
+    let said = '';
     const onError = (text: string) => {
-      const code = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(text)?.[1];
+      said += text;
+      const code = codeIn(said);
       if (code) this.#set({ cli: 'signed-out', code });
       if (code && !opened) {
         opened = true;
@@ -97,10 +120,20 @@ export class GitHubCli {
       }
     };
     const answer = await run(['auth', 'login', '--web', ...host, '--git-protocol', 'https', '--skip-ssh-key'], { onError, long: true });
-    if (!answer) return this.#set({ cli: 'missing' });
+    if (!answer) {
+      this.#set({ cli: 'missing' });
+      throw new OperationError('failed', 'The GitHub CLI is not installed. Install it from cli.github.com, then sign in.');
+    }
     this.#set({ cli: 'signed-out', code: null });
     await this.refresh();
-    if (this.#state.cli !== 'signed-in') throw new OperationError('failed', 'Signing in to GitHub did not finish. Try again, and enter the code on the page GitHub opens.');
+    if (this.#state.cli === 'signed-in') return;
+    // gh's last word, past the code and the page it prints, says why, such as the code running out.
+    const why = said
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !codeIn(line) && !line.includes(devicePage))
+      .at(-1);
+    throw new OperationError('failed', `Signing in to GitHub did not finish${why ? `: ${why}` : ''}. Try again, and enter the code on the page GitHub opens.`);
   }
 
   // Signed out, keeping the one-time code on screen while a sign-in waits for the person.
@@ -114,10 +147,13 @@ export class GitHubCli {
   }
 }
 
+const codeIn = (text: string) => /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(text)?.[1];
+
 /**
- * A Run that starts the first of `programs` that is installed. A run that hangs, as gh does on a
- * locked keyring, is stopped, so a search waits on it for seconds at most; one that waits on the
- * person gets as long as GitHub's one-time code lasts.
+ * A Run that starts the first of `programs` that is installed. Only a program that is not there
+ * counts as not installed; one that cannot start fails, with the reason in what it wrote. A run
+ * that hangs, as gh does on a locked keyring, is stopped, so a search waits on it for seconds at
+ * most; one that waits on the person gets as long as GitHub's one-time code lasts.
  */
 export function runProgram(programs: string[], limits = { short: 10_000, long: 16 * 60_000 }): Run {
   return async (args, options = {}) => {
@@ -127,7 +163,11 @@ export function runProgram(programs: string[], limits = { short: 10_000, long: 1
         let out = '';
         child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
         child.stderr.setEncoding('utf8').on('data', (text: string) => options.onError?.(text));
-        child.on('error', () => resolve(null));
+        child.on('error', (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return resolve(null);
+          options.onError?.(`${program} could not start: ${error.message}\n`);
+          resolve({ code: 1, out: '' });
+        });
         child.on('close', (code) => resolve({ code: code ?? 1, out }));
       });
       if (answer) return answer;

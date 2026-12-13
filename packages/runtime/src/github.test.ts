@@ -173,6 +173,17 @@ describe('GitHub releases', () => {
     expect(await github.search('notes')).toEqual([]);
   });
 
+  it('says which token GitHub refused, so the sign-in can show it', async () => {
+    const refused: string[] = [];
+    const github = new GitHub({
+      testServer: await serve((_url, headers) => (headers.authorization ? { status: 401, body: '{}' } : { body: JSON.stringify({ items: [] }) })),
+      token: async () => 'gho_revoked',
+      refused: (token) => refused.push(token),
+    });
+    await github.search('notes');
+    expect(refused).toEqual(['gho_revoked']);
+  });
+
   it('sends no token when the person is not signed in to GitHub', async () => {
     let sent: unknown = 'none asked';
     const github = new GitHub({

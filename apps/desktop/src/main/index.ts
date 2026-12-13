@@ -22,7 +22,7 @@ import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
-import { registerBrowserCommands } from './browser-commands.ts';
+import { registerBrowserCommands, sayFailure } from './browser-commands.ts';
 import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
@@ -157,12 +157,12 @@ const installs = new PackageInstalls({
 // other address is refused, and cadflow uses GitHub itself.
 function github(): GitHub {
   const test = process.env.CADFLOW_GITHUB;
-  const token = () => gh.token();
+  const signIn = { token: () => gh.token(), refused: (token: string) => gh.refused(token) };
   try {
-    return new GitHub(test ? { testServer: test, token } : { token });
+    return new GitHub(test ? { testServer: test, ...signIn } : signIn);
   } catch (error) {
     log.write('warn', 'packages', `CADFLOW_GITHUB is ignored: ${error instanceof Error ? error.message : String(error)}`);
-    return new GitHub({ token });
+    return new GitHub(signIn);
   }
 }
 const tour = new Tour(() => push());
@@ -287,8 +287,7 @@ function saveSession(window: ShellWindow): void {
 function runCommand(id: string, source: 'key' | 'shell'): void {
   void commands.run(id, { source }).catch((error: unknown) => {
     log.write('warn', 'cadflow', `${id}: ${String(error)}`);
-    // A package's failing command has said so already; this is for failures that did not.
-    if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
+    sayFailure({ notice: packages.notice, say: (text, tone) => packages.pages.say(text, tone) }, error);
   });
 }
 

@@ -117,11 +117,8 @@ function ReviewShape() {
 
 /** How private packages are reached: through the GitHub CLI's sign-in, which the person can start from here. */
 function PrivatePackages({ github }: { github: GitHubSignIn }) {
-  const [error, setError] = useState<string | null>(null);
-  const signIn = () => {
-    setError(null);
-    call(commandsRun, { id: 'packages.signInToGitHub' }).catch((failure: unknown) => setError(failureMessage(failure)));
-  };
+  // A failure shows as the toolbar's quiet message, as it does from the palette, a key or the menu.
+  const signIn = () => void call(commandsRun, { id: 'packages.signInToGitHub' }).catch(() => {});
   return (
     <div aria-label="Private packages" className="text-xs text-muted-foreground">
       {github.cli === 'signed-in' && (
@@ -155,7 +152,6 @@ function PrivatePackages({ github }: { github: GitHubSignIn }) {
         </p>
       )}
       {github.cli === 'missing' && <p>To get packages from private repositories, install the GitHub CLI from cli.github.com, then sign in.</p>}
-      {error && <Alert text={error} />}
     </div>
   );
 }

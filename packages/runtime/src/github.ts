@@ -79,13 +79,15 @@ export class GitHub {
   readonly #api: string;
   readonly #test: boolean;
   readonly #token: () => Promise<string | null>;
+  readonly #refused: (token: string) => void;
 
-  constructor(options: { testServer?: string; token?: () => Promise<string | null> }) {
+  constructor(options: { testServer?: string; token?: () => Promise<string | null>; refused?: (token: string) => void }) {
     const test = options.testServer ? URL.parse(options.testServer) : null;
     if (options.testServer && (!test || !loopback.test(test.hostname))) throw new Error(`${options.testServer} is not on this computer; a test server must be.`);
     this.#api = test ? test.origin : 'https://api.github.com';
     this.#test = test !== null;
     this.#token = options.token ?? (async () => null);
+    this.#refused = options.refused ?? (() => {});
   }
 
   /**
@@ -184,7 +186,8 @@ export class GitHub {
       }
       // A token GitHub no longer takes, revoked or expired, fails even a public read, so the hop is
       // asked again without it: public packages keep working whatever the GitHub CLI holds.
-      if (response.status === 401 && headers.authorization) {
+      if (response.status === 401 && token && headers.authorization) {
+        this.#refused(token);
         token = null;
         continue;
       }

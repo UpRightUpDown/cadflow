@@ -29,6 +29,15 @@ export interface Browser {
 const mac = process.platform === 'darwin';
 
 /**
+ * Shows a command's failure as the one quiet message, for a run nobody waits on the answer of: a
+ * key, a menu item, or the palette, which closes before its command runs. A package's failing
+ * command that has said so already is not said twice.
+ */
+export function sayFailure(pages: { notice: { text: string } | null; say: (text: string, tone: 'warning') => void }, error: unknown): void {
+  if (error instanceof OperationError && error.code === 'failed' && pages.notice?.text !== error.message) pages.say(error.message, 'warning');
+}
+
+/**
  * Every action the browser offers, as a named command, with the
  * keys a browser uses for it. None of them acts on a model.
  */

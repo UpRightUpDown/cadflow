@@ -56,6 +56,7 @@ import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import type { Settings } from '@cadflow/runtime/settings';
 import { addressFor, type SearchEngine } from './address.ts';
+import { sayFailure } from './browser-commands.ts';
 import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
 
@@ -116,7 +117,10 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) });
+    const ran = commands.run(id, { args, source: sourceOf(caller) });
+    // The shell's palette closes before its command runs, so a failure shows as a key's does.
+    if (caller.via === 'shell') ran.catch((error: unknown) => sayFailure({ notice: packages.notice, say: (text, tone) => packages.pages.say(text, tone) }, error));
+    const { value, stoppedBy } = await ran;
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));

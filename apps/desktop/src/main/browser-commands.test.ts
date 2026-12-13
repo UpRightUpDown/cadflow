@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { reservedIds } from '@cadflow/contracts/package';
 import { Commands } from '@cadflow/runtime/commands';
-import { registerBrowserCommands, type Browser } from './browser-commands.ts';
+import { OperationError } from '@cadflow/runtime/operations';
+import { registerBrowserCommands, sayFailure, type Browser } from './browser-commands.ts';
+
+describe('sayFailure', () => {
+  it("shows a command's failure once, as the one quiet message", () => {
+    const said: string[] = [];
+    const pages = { notice: null as { text: string } | null, say: (text: string) => void said.push(text) };
+    sayFailure(pages, new OperationError('failed', 'Signing in to GitHub did not finish.'));
+    pages.notice = { text: 'Signing in to GitHub did not finish.' };
+    sayFailure(pages, new OperationError('failed', 'Signing in to GitHub did not finish.'));
+    sayFailure(pages, new OperationError('not-available', 'That tab has already closed.'));
+    expect(said).toEqual(['Signing in to GitHub did not finish.']);
+  });
+});
 
 describe('registerBrowserCommands', () => {
   it("names each command with a first word no package can take", () => {

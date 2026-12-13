@@ -120,6 +120,109 @@ describe('the GitHub CLI', () => {
     await expect(cli(null).signIn()).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('cli.github.com') });
   });
 
+  it('lets no older refresh undo a sign-in that finished after it started', async () => {
+    let token = 'gho_old';
+    let answer401 = () => {};
+    const held = new Promise<void>((resolve) => (answer401 = resolve));
+    const run: Run = async (args, { onError } = {}) => {
+      const command = args.slice(0, 2).join(' ');
+      if (command === 'auth token') return { code: 0, out: token };
+      if (command === 'api user') {
+        if (token === 'gho_new') return { code: 0, out: 'acme' };
+        await held;
+        onError?.('gh: Bad credentials (HTTP 401)\n');
+        return { code: 1, out: '' };
+      }
+      token = 'gho_new';
+      return { code: 0, out: '' };
+    };
+    const gh = cli(run);
+    const older = gh.refresh();
+    await new Promise((resolve) => setImmediate(resolve));
+    await gh.signIn();
+    answer401();
+    await older;
+    expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
+    expect(await gh.token()).toBe('gho_new');
+  });
+
+  it('uses a new token gh gives after the person signs in outside cadflow', async () => {
+    let now = 0;
+    let token = 'gho_old';
+    const run: Run = async (args, { onError } = {}) => {
+      if (args[0] === 'auth') return { code: 0, out: token };
+      if (token === 'gho_old') onError?.('gh: Bad credentials (HTTP 401)\n');
+      return token === 'gho_old' ? { code: 1, out: '' } : { code: 0, out: 'acme' };
+    };
+    const gh = new GitHubCli({ run, open: () => {}, onChange: () => {}, now: () => now });
+    await gh.refresh();
+    expect(await gh.token()).toBeNull();
+    token = 'gho_new';
+    now += 10 * 60_000;
+    expect(await gh.token()).toBe('gho_new');
+  });
+
+  it('signs out when a request finds GitHub refusing the token, but not for an older token', async () => {
+    const gh = cli(fakeGh({ login: 'acme' }).run);
+    await gh.refresh();
+    gh.refused('gho_older');
+    expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
+    gh.refused('gho_secret');
+    expect(gh.state).toEqual({ cli: 'signed-out', code: null });
+    expect(await gh.token()).toBeNull();
+  });
+
+  it('asks again who is signed in when gh gives another token, as after switching accounts', async () => {
+    let now = 0;
+    let account = 'acme';
+    const run: Run = async (args) => (args[0] === 'auth' ? { code: 0, out: `gho_${account}` } : { code: 0, out: account });
+    const gh = new GitHubCli({ run, open: () => {}, onChange: () => {}, now: () => now });
+    await gh.refresh();
+    account = 'globex';
+    now += 10 * 60_000;
+    expect(await gh.token()).toBe('gho_globex');
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gh.state).toEqual({ cli: 'signed-in', login: 'globex' });
+  });
+
+  it("finds the one-time code when gh's output arrives in pieces", async () => {
+    const opened: string[] = [];
+    const run: Run = async (args, { onError } = {}) => {
+      if (args[1] !== 'login') return { code: 1, out: '' };
+      onError?.('! One-time code (4A98-');
+      onError?.('51BF) copied to clipboard\n');
+      return { code: 1, out: '' };
+    };
+    const seen: unknown[] = [];
+    const gh: GitHubCli = new GitHubCli({ run, open: (url) => opened.push(url), onChange: () => seen.push(gh.state) });
+    await gh.signIn().catch(() => {});
+    expect(seen).toContainEqual({ cli: 'signed-out', code: '4A98-51BF' });
+    expect(opened).toEqual(['https://github.com/login/device']);
+  });
+
+  it('fails a sign-in when the GitHub CLI is gone, and says so', async () => {
+    const gh = cli(async () => null);
+    await expect(gh.signIn()).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('cli.github.com') });
+    expect(gh.state).toEqual({ cli: 'missing' });
+  });
+
+  it("says what gh said when a sign-in fails", async () => {
+    const gh = cli(async (args, { onError } = {}) => {
+      if (args[1] === 'login') onError?.('error: the device flow was refused\n');
+      return { code: 1, out: '' };
+    });
+    await expect(gh.signIn()).rejects.toMatchObject({ message: expect.stringContaining('the device flow was refused') });
+  });
+
+  it.runIf(process.platform !== 'win32')('tells a program that cannot start from one that is not installed', async () => {
+    const said: string[] = [];
+    const answer = await runProgram([process.cwd()])(['--version'], { onError: (text) => said.push(text) });
+    expect(answer).not.toBeNull();
+    expect(answer?.code).not.toBe(0);
+    expect(said.join('')).toContain('EACCES');
+  });
+
   it('runs a program and finds out when it is not there', async () => {
     expect(await runProgram(['cadflow-no-such-program'])(['--version'])).toBeNull();
     const node = await runProgram([process.execPath])(['-e', 'process.stdout.write("out"); process.stderr.write("err")'], { onError: (text) => expect(text).toBe('err') });
