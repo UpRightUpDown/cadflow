@@ -1,0 +1,678 @@
+// What packages draw in the 3D view: meshes, the kit's solids and copies of parts, drawn by
+// Onshape's own renderer in the model's camera and depth. The toolkit's code for it, so it names
+// Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+//
+// Like `onshapePage`, `onshapeDrawings` runs in the page's own world, copied there as text: it must
+// use nothing from outside its own body. It is a function of its own so that a piece only it needs
+// turns off only drawings. Nothing here sends anything to Onshape or touches the model: a drawing
+// lives in this page's renderer alone, and clicks pass through it.
+
+import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+
+export interface OnshapeDrawings {
+  /** Looks for every piece drawings need in the place on screen, as `OnshapePage.selfTest` does. */
+  selfTest(commit?: boolean): ToolkitCheck[];
+  /**
+   * Runs `view.draw`, `view.updateDrawing`, `view.moveDrawing` or `view.removeDrawing` for the caller `owner`, or
+   * `view.endEffects`, which takes away what `owner` drew, or with no owner every drawing, as when
+   * another tab shows. Any other name answers `unknown-function`. Never throws.
+   */
+  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+}
+
+/** The functions `onshapeDrawings` runs. Each takes `owner`, the caller, from the page runtime. */
+export const drawingFunctions = ['view.draw', 'view.updateDrawing', 'view.moveDrawing', 'view.removeDrawing'];
+
+export function onshapeDrawings(options: { fail: string[] }, root: unknown = globalThis): OnshapeDrawings {
+  type Any = Record<string, unknown>;
+  type Vector = [number, number, number];
+  type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
+  type UIElement = { updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void; removeMeshIncrements(): void; setTransform(transform: Float64Array | null): void; remove(): void };
+  type Style = { constructor: new () => Style; copyFrom(other: Style): void; setAttribute(key: unknown, value: unknown): void; attributeSettings: { map: Map<unknown, unknown> } };
+  type Properties = { cloneAndModify(changes: Any): Properties };
+  type Node = {
+    children?: Node[] | null;
+    properties: Properties;
+    nodeOccurrences?: { map?: Map<number, { styledRanges: { style: Style; meshRanges: unknown; styleOverrideRanges?: unknown }[] }> } | null;
+    addChild(node: Node): void;
+    remove(): void;
+    addOccurrenceGeometryToNode(properties: Properties, occurrence: unknown, style: Style | null, ranges: unknown): void;
+    isFaces(): boolean;
+  };
+  type Manager = { getElementRootNode(): Node; getSharedBodyNode(): Node; getDisplayedPartStudio(): { bodyComponent: { partStudioBodyIdToOccurrenceId: Record<string, number> } } | null };
+  type Occurrence = { setIsolated(on: boolean): void; isHiddenFromPick: boolean };
+  type Viewer = {
+    requestDraw(): void;
+    getOccurrenceIdManager(): { getOrCreateIdForName(name: string): number; getIdForName(name: string): number; removeName(name: string): void };
+    getOccurrenceDataManager(): { setOccurrenceTransform(id: number, transform: Float64Array): Occurrence; getOccurrenceData(id: number): { transform?: ArrayLike<number> | null } | undefined; destroyOccurrenceData(id: number): void };
+    getEventDispatcher(): { on(name: string, fn: () => void): unknown; off(name: string, fn: () => void): unknown };
+    getModelViewManagers(): { getManager(): Manager | null };
+  };
+  type Scene = { viewer: Viewer; names: Any & { UIElement: new (viewer: Viewer) => UIElement; MeshIncrement: new (type: number, points: Float32Array, indices: Int32Array) => Mesh; NodeProperties: new (properties: Any) => Properties; PrimitiveType: Record<string, number> } };
+  const any = root as Any;
+  class Missing extends Error {}
+  class Failure extends Error {}
+  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  const has = (value: unknown, ...names: string[]) =>
+    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
+  const btTs = () => any.btTs as Any | undefined;
+  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+
+  function documentModel(): { getActiveElement(): { get(key: string): unknown } | null } {
+    const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
+    const model = has(found, 'getOpenDocumentModel') ? call(found, 'getOpenDocumentModel') : undefined;
+    if (!has(model, 'getActiveElement')) throw new Missing('Not found.');
+    return model as ReturnType<typeof documentModel>;
+  }
+  // `unknown` when what the place is read through, Onshape's document model, is missing.
+  type Place = 'partStudio' | 'assembly' | 'other' | 'unknown';
+  function place(): Place {
+    try {
+      const type = documentModel().getActiveElement()?.get('elementType');
+      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : 'other';
+    } catch (error) {
+      return error instanceof Missing ? 'unknown' : 'other';
+    }
+  }
+  const elementNow = (): unknown => {
+    try {
+      return documentModel().getActiveElement()?.get('elementId') ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  const pieces: Record<string, { places: Place[]; find: () => unknown }> = {
+    // The renderer's interface elements: meshes of the page's own, drawn in the model's camera and
+    // depth, which picks and depth reads do not see.
+    scene: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const graphics = btTs()?.graphics as Any | undefined;
+        const viewers = graphics?.viewer as Any | undefined;
+        const viewer = has(viewers, 'getActiveViewer') ? call(viewers, 'getActiveViewer') : undefined;
+        const names = graphics?.camera as Any | undefined;
+        if (viewer == null || names == null) throw new Missing('Not found.');
+        if (
+          typeof names.UIElement !== 'function' ||
+          typeof names.MeshIncrement !== 'function' ||
+          typeof names.NodeProperties !== 'function' ||
+          typeof (names.PrimitiveType as Any | undefined)?.TRIANGLES !== 'number' ||
+          !has(names.UIElement.prototype as object, 'updateMeshIncrement', 'removeMeshIncrements', 'setTransform', 'remove') ||
+          !has(viewer, 'requestDraw', 'getOccurrenceIdManager', 'getOccurrenceDataManager', 'getEventDispatcher', 'getModelViewManagers')
+        ) {
+          throw shapeless();
+        }
+        return { viewer, names } as Scene;
+      },
+    },
+    // How the view draws the model: a leaf per way of drawing, holding each part's ranges of Onshape's
+    // GPU buffers. A copy draws the same ranges again at an occurrence of cadflow's own.
+    copies: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const { viewer, names } = use('scene') as Scene;
+        const manager = viewer.getModelViewManagers().getManager();
+        if (manager == null) throw new Missing('Not found.');
+        if (!has(manager, 'getElementRootNode', 'getSharedBodyNode', 'getDisplayedPartStudio') || typeof names.Node !== 'function' || !has(manager.getSharedBodyNode(), 'addChild')) throw shapeless();
+        return manager;
+      },
+    },
+  };
+  const off = new Map<string, string>();
+  let lastMissing = '';
+  function use(piece: string): unknown {
+    try {
+      if (off.has(piece)) throw new Missing(off.get(piece));
+      if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
+      return pieces[piece]!.find();
+    } catch (error) {
+      if (error instanceof Missing) lastMissing = piece;
+      throw error;
+    }
+  }
+
+  // Shapes as a package gives them, checked one field at a time. Points are in millimetres.
+  const pointOf = (given: unknown, what: string): Vector => {
+    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is a point, three numbers in millimetres, such as [0, 0, 10].`);
+    return given as Vector;
+  };
+  const pointsOf = (given: unknown, what: string, every: number): Vector[] => {
+    if (!Array.isArray(given)) throw new RangeError(`${what} is a list of points.`);
+    if (given.length % every !== 0) throw new RangeError(`${what} has ${given.length} points: give ${every} for each.`);
+    return given.map((point, i) => pointOf(point, `Point ${i + 1} of ${what}`));
+  };
+  const positive = (given: unknown, what: string): number => {
+    if (typeof given !== 'number' || !(given > 0) || !Number.isFinite(given)) throw new RangeError(`${what} is a number of millimetres, more than 0.`);
+    return given;
+  };
+  const sub = (a: Vector, b: Vector): Vector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const add = (a: Vector, b: Vector): Vector => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const scale = (a: Vector, s: number): Vector => [a[0] * s, a[1] * s, a[2] * s];
+  const cross = (a: Vector, b: Vector): Vector => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const length = (a: Vector) => Math.hypot(a[0], a[1], a[2]);
+  const unit = (a: Vector): Vector => scale(a, 1 / length(a));
+  // Two directions square to `axis` and to each other.
+  const across = (axis: Vector): [Vector, Vector] => {
+    const u = unit(cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    return [u, cross(axis, u)];
+  };
+
+  // What one shape becomes: triangles with a normal at each corner, lines and points, all in
+  // millimetres, and how it looks.
+  type Look = { color: [number, number, number]; opacity: number; width: number };
+  type Built = { look: Look; triangles: number[]; normals: number[]; lines: number[]; points: number[]; copy: string | null };
+  const lookKeys = ['color', 'opacity', 'width'];
+  const lookOf = (shape: Any): Look => {
+    const { color = '#f5a524', opacity = 1, width = 2 } = shape;
+    if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color)) throw new RangeError('color is #rrggbb, such as #f5a524.');
+    if (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1)) throw new RangeError('opacity is a number from 0, clear, to 1, solid.');
+    if (typeof width !== 'number' || !(width >= 1 && width <= 20)) throw new RangeError('width is the pixels lines and points are drawn wide, from 1 to 20.');
+    return { color: [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) as [number, number, number], opacity, width };
+  };
+  // A triangle's corners with its own normal at each, so its face is flat.
+  const flat = (built: Built, a: Vector, b: Vector, c: Vector) => {
+    const n = cross(sub(b, a), sub(c, a));
+    const normal = length(n) > 0 ? unit(n) : ([0, 0, 1] as Vector);
+    built.triangles.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) built.normals.push(...normal);
+  };
+  // A round band from one circle to another around `from` to `to`, with caps where a circle has room.
+  // Few sides make a prism, such as a hex head, so their faces stay flat; many make it round.
+  const round = (built: Built, from: Vector, to: Vector, r0: number, r1: number, sides: number) => {
+    const axis = sub(to, from);
+    if (length(axis) === 0) throw new RangeError('from and to are the same point.');
+    const z = unit(axis);
+    const [u, v] = across(z);
+    const at = (centre: Vector, r: number, i: number): Vector => {
+      const a = (2 * Math.PI * i) / sides;
+      return add(centre, add(scale(u, r * Math.cos(a)), scale(v, r * Math.sin(a))));
+    };
+    // The side's normal leans toward the narrow end.
+    const lean = (r0 - r1) / length(axis);
+    const smooth = sides >= 16;
+    for (let i = 0; i < sides; i++) {
+      const [a, b, c, d] = [at(from, r0, i), at(from, r0, i + 1), at(to, r1, i), at(to, r1, i + 1)];
+      if (!smooth) {
+        if (r0 > 0) flat(built, a, b, d);
+        if (r1 > 0) flat(built, a, d, c);
+        if (r0 === 0) flat(built, a, d, c);
+        continue;
+      }
+      const normal = (k: number) => unit(add(sub(at(from, 1, k), from), scale(z, lean)));
+      const [na, nb] = [normal(i), normal(i + 1)];
+      for (const [p, n] of [[a, na], [b, nb], [d, nb], [a, na], [d, nb], [c, na]] as [Vector, Vector][]) {
+        built.triangles.push(...p);
+        built.normals.push(...n);
+      }
+    }
+    for (let i = 0; i < sides; i++) {
+      if (r0 > 0) flat(built, from, at(from, r0, i + 1), at(from, r0, i));
+      if (r1 > 0) flat(built, to, at(to, r1, i), at(to, r1, i + 1));
+    }
+  };
+  const sidesOf = (given: unknown): number => {
+    if (given === undefined) return 48;
+    if (typeof given !== 'number' || !Number.isInteger(given) || given < 3 || given > 256) throw new RangeError('sides is a whole number from 3 to 256, such as 6 for a hex.');
+    return given;
+  };
+  const only = (given: unknown, what: string, keys: string[]): Any => {
+    if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new RangeError(`${what} is { ${keys.join(', ')} }.`);
+    const extra = Object.keys(given).filter((key) => !keys.includes(key));
+    if (extra.length > 0) throw new RangeError(`${what} has ${keys.join(', ')}, not ${extra.join(', ')}.`);
+    return given as Any;
+  };
+
+  // Each kind of shape the kit draws, by its key, and what it makes.
+  const kinds: Record<string, (given: unknown, built: Built) => void> = {
+    box: (given, built) => {
+      const { from, to } = only(given, 'box', ['from', 'to']);
+      const [a, b] = [pointOf(from, "box's from"), pointOf(to, "box's to")];
+      const lo = a.map((n, i) => Math.min(n, b[i]!)) as Vector;
+      const hi = a.map((n, i) => Math.max(n, b[i]!)) as Vector;
+      if (lo.some((n, i) => n === hi[i])) throw new RangeError("A box's from and to differ along every axis.");
+      const corner = (i: number): Vector => [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]];
+      // Each face's corners in turn, counter-clockwise from outside.
+      for (const [a0, a1, a2, a3] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) {
+        flat(built, corner(a0!), corner(a1!), corner(a2!));
+        flat(built, corner(a0!), corner(a2!), corner(a3!));
+      }
+    },
+    cylinder: (given, built) => {
+      const { from, to, radius, sides } = only(given, 'cylinder', ['from', 'to', 'radius', 'sides']);
+      const r = positive(radius, "cylinder's radius");
+      round(built, pointOf(from, "cylinder's from"), pointOf(to, "cylinder's to"), r, r, sidesOf(sides));
+    },
+    cone: (given, built) => {
+      const { from, to, radius, toRadius = 0, sides } = only(given, 'cone', ['from', 'to', 'radius', 'toRadius', 'sides']);
+      if (typeof toRadius !== 'number' || !(toRadius >= 0)) throw new RangeError("cone's toRadius is a number of millimetres, 0 or more.");
+      round(built, pointOf(from, "cone's from"), pointOf(to, "cone's to"), positive(radius, "cone's radius"), toRadius, sidesOf(sides));
+    },
+    sphere: (given, built) => {
+      const { center, radius } = only(given, 'sphere', ['center', 'radius']);
+      const c = pointOf(center, "sphere's center");
+      const r = positive(radius, "sphere's radius");
+      const [rings, segments] = [24, 48];
+      const at = (ring: number, segment: number): Vector => {
+        const [t, p] = [(Math.PI * ring) / rings, (2 * Math.PI * segment) / segments];
+        return [Math.sin(t) * Math.cos(p), Math.sin(t) * Math.sin(p), Math.cos(t)];
+      };
+      for (let i = 0; i < rings; i++) {
+        for (let j = 0; j < segments; j++) {
+          const [a, b, d, e] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+          for (const n of [a, b, d, a, d, e]) {
+            built.triangles.push(...add(c, scale(n, r)));
+            built.normals.push(...n);
+          }
+        }
+      }
+    },
+    line: (given, built) => {
+      const { from, to } = only(given, 'line', ['from', 'to']);
+      built.lines.push(...pointOf(from, "line's from"), ...pointOf(to, "line's to"));
+    },
+    arrow: (given, built) => {
+      const { from, to } = only(given, 'arrow', ['from', 'to']);
+      const [a, b] = [pointOf(from, "arrow's from"), pointOf(to, "arrow's to")];
+      const long = length(sub(b, a));
+      if (long === 0) throw new RangeError("An arrow's from and to are not the same point.");
+      // A head a fifth of the arrow long, as wide as a third of its length.
+      const head = long / 5;
+      const base = add(b, scale(unit(sub(a, b)), head));
+      built.lines.push(...a, ...base);
+      round(built, base, b, head / 3, 0, 24);
+    },
+  };
+  const meshKeys = ['triangles', 'lines', 'points'];
+
+  function build(shape: unknown, index: number): Built {
+    const what = `Shape ${index + 1}`;
+    if (typeof shape !== 'object' || shape === null || Array.isArray(shape)) throw new RangeError(`${what} is an object, such as { cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }.`);
+    const given = shape as Any;
+    const keys = Object.keys(given).filter((key) => !lookKeys.includes(key));
+    const kind = keys.filter((key) => Object.hasOwn(kinds, key) || key === 'copy');
+    const mesh = keys.filter((key) => meshKeys.includes(key));
+    const extra = keys.filter((key) => !kind.includes(key) && !mesh.includes(key));
+    if (extra.length > 0) throw new RangeError(`${what} has ${extra.join(', ')}, which no shape takes. A shape is one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`);
+    if (kind.length + (mesh.length > 0 ? 1 : 0) !== 1) throw new RangeError(`${what} is one shape: one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`);
+    const built: Built = { look: lookOf(given), triangles: [], normals: [], lines: [], points: [], copy: null };
+    if (kind[0] === 'copy') {
+      if (typeof given.copy !== 'string' || given.copy === '') throw new RangeError(`${what}'s copy is the id of a part in a Part Studio, or of an instance in an Assembly.`);
+      built.copy = given.copy;
+      // A copy keeps the part's own colour unless one is given.
+      if (given.color === undefined) built.look.color = [-1, -1, -1];
+    } else if (kind[0]) kinds[kind[0]]!(given[kind[0]], built);
+    else {
+      if (given.triangles !== undefined) {
+        const corners = pointsOf(given.triangles, `${what}'s triangles`, 3);
+        for (let i = 0; i < corners.length; i += 3) flat(built, corners[i]!, corners[i + 1]!, corners[i + 2]!);
+      }
+      if (given.lines !== undefined) for (const point of pointsOf(given.lines, `${what}'s lines`, 2)) built.lines.push(...point);
+      if (given.points !== undefined) for (const point of pointsOf(given.points, `${what}'s points`, 1)) built.points.push(...point);
+    }
+    return built;
+  }
+
+  // Where a drawing sits: its own origin and axes in the model's, as a column-major matrix in metres.
+  function frameOf(given: unknown): Float64Array | null {
+    if (given === undefined || given === null) return null;
+    const { origin, z = [0, 0, 1], x } = only(given, 'frame', ['origin', 'z', 'x']);
+    const o = pointOf(origin, "frame's origin");
+    const zv = pointOf(z, "frame's z");
+    if (length(zv) === 0) throw new RangeError("frame's z must not be [0, 0, 0].");
+    const zu = unit(zv);
+    // The x given, or the model's x, or its y when z is along x, made square to z.
+    let xv = x === undefined ? ((Math.abs(zu[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]) as Vector) : pointOf(x, "frame's x");
+    xv = sub(xv, scale(zu, dot(xv, zu)));
+    if (length(xv) < 1e-9) throw new RangeError("frame's x must not lie along its z.");
+    const xu = unit(xv);
+    const yu = cross(zu, xu);
+    return new Float64Array([...xu, 0, ...yu, 0, ...zu, 0, ...scale(o, 1 / 1000), 1]);
+  }
+
+  // What cadflow drew, by id, with whose it is: an interface element for its meshes, and for each
+  // copy an occurrence of its own, on the tab it was drawn in.
+  type Copy = { shape: Built; name: string; id: number; node: Node };
+  type Drawing = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
+  const drawings = new Map<string, Drawing>();
+  let made = 0;
+  let shownIn: unknown = null;
+  let watching: { viewer: Viewer; fn: () => void } | null = null;
+  // Onshape draws the model again after a rebuild, from new ranges: copies are made again from them.
+  const rebuilt = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'ASSEMBLY_DATA_PROCESSED'];
+  const identity = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  // Two column-major 4 by 4 matrices, one after the other: `b`, then `a`.
+  const times = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+    const m = new Float64Array(16);
+    for (let col = 0; col < 4; col++) for (let row = 0; row < 4; row++) for (let k = 0; k < 4; k++) m[col * 4 + row]! += a[k * 4 + row]! * b[col * 4 + k]!;
+    return m;
+  };
+
+  // The occurrence an item is drawn at, which the view's leaves hold its ranges under: a Part
+  // Studio's part by the body it is, an Assembly's instance by its id. Missing as -1.
+  function occurrenceOf(manager: Manager, viewer: Viewer, item: string): number {
+    const ids = manager.getDisplayedPartStudio()?.bodyComponent.partStudioBodyIdToOccurrenceId;
+    if (ids) return Object.hasOwn(ids, item) && typeof ids[item] === 'number' ? ids[item] : -1;
+    const id = viewer.getOccurrenceIdManager().getIdForName(item);
+    return typeof id === 'number' && id >= 0 ? id : -1;
+  }
+  // Every leaf of the model's drawing that holds an occurrence's ranges, with them.
+  function rangesOf(manager: Manager, occurrence: number) {
+    const found: { leaf: Node; ranges: { style: Style; meshRanges: unknown }[] }[] = [];
+    const walk = (node: Node) => {
+      const held = node.nodeOccurrences?.map?.get(occurrence);
+      if (held) found.push({ leaf: node, ranges: held.styledRanges });
+      for (const child of node.children ?? []) walk(child);
+    };
+    walk(manager.getElementRootNode());
+    return found;
+  }
+  function checkCopy(manager: Manager, viewer: Viewer, item: string): void {
+    const occurrence = occurrenceOf(manager, viewer, item);
+    if (occurrence < 0 || rangesOf(manager, occurrence).length === 0) {
+      throw fail('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
+    }
+  }
+
+  // Puts a copy where its item is, moved by the drawing's frame, and answers its occurrence.
+  function placeCopy(copy: Copy, frame: Float64Array | null, scene: Scene): { target: Occurrence; occurrence: number } {
+    const data = scene.viewer.getOccurrenceDataManager();
+    const occurrence = occurrenceOf(use('copies') as Manager, scene.viewer, copy.shape.copy!);
+    const placed = occurrence < 0 ? null : data.getOccurrenceData(occurrence)?.transform;
+    const target = data.setOccurrenceTransform(copy.id, times(frame ?? identity, placed ?? identity));
+    target.setIsolated(true);
+    target.isHiddenFromPick = true;
+    return { target, occurrence };
+  }
+  // Fills a copy from its item's ranges as the view has them now.
+  function fillCopy(copy: Copy, frame: Float64Array | null, scene: Scene): void {
+    const manager = use('copies') as Manager;
+    for (const child of (copy.node.children ?? []).slice()) child.remove();
+    const { target, occurrence } = placeCopy(copy, frame, scene);
+    // An item gone since, such as a part a rebuild deleted, leaves its copy empty.
+    if (occurrence < 0) return;
+    const node = new (scene.names.Node as new (id: string) => Node)(`${copy.name}-shapes`);
+    copy.node.addChild(node);
+    const { color, opacity } = copy.shape.look;
+    for (const { leaf, ranges } of rangesOf(manager, occurrence)) {
+      const faces = leaf.isFaces();
+      const properties = leaf.properties.cloneAndModify({ isPickable: false, ...(faces && opacity < 1 ? { primitivesHaveTransparency: true } : {}) });
+      for (const range of ranges) {
+        let style: Style | null = range.style;
+        if (faces && (color[0] >= 0 || opacity < 1)) {
+          // A face's colour is its style's vertex colour, red, green, blue and alpha from 0 to 1.
+          const [key, own] = [...range.style.attributeSettings.map.entries()][0] ?? [];
+          if (key === undefined) continue;
+          const base = color[0] >= 0 ? color.map((n) => n / 255) : Array.from(own as ArrayLike<number>).slice(0, 3);
+          style = new range.style.constructor();
+          style.copyFrom(range.style);
+          style.setAttribute(key, [...base, opacity]);
+        }
+        node.addOccurrenceGeometryToNode(properties, target, style, range.meshRanges);
+      }
+    }
+  }
+
+  // Draws a drawing's shapes as they are now, in place of what it showed before.
+  function show(drawing: Drawing, scene: Scene): void {
+    const { names, viewer } = scene;
+    const types = names.PrimitiveType;
+    const meshes = drawing.shapes.filter((shape) => shape.copy === null);
+    if (meshes.length > 0 && !drawing.element) drawing.element = new names.UIElement(viewer);
+    if (meshes.length === 0 && drawing.element) {
+      drawing.element.remove();
+      drawing.element = null;
+    }
+    const element = drawing.element;
+    element?.removeMeshIncrements();
+    meshes.forEach((shape, index) => {
+      const { color, opacity, width } = shape.look;
+      const parts: [string, number, number[], number[] | null][] = [
+        ['triangles', types.TRIANGLES!, shape.triangles, shape.normals],
+        ['lines', types.LINES!, shape.lines, null],
+        ['points', types.POINTS!, shape.points, null],
+      ];
+      for (const [kind, type, points, normals] of parts) {
+        if (points.length === 0) continue;
+        const count = points.length / 3;
+        const mesh = new names.MeshIncrement(type, new Float32Array(points.map((n) => n / 1000)), Int32Array.from({ length: count }, (_, i) => i));
+        if (normals) mesh.normals = new Float32Array(normals);
+        // Sized by the mesh's own count: Onshape lays a wide line out at more vertices than points.
+        const vertices = mesh.vertexCount();
+        const colors = new Uint8Array(4 * vertices);
+        for (let i = 0; i < vertices; i++) colors.set([...color, Math.round(opacity * 255)], 4 * i);
+        mesh.colors = colors;
+        if (type !== types.TRIANGLES) mesh.primitiveSizes = new Float32Array(vertices).fill(width);
+        const properties = new names.NodeProperties({ primitiveType: type, isPickable: false, isHighlightable: false, isTwoSided: true, primitivesHaveTransparency: opacity < 1, addsToBounds: false });
+        element!.updateMeshIncrement(`shape${index}-${kind}`, '', mesh, properties);
+      }
+    });
+    element?.setTransform(drawing.frame);
+    dropCopies(drawing, viewer);
+    for (const shape of drawing.shapes) {
+      if (shape.copy === null) continue;
+      const manager = use('copies') as Manager;
+      const name = `cadflow-drawing-${++made}`;
+      const node = new (names.Node as new (id: string) => Node)(name);
+      const copy: Copy = { shape, name, id: viewer.getOccurrenceIdManager().getOrCreateIdForName(name), node };
+      // Kept before it is filled, so a failure part way still takes it away.
+      drawing.copies.push(copy);
+      manager.getSharedBodyNode().addChild(node);
+      fillCopy(copy, drawing.frame, scene);
+    }
+    watch(viewer);
+    viewer.requestDraw();
+  }
+  function dropCopies(drawing: Drawing, viewer: Viewer): void {
+    for (const copy of drawing.copies.splice(0)) {
+      copy.node.remove();
+      viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
+      viewer.getOccurrenceIdManager().removeName(copy.name);
+    }
+  }
+  function erase(id: string): void {
+    const drawing = drawings.get(id);
+    if (!drawing) return;
+    drawings.delete(id);
+    // Each part goes by itself: what one leaves behind must not keep the rest.
+    try {
+      drawing.element?.remove();
+    } catch {
+      // Onshape made its viewer anew, and the element with it.
+    }
+    try {
+      dropCopies(drawing, (use('scene') as Scene).viewer);
+    } catch {
+      drawing.copies = [];
+    }
+    if (drawings.size === 0) watch(null);
+  }
+
+  // Copies follow the model: after each rebuild they are filled again from its new ranges, where
+  // its items are now.
+  function watch(viewer: Viewer | null): void {
+    const wanted = viewer && [...drawings.values()].some((drawing) => drawing.copies.length > 0) ? viewer : null;
+    if (watching && watching.viewer !== wanted) {
+      for (const name of rebuilt) watching.viewer.getEventDispatcher().off(name, watching.fn);
+      watching = null;
+    }
+    if (wanted && !watching) {
+      // A callback inside Onshape's drawing: one that throws turns copies off for this tab.
+      const fn = () => {
+        try {
+          const scene = use('scene') as Scene;
+          for (const drawing of drawings.values()) for (const copy of drawing.copies) fillCopy(copy, drawing.frame, scene);
+          scene.viewer.requestDraw();
+        } catch {
+          off.set('copies', 'Drawing a copy again after a rebuild failed.');
+          for (const [id, drawing] of drawings) if (drawing.copies.length > 0) erase(id);
+        }
+      };
+      for (const name of rebuilt) wanted.getEventDispatcher().on(name, fn);
+      watching = { viewer: wanted, fn };
+    }
+  }
+
+  // Drawings belong to the tab they were drawn in, and end when another shows.
+  function sameTab(): void {
+    const element = elementNow();
+    if (element === shownIn) return;
+    shownIn = element;
+    for (const id of drawings.keys()) erase(id);
+  }
+  const owned = (args: Any, owner: string): Drawing & { id: string } => {
+    const id = args.id;
+    const drawing = typeof id === 'string' ? drawings.get(id) : undefined;
+    if (!drawing || drawing.owner !== owner) throw fail('not-found', 'That drawing is gone: it was removed, or another tab showed since it was drawn.');
+    return Object.assign(drawing, { id: id as string });
+  };
+
+  // Every point a drawing may hold: more would hold up the page while it is drawn.
+  const mostPoints = 1_000_000;
+  // A call's shapes and frame, checked before anything is drawn.
+  function planned(args: Any): { shapes: Built[]; frame: Float64Array | null } {
+    const given = args.shapes;
+    const list = Array.isArray(given) ? given : [given];
+    if (list.length === 0) throw new RangeError('Give at least one shape.');
+    // Counted before anything is built: the kit's solids are small, and a mesh is its lists.
+    const count = list.reduce((sum: number, shape: unknown) => sum + meshKeys.reduce((n, key) => n + (Array.isArray((shape as Any | null)?.[key]) ? ((shape as Any)[key] as unknown[]).length : 0), 0), 0);
+    if (count > mostPoints) throw new RangeError(`A drawing holds at most ${mostPoints} points, and this one has ${count}.`);
+    const shapes = list.map(build);
+    const frame = frameOf(args.frame);
+    use('scene');
+    if (shapes.some((shape) => shape.copy !== null)) {
+      const manager = use('copies') as Manager;
+      const { viewer } = use('scene') as Scene;
+      for (const shape of shapes) if (shape.copy !== null) checkCopy(manager, viewer, shape.copy);
+    }
+    return { shapes, frame };
+  }
+  type Fn = { needs: string[]; run: (args: Any, owner: string) => unknown };
+  const functions: Record<string, Fn> = {
+    'view.draw': {
+      needs: ['scene'],
+      run: (args, owner) => {
+        const { shapes, frame } = planned(args);
+        const id = `drawing${++made}`;
+        const drawing: Drawing = { owner, shapes, frame, element: null, copies: [] };
+        drawings.set(id, drawing);
+        try {
+          show(drawing, use('scene') as Scene);
+        } catch (error) {
+          erase(id);
+          throw error;
+        }
+        return { id };
+      },
+    },
+    'view.updateDrawing': {
+      needs: ['scene'],
+      run: (args, owner) => {
+        const drawing = owned(args, owner);
+        const before = { shapes: drawing.shapes, frame: drawing.frame };
+        const next = planned(args);
+        // Without a frame it stays where it is.
+        Object.assign(drawing, { shapes: next.shapes, frame: args.frame === undefined ? drawing.frame : next.frame });
+        try {
+          show(drawing, use('scene') as Scene);
+        } catch (error) {
+          Object.assign(drawing, before);
+          throw error;
+        }
+        return { id: drawing.id };
+      },
+    },
+    'view.moveDrawing': {
+      needs: ['scene'],
+      run: (args, owner) => {
+        const drawing = owned(args, owner);
+        const frame = frameOf(args.frame);
+        drawing.frame = frame;
+        const { viewer } = use('scene') as Scene;
+        drawing.element?.setTransform(frame);
+        for (const copy of drawing.copies) placeCopy(copy, frame, use('scene') as Scene);
+        viewer.requestDraw();
+        return {};
+      },
+    },
+    'view.removeDrawing': {
+      needs: [],
+      run: (args, owner) => {
+        // Gone already is as good as removed.
+        if (typeof args.id === 'string' && drawings.get(args.id)?.owner === owner) erase(args.id);
+        return {};
+      },
+    },
+  };
+
+  function endEffects(owner: string): ToolkitAnswer {
+    for (const [id, drawing] of drawings) if (owner === '' || drawing.owner === owner) erase(id);
+    try {
+      (use('scene') as Scene).viewer.requestDraw();
+    } catch {
+      // No view to draw again.
+    }
+    return { value: {} };
+  }
+
+  return {
+    selfTest(commit = true) {
+      const here = place();
+      return Object.entries(pieces)
+        // A tab whose place cannot be told is not called the wrong place: every piece is looked for.
+        .filter(([, piece]) => here === 'unknown' || piece.places.includes(here))
+        .map(([name]) => {
+          try {
+            use(name);
+            return { piece: name, ok: true };
+          } catch (error) {
+            const message = error instanceof Missing ? error.message : 'Looking for it failed.';
+            if (commit) off.set(name, message);
+            return { piece: name, ok: false, message };
+          }
+        });
+    },
+    call(name, args) {
+      const given = typeof args === 'object' && args !== null ? (args as Any) : {};
+      const owner = typeof given.owner === 'string' ? given.owner : '';
+      if (name === 'view.endEffects') return endEffects(owner);
+      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
+      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+      if (owner === '') return { error: { code: 'invalid-args', message: 'The caller was not given.' } };
+      const here = place();
+      // Before the self-test finds btTs gone, a tab whose place cannot be told is still loading.
+      if (name !== 'view.removeDrawing' && (here === 'other' || (here === 'unknown' && off.size === 0))) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
+      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+      try {
+        sameTab();
+        return { value: fn.run(given, owner) };
+      } catch (error) {
+        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
+        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
+        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: cadflow could not find the ${lastMissing}. ${error.message} Onshape itself is fine.` } };
+        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
+      }
+    },
+  };
+}
+
+/** The toolkit as the page runtime uses it, with drawings in the 3D view. */
+export function withDrawings(page: OnshapePage, drawings: OnshapeDrawings): OnshapePage {
+  return {
+    ready: () => page.ready(),
+    place: () => page.place(),
+    element: () => page.element(),
+    workspace: () => page.workspace(),
+    watch: (kind, fn) => page.watch(kind, fn),
+    selfTest: (commit) => [...page.selfTest(commit), ...drawings.selfTest(commit)],
+    call: (name, args) => {
+      if (drawingFunctions.includes(name)) return drawings.call(name, args);
+      // Ending effects ends drawings too: both are what a caller shows in the view.
+      if (name === 'view.endEffects') drawings.call(name, args);
+      return page.call(name, args);
+    },
+  };
+}

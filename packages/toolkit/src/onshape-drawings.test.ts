@@ -1,0 +1,312 @@
+import { describe, expect, it } from 'vitest';
+import { onshapeDrawings } from './onshape-drawings.ts';
+
+// Plain objects with the shapes the drawings look for in Onshape's renderer. They test cadflow's own
+// rules: what is drawn where, who owns it, and that it all goes. Whether Onshape's page has these
+// shapes is checked against the real page by the drawings scenario.
+function page(elementType = 0) {
+  type Mesh = { primitiveType: number; points: Float32Array; indices: Int32Array; normals?: Float32Array; colors?: Uint8Array; primitiveSizes?: Float32Array; vertexCount(): number };
+  const P = { POINTS: 0, LINES: 1, TRIANGLES: 3, TRIANGLE_STRIP: 4, SILHOUETTES: 5 };
+  const elements = new Set<UIElement>();
+  const occurrences = new Map<number, { transform: Float64Array | null; isolated: boolean; isHiddenFromPick: boolean }>();
+  const names = new Map<string, number>();
+  // In an Assembly, instance inst1 is drawn at occurrence 16, 100 mm along x.
+  if (elementType === 1) {
+    names.set('inst1', 16);
+    occurrences.set(16, { transform: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1, 0, 0, 1]), isolated: false, isHiddenFromPick: false });
+  }
+  let nextId = 100;
+  let draws = 0;
+  const viewer = {
+    requestDraw: () => draws++,
+    getOccurrenceIdManager: () => ({
+      getOrCreateIdForName: (name: string) => names.get(name) ?? (names.set(name, nextId), nextId++),
+      getIdForName: (name: string) => names.get(name) ?? -1,
+      removeName: (name: string) => names.delete(name),
+    }),
+    getOccurrenceDataManager: () => ({
+      setOccurrenceTransform: (id: number, transform: Float64Array) => {
+        const data = occurrences.get(id) ?? { transform: null, isolated: false, isHiddenFromPick: false, setIsolated: (on: boolean) => (data.isolated = on) };
+        data.transform = transform;
+        occurrences.set(id, data);
+        return data;
+      },
+      getOccurrenceData: (id: number) => occurrences.get(id),
+      destroyOccurrenceData: (id: number) => occurrences.delete(id),
+    }),
+    getEventDispatcher: () => ({ on: (name: string, fn: () => void) => listeners.add([name, fn]), off: (name: string, fn: () => void) => listeners.forEach((l) => l[1] === fn && listeners.delete(l)) }),
+    getModelViewManagers: () => ({ getManager: () => manager }),
+  };
+  const listeners = new Set<[string, () => void]>();
+  class UIElement {
+    meshes = new Map<string, { mesh: Mesh; properties: Record<string, unknown> }>();
+    transform: ArrayLike<number> | null = null;
+    removed = false;
+    constructor(public owner: unknown) {
+      elements.add(this);
+    }
+    updateMeshIncrement(name: string, _selection: string, mesh: Mesh, properties: Record<string, unknown>) {
+      this.meshes.set(name, { mesh, properties });
+    }
+    removeMeshIncrements() {
+      this.meshes.clear();
+    }
+    setTransform(transform: ArrayLike<number> | null) {
+      this.transform = transform;
+    }
+    remove() {
+      this.removed = true;
+      elements.delete(this);
+    }
+  }
+  class MeshIncrement implements Mesh {
+    normals?: Float32Array;
+    colors?: Uint8Array;
+    primitiveSizes?: Float32Array;
+    constructor(
+      public primitiveType: number,
+      public points: Float32Array,
+      public indices: Int32Array,
+    ) {}
+    // As Onshape's: a wide line is laid out at two vertices a point.
+    vertexCount() {
+      return (this.points.length / 3) * (this.primitiveType === P.LINES ? 2 : 1);
+    }
+  }
+  class NodeProperties {
+    constructor(properties: Record<string, unknown>) {
+      Object.assign(this, properties);
+    }
+    cloneAndModify(changes: Record<string, unknown>) {
+      return new NodeProperties({ ...this, ...changes });
+    }
+  }
+  class Style {
+    attributeSettings = { map: new Map<unknown, unknown>() };
+    copyFrom(other: Style) {
+      this.attributeSettings.map = new Map(other.attributeSettings.map);
+    }
+    setAttribute(key: unknown, value: unknown) {
+      this.attributeSettings.map.set(key, value);
+    }
+  }
+  type Node = { id: string; children: Node[]; parent?: Node; properties?: NodeProperties; added: unknown[][]; nodeOccurrences?: { map: Map<number, { styledRanges: { style: Style; meshRanges: unknown }[] }> }; addChild(node: Node): void; remove(): void; addOccurrenceGeometryToNode(...args: unknown[]): void; getPrimitiveType(): number; isFaces(): boolean };
+  const node = (id: string, primitiveType = -1): Node => {
+    const made: Node = {
+      id,
+      children: [],
+      added: [],
+      addChild: (child) => (made.children.push(child), (child.parent = made)),
+      remove: () => made.parent && made.parent.children.splice(made.parent.children.indexOf(made), 1),
+      addOccurrenceGeometryToNode: (...args) => made.added.push(args),
+      getPrimitiveType: () => primitiveType,
+      isFaces: () => primitiveType === P.TRIANGLES || primitiveType === P.TRIANGLE_STRIP,
+    };
+    return made;
+  };
+  // Part JID of the Part Studio, drawn as Onshape draws it: its faces in their colour, and its edges.
+  const colour = { name: 'aVertexColor' };
+  const partColor = [0.6, 0.8, 0.9, 1];
+  const leaf = (primitiveType: number, styled: boolean) => {
+    const made = node(`leaf${primitiveType}`, primitiveType);
+    const style = new Style();
+    if (styled) style.setAttribute(colour, partColor);
+    made.properties = new NodeProperties({ primitiveType, isPickable: true });
+    made.nodeOccurrences = { map: new Map([[16, { styledRanges: [{ style, meshRanges: `ranges${primitiveType}` }] }]]) };
+    return made;
+  };
+  const elementRoot = node('element.');
+  const bodies = node('body_component.');
+  elementRoot.addChild(bodies);
+  bodies.addChild(leaf(P.TRIANGLE_STRIP, true));
+  bodies.addChild(leaf(P.LINES, false));
+  const shared = node('sharedBodies');
+  const manager = {
+    getElementRootNode: () => elementRoot,
+    getSharedBodyNode: () => shared,
+    getDisplayedPartStudio: () => (elementType === 0 ? { bodyComponent: { partStudioBodyIdToOccurrenceId: { JID: 16 } } } : null),
+  };
+  let elementId = 'e1';
+  const element = { get: (key: string) => ({ elementId, elementType })[key] };
+  const root = {
+    btTs: {
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
+      graphics: {
+        viewer: { getActiveViewer: () => viewer },
+        camera: { UIElement, MeshIncrement, NodeProperties, Node: class {}, PrimitiveType: P },
+      },
+    },
+  };
+  // The Node class the drawings make their own nodes with.
+  root.btTs.graphics.camera.Node = function (this: unknown, id: string) {
+    return node(id);
+  } as unknown as typeof root.btTs.graphics.camera.Node;
+  const fire = (name: string) => [...listeners].filter(([n]) => n === name).forEach(([, fn]) => fn());
+  return { root, elements, occurrences, names, shared, bodies, leaf, P, colour, fire, listeners, showTab: (id: string) => (elementId = id), draws: () => draws };
+}
+
+const first = <T>(set: Set<T>) => [...set][0]!;
+
+describe('onshapeDrawings', () => {
+  it('draws triangles, lines and points in model millimetres, in its colour, where clicks pass through', () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const answer = drawings.call('view.draw', {
+      owner: 'acme.bolt',
+      shapes: [{ triangles: [[0, 0, 0], [10, 0, 0], [0, 10, 0]], lines: [[0, 0, 0], [0, 0, 20]], points: [[5, 5, 5]], color: '#ff0000', opacity: 0.5, width: 4 }],
+    });
+    expect(answer).toEqual({ value: { id: expect.any(String) } });
+    expect(p.elements.size).toBe(1);
+    const meshes = [...first(p.elements).meshes.values()];
+    expect(meshes.map((m) => m.mesh.primitiveType).sort()).toEqual([p.P.POINTS, p.P.LINES, p.P.TRIANGLES].sort());
+    const triangles = meshes.find((m) => m.mesh.primitiveType === p.P.TRIANGLES)!;
+    expect(triangles.mesh.points).toEqual(new Float32Array([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0]));
+    // A face's normal, and its colour at every vertex.
+    expect(Array.from(triangles.mesh.normals!)).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
+    expect(Array.from(triangles.mesh.colors!.slice(0, 4))).toEqual([255, 0, 0, 128]);
+    expect(triangles.properties).toMatchObject({ isPickable: false, primitivesHaveTransparency: true });
+    const lines = meshes.find((m) => m.mesh.primitiveType === p.P.LINES)!;
+    // Wide lines have more vertices than points: every one is coloured and sized.
+    expect(lines.mesh.colors!.length).toBe(4 * lines.mesh.vertexCount());
+    expect(Array.from(lines.mesh.primitiveSizes!)).toEqual([4, 4, 4, 4]);
+  });
+
+  it('places a drawing by its frame, moves it without drawing its shapes again, and updates it in place', () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } }, frame: { origin: [10, 20, 30], z: [1, 0, 0] } }) as { value: { id: string } }).value;
+    const element = first(p.elements);
+    // Columns x, y, z and the origin, in metres: z along the model's x.
+    expect(Array.from(element.transform!).slice(8, 11)).toEqual([1, 0, 0]);
+    expect(Array.from(element.transform!).slice(12)).toEqual([0.01, 0.02, 0.03, 1]);
+    const meshes = element.meshes.get('shape0-lines')!.mesh;
+    expect(drawings.call('view.moveDrawing', { owner: 'acme.bolt', id, frame: { origin: [0, 0, 5] } })).toEqual({ value: {} });
+    expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
+    expect(element.meshes.get('shape0-lines')!.mesh).toBe(meshes);
+    expect(drawings.call('view.updateDrawing', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 }, color: '#00ff00' }] })).toEqual({ value: { id } });
+    expect(p.elements.size).toBe(1);
+    expect([...element.meshes.keys()]).toEqual(['shape0-triangles']);
+    expect(Array.from(element.meshes.get('shape0-triangles')!.mesh.colors!.slice(0, 4))).toEqual([0, 255, 0, 255]);
+    // An update with no frame leaves the drawing where it is, and one with a frame moves it.
+    expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
+    drawings.call('view.updateDrawing', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 } }], frame: { origin: [1, 0, 0] } });
+    expect(Array.from(element.transform!).slice(12)).toEqual([0.001, 0, 0, 1]);
+  });
+
+  it("keeps each caller's drawings its own, and takes them away when the caller ends or another tab shows", () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const shape = { box: { from: [0, 0, 0], to: [1, 1, 1] } };
+    const one = (drawings.call('view.draw', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
+    drawings.call('view.draw', { owner: 'acme.two', shapes: shape });
+    expect(drawings.call('view.moveDrawing', { owner: 'acme.two', id: one, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
+    // Another caller's remove leaves it, and the owner's own takes it away; again is no error.
+    expect(drawings.call('view.removeDrawing', { owner: 'acme.two', id: one })).toEqual({ value: {} });
+    expect(p.elements.size).toBe(2);
+    drawings.call('view.endEffects', { owner: 'acme.one' });
+    expect(p.elements.size).toBe(1);
+    drawings.call('view.draw', { owner: 'acme.one', shapes: shape });
+    p.showTab('e2');
+    drawings.call('view.draw', { owner: 'acme.one', shapes: shape });
+    expect(p.elements.size).toBe(1);
+    drawings.call('view.endEffects', {});
+    expect(p.elements.size).toBe(0);
+  });
+
+  it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a colour, and fills it again after a rebuild', () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }).value;
+    // Copies draw no interface element of their own.
+    expect(p.elements.size).toBe(0);
+    const [occurrence] = [...p.occurrences.values()];
+    expect(occurrence).toMatchObject({ isolated: true, isHiddenFromPick: true });
+    expect(Array.from(occurrence!.transform!).slice(12)).toEqual([0.05, 0, 0, 1]);
+    const copied = () => p.shared.children[0]!.children[0]!.added as [{ isPickable: boolean; primitivesHaveTransparency?: boolean }, unknown, { attributeSettings: { map: Map<unknown, unknown> } } | null, string][];
+    expect(copied().map(([, , , ranges]) => ranges)).toEqual(['ranges4', 'ranges1']);
+    const [faces, edges] = copied() as [NonNullable<ReturnType<typeof copied>[number]>, NonNullable<ReturnType<typeof copied>[number]>];
+    expect(faces[0]).toMatchObject({ isPickable: false, primitivesHaveTransparency: true });
+    // The part's own colour, at the opacity asked for.
+    expect(faces[2]!.attributeSettings.map.get(p.colour)).toEqual([0.6, 0.8, 0.9, 0.4]);
+    expect(edges[0]).toMatchObject({ isPickable: false });
+    expect(edges[0].primitivesHaveTransparency).toBeUndefined();
+    // Onshape draws the part again from new ranges after a rebuild: the copy follows.
+    p.bodies.children.splice(0, 2, p.leaf(p.P.TRIANGLE_STRIP, true));
+    p.fire('BODIES_LOADED');
+    expect(copied().map(([, , , ranges]) => ranges)).toEqual(['ranges4']);
+    drawings.call('view.removeDrawing', { owner: 'acme.bolt', id });
+    expect(p.shared.children).toEqual([]);
+    expect(p.occurrences.size).toBe(0);
+    expect(p.names.size).toBe(0);
+    expect(p.listeners.size).toBe(0);
+  });
+
+  it("draws a copy of an Assembly's instance where the instance is, moved by the frame", () => {
+    const p = page(1);
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'inst1' }, frame: { origin: [0, 0, 10] } }) as { value: { id: string } }).value;
+    const copy = () => [...p.occurrences].find(([key]) => key !== 16)![1];
+    expect(Array.from(copy().transform!).slice(12)).toEqual([0.1, 0, 0.01, 1]);
+    // Moving it moves the copy alone, without filling it again.
+    const filled = p.shared.children[0]!.children[0];
+    drawings.call('view.moveDrawing', { owner: 'acme.bolt', id, frame: { origin: [0, 5, 0] } });
+    expect(Array.from(copy().transform!).slice(12)).toEqual([0.1, 0.005, 0, 1]);
+    expect(p.shared.children[0]!.children[0]).toBe(filled);
+  });
+
+  it('refuses a copy of something the tab on screen does not show', () => {
+    expect(onshapeDrawings({ fail: [] }, page().root).call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeDrawings({ fail: [] }, page(1).root).call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeDrawings({ fail: [] }, page(1).root).call('view.draw', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
+    expect(onshapeDrawings({ fail: [] }, page(3).root).call('view.draw', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it("builds the kit's solids around their axis, flat-sided when they have few sides", () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    drawings.call('view.draw', { owner: 'acme.bolt', shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }, { cylinder: { from: [0, 0, 20], to: [0, 0, 24], radius: 5, sides: 6 } }, { cone: { from: [0, 0, 0], to: [0, 0, 5], radius: 2 } }, { arrow: { from: [0, 0, 0], to: [10, 0, 0] } }] });
+    const meshes = first(p.elements).meshes;
+    const corners = (name: string) => {
+      const points = Array.from(meshes.get(name)!.mesh.points);
+      return Array.from({ length: points.length / 3 }, (_, i) => points.slice(3 * i, 3 * i + 3).map((n) => n * 1000));
+    };
+    // Every corner of the shaft is on its axis, for its caps, or 3 mm from it.
+    for (const [x, y, z] of corners('shape0-triangles')) {
+      expect([0, 3]).toContainEqual(Math.round(Math.hypot(x!, y!) * 1000) / 1000);
+      expect(z! >= -1e-6 && z! <= 20 + 1e-6).toBe(true);
+    }
+    // A hex's sides are flat: all three corners of each side face share one normal.
+    const normals = Array.from(meshes.get('shape1-triangles')!.mesh.normals!);
+    expect(normals.slice(0, 3)).toEqual(normals.slice(3, 6));
+    expect(corners('shape3-lines')).toEqual([expect.arrayContaining([0, 0, 0]), expect.anything()]);
+    expect(meshes.has('shape3-triangles')).toBe(true);
+  });
+
+  it('says what is wrong with a shape and draws nothing of the call', () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const refused = (shapes: unknown, frame?: unknown) => drawings.call('view.draw', { owner: 'acme.bolt', shapes, frame });
+    expect(refused([])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 0], radius: 1 } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('same point') } });
+    expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 1], radius: -1 } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(refused({ triangles: [[0, 0, 0], [1, 0, 0]] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('give 3 for each') } });
+    expect(refused({ box: { from: [0, 0, 0], to: [1, 1, 1] }, sphere: { center: [0, 0, 0], radius: 1 } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('one shape') } });
+    expect(refused({ teapot: {} })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('teapot') } });
+    expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] }, color: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] } }, { origin: [0, 0, 0], z: [0, 0, 1], x: [0, 0, 2] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(refused({ points: Array.from({ length: 1_000_001 }, () => [0, 0, 0]) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
+    expect(p.elements.size).toBe(0);
+    expect(drawings.call('view.draw', { shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("turns drawings off alone when Onshape's renderer is not as cadflow expects", () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: ['scene'] }, p.root);
+    expect(drawings.selfTest()).toEqual([expect.objectContaining({ piece: 'scene', ok: false }), expect.objectContaining({ piece: 'copies', ok: false })]);
+    expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(drawings.call('view.removeDrawing', { owner: 'acme.bolt', id: 'drawing1' })).toEqual({ value: {} });
+    const copiesOff = onshapeDrawings({ fail: ['copies'] }, page().root);
+    expect(copiesOff.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(copiesOff.call('view.draw', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ value: { id: expect.any(String) } });
+  });
+});
