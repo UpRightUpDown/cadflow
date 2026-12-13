@@ -2,6 +2,7 @@ import type { Commands } from '@cadflow/runtime/commands';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
+import type { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import type { ShellWindow } from './shell-window.ts';
 import type { Tour } from './tour.ts';
 import type { Updates } from './updates.ts';
@@ -16,6 +17,7 @@ export interface Browser {
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
   tour: Tour;
+  signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
 }
 
 const mac = process.platform === 'darwin';
@@ -103,5 +105,12 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'tour.next', title: 'Next step of the tour', available: touring, run: () => browser.tour.next() });
   add({ id: 'tour.back', title: 'Previous step of the tour', available: () => touring() && browser.tour.step !== 'welcome', run: () => browser.tour.back() });
   add({ id: 'tour.end', title: 'End the tour', available: touring, run: () => browser.tour.end() });
+  // No key: it is rare, and a key pressed by mistake would cost a sign-in.
+  add({
+    id: 'app.forgetOnshapeLogin',
+    title: 'Forget the saved Onshape login',
+    available: () => browser.signBackIn.saved,
+    run: () => browser.signBackIn.forget(),
+  });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 }
