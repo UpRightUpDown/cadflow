@@ -590,19 +590,19 @@ export function startPage(host: PageHost): void {
   let nextListener = 1;
   // The packages whose hosts run, and the host functions this page's packages called that wait for an answer.
   let hosts: RunningHost[] = [];
-  const hostCalls = new Map<number, (answer: FunctionAnswer) => void>();
+  const hostCalls = new Map<number, { pkg: PagePackage; resolve: (answer: FunctionAnswer) => void }>();
   let nextHostCall = 1;
   // What a package asks of cadflow itself goes the same way, and its answer comes back as a host call's does.
   const askMain = (pkg: PagePackage, request: PackageRequest) =>
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
-      hostCalls.set(call, resolve);
+      hostCalls.set(call, { pkg, resolve });
       host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request });
     });
   const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
-      hostCalls.set(call, resolve);
+      hostCalls.set(call, { pkg, resolve });
       host.send({ type: 'hostCall', call, package: pkg.id, function: id, args });
     });
   // The chains waiting on the main process to run what they are about.
@@ -764,6 +764,12 @@ export function startPage(host: PageHost): void {
       } catch {
         // Clearing up is best effort; the bridge is already cut.
       }
+    }
+    // What it asked of cadflow or a host and still waits on ends as code that was stopped.
+    for (const [call, asked] of hostCalls) {
+      if (asked.pkg !== run.pkg) continue;
+      hostCalls.delete(call);
+      asked.resolve(off(run.pkg.name));
     }
     for (const [call, asked] of evaluating) {
       if (asked.pkg !== run.pkg.id) continue;
@@ -1406,9 +1412,9 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'answer': {
-        const resolve = hostCalls.get(message.call);
+        const asked = hostCalls.get(message.call);
         hostCalls.delete(message.call);
-        resolve?.(message.error ? { error: message.error } : { value: message.value });
+        asked?.resolve(message.error ? { error: message.error } : { value: message.value });
         break;
       }
       case 'call':

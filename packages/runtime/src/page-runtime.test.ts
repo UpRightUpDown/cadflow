@@ -1606,6 +1606,13 @@ describe('startPage', () => {
       return { page, out: () => page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown> };
     }
 
+    it('settles what it asked when it is turned off before the answer comes', async () => {
+      const { page, out } = await asking("try { await cadflow.settings.set('acme.a.on', true); } catch (e) { return e.code; }");
+      const result = out();
+      await page.send(packages([]));
+      expect(await result).toBe('off');
+    });
+
     it('changes its own setting through the main process, and answers what was saved', async () => {
       const { page, out } = await asking("return await cadflow.settings.set('acme.a.on', true);");
       const asked = page.of('service')[0]!;
