@@ -12,19 +12,19 @@ import { poll } from '../src/poll.ts';
 const app = await launchOnshape();
 const { client, document } = app;
 const features = async () => ((await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result ?? []) as { id: string }[];
-const stoppable = async () => (await client.call(commandsList, {})).commands.find((command) => command.id === 'toolkit.stop')?.available === true;
+const stoppable = async () => (await client.call(commandsList, {})).commands.find((command) => command.id === 'app.stop')?.available === true;
 
 try {
   await client.call(tabsOpen, { url: document });
   // A Part Studio's feature list is empty for a moment after its tab opens.
   const before = await poll('the Part Studio showing its features', async () => ((await features()).length > 0 ? features() : null), 30_000);
-  assert.equal(await stoppable(), false, 'Stop the change in progress can run with no step running.');
+  assert.equal(await stoppable(), false, 'Stop what is running can run with no step running.');
 
   const changes = Array.from({ length: 12 }, (_, i) => ({ addVariable: { name: `stop${i + 1}`, expression: `${i + 1} mm` } }));
   const step = client.call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes } });
-  await poll('Stop the change in progress becoming available', stoppable, 30_000);
+  await poll('Stop what is running becoming available', stoppable, 30_000);
   await app.windowShot('step-running');
-  await client.call(commandsRun, { id: 'toolkit.stop' });
+  await client.call(commandsRun, { id: 'app.stop' });
   const answer = await step;
   console.log(`  answer: ${JSON.stringify(answer)}`);
   assert.equal(answer.error?.code, 'cancelled', JSON.stringify(answer));

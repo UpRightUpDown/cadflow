@@ -418,15 +418,16 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
-// A step of changes stops before its next change and takes back what it made, so it has no default key.
+// Stops what is running in a tab: a step of changes stops before its next change and takes back
+// what it made, so it has no default key.
 commands.register({
-  id: 'toolkit.stop',
-  title: 'Stop the change in progress',
+  id: 'app.stop',
+  title: 'Stop what is running',
   available: () => packages.pages.step() !== null,
   // The tab it was asked in, though its chain may run while the person switches tabs.
   capture: () => packages.pages.activeId(),
   run: (_args, tab) => {
-    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'No change is in progress in that tab.');
+    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'Nothing is running in that tab.');
   },
 });
 registerBrowserOperations(operations, browser);

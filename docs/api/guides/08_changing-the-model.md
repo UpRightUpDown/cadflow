@@ -192,7 +192,7 @@ cadflow.commands.handle('acme.lid', async () => {
 
 Each part goes through `model.changing` on its own. Inside the function, `change` itself throws `busy`: send those changes with `step.change`. Undo, redo and the other calls that wait their turn in the tab throw `busy` there too. Another package's change waits until the step ends, so a `model.changing` handler that changes the model itself holds up a step in parts until it times out.
 
-While any step runs, cadflow's bars say how far it has got, and the person can stop it with Stop the change in progress, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `cancelled`.
+While any step runs, cadflow's bars say how far it has got, and the person can stop it with Stop what is running, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `cancelled`.
 
 ## Configurations
 
