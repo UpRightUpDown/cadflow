@@ -194,6 +194,8 @@ const kinds = {
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
   insert: z.strictObject({ insert: z.strictObject({ from: insertFrom, part: name, configuration: configuration.optional(), name: name.optional(), ref: id.optional() }) }),
 };
+/** The keys that name a kind of change, one of which each change has. */
+export const partStudioKinds = Object.keys(kinds);
 const mostChanges = 100;
 
 /** Thrown with the end of the message that follows "Change <n>". */

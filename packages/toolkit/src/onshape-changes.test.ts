@@ -2132,6 +2132,41 @@ describe('onshapeChanges', () => {
       expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.value])).toEqual([['List_bolt', 'M4']]);
     });
 
+    it("waits past its minute for a part the package has sent while it is held, and not once that hold is let go", async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      // The part waits two minutes for the person, then the function ends the step.
+      const held = await changes.call('partStudio.change', {
+        elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]),
+        more: async (_result: unknown, hold: () => () => void) => (hold(), await new Promise((done) => setTimeout(done, 120_000)), null),
+      });
+      expect(held).toMatchObject({ value: { added: [expect.any(String)] } });
+      // The person refused the part, so the hold is let go and the package has its minute again.
+      const late = await changes.call('partStudio.change', {
+        elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]),
+        more: (_result: unknown, hold: () => () => void) => (hold()(), new Promise(() => {})),
+      });
+      expect(late).toEqual({ error: { code: 'failed', message: 'The package sent no more changes, nor ended the step, within a minute.' } });
+    });
+
+    it('gives the package only the rest of its minute once the person refuses a part it sent', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      let start = 0;
+      const late = await changes.call('partStudio.change', {
+        elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]),
+        more: async (_result: unknown, hold: () => () => void) => {
+          start = Date.now();
+          // The part comes 55 seconds in; the person refuses it at once.
+          await new Promise((done) => setTimeout(done, 55_000));
+          hold()();
+          return new Promise(() => {});
+        },
+      });
+      expect(late).toEqual({ error: { code: 'failed', message: 'The package sent no more changes, nor ended the step, within a minute.' } });
+      expect(Date.now() - start).toBeLessThan(61_000);
+    });
+
     it('gives a part a library material in a later part, reading the library once for the whole step', async () => {
       const page = studio({ secondPart: true });
       const changes = onshapeChanges({ fail: [] }, page.root);
