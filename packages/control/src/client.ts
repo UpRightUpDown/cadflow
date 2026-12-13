@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import { rpcCodes, rpcResponse, type ControlFile } from '@cadflow/contracts/control';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
+import { pairAnswer, type PairAnswer, type PairAsk } from '@cadflow/contracts/programs';
 import { readControlFile } from './control-file.ts';
 
 /** A failed call: `code` is the cadflow error (such as `tab-not-found`), `rpcCode` the JSON-RPC one. */
@@ -109,4 +110,33 @@ export async function connectIfRunning(userFolder: string): Promise<{ client: Co
   } catch {
     return null;
   }
+}
+
+/**
+ * Asks the cadflow on this port to pair, and answers once the person approves or turns it away.
+ * An approved answer carries the program's own token.
+ */
+export function askToPair(port: number, ask: PairAsk): Promise<PairAnswer> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/pair`, { handshakeTimeout: 5000 });
+    let answered = false;
+    socket.once('open', () => socket.send(JSON.stringify(ask)));
+    socket.once('message', (data) => {
+      answered = true;
+      let answer;
+      try {
+        answer = pairAnswer.safeParse(JSON.parse(String(data)));
+      } catch {
+        answer = pairAnswer.safeParse(null);
+      }
+      if (answer.success) resolve(answer.data);
+      else reject(new ControlError('failed', 0, 'cadflow answered the request to pair with something it could not read.'));
+    });
+    socket.once('unexpected-response', (_request, response) => {
+      answered = true;
+      reject(new ControlError('refused', 0, `cadflow refused the request to pair (HTTP ${response.statusCode}).`));
+    });
+    socket.once('error', () => answered || reject(new ControlError('not-running', 0, `Nothing answers on port ${port}.`)));
+    socket.once('close', () => answered || reject(new ControlError('closed', 0, 'cadflow closed the connection before answering.')));
+  });
 }

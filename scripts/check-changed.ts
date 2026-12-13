@@ -49,4 +49,7 @@ if (plan.everything || plan.docs) {
   ok = spawnSync(process.execPath, [join(root, 'scripts/docs.ts'), '--check'], { cwd: root, stdio: 'inherit' }).status === 0 && ok;
 }
 
+// Unused code is a whole-project question: a change in one file can leave an export elsewhere unused.
+ok = runBin('knip', ['--no-progress']) && ok;
+
 process.exit(ok ? 0 : 1);

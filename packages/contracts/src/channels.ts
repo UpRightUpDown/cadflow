@@ -15,6 +15,8 @@ export const channels = {
   tourAnchor: 'cadflow:tour-anchor',
   /** A tab to main: whether a package holds its keyboard and pointer now, so every key reaches the page, Esc among them. */
   holding: 'cadflow:holding',
+  /** A tab to main: whether a step or one of Onshape's commands waits on Onshape in it now, so it stays awake out of sight. */
+  awake: 'cadflow:awake',
   /** A tab on Onshape's sign-in page to main: the login the person sent by hand, kept once it works. */
   signIn: 'cadflow:sign-in',
   /** Between main and the page runtime in a tab, both ways: packages, commands and the toolkit's findings. */

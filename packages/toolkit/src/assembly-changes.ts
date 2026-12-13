@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parameters, parseChange, planParameters, planStep, Unplannable, type PlannedValue } from './part-studio-changes.ts';
+import { insertFrom, parameters, parseChange, planParameters, planStep, Unplannable, type OtherDocumentTab, type PlannedValue } from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -8,20 +8,36 @@ import { parameters, parseChange, planParameters, planStep, Unplannable, type Pl
 /** Onshape's names for the kinds of mate cadflow makes. Pin slot and ball are refused when made this way. */
 const mateTypes = { fastened: 'FASTENED', revolute: 'REVOLUTE', slider: 'SLIDER', cylindrical: 'CYLINDRICAL', planar: 'PLANAR', parallel: 'PARALLEL' } as const;
 type MateType = (typeof mateTypes)[keyof typeof mateTypes];
+/** Onshape's names for the kinds of mate relation. */
+const relationTypes = { gear: 'GEAR', rackAndPinion: 'RACK_AND_PINION', screw: 'SCREW', linear: 'LINEAR' } as const;
+type RelationType = (typeof relationTypes)[keyof typeof relationTypes];
+/** Onshape's numbers for a mate's degrees of freedom: moves along its x, y and z, and the turn about its z. */
+const freedoms = { x: 0, y: 1, z: 2, angle: 3 } as const;
 /** Where a mate attaches: an instance's own origin, or a mate connector in the Assembly. */
 export type PlannedConnector = { origin: string } | { connector: string };
 /** A point in the Assembly, in metres. */
 type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
 type PlannedEntity = { instance: string; id: string };
+/** A part of Onshape's standard content, by the four choices its Insert dialog offers. */
+export interface StandardContent {
+  standard: string;
+  category: string;
+  type: string;
+  component: string;
+}
 export type PlannedAssemblyChange =
-  | { insert: { from: string; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
+  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
   | { pattern: { type: 'CIRCULAR'; seeds: string[]; axis: PlannedEntity; angle: string; count: number; ref?: string } }
   | { mirror: { seeds: string[]; plane: PlannedEntity; ref?: string } }
   | { mate: { type: MateType; between: [PlannedConnector, PlannedConnector]; name?: string; ref?: string } }
+  | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } }
+  | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } }
+  // A mate's values by Onshape's number for each degree of freedom, in metres and radians.
+  | { drive: string; values: Partial<Record<(typeof freedoms)[keyof typeof freedoms], number>> }
   | { connector: { on: string; offset?: Point; name?: string; ref?: string } }
   | { edit: string; parameters: Record<string, PlannedValue> }
   | { rename: string; name: string }
@@ -32,6 +48,7 @@ export type PlannedAssemblyChange =
   | { hide: string; hidden: boolean }
   | { delete: string }
   | { configure: string; values: Record<string, string> }
+  | { update: string }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
 
@@ -43,11 +60,15 @@ const entity = z.strictObject({ instance: id, id });
 const instances = z.array(id).min(1).max(100);
 const count = z.number().int().min(2).max(2500);
 const quantity = z.string().min(1).max(100);
+const from = z.union([insertFrom, z.strictObject({ standard: name, category: name, type: name, component: name })], {
+  error:
+    "give a tab of this document by its name or id, a tab in a version of another document as { documentId, versionId, elementId }, the ids in that version's address, or Onshape's standard content as { standard, category, type, component }",
+});
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
   insert: z.strictObject({
-    insert: z.strictObject({ from: name, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
+    insert: z.strictObject({ from, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
   }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
@@ -62,6 +83,24 @@ const kinds = {
   mate: z.strictObject({
     mate: z.strictObject({ type: z.enum(Object.keys(mateTypes) as [keyof typeof mateTypes]), between: z.tuple([connector, connector]), name: name.optional(), ref: id.optional() }),
   }),
+  relation: z.strictObject({
+    relation: z.strictObject({
+      type: z.enum(Object.keys(relationTypes) as [keyof typeof relationTypes]),
+      mates: z.array(id).min(1).max(2),
+      ratio: z.number().finite().positive().optional(),
+      perTurn: quantity.optional(),
+      reverse: z.boolean().optional(),
+      name: name.optional(),
+      ref: id.optional(),
+    }),
+  }),
+  replicate: z.strictObject({ replicate: z.strictObject({ seeds: instances, mate: id, targets: instances, ref: id.optional() }) }),
+  drive: z.strictObject({
+    drive: id,
+    to: z
+      .strictObject({ x: z.number().finite().optional(), y: z.number().finite().optional(), z: z.number().finite().optional(), angle: z.number().finite().optional() })
+      .refine((v) => Object.values(v).some((value) => value !== undefined), 'give at least one of x, y, z or angle.'),
+  }),
   connector: z.strictObject({ connector: z.strictObject({ on: id, offset: point.optional(), name: name.optional(), ref: id.optional() }) }),
   edit: z.strictObject({ edit: id, parameters }),
   rename: z.strictObject({ rename: id, name }),
@@ -74,6 +113,7 @@ const kinds = {
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
   configure: z.strictObject({ configure: id, values: z.record(id, name).refine((v) => Object.keys(v).length > 0, 'give at least one input and the option to set it to.') }),
+  update: z.strictObject({ update: id }),
 };
 const metres = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
 
@@ -82,12 +122,32 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('insert' in c) {
     const { at, onto, ...rest } = c.insert;
     if (at && onto) throw new Unplannable(': give an insert at or onto, not both.');
+    if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
     return { insert: { ...rest, at: metres(at ?? [0, 0, 0]), ...(onto ? { onto } : {}) } };
   }
   if ('mate' in c) {
     const [first, second] = c.mate.between;
     if (JSON.stringify(first) === JSON.stringify(second)) throw new Unplannable(': a mate joins two different connectors.');
     return { mate: { ...c.mate, type: mateTypes[c.mate.type] } };
+  }
+  if ('relation' in c) {
+    const { type, mates, ratio, perTurn } = c.relation;
+    // A screw turns and slides along one cylindrical mate; the others tie two mates together.
+    if (type === 'screw' && mates.length !== 1) throw new Unplannable(': a screw relation takes one cylindrical mate.');
+    if (type !== 'screw' && mates.length !== 2) throw new Unplannable(`: a ${type} relation takes two mates.`);
+    if (mates[0] === mates[1]) throw new Unplannable(`: a ${type} relation takes two different mates.`);
+    const byLength = type === 'screw' || type === 'rackAndPinion';
+    if (byLength && ratio !== undefined) throw new Unplannable(`: a ${type} relation takes perTurn, not a ratio.`);
+    if (!byLength && perTurn !== undefined) throw new Unplannable(`: a ${type} relation takes a ratio, not perTurn.`);
+    if (byLength && perTurn === undefined) throw new Unplannable(`: give a ${type} relation its distance per turn, such as perTurn: '10 mm'.`);
+    return { relation: { ...c.relation, type: relationTypes[type] } };
+  }
+  if ('drive' in c) {
+    const values = Object.entries(c.to)
+      .filter((entry): entry is [string, number] => entry[1] !== undefined)
+      .map(([axis, value]) => [freedoms[axis as keyof typeof freedoms], axis === 'angle' ? (value * Math.PI) / 180 : value / 1000] as const)
+      .toSorted(([a], [b]) => a - b);
+    return { drive: c.drive, values: Object.fromEntries(values) };
   }
   if ('connector' in c) {
     const { offset, ...rest } = c.connector;
@@ -110,22 +170,12 @@ function planOne(change: unknown): PlannedAssemblyChange {
   return c;
 }
 
-const refOf = (change: PlannedAssemblyChange) =>
-  'insert' in change
-    ? change.insert.ref
-    : 'mate' in change
-      ? change.mate.ref
-      : 'connector' in change
-        ? change.connector.ref
-        : 'folder' in change
-          ? change.folder.ref
-          : 'group' in change
-            ? change.group.ref
-            : 'pattern' in change
-              ? change.pattern.ref
-              : 'mirror' in change
-                ? change.mirror.ref
-                : undefined;
+// The changes that make something a later change can name by its ref.
+const madeBy = ['insert', 'mate', 'relation', 'replicate', 'connector', 'folder', 'group', 'pattern', 'mirror'] as const;
+const refOf = (change: PlannedAssemblyChange) => {
+  const kind = madeBy.find((key) => key in change);
+  return kind && (change as unknown as Record<typeof kind, { ref?: string }>)[kind].ref;
+};
 
 /**
  * Checks a step's changes to an Assembly as a package wrote them and plans them in Onshape's terms.

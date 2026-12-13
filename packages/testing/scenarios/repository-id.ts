@@ -85,6 +85,7 @@ try {
   // No recorded id, as for a package installed before ids were recorded: the next check records it.
   const { repositoryId, ...older } = recordOf('acme.older');
   writeFileSync(join(packagesFolder, 'acme.older', 'cadflow-release.json'), JSON.stringify(older));
+  // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing records the id before a check, so there is nothing to wait for.
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal(recordOf('acme.older').repositoryId, undefined);
   await client.call(packagesCheckUpdates, {});

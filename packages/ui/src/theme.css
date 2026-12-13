@@ -27,6 +27,7 @@
   --color-pressed: var(--pressed);
   --color-scrim: var(--scrim);
   --shadow-overlay: var(--shadow-overlay);
+  --shadow-tab: var(--shadow-tab);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);
   --font-sans: var(--font-sans);
@@ -116,6 +117,16 @@
     from {
       opacity: 0;
       transform: scale(0.98);
+    }
+  }
+
+  /* A control that appears by itself, such as the update button, grows in where it will sit. */
+  --animate-grow-in: grow-in 200ms var(--ease-out);
+
+  @keyframes grow-in {
+    from {
+      opacity: 0;
+      transform: scale(0.8);
     }
   }
 }

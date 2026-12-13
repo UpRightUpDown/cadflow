@@ -6,7 +6,7 @@ The principles that settle arguments, highest first:
 
 - **Onshape keeps working.** If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
 - **The base is a blank slate.** cadflow adds no CAD command, no key that acts on a model and nothing drawn over Onshape.
-- **Through the page's own channels.** cadflow acts through Onshape's own page code and WebSocket. Nothing fakes a click or calls Onshape's REST API.
+- **Through the page's own channels.** cadflow uses Onshape's code, services and WebSocket, never a faked click or a request of its own to Onshape.
 - **Every action has a name.** Anything a person can do is a command that the palette, a key, a package and outside control can all run.
 
 ## Taste
@@ -87,6 +87,5 @@ Before changing code under `packages/` or `apps/`, check that folder for an `AGE
 
 ## Code
 
-- No barrel files. Import from the file that defines the thing.
 - Data that enters cadflow from outside its own code is checked with a Zod schema where it enters.
 - A rule that has to be remembered gets forgotten. When the same mistake happens twice, make it a lint rule or a check and delete the sentence that described it.

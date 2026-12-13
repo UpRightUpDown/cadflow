@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './run.ts';
 
-export function releaseNotes(changes: string, version: string): string {
+function releaseNotes(changes: string, version: string): string {
   const sections = changes.replaceAll('\r\n', '\n').split(/^## /m).slice(1);
   const section = sections.find((s) => s.split('\n')[0]!.trim() === version);
   if (section === undefined) throw new Error(`docs/api/changes.md has no section for ${version}. Rename Unreleased to ${version}, or add the section.`);
