@@ -1,8 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { createContext, runInContext } from 'node:vm';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
+// Imported, not read from disk, so a change to the api file runs this file's tests.
+import declarations from '@cadflow/api/cadflow.d.ts?raw';
+import { startHost } from '@cadflow/runtime/host-runtime';
+import { startPage, tabToolkit } from '@cadflow/runtime/page-runtime';
 import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
-import { root } from './run.ts';
 
 const sample = `// A header comment, skipped.
 
@@ -134,15 +137,16 @@ describe('apiProblems', () => {
 
 describe('the api file', () => {
   it('has a doc comment on every item, and places and an example on every function', () => {
-    const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
-    expect(apiProblems(readDeclarations(source))).toEqual([]);
+    expect(apiProblems(readDeclarations(declarations))).toEqual([]);
   });
 });
 
 describe('the cadflow object a package gets', () => {
-  it('has exactly the functions the api file documents', async () => {
-    const { createContext, runInContext } = await import('node:vm');
-    const { startPage } = await import('@cadflow/runtime/page-runtime');
+  const documented = () => apiFunctions(readDeclarations(declarations)).map((f) => f.path).toSorted();
+  const paths = (value: unknown, path: string): string[] =>
+    typeof value === 'function' ? [path] : Object.entries(value as object).flatMap(([key, inner]) => paths(inner, `${path}.${key}`));
+
+  it('has exactly the functions the api file documents, in page code', async () => {
     let listener: (message: never) => void = () => {};
     let context: Record<string, unknown> = {};
     startPage({
@@ -157,9 +161,49 @@ describe('the cadflow object a package gets', () => {
     });
     listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {}, functions: [], events: [], needs: [] }], onshape: false, toolkit: { fail: [] } } as never);
     await new Promise((resolve) => setImmediate(resolve));
-    const paths = (value: unknown, path: string): string[] =>
-      typeof value === 'function' ? [path] : Object.entries(value as object).flatMap(([key, inner]) => paths(inner, `${path}.${key}`));
-    const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
-    expect(paths(context.cadflow, 'cadflow').toSorted()).toEqual(apiFunctions(readDeclarations(source)).map((f) => f.path).toSorted());
+    expect(paths(context.cadflow, 'cadflow').toSorted()).toEqual(documented());
+  });
+
+  // The host stubs each page-only function by hand, so a missed one would be a TypeError, not
+  // not-available. The host's code walks its own cadflow, as only code inside its context can.
+  it('has exactly the functions the api file documents, in host code', async () => {
+    const logged = new Promise<string>((resolve) => {
+      let listener: (message: never) => void = () => {};
+      startHost({ post: (message) => message.type === 'log' && resolve(message.message), onMessage: (fn) => (listener = fn as never) });
+      const code = `const paths = (value, path) => typeof value === 'function' ? [path] : Object.entries(value).flatMap(([key, inner]) => paths(inner, path + '.' + key));
+cadflow.log(JSON.stringify(paths(cadflow, 'cadflow')));`;
+      const grants = { data: null, folders: [], network: [], programs: [] };
+      listener({ type: 'start', package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: [], commands: [], programPaths: {}, grants } } as never);
+    });
+    expect((JSON.parse(await logged) as string[]).toSorted()).toEqual(documented());
+  });
+});
+
+describe('FunctionMap', () => {
+  // functions.call types a toolkit function by its entry here; one left out answers Json unseen.
+  it('has an entry for each toolkit function the api documents', async () => {
+    // The toolkit a tab runs, on an empty page: it answers unknown-function for a name not its own.
+    const make = (part: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => part({ fail }, {});
+    const { toolkit } = tabToolkit({ toolkit: make as never }, []);
+    const served: string[] = [];
+    for (const { path } of apiFunctions(readDeclarations(declarations))) {
+      const name = path.slice('cadflow.'.length);
+      const answer = (await toolkit.call(name, {})) as { error?: { code: string } };
+      if (answer.error?.code !== 'unknown-function') served.push(path);
+    }
+    const map = /^export interface FunctionMap\b[^]*?^\}/m.exec(declarations)?.[0] ?? '';
+    const entries = [...map.matchAll(/^ {2}'(cadflow\.[\w.]+)':/gm)].map((match) => match[1]);
+    expect(served.length).toBeGreaterThan(0);
+    expect(entries.toSorted()).toEqual(served.toSorted());
+  });
+
+  it('answers what each toolkit function answers', () => {
+    type At<T, P extends string> = P extends `${infer Head}.${infer Rest}` ? (Head extends keyof T ? At<T[Head], Rest> : never) : P extends keyof T ? T[P] : never;
+    type Answer<F> = F extends (...args: never[]) => infer R ? Awaited<R> : never;
+    type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+    type Toolkit = keyof FunctionMap & `cadflow.${string}`;
+    // The ids whose entry answers something else than the function itself.
+    type Differs = { [K in Toolkit]: K extends `cadflow.${infer P}` ? (Same<Answer<At<Cadflow, P>>, FunctionMap[K]['result']> extends true ? never : K) : K }[Toolkit];
+    expectTypeOf<Differs>().toEqualTypeOf<never>();
   });
 });

@@ -30,6 +30,7 @@
     "check:docs": "node scripts/docs.ts --check"
   },
   "devDependencies": {
+    "@cadflow/api": "*",
     "@cadflow/contracts": "*",
     "@cadflow/runtime": "*",
     "@electron/fuses": "^1.8.0",
