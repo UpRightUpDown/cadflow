@@ -1649,96 +1649,22 @@ const views = (await cadflow.drawing.entities()).filter((entity) => entity.type 
 cadflow.log(`${views.length} views on this sheet`);
 ```
 
-### cadflow.drawing.commands
-
-```ts
-commands(): Promise<string[]>;
-```
-
-Lists the ids of the Drawing's own commands, as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`. Onshape's own start with `OS`.
-
-**Works in:** a Drawing.
-
-**Errors:** each is a `CadflowError` with this `code`.
-
-- `wrong-place`: The tab on screen is not a Drawing.
-- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot find its commands.
-- `failed`: The Drawing did not list its commands in time, or answered in a shape cadflow does not expect.
-- `off`: Your package was turned off or stopped while its code still ran.
-
-**Example:**
-
-```ts
-const commands = await cadflow.drawing.commands();
-cadflow.log(commands.filter((id) => id.startsWith('OS')).join(', '));
-```
-
-### cadflow.drawing.run
-
-```ts
-run(id: string): Promise<{ id: string }>;
-```
-
-Runs one of the Drawing's commands by its id, as its toolbar button does, and answers once the Drawing has started it. Most open a dialog or wait for the person to pick on the sheet.
-
-**Works in:** a Drawing.
-
-**Errors:** each is a `CadflowError` with this `code`.
-
-- `command-not-found`: The Drawing offers no command with that id.
-- `invalid-args`: The id is not text in the form `drawing.commands` lists.
-- `busy`: A command is already open in the Drawing. Finish or cancel it first.
-- `wrong-place`: The tab on screen is not a Drawing.
-- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot run its commands.
-- `failed`: The Drawing did not start the command in time.
-- `off`: Your package was turned off or stopped while its code still ran.
-
-**Example:**
-
-```ts
-await cadflow.drawing.run('OSCREATEHATCH');
-```
-
-### cadflow.drawing.cancel
-
-```ts
-cancel(): Promise<{ cancelled: boolean }>;
-```
-
-Cancels the command open in the Drawing, as Escape does, and answers whether one was open.
-
-**Works in:** a Drawing.
-
-**Errors:** each is a `CadflowError` with this `code`.
-
-- `wrong-place`: The tab on screen is not a Drawing.
-- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot reach its commands.
-- `failed`: The Drawing has not closed the command in time.
-- `off`: Your package was turned off or stopped while its code still ran.
-
-**Example:**
-
-```ts
-const { cancelled } = await cadflow.drawing.cancel();
-cadflow.log(cancelled ? 'Cancelled.' : 'Nothing was open.');
-```
-
 ### cadflow.onshape.commands
 
 ```ts
 commands(): Promise<OnshapeCommand[]>;
 ```
 
-Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
+Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open. In a Drawing, it lists the Drawing's own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labelled with its id, since the Drawing names them no other way. Onshape's own start with `OS`.
 
-**Works in:** a Part Studio, an Assembly.
+**Works in:** a Part Studio, an Assembly, a Drawing.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing.
 - `busy`: Onshape is still loading the tab.
-- `not-available`: Onshape's page has changed and cadflow cannot find its commands.
-- `failed`: Onshape refused the call. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape refused the call, or the Drawing did not list its commands in time. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1754,20 +1680,20 @@ cadflow.log(commands.map((command) => command.label).join(', '));
 run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
 ```
 
-Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person.
+Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person. In a Drawing, it runs one of the Drawing's commands and answers once the Drawing has started it, with `dialog` true while it stays open for a dialog or a pick on the sheet. A Drawing's commands take no `values`.
 
-**Works in:** a Part Studio, an Assembly.
+**Works in:** a Part Studio, an Assembly, a Drawing.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `command-not-found`: Onshape offers no command with that id in the tab on screen.
-- `invalid-args`: A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
+- `invalid-args`: A Drawing's command was given values, or a value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
 - `rejected`: Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and says whether cadflow closed the dialog.
-- `busy`: A dialog is open in Onshape, which running another command would commit: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
+- `busy`: A dialog is open in Onshape, which running another command would commit, or a command is open in the Drawing: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
 - `cannot-edit`: The person can only view this document.
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
-- `not-available`: Onshape's page has changed and cadflow cannot find its commands.
-- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in. The message says whether cadflow closed the dialog.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in, or the Drawing did not start the command in time. The message says whether cadflow closed the dialog.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1815,16 +1741,16 @@ await cadflow.partStudio.change([{ delete: added[0] }, { delete: refs.square }])
 closeDialog(): Promise<{ closed: boolean }>;
 ```
 
-Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one.
+Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one. In a Drawing, it cancels the command open there, as Escape does.
 
-**Works in:** a Part Studio, an Assembly.
+**Works in:** a Part Studio, an Assembly, a Drawing.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `busy`: Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
-- `not-available`: Onshape's page has changed and cadflow cannot find its dialogs.
-- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape answered. Nothing was closed.
+- `not-available`: Onshape's page has changed and cadflow cannot find its dialogs, or the Drawing's editor has not loaded yet.
+- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time, or the Drawing has not closed its command in time. The message says what to check.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -3188,9 +3114,6 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.isolate(items, options)`. |
 | `cadflow.drawing.selection` | `{ args: Record<string, never>; result: string[] }` | The same as `cadflow.drawing.selection()`. |
 | `cadflow.drawing.entities` | `{ args: Record<string, never>; result: DrawingEntity[] }` | The same as `cadflow.drawing.entities()`. |
-| `cadflow.drawing.commands` | `{ args: Record<string, never>; result: string[] }` | The same as `cadflow.drawing.commands()`. |
-| `cadflow.drawing.run` | `{ args: { id: string }; result: { id: string } }` | The same as `cadflow.drawing.run(id)`. |
-| `cadflow.drawing.cancel` | `{ args: Record<string, never>; result: { cancelled: boolean } }` | The same as `cadflow.drawing.cancel()`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
 | `cadflow.onshape.commit` | `{ args: { id: string; values?: Parameters }; result: ChangeResult }` | The same as `cadflow.onshape.commit(id, values)`. |

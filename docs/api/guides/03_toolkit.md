@@ -46,17 +46,14 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.selection.items()` | Answers what is selected, each by its kind: face, edge, vertex, point, part, instance, pattern, feature or folder | A Part Studio or an Assembly |
 | `cadflow.selection.pointer()` | Answers what is under the pointer, by its kind, and the point in the model under it | A Part Studio or an Assembly |
 | `cadflow.selection.set(ids, { add })` | Selects faces, edges, vertices and parts by id, as clicks would, and answers what is selected | A Part Studio |
-| `cadflow.onshape.commands()` | Answers the commands Onshape's tool search offers here, by id and name | A Part Studio or an Assembly |
-| `cadflow.onshape.run(id, values)` | Runs one of Onshape's commands as its button does, and fills in its dialog | A Part Studio or an Assembly |
+| `cadflow.onshape.commands()` | Answers the commands Onshape's tool search offers here, by id and name, or a Drawing's own commands | A Part Studio, an Assembly or a Drawing |
+| `cadflow.onshape.run(id, values)` | Runs one of Onshape's commands as its button does, and fills in its dialog | A Part Studio, an Assembly or a Drawing |
 | `cadflow.onshape.commit(id, values)` | Makes the feature one of Onshape's feature commands makes, as one step | A Part Studio |
-| `cadflow.onshape.closeDialog()` | Closes the dialog open in Onshape without its changes | A Part Studio or an Assembly |
+| `cadflow.onshape.closeDialog()` | Closes the dialog open in Onshape without its changes, or cancels a Drawing's open command | A Part Studio, an Assembly or a Drawing |
 | `cadflow.onshape.undo()` | Undoes as Ctrl+Z does: the newest entry, or a whole step on top | A Part Studio or an Assembly |
 | `cadflow.onshape.redo()` | Redoes as Ctrl+Y does: the newest entry, or a whole step one undo took back | A Part Studio or an Assembly |
 | `cadflow.drawing.selection()` | Answers the handles of what is selected in the Drawing | A Drawing |
 | `cadflow.drawing.entities()` | Answers what is on the sheet: views, lines, notes, each with its kind and layer | A Drawing |
-| `cadflow.drawing.commands()` | Answers the ids of the Drawing's own commands | A Drawing |
-| `cadflow.drawing.run(id)` | Runs one of the Drawing's commands as its button does | A Drawing |
-| `cadflow.drawing.cancel()` | Cancels the command open in the Drawing, as Escape does | A Drawing |
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 

@@ -118,31 +118,34 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
           .map((entity) => ({ handle: entity.getHandle(), type: String(entity.getClass()), layer: String(entity.getLayerObject?.()?.m_Name ?? ''), hidden: entity.IsHidden?.() === true }));
       },
     },
-    'drawing.commands': { needs: ['drawingEditor', 'drawingCommands'], run: commands },
+    // The editor names its commands by id alone, so the id is the label too.
+    'onshape.commands': { needs: ['drawingEditor', 'drawingCommands'], run: async () => (await commands()).map((id) => ({ id, label: id })) },
     // Running one is its button: the toolbar sends the same macro, which cancels nothing here
     // because a command already open is refused first.
-    'drawing.run': {
+    'onshape.run': {
       needs: ['drawingEditor', 'drawingCommands', 'drawingCommandProcessor'],
       run: async (args) => {
         const id = args.id;
-        if (typeof id !== 'string' || !/^[+-]?[A-Za-z0-9_@]+$/.test(id)) throw new RangeError('id must be one of the ids drawing.commands lists.');
-        if (!(await commands()).includes(id)) throw failed('command-not-found', `The Drawing offers no command ${id}. Use drawing.commands to list them.`);
+        if (typeof id !== 'string' || !/^[+-]?[A-Za-z0-9_@]+$/.test(id)) throw new RangeError('id must be one of the ids onshape.commands lists.');
+        if (args.values !== undefined) throw new RangeError("A Drawing's commands take no values: give only the id.");
+        if (!(await commands()).includes(id)) throw failed('command-not-found', `The Drawing offers no command ${id}. Use onshape.commands to list them.`);
         const processor = use<Processor>('drawingCommandProcessor');
-        if (processor.getCommandStarted()) throw failed('busy', 'A command is open in the Drawing. Finish or cancel it, then try again.');
+        if (processor.getCommandStarted()) throw failed('busy', 'A command is open in the Drawing. Finish or close it, then try again.');
         const before = processor.getCommandCounter();
         void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd(`^C^C_${id}`);
         await settle(() => processor.getCommandCounter() !== before, `The Drawing did not start ${id}. It may still be busy: try again.`, 5000);
-        return { id };
+        // Most stay open for a dialog or a pick on the sheet, which closeDialog closes.
+        return { dialog: processor.getCommandStarted() };
       },
     },
-    'drawing.cancel': {
+    'onshape.closeDialog': {
       needs: ['drawingEditor', 'drawingCommandProcessor'],
       run: async () => {
         const processor = use<Processor>('drawingCommandProcessor');
-        if (!processor.getCommandStarted()) return { cancelled: false };
+        if (!processor.getCommandStarted()) return { closed: false };
         void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd('^C^C');
         await settle(() => !processor.getCommandStarted(), 'The Drawing was sent the cancel but has not closed its command yet.', 3000);
-        return { cancelled: true };
+        return { closed: true };
       },
     },
     'drawing.selfTest': {
@@ -179,18 +182,19 @@ const handle = z.string().max(64);
 const values: Record<string, z.ZodType> = {
   'drawing.selection': z.array(handle),
   'drawing.entities': z.array(z.object({ handle, type: z.string().max(200), layer: z.string().max(200), hidden: z.boolean() }).strict()),
-  'drawing.commands': z.array(z.string().max(200)),
-  'drawing.run': z.object({ id: z.string().max(200) }).strict(),
-  'drawing.cancel': z.object({ cancelled: z.boolean() }).strict(),
+  'onshape.commands': z.array(z.object({ id: z.string().max(200), label: z.string().max(200) }).strict()),
+  'onshape.run': z.object({ dialog: z.boolean() }).strict(),
+  'onshape.closeDialog': z.object({ closed: z.boolean() }).strict(),
   'drawing.selfTest': z.array(z.object({ piece: z.string().max(60), ok: z.boolean(), message: z.string().max(300).optional() }).strict()),
 };
 const answer = (value: z.ZodType) => z.union([z.object({ value }).strict(), z.object({ error: z.object({ code: z.string().max(60), message: z.string().max(1000) }).strict() }).strict()]);
+const drawingCommands = ['onshape.commands', 'onshape.run', 'onshape.closeDialog'];
 const pieceNames = ['drawingEditor', 'drawingSelection', 'drawingEntities', 'drawingCommands', 'drawingCommandProcessor'];
 
 /**
- * The page's toolkit with the Drawing's functions added: each runs `onshapeDrawing` in the frame
- * that holds the Drawing's editor, through `frame`, which answers the first frame's non-null
- * answer, or null. `drawingTest` is the frame's self-test, which runs apart from the page's
+ * The page's toolkit with the Drawing's functions added, and in a Drawing `onshape.commands`, `run`
+ * and `closeDialog` given the Drawing's own commands: each runs `onshapeDrawing` in the frame that
+ * holds the Drawing's editor, through `frame`, which answers the first frame's non-null answer, or null. `drawingTest` is the frame's self-test, which runs apart from the page's
  * because it waits on the frame.
  */
 export function withDrawing(
@@ -200,7 +204,7 @@ export function withDrawing(
 ): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[]> } {
   // What the frame's self-test could not find stays off until the page loads again.
   const off: Record<string, string> = {};
-  // Runs and cancels go one at a time: two runs at once would both find no command open, and the
+  // Runs and closes go one at a time: two runs at once would both find no command open, and the
   // second's ^C^C would cancel the first.
   let acting: Promise<unknown> = Promise.resolve();
   const ask = async (name: string, args: unknown, element = page.element()): Promise<ToolkitAnswer> => {
@@ -219,15 +223,19 @@ export function withDrawing(
   return {
     ...page,
     call: (name, args) => {
-      if (!name.startsWith('drawing.') || name === 'drawing.selfTest') return page.call(name, args);
       const here = page.place();
+      if (name.startsWith('onshape.') && here === 'drawing') {
+        // The editor's own command line holds what is open, so a run has no dialog to pin.
+        if (name === 'onshape.pin') return { value: undefined };
+        if (!drawingCommands.includes(name)) return { error: { code: 'wrong-place', message: `${name} works in a Part Studio or an Assembly, and the tab on screen is a Drawing.` } };
+      } else if (!name.startsWith('drawing.') || name === 'drawing.selfTest') return page.call(name, args);
       if (here !== 'drawing') return { error: { code: 'wrong-place', message: `${name} works only in a Drawing, and the tab on screen is not one.` } };
-      if (name !== 'drawing.run' && name !== 'drawing.cancel') return ask(name, args);
+      if (name !== 'onshape.run' && name !== 'onshape.closeDialog') return ask(name, args);
       // A call waiting its turn still acts on the Drawing it was made in, though another is shown by then.
       const element = page.element();
-      const answer = acting.then(() => ask(name, args, element));
-      acting = answer;
-      return answer;
+      const queued = acting.then(() => ask(name, args, element));
+      acting = queued;
+      return queued;
     },
     async drawingTest(commit = true) {
       const found = await ask('drawing.selfTest', {});

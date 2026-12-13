@@ -81,41 +81,43 @@ describe('onshapeDrawing', () => {
   });
 
   it("lists the editor's own commands", async () => {
-    expect(await ask(editor().root, 'drawing.commands')).toEqual({ value: ['OSCREATEHATCH', 'OSNOTE', 'ZOOM'] });
+    expect(await ask(editor().root, 'onshape.commands')).toEqual({ value: ['OSCREATEHATCH', 'OSNOTE', 'ZOOM'].map((id) => ({ id, label: id })) });
   });
 
   it('runs a command as its button does, and answers once the editor starts it', async () => {
     const { root, ran } = editor();
-    expect(await ask(root, 'drawing.run', { id: 'OSCREATEHATCH' })).toEqual({ value: { id: 'OSCREATEHATCH' } });
+    expect(await ask(root, 'onshape.run', { id: 'OSCREATEHATCH' })).toEqual({ value: { dialog: true } });
     expect(ran).toEqual(['^C^C_OSCREATEHATCH']);
   });
 
   it('refuses a command the editor does not offer, and sends nothing', async () => {
     const { root, ran } = editor();
-    const answer = await ask(root, 'drawing.run', { id: 'NOSUCHTHING' });
+    const answer = await ask(root, 'onshape.run', { id: 'NOSUCHTHING' });
     expect(answer).toMatchObject({ error: { code: 'command-not-found' } });
     expect(ran).toEqual([]);
-    expect(await ask(root, 'drawing.run', { id: 'OSNOTE;ERASE' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await ask(root, 'onshape.run', { id: 'OSNOTE;ERASE' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await ask(root, 'onshape.run', { id: 'OSNOTE', values: { text: 'A' } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(ran).toEqual([]);
   });
 
   it("leaves the person's open command alone", async () => {
     const { root, ran, start } = editor();
     start();
-    expect(await ask(root, 'drawing.run', { id: 'OSNOTE' })).toMatchObject({ error: { code: 'busy' } });
+    expect(await ask(root, 'onshape.run', { id: 'OSNOTE' })).toMatchObject({ error: { code: 'busy' } });
     expect(ran).toEqual([]);
   });
 
   it('cancels the open command, and says when there was none', async () => {
     const { root, ran, start } = editor();
-    expect(await ask(root, 'drawing.cancel')).toEqual({ value: { cancelled: false } });
+    expect(await ask(root, 'onshape.closeDialog')).toEqual({ value: { closed: false } });
     start();
-    expect(await ask(root, 'drawing.cancel')).toEqual({ value: { cancelled: true } });
+    expect(await ask(root, 'onshape.closeDialog')).toEqual({ value: { closed: true } });
     expect(ran).toEqual(['^C^C']);
   });
 
   it('turns off only what needs a missing piece', async () => {
     const { root } = editor();
-    expect(await ask(root, 'drawing.commands', {}, ['drawingCommands'])).toMatchObject({ error: { code: 'not-available' } });
+    expect(await ask(root, 'onshape.commands', {}, ['drawingCommands'])).toMatchObject({ error: { code: 'not-available' } });
     expect(await ask(root, 'drawing.selection', {}, ['drawingCommands'])).toEqual({ value: ['100000EA'] });
   });
 
@@ -154,6 +156,15 @@ describe('withDrawing', () => {
     expect(kit.call('document.info', {})).toEqual({ value: 'page document.info' });
   });
 
+  it("gives a Drawing's own commands to onshape.commands, run and closeDialog, and Onshape's elsewhere", async () => {
+    const kit = withDrawing(pageKit('drawing'), inFrame(editor().root), []);
+    expect(await kit.call('onshape.commands', {})).toMatchObject({ value: [{ id: 'OSCREATEHATCH', label: 'OSCREATEHATCH' }, {}, {}] });
+    // The page asks for a pin before a run or close; a Drawing has no dialog of Onshape's to pin.
+    expect(kit.call('onshape.pin', {})).toEqual({ value: undefined });
+    expect(await kit.call('onshape.undo', {})).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(withDrawing(pageKit('partStudio'), inFrame(editor().root), []).call('onshape.commands', {})).toEqual({ value: 'page onshape.commands' });
+  });
+
   it('works only in a Drawing, and sends nothing elsewhere', async () => {
     let sent = 0;
     const kit = withDrawing(pageKit('partStudio'), async () => (sent++, { value: [] }), []);
@@ -185,8 +196,8 @@ describe('withDrawing', () => {
   it('runs one command at a time, so a second run at once is refused rather than cancel the first', async () => {
     const open = editor();
     const kit = withDrawing(pageKit('drawing'), inFrame(open.root), []);
-    const [first, second] = await Promise.all([kit.call('drawing.run', { id: 'OSCREATEHATCH' }), kit.call('drawing.run', { id: 'OSNOTE' })]);
-    expect(first).toEqual({ value: { id: 'OSCREATEHATCH' } });
+    const [first, second] = await Promise.all([kit.call('onshape.run', { id: 'OSCREATEHATCH' }), kit.call('onshape.run', { id: 'OSNOTE' })]);
+    expect(first).toEqual({ value: { dialog: true } });
     expect(second).toMatchObject({ error: { code: 'busy' } });
     expect(open.ran).toEqual(['^C^C_OSCREATEHATCH']);
   });
@@ -205,11 +216,11 @@ describe('withDrawing', () => {
       }
       return null;
     }, []);
-    const run = kit.call('drawing.run', { id: 'OSCREATEHATCH' });
-    const cancel = kit.call('drawing.cancel', {});
+    const run = kit.call('onshape.run', { id: 'OSCREATEHATCH' });
+    const cancel = kit.call('onshape.closeDialog', {});
     shown = 'e2';
-    expect(await run).toEqual({ value: { id: 'OSCREATEHATCH' } });
-    expect(await cancel).toEqual({ value: { cancelled: true } });
+    expect(await run).toEqual({ value: { dialog: true } });
+    expect(await cancel).toEqual({ value: { closed: true } });
     expect(a.ran).toEqual(['^C^C_OSCREATEHATCH', '^C^C']);
     expect(b.ran).toEqual([]);
   });

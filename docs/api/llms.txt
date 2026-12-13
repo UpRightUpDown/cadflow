@@ -94,9 +94,6 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.selection.set`: Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would.
 - `cadflow.drawing.selection`: Answers the handles of what is selected in the Drawing on screen.
 - `cadflow.drawing.entities`: Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
-- `cadflow.drawing.commands`: Lists the ids of the Drawing's own commands, as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`.
-- `cadflow.drawing.run`: Runs one of the Drawing's commands by its id, as its toolbar button does, and answers once the Drawing has started it.
-- `cadflow.drawing.cancel`: Cancels the command open in the Drawing, as Escape does, and answers whether one was open.
 - `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
 - `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
 - `cadflow.onshape.commit`: Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes through `model.changing`, and a feature Onshape leaves failing is taken back.

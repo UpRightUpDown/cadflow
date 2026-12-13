@@ -29,12 +29,12 @@ const manifest = {
 const page = `
 cadflow.commands.handle('acme.sheet', async () => {
   const entities = await cadflow.drawing.entities();
-  const commands = await cadflow.drawing.commands();
+  const commands = (await cadflow.onshape.commands()).map((c) => c.id);
   return { views: entities.filter((e) => e.type === 'OnshapeViewObject').length, entities: entities.length, selected: await cadflow.drawing.selection(), commands: commands.length, hatch: commands.includes('OSCREATEHATCH'), place: (await cadflow.document.info()).place };
 });
-cadflow.commands.handle('acme.hatch', () => cadflow.drawing.run('OSCREATEHATCH'));
-cadflow.commands.handle('acme.nothing', () => cadflow.drawing.run('NOSUCHCOMMAND'));
-cadflow.commands.handle('acme.cancel', () => cadflow.drawing.cancel());
+cadflow.commands.handle('acme.hatch', () => cadflow.onshape.run('OSCREATEHATCH'));
+cadflow.commands.handle('acme.nothing', () => cadflow.onshape.run('NOSUCHCOMMAND'));
+cadflow.commands.handle('acme.cancel', () => cadflow.onshape.closeDialog());
 `;
 
 const app = await launchOnshape({ files: { 'packages.json': '{ "on": ["acme"] }\n', 'packages/acme/manifest.json': JSON.stringify(manifest), 'packages/acme/page.js': page } });
@@ -71,11 +71,11 @@ try {
   assert.ok(sheet.hatch && sheet.commands > 100, "The Drawing's own commands must be listed.");
   await app.screenshot('drawing');
 
-  assert.deepEqual(await run('acme.hatch'), { id: 'OSCREATEHATCH' });
+  assert.deepEqual(await run('acme.hatch'), { dialog: true });
   await app.screenshot('drawing-hatch-open');
   await assert.rejects(run('acme.hatch'), (error: Error) => (console.log(`  second run: ${error.message}`), error.message.includes('A command is open in the Drawing')));
-  assert.deepEqual(await run('acme.cancel'), { cancelled: true });
-  assert.deepEqual(await run('acme.cancel'), { cancelled: false });
+  assert.deepEqual(await run('acme.cancel'), { closed: true });
+  assert.deepEqual(await run('acme.cancel'), { closed: false });
   await assert.rejects(run('acme.nothing'), (error: Error) => (console.log(`  unknown: ${error.message}`), error.message.includes('offers no command NOSUCHCOMMAND')));
   await app.screenshot('drawing-hatch-cancelled');
 
