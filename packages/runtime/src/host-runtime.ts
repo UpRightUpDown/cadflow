@@ -205,6 +205,7 @@ const bootstrap = `'use strict';
       }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
+        css: pageOnly('screen.css'),
         menu: pageOnly('screen.menu'),
         panel: pageOnly('screen.panel'),
         pick: pageOnlyAsync('screen.pick'),

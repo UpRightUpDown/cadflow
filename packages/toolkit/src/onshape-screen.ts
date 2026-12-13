@@ -50,6 +50,8 @@ export interface OnshapeScreen {
   toolbar(owner: string, entries: UiEntry[], run: (command: string) => void): void;
   /** Adds `owner`'s entries to the 3D view's right-click menu each time it opens; none takes them away. */
   menu(owner: string, entries: UiEntry[], run: (command: string) => void): void;
+  /** Puts `owner`'s stylesheet in the page, in place of its last; empty text takes it away. */
+  css(owner: string, text: string): void;
 }
 
 export function onshapeScreen(options: { fail: string[] }, root: unknown = globalThis): OnshapeScreen {
@@ -74,7 +76,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     dataset: Record<string, string | undefined>;
   }
   type Observer = { observe(target: El, options: object): void; disconnect(): void };
-  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; body: El | null };
+  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; head: El | null; body: El | null };
   const Observer = any.MutationObserver as unknown as new (fn: () => void) => Observer;
   class Missing extends Error {}
   const has = (value: unknown, ...names: string[]) =>
@@ -353,6 +355,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   const menus = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
   const toolMark = 'data-cadflow-tool';
   const menuMark = 'data-cadflow-menu';
+  const styleMark = 'data-cadflow-style';
   const make = (tag: string, className: string, attributes: Record<string, string> = {}) => {
     const made = doc.createElement(tag);
     made.className = className;
@@ -624,6 +627,13 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       if (entries.length > 0) menus.set(owner, { entries, run });
       else menus.delete(owner);
       observe();
+    },
+    css(owner, text) {
+      remove(styleMark, owner);
+      if (text === '') return;
+      const sheet = make('style', '', { [styleMark]: owner });
+      sheet.textContent = text;
+      (doc.head ?? doc.documentElement).append(sheet);
     },
   };
 }

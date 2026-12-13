@@ -430,11 +430,19 @@ export interface NewSketch {
 }
 
 /**
- * A part's material: one of your own, by its name and density in kilograms per cubic metre, as
- * Onshape's Custom tab makes one, or a copy of another part's material, such as one from a library,
- * by that part's id.
+ * A part's material, as Onshape's material dialog sets one:
+ *
+ * - `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such
+ *   as `'Aluminum - 6061'`.
+ * - `{ name, library }` picks one from another material library your account has, by the library's
+ *   name.
+ * - `{ name, density }` makes one of your own, in kilograms per cubic metre, as the dialog's Custom
+ *   tab does.
+ * - `{ from }` copies another part's material, by that part's id.
+ *
+ * A library material comes from the library's latest version, with every property it defines.
  */
-export type Material = { name: string; density: number } | { from: string };
+export type Material = { name: string } | { name: string; library: string } | { name: string; density: number } | { from: string };
 
 /**
  * A part's properties to set. Each one given is one entry in Onshape's undo list, and the step's one
@@ -1199,6 +1207,22 @@ export interface EventMap extends PackageEvents {
   'model.changing': ModelChangingEvent;
   /** After: the model changed, by an edit or an undo, by anyone. */
   'model.changed': { elementId: string };
+  /**
+   * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
+   * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is
+   * its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or
+   * `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the
+   * rows it shows as it opens, such as `depth`, which change as the person works. A dialog with
+   * no rows is not told. Your code may add to the dialog in Onshape's page, as any script on it
+   * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
+   * `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes
+   * the dialog and what you added out of the page as it closes. These names are Onshape's, which
+   * it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops
+   * coming and the person is told once that part of cadflow is off, but if Onshape renames the
+   * dialog, its rows or what the controller says of the feature, the event stops coming and
+   * nothing says so.
+   */
+  'dialog.opened': { feature: string; featureId: string; isNew: boolean; parameters: string[] };
 }
 
 /** The name of one of cadflow's events. */
@@ -2185,9 +2209,9 @@ export interface PartStudioTools {
    * each next part must come within a minute of the last one's answer. The answer is what every part
    * added.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
-   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -3422,6 +3446,22 @@ export interface ScreenTools {
    * cadflow.screen.menu([]);
    */
   menu(entries: OnshapeEntry[]): void;
+  /**
+   * Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle
+   * Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your
+   * package is turned off. The CSS names Onshape's page as it is today, which cadflow does not
+   * check and Onshape changes without notice: a rule that no longer matches does nothing, and one
+   * that matches something else restyles that instead. Keep each rule narrow, and never hide what
+   * the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+   * @places onshape
+   * @throws invalid-args The CSS is not text, or longer than 100,000 characters.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+   * cadflow.screen.css('');
+   */
+  css(text: string): void;
 }
 
 /**
