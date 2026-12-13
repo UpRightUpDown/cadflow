@@ -12,7 +12,7 @@ import { commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, overlayPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -31,14 +31,14 @@ async function pair(userFolder: string, overlay: Page, client: ControlClient): P
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchOnshape({ devtools: true, env: { CADFLOW_THEME: theme } });
+  const app = await launchOnshape({ env: { CADFLOW_THEME: theme } });
   const { client, userFolder, document } = app;
   const profile = join(app.run, 'profile');
   const opened: Page[] = [];
   let program: ControlClient | undefined;
   // Whatever fails, quitting deletes the scenario's branch of the scratch document.
   try {
-    const overlay = await overlayPage(profile);
+    const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
     opened.push(overlay);
     const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
     opened.push(shell);
