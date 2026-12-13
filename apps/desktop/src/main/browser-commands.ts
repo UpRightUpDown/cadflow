@@ -1,4 +1,5 @@
 import { reservedIds } from '@cadflow/contracts/package';
+import { packageTabScheme } from '@cadflow/contracts/package-tab';
 import type { Approvals } from '@cadflow/control/approvals';
 import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
@@ -44,13 +45,17 @@ const mac = process.platform === 'darwin';
 export function registerBrowserCommands(commands: Commands, browser: Browser): void {
   const { shell, settings, updates } = browser;
   const tabs = () => shell().tabs;
-  const hasTab = () => tabs().activeContents() !== null;
-  const page = () => tabs().list().find((tab) => tab.active);
+  const hasTab = () => {
+    const id = tabs().focusedId;
+    return id !== null && tabs().contentsOf(id) !== null;
+  };
+  // The tab keys and the palette act on: one in a window of its own while it has the focus.
+  const page = () => tabs().list().find((tab) => tab.id === tabs().focusedId);
   const index = () => tabs().list().findIndex((tab) => tab.active);
   const add = commands.register.bind(commands);
   // Closing, reloading and going back or forward act on the tab on screen when they were asked
   // for, even if a package's chain ran long and the person switched tabs meanwhile.
-  const asked = () => tabs().activeId;
+  const asked = () => tabs().focusedId;
   const still = (id: unknown): number => {
     if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
     return id;
@@ -62,9 +67,25 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.close',
     title: 'Close tab',
     keys: ['Mod+W'],
-    available: () => tabs().count > 0,
+    available: () => tabs().list().length > 0,
     capture: asked,
     run: (args, id) => tabs().close(still(args.id ?? id)),
+  });
+  // A package's own tab can sit in a window of its own, such as on a second screen, and come back.
+  add({
+    id: 'tabs.toWindow',
+    title: 'Move tab to its own window',
+    available: () => (page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window,
+    capture: asked,
+    run: (args, id) => tabs().toWindow(still(args.id ?? id)),
+  });
+  add({
+    id: 'tabs.toStrip',
+    title: 'Move tab back to the strip',
+    available: () => tabs().list().some((tab) => tab.window),
+    // The window in front when it was asked for, not one brought forward while a package's chain ran.
+    capture: () => (page()?.window ? page()!.id : null),
+    run: (args, id) => tabs().toStrip(args.id === undefined ? (typeof id === 'number' ? still(id) : undefined) : still(args.id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });
@@ -86,7 +107,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, capture: asked, run: (_args, id) => tabs().back(still(id)) });
   add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, capture: asked, run: (_args, id) => tabs().forward(still(id)) });
   add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, capture: asked, run: (_args, id) => tabs().reload(still(id)) });
-  add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, run: () => tabs().stop() });
+  add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, capture: asked, run: (_args, id) => tabs().stop(still(id)) });
   add({ id: 'address.focus', title: 'Go to an address or search', keys: ['Mod+L'], available: () => !shell().hidden, run: () => shell().focusAddress() });
   add({ id: 'palette.open', title: 'Show all commands', keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });
   add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });
