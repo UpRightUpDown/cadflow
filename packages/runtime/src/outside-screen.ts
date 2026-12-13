@@ -2,7 +2,7 @@ import type { JsonObject, OutsideAction } from '@cadflow/contracts/page';
 import { OperationError } from './operations.ts';
 
 interface Pages {
-  screen(page: number | null, action: OutsideAction, args: JsonObject, wait?: number): Promise<unknown>;
+  screen(page: number, action: OutsideAction, args: JsonObject, wait?: number): Promise<unknown>;
   loadOf(page: number): number | null;
 }
 
@@ -24,16 +24,16 @@ export class OutsideScreen {
     this.#pages = pages;
   }
 
-  ask(page: number | null, action: 'ask' | 'pick', args: JsonObject): Promise<unknown> {
+  ask(page: number, action: 'ask' | 'pick', args: JsonObject): Promise<unknown> {
     return this.#pages.screen(page, action, args, personWait);
   }
 
-  async show(page: number | null, action: 'progress' | 'label', args: JsonObject, program: string | undefined): Promise<{ id: number }> {
+  async show(page: number, action: 'progress' | 'label', args: JsonObject, program: string | undefined): Promise<{ id: number }> {
     this.#forgetGone();
     const id = this.#next++;
-    const load = page === null ? null : this.#pages.loadOf(page);
+    const load = this.#pages.loadOf(page);
     // Kept before the page answers, so unpairing meanwhile takes it away too.
-    if (page !== null && load !== null) this.#shown.set(id, { page, load, program });
+    if (load !== null) this.#shown.set(id, { page, load, program });
     try {
       await this.#pages.screen(page, action, { ...args, id });
     } catch (error) {

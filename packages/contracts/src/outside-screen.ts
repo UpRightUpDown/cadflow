@@ -12,7 +12,7 @@ const shownId = z.number().int().positive().describe('What screen.progress or sc
 
 const noPage = {
   ...tabNotFound,
-  'not-available': 'The tab is not an Onshape document, or is still loading, so nothing can show in it.',
+  'not-available': 'No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.',
   'screen-off': 'What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.',
 };
 const holding = { busy: 'A package or another program is already asking the person something, or taking their input, in the tab.' };

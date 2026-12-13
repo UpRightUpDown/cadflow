@@ -144,15 +144,8 @@ const packages = new Packages({
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
-// A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
-// is kept until the page is gone, since a closing tab leaves the list before its page detaches.
-const tabOfPage = new Map<number, number>();
-packages.pages.setOutside((name, event, page) => {
-  const tabs = shell?.tabs;
-  const live = page === undefined ? undefined : tabs?.list().find((t) => tabs.contentsOf(t.id)?.id === page)?.id;
-  if (page !== undefined && live !== undefined) tabOfPage.set(page, live);
-  outsideEvents.add(name, event, page === undefined ? undefined : (live ?? tabOfPage.get(page)));
-});
+// Packages know a page by its id; outside control knows its tab.
+packages.pages.setOutside((name, event, page) => outsideEvents.add(name, event, page === undefined ? undefined : shell?.tabs.tabOf(page)));
 const installs = new PackageInstalls({
   userFolder: folder,
   packages,
@@ -182,15 +175,8 @@ programs.subscribe(() => {
   pairingShown = programs.waiting !== null;
   push();
 });
-// Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
+// Where the control the tour points at sits, as the shell measures it.
 let tourAnchor: TourAnchor | null = null;
-ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
-  if (!shell?.isShellFrame(event)) return;
-  const parsed = tourAnchorSchema.nullable().safeParse(value);
-  if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(tourAnchor)) return;
-  tourAnchor = parsed.data;
-  push();
-});
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
@@ -363,7 +349,6 @@ function openWindow(): ShellWindow {
       signBackIn.attach(id, signInTab(contents));
       contents.once('destroyed', () => {
         packages.pages.detach(id);
-        tabOfPage.delete(id);
         signBackIn.detach(id);
       });
     },
@@ -449,24 +434,37 @@ const watcher = watchFiles(folder, ['settings.json', 'keys.json', 'packages.json
 // A package dropped in, changed or rebuilt is read again and restarted in every tab.
 const packageWatcher = packages.watch(fileChanged);
 
-// Only a tab's own page, never a frame in it, speaks for that tab. The shell never does.
+// Every message from a page is checked here for who sent it, by one of two rules: the shell's own
+// page (isShellFrame) or a tab's own page (isTabFrame), never a frame inside either.
 ipcMain.on(channels.page, (event, message: unknown) => {
-  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
-  packages.pages.receive(event.sender.id, message);
+  if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
 });
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
-  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !awake.success) return;
-  keepAwake(event.sender, 'step', awake.data);
+  if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.signIn, (event, message: unknown) => {
   const login = typedSignIn.safeParse(message);
-  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !login.success) return;
-  signBackIn.typed(event.sender.id, login.data);
+  if (shell?.isTabFrame(event) && login.success) signBackIn.typed(event.sender.id, login.data);
+});
+ipcMain.on(channels.holding, (event, holding: unknown) => {
+  if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);
+});
+ipcMain.on(channels.editable, (event, inText: unknown) => {
+  if (shell?.isTabFrame(event) || shell?.isShellFrame(event)) keys.inText(event.sender.id, inText === true);
+});
+ipcMain.on(channels.recording, (event, recording: unknown) => {
+  if (shell?.isShellFrame(event)) keys.recording(recording === true);
+});
+ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
+  const parsed = tourAnchorSchema.nullable().safeParse(value);
+  if (!shell?.isShellFrame(event) || !parsed.success || JSON.stringify(parsed.data) === JSON.stringify(tourAnchor)) return;
+  tourAnchor = parsed.data;
+  push();
 });
 
+// Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
 ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswer> => {
-  // Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
   const parsed = shellCall.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {

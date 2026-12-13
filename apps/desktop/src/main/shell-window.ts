@@ -151,6 +151,12 @@ export class ShellWindow {
     );
   }
 
+  /** Whether a message came from a tab's page itself, not from a frame in it: what speaks for that tab. */
+  isTabFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    const frame = event.senderFrame;
+    return frame !== null && frame === event.sender.mainFrame && this.tabs.tabOf(event.sender.id) !== undefined;
+  }
+
   get search(): string {
     return this.#search;
   }

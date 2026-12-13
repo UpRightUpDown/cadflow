@@ -46,6 +46,8 @@ export class Tabs {
   readonly #window: BrowserWindow;
   readonly #options: TabsOptions;
   readonly #entries = new Map<number, Entry>();
+  // Each page's tab, until the page is gone: a closing tab leaves the strip before its page does.
+  readonly #tabOfPage = new Map<number, number>();
   #order: number[] = [];
   #active: number | null = null;
   #nextId = 1;
@@ -77,6 +79,22 @@ export class Tabs {
   contentsOf(id?: number): WebContents | null {
     const entry = this.#target(id);
     return this.#live(entry);
+  }
+
+  /**
+   * The id of a tab's page, or of the one on screen without an id: how packages and the shell know
+   * a page. A tab gets its page when it is first shown.
+   */
+  pageOf(id?: number): number {
+    if (id === undefined && this.#active === null) throw new OperationError('not-available', 'No tab is open.');
+    const page = this.contentsOf(id);
+    if (!page) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
+    return page.id;
+  }
+
+  /** The tab a page is in, by its id, until the page is gone. */
+  tabOf(page: number): number | undefined {
+    return this.#tabOfPage.get(page);
   }
 
   /** The page on screen, if it has one. */
@@ -278,6 +296,8 @@ export class Tabs {
   #attach(entry: Entry, view: WebContentsView): void {
     entry.view = view;
     const contents = view.webContents;
+    const page = contents.id;
+    this.#tabOfPage.set(page, entry.id);
     // A page's new windows, from target=_blank, window.open or a middle click, open as tabs. The
     // tab gets the new window's own page, so a form's POST stays a POST and the opener can still
     // reach the window it opened, as in other browsers. Blank and blob: windows are ones a page
@@ -311,6 +331,7 @@ export class Tabs {
     });
     // A page that closes itself, as a popup may, closes its tab.
     contents.on('destroyed', () => {
+      this.#tabOfPage.delete(page);
       if (this.#entries.get(entry.id)?.view !== view) return;
       this.#remove(entry.id, false);
       this.#options.onPageClosed();
