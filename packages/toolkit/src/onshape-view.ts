@@ -847,7 +847,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         try {
           applyLooks();
         } catch {
-          off.set(place() === 'assembly' ? 'assemblyLooks' : 'partLooks', 'Putting a look back failed.');
+          const piece = place() === 'assembly' ? 'assemblyLooks' : 'partLooks';
+          if (!off.has(piece)) off.set(piece, 'Putting a look back failed.');
         }
       };
       viewer.getEventDispatcher().on('VIEW_WILL_DRAW', fn);

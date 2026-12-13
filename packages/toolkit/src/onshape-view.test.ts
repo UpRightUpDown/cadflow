@@ -254,6 +254,28 @@ describe('onshapeView', () => {
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Ma', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
   });
 
+  it("gives back an item hidden on another Assembly tab when it shows, once looks are off, and the rest when one cannot be", () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'Ma', look: { hidden: true } });
+    p.showTab('e2');
+    for (const item of ['origin', 'C1']) view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } });
+    p.shownAssembly.originGraphics.updateHideState = () => {
+      throw new Error('Onshape changed.');
+    };
+    p.shownAssembly.mateConnectorGraphics.C1!.hide = () => {
+      throw new Error('Onshape changed.');
+    };
+    p.shownAssembly.mateConnectorGraphics.C1!.isHidden = false;
+    p.frame();
+    // The origin cannot come back, and the connector still does.
+    expect(p.assemblyShows()).toEqual(['C1', 'F1', 'Mb']);
+    p.showTab('e1');
+    p.frame();
+    expect(p.assemblyShows()).toEqual(['C1', 'F1', 'Ma', 'Mb']);
+    expect(p.draws.size).toBe(0);
+  });
+
   it('gives back what a hide changed when it fails partway, and holds nothing for it', () => {
     const p = page(1);
     const view = onshapeView({ fail: [] }, p.root);
