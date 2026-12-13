@@ -79,8 +79,11 @@ function page(elementType = 0) {
     inputs: [
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_size', parameterName: 'Size', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large_1', optionName: 'Large' }] }) },
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'holes', parameterName: 'Holes', defaultValue: false }) },
+      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Length', parameterName: 'Length', quantityType: 3, rangeAndDefault: { units: 'inch', minValue: 0.5, maxValue: 48, defaultValue: 4 } }) },
+      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterString', { parameterId: 'Note', parameterName: 'Note', defaultValue: 'A' }) },
     ],
-    values: { List_size: 'Large_1', holes: true } as Record<string, unknown>,
+    // As Onshape's plain configuration gives it: each value as text, none for an input at its default.
+    values: { List_size: 'Large_1', holes: 'true', Length: '150 mm' } as Record<string, unknown>,
   };
   const services: Record<string, unknown> = {
     ConfigurationsService: {
@@ -183,17 +186,31 @@ describe('onshapePage', () => {
     });
   });
 
-  it("reads the Part Studio's configuration inputs, each list's options, and the option each list is set to", () => {
+  it("reads the Part Studio's configuration inputs of every kind, and the value each is set to", () => {
     const { root, configuration } = page();
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({
       value: {
         inputs: [
           { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large_1', name: 'Large' }], default: 'Small' },
-          { id: 'holes', name: 'Holes', type: 'checkbox' },
+          { id: 'holes', name: 'Holes', type: 'checkbox', default: false },
+          { id: 'Length', name: 'Length', type: 'length', units: 'inch', min: 0.5, max: 48, default: '4 in' },
+          { id: 'Note', name: 'Note', type: 'text', default: 'A' },
         ],
-        values: { List_size: 'Large_1' },
+        values: { List_size: 'Large_1', holes: true, Length: '150 mm', Note: 'A' },
       },
     });
+    // A value in a form other than text, or a checkbox's other than 'true' or 'false', would be read wrong.
+    for (const odd of [true, 'yes']) {
+      configuration.values.holes = odd;
+      expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    }
+    configuration.values.holes = 'true';
+    // A number with no default, or a kind cadflow does not know, would be read wrong.
+    const length = configuration.inputs[2]!.gbtConfigurationParameter as unknown as { rangeAndDefault: { defaultValue?: number } };
+    delete length.rangeAndDefault.defaultValue;
+    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    configuration.inputs.splice(2, 1, { gbtConfigurationParameter: { getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' } });
+    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.length = 0;
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
@@ -218,6 +235,7 @@ describe('onshapePage', () => {
         },
       },
       { gbtSpec: { featureType: 'linearPattern', featureTypeName: 'Linear pattern', namespace: '', parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })] } },
+      { gbtSpec: { featureType: 'importDerived', featureTypeName: 'Derived', namespace: '', parameters: [spec('ReferencePartStudio', { parameterId: 'partStudio', parameterName: 'Part Studio' })] } },
       // A Feature Studio of this document has no linked name: Onshape names it by its tab.
       { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'e3::m4', linkedLocationName: '', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
     ];
@@ -236,6 +254,7 @@ describe('onshapePage', () => {
           ],
         },
         { type: 'linearPattern', name: 'Linear pattern', from: null, parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
+        { type: 'importDerived', name: 'Derived', from: null, parameters: [{ id: 'partStudio', name: 'Part Studio', kind: 'partStudio' }] },
         { type: 'fillet', name: 'Soft fillet', from: 'Fillets / V2 / Soft fillets', parameters: [] },
         { type: 'gear', name: 'Gear', from: 'Gear tools', parameters: [{ id: 'teeth', name: 'Teeth', kind: 'quantity' }] },
       ],
