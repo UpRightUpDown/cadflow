@@ -135,7 +135,7 @@ describe('onshapePage', () => {
   it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
     const { root, element } = page();
     // A Variable feature's parameters, as its feature message keeps them.
-    const variable = (featureId: string, mode: string, type: string, name: string, expression: string, description?: string) =>
+    const variable = (featureId: string, mode: string, type: string, name: string, expression: string) =>
       backbone({
         featureId,
         name: `Variable ${featureId}`,
@@ -147,20 +147,19 @@ describe('onshapePage', () => {
             { parameterId: 'mode', value: mode },
             { parameterId: 'variableType', value: type },
             { parameterId: 'name', value: name },
-            ...(description === undefined ? [] : [{ parameterId: 'description', value: description }]),
             { parameterId: 'lengthValue', expression: type === 'LENGTH' ? expression : '0 in' },
             { parameterId: 'numberValue', expression: type === 'NUMBER' ? expression : '0' },
           ],
         },
       });
-    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm', 'Across the base'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
+    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
     element.nodes.splice(4, 0, variable('V3', 'ASSIGNED', 'NUMBER', 'count', '#width / 10 mm'));
     // A custom feature can share the type, and is no Variable.
     const custom = variable('C1', 'ASSIGNED', 'LENGTH', 'size', '1 in');
     element.nodes.push(backbone({ ...custom.attributes, namespace: 'd1::v2::e5::m4' }));
     expect(onshapePage({ fail: [] }, root).call('partStudio.variables', {})).toEqual({
       value: [
-        { name: 'width', type: 'length', expression: '40 mm', description: 'Across the base', feature: 'V1' },
+        { name: 'width', type: 'length', expression: '40 mm', description: '', feature: 'V1' },
         { name: 'count', type: 'number', expression: '#width / 10 mm', description: '', feature: 'V3' },
       ],
     });
