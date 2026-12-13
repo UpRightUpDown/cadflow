@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { safeStorage } from 'electron';
 import { z } from 'zod';
@@ -24,11 +24,16 @@ export function secretStore(profile: string, warn: (message: string) => void): S
   const open = () => {
     let text: string;
     try {
-      text = existsSync(path) ? readFileSync(path, 'utf8') : '{}';
+      text = readFileSync(path, 'utf8');
       unopened = null;
     } catch (error) {
-      unopened = error;
-      return;
+      // Only a file that is not there holds no secrets; a folder that cannot be read may.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        unopened = error;
+        return;
+      }
+      text = '{}';
+      unopened = null;
     }
     try {
       kept = file.parse(JSON.parse(text));

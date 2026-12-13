@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -58,6 +58,21 @@ describe('secretStore', () => {
     store.write('acme.notes.key', 'sk-n', 'acme.notes');
     expect(store.forget('acme')).toEqual(['acme.old', 'acme.key']);
     expect(secretStore(profile, () => {}).ownedBy('acme.notes')).toEqual(['acme.notes.key']);
+  });
+
+  // A profile folder that cannot be read hides whether the file is there; root reads it anyway.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('takes a profile folder it cannot read as one whose secrets cannot be opened, not as one with none', () => {
+    const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
+    secretStore(profile, () => {}).write('acme.old', 'sk-old', 'acme');
+    chmodSync(profile, 0o000);
+    const store = secretStore(profile, () => {});
+    try {
+      expect(() => store.write('acme.key', 'sk-1', 'acme')).toThrow(/could not be opened/);
+    } finally {
+      chmodSync(profile, 0o700);
+    }
+    store.write('acme.key', 'sk-1', 'acme');
+    expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old', 'acme.key']);
   });
 
   it('says so in the log when the saved secrets cannot be read, and starts with none', () => {
