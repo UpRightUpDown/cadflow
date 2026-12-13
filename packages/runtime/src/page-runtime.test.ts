@@ -4,8 +4,10 @@ import { pageMessage, type MainToPage, type PageMessage, type PagePackage } from
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
-import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import { onshapeExport } from '@cadflow/toolkit/onshape-export';
+import type { OnshapePage, ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeView } from '@cadflow/toolkit/onshape-view';
 import { startPage, type PageHost } from './page-runtime.ts';
 
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
@@ -18,6 +20,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   project: (points) => points.map(() => null),
   geometry: () => ({ value: null }),
   pointAt: () => ({ value: null }),
+  call: () => ({ error: { code: 'unknown-function', message: 'None here.' } }),
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
@@ -35,9 +38,9 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands and the document's settings answer as the rest of this toolkit does.
-      if (make === onshapeScreen) return screenKit();
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      // Changing the model, Onshape's own commands, the document's settings, export and the selection answer as the rest of this toolkit does.
+      if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
+      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();
@@ -284,6 +287,15 @@ describe('startPage', () => {
     expect(page.of('log')).toEqual([{ type: 'log', package: 'acme.a', level: 'info', message: 'acme.a.view is now front' }]);
   });
 
+  it('tells a package of a list setting only when what it holds changes', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "cadflow.events.on('setting.changed', (event) => cadflow.log(event.id, 'is now', event.value.join(' ')));")]));
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.prefixes': ['BP-'] } });
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.prefixes': ['BP-'] } });
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.prefixes': ['BP-', 'X'] } });
+    expect(page.of('log').map((entry) => (entry as { message: string }).message)).toEqual(['acme.a.prefixes is now BP-', 'acme.a.prefixes is now BP- X']);
+  });
+
   it("gives a package the toolkit, with the toolkit's errors as errors that carry a code", async () => {
     const page = tab({ call: (name) => (name === 'view.fit' ? Promise.resolve({ error: { code: 'not-available', message: 'view.fit is off.' } }) : { value: [{ id: 'F1' }] }) });
     await page.send(
@@ -299,6 +311,59 @@ describe('startPage', () => {
     );
     await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
     expect(page.of('result')[0]?.value).toEqual({ features: [{ id: 'F1' }], code: 'not-available' });
+  });
+
+  it('hands the toolkit the ids to select, and add only when given', async () => {
+    const asked: [string, unknown][] = [];
+    const page = tab({ call: (name, args) => (asked.push([name, args]), { value: [] }) });
+    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', async () => { await cadflow.selection.set(['JHD']); await cadflow.selection.set([], { add: true }); });")]));
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    expect(asked.filter(([name]) => name === 'selection.set')).toEqual([
+      ['selection.set', { ids: ['JHD'] }],
+      ['selection.set', { ids: [], add: true }],
+    ]);
+  });
+
+  it("puts a package's view effects under its own name, and ends them when it stops", async () => {
+    const calls: { name: string; args: unknown }[] = [];
+    let shown = 'e1';
+    const page = tab({ element: () => shown, call: (name, args) => (calls.push({ name, args }), { value: {} }) });
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `cadflow.commands.handle('acme.a.go', async () => {
+             await cadflow.view.highlight(['JHD'], { outline: true, owner: 'initech' });
+             await cadflow.view.isolate(['JJD'], { opacity: 0.5 });
+             return cadflow.functions.call('cadflow.view.endEffects', {}).catch((e) => e.code);
+           });`,
+        ),
+      ]),
+    );
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    expect(page.of('result')[0]?.value).toBe('function-not-found');
+    expect(calls.filter((c) => c.name.startsWith('view.'))).toEqual([
+      { name: 'view.highlight', args: { items: ['JHD'], outline: true, owner: 'acme.a' } },
+      { name: 'view.isolate', args: { items: ['JJD'], opacity: 0.5, owner: 'acme.a' } },
+    ]);
+    calls.length = 0;
+    await page.send(packages([]));
+    expect(calls).toEqual([{ name: 'view.endEffects', args: { owner: 'acme.a' } }]);
+  });
+
+  it('ends view effects when the tab on screen changes, and keeps one made as the tab first showed', async () => {
+    const calls: string[] = [];
+    let place: 'none' | 'partStudio' | 'assembly' = 'none';
+    const page = tab({ place: () => place, call: (name) => (calls.push(name), { value: {} }) });
+    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.view.isolate(['JHD']));")]));
+    // Onshape's tab shows, and a package isolates before cadflow has looked at the place again.
+    place = 'partStudio';
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    await page.send({ type: 'navigated' });
+    expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate']);
+    place = 'assembly';
+    await page.send({ type: 'navigated' });
+    expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate', 'view.endEffects']);
   });
 
   it('reports the place, and a piece still missing once the self-test stops looking', async () => {
@@ -471,6 +536,31 @@ describe('startPage', () => {
       );
       expect(page.worlds[0]?.context.nan).toBe('invalid-args');
       expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'command.running', filter: null }]);
+    });
+
+    it('watches the model and selection while an outside program reads them, with no package listening, and sends each out', async () => {
+      const watching: string[] = [];
+      const told = new Map<string, (data: unknown) => void>();
+      const page = tab({
+        watch: (kind, fn) => {
+          watching.push(`start ${kind}`);
+          told.set(kind, fn);
+          return () => watching.push(`stop ${kind}`);
+        },
+      });
+      await page.send(packages([]));
+      await page.send({ type: 'outside', events: ['model.changed', 'selection.changed'] });
+      await vi.waitFor(() => expect(watching).toEqual(['start selection', 'start model']));
+      told.get('model')?.({ elementId: 'e1' });
+      told.get('selection')?.({ ids: ['JDC'] });
+      expect(page.of('watched')).toEqual([
+        { type: 'watched', name: 'model.changed', event: { elementId: 'e1' } },
+        { type: 'watched', name: 'selection.changed', event: { ids: ['JDC'] } },
+      ]);
+      await page.send({ type: 'outside', events: ['selection.changed'] });
+      expect(watching.at(-1)).toBe('stop model');
+      told.get('model')?.({ elementId: 'e2' });
+      expect(page.of('watched')).toHaveLength(2);
     });
 
     it('watches the model of the new tab when the person moves to another tab of the same kind', async () => {
@@ -804,13 +894,37 @@ describe('startPage', () => {
       ]);
     });
 
-    it("reads and sets the document's units and opens a workspace through the toolkit", async () => {
-      const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.featureStudios(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+    it('measures and reads mass properties through the toolkit', async () => {
+      const read = await changing('', 'Promise.all([cadflow.partStudio.measure(["JIO", "JIW"]), cadflow.partStudio.massProperties(), cadflow.assembly.measure([{ instance: "M1", id: "JIO" }]), cadflow.assembly.massProperties(["M1"])])');
       expect(read.plans).toEqual([
+        { name: 'partStudio.measure', args: { ids: ['JIO', 'JIW'] } },
+        { name: 'partStudio.massProperties', args: {} },
+        { name: 'assembly.measure', args: { entities: [{ instance: 'M1', id: 'JIO' }] } },
+        { name: 'assembly.massProperties', args: { instances: ['M1'] } },
+      ]);
+    });
+
+    it("reads the document's name, reads and sets its units and opens a workspace through the toolkit", async () => {
+      const read = await changing('', 'Promise.all([cadflow.document.name(), cadflow.document.units(), cadflow.document.featureStudios(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+      expect(read.plans).toEqual([
+        { name: 'document.name', args: {} },
         { name: 'document.units', args: {} },
         { name: 'document.featureStudios', args: {} },
         { name: 'document.setUnits', args: { units: { length: 'millimeter' } } },
         { name: 'document.switchWorkspace', args: { workspace: 'e92963ac762de8cd0e8c40cf' } },
+      ]);
+    });
+
+    it('reads other documents through the toolkit, directly and as functions', async () => {
+      const d = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+      const v = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+      const read = await changing('', `Promise.all([cadflow.documents.find(), cadflow.documents.find({ search: 'bolt' }), cadflow.documents.versions('${d}'), cadflow.documents.contents('${d}', '${v}'), cadflow.functions.call('cadflow.documents.versions', { document: '${d}' })])`);
+      expect(read.plans).toEqual([
+        { name: 'documents.find', args: {} },
+        { name: 'documents.find', args: { search: 'bolt' } },
+        { name: 'documents.versions', args: { document: d } },
+        { name: 'documents.contents', args: { document: d, version: v } },
+        { name: 'documents.versions', args: { document: d } },
       ]);
     });
 
@@ -971,12 +1085,14 @@ describe('startPage', () => {
           return new Promise((resolve) => setTimeout(() => resolve({ value: {} }), 30));
         },
       });
-      const code = `const studio = cadflow.document.addVariableStudio(); const set = cadflow.variableStudio.setVariable('width', '40 mm'); return [await studio, await set];`;
+      const code = `const studio = cadflow.document.addVariableStudio(); const set = cadflow.variableStudio.setVariable('width', '40 mm'); const add = cadflow.variableStudio.addVariable('tilt', '5 deg', 'angle'); const gone = cadflow.variableStudio.deleteVariable('depth'); return [await studio, await set, await add, await gone];`;
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(sent).toEqual([
         ['document.addVariableStudio', { workspaceId: 'w1' }],
         ['variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' }],
+        ['variableStudio.addVariable', { name: 'tilt', expression: '5 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' }],
+        ['variableStudio.deleteVariable', { name: 'depth', workspaceId: 'w1', elementId: 'v1' }],
       ]);
     });
 
@@ -1033,7 +1149,8 @@ describe('startPage', () => {
       await page.send(packages([a]));
       const out = await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>);
       expect(out).toEqual({ code: 'off', message: expect.stringContaining('globex.b') });
-      expect(calls).toEqual(['partStudio.change']);
+      // Turning a package off takes back what it held in the view, and runs nothing else.
+      expect(calls).toEqual(['partStudio.change', 'view.endEffects']);
     });
 
     it('names the function the package called in any error reading the pin gives', async () => {

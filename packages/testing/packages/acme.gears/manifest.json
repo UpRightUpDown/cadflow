@@ -1,0 +1,19 @@
+{
+  // An example package that ties mates together and drives them. Its code names nothing inside
+  // Onshape: it uses only `cadflow`.
+  "id": "acme.gears",
+  "name": "Acme gears",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Puts two wheels on a fixed base, gears them together, and turns one.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.gears.add", "title": "Gear two wheels together", "places": ["assembly"] },
+    { "id": "acme.gears.turn", "title": "Turn the first wheel", "places": ["assembly"] },
+    { "id": "acme.gears.values", "title": "Read both wheels' angles", "places": ["assembly"] },
+    { "id": "acme.gears.slide", "title": "Slide a third part along the base", "places": ["assembly"] },
+    { "id": "acme.gears.copy", "title": "Copy the first wheel onto the second", "places": ["assembly"] },
+    { "id": "acme.gears.lift", "title": "Lift the first wheel off its hinge", "places": ["assembly"] },
+    { "id": "acme.gears.tree", "title": "List the mates and relations", "places": ["assembly"] }
+  ]
+}

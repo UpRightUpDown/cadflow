@@ -7,6 +7,7 @@ import { noWaitInTests } from './no-wait-in-tests.ts';
 import { onshapeOnlyInToolkit } from './onshape-only-in-toolkit.ts';
 import { tokensOnly } from './tokens-only.ts';
 import { tooltipsFromUi } from './tooltips-from-ui.ts';
+import { reasonedSuppression } from './reasoned-suppression.ts';
 
 export default {
   meta: { name: 'cadflow' },
@@ -20,5 +21,6 @@ export default {
     'no-barrel-files': noBarrelFiles,
     'no-fake-input': noFakeInput,
     'no-wait-in-tests': noWaitInTests,
+    'reasoned-suppression': reasonedSuppression,
   },
 };

@@ -143,9 +143,6 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 | Message | Reads | Watch for |
 |---|---|---|
-| `ui.assembly.GBTUiAssemblyMassPropCall` | An Assembly's mass properties | |
-| `ui.GBTUiMassPropCall` | A Part Studio's mass properties | Mass is zero unless the call carries densities; volume and area come back either way |
-| `ui.GBTUiMeasureCall`, by `call` | Distances between entities, in world metres; a Part Studio's path is `[]` | `measurementReference` and `customOriginCoordinateSystem` must be `null`, or every point reads 0,0,0. A whole body is refused |
 | `ui.GBTUiGetCurvatureCall` | Curvature and the b-spline net of faces | Costly for many faces |
 | `ui.GBTUiGetDihedralCall` | The angle between two faces along an edge | |
 | `ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest` | One feature's whole definition | The tab keeps no mate's parameters, so this is how they are read |
@@ -192,7 +189,7 @@ Onshape registers one element, the one on screen, through the document controlle
 - **A mate is edited in place**, never by REST: a REST update breaks its hidden connectors for good.
 - **Other edits Onshape's interface sends**: `ui.assembly.GBTUiPasteOccurrences` (its promise resolves when the paste fails too: check `errorEnum`), `ui.assembly.GBTUiAssemblyReplace`, `ui.assembly.GBTUiMoveToNewSubAssembly` (which makes a new element), `ui.assembly.GBTUiBatchVisibilityChange`, and the drag messages `ui.assembly.drag.GBTUiAssemblyTranslationStart`, `...Change` and `ui.assembly.drag.GBTUiAssemblyDragEnd`, with `...RotationStart` and `...RotationChange` for turns. Never send a drag start with `measureDuringDragCall: null` (see Traps in `02_onshape.md`).
 - `ui.assembly.GBTUiCreateMultipleInferencedMates` inserts parts and makes none of the mates asked for.
-- **Replicate** is an `assembly.GBTAssemblyReplicate` edit with `replicateFeature`: `seedInstances`, `seedMate`, `seedEntityType` (`FACE` or `EDGE`), `targetInstances`, and target faces or edges. Picking a seed instance and a target instance is enough: the server fills `seedMate` with the seed's only mate, and makes one copy per matching face or edge of the target.
+- **Replicate** is an `assembly.GBTAssemblyReplicate` edit with `replicateFeature`: `seedInstances`, `seedMate`, `seedEntityType` (`FACE` or `EDGE`), `targetInstances`, and target faces or edges. Its dialog fills `seedMate` with the seeds' mate once a seed is picked; the server makes one copy per matching face or edge of the target. Matching edges takes faces or planes to find them in (`edgeTargetType`), not instances.
 - **Rigid body** (`assembly.GBTMRigidFeature`) is for simulation. Onshape's Group is what makes instances move as one.
 - **New names are numbered**, as in a Part Studio: a group named "Group 1" shows as "Group 1 1".
 - **In-context edits**: `ui.assembly.GBTUiAddOrUpdateAssemblyReferenceInPartstudio` starts editing a part in the Assembly's context, and **Create version and update in assembly** sends `ui.GBTUiChangeAssemblyContext` and then `ui.assembly.GBTUiCreateExternalReferenceVersion`, which makes a version of the linked document over the socket and answers the instance's new version.
@@ -263,8 +260,8 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 
 - Selection lists drive highlights: `manager.handleSelectionListHighlights(name, list, type)` registers a list of the page's own and highlights it natively, with types such as `PRE`, `ENTITY`, `PART`, `SECONDARY` and `ERROR`. Resetting a list clears every highlight of its type, so take entries out one by one.
 - `viewer.getReferenceHighlights().updateHighlightColor(type, [r, g, b])` recolours a type on the page; with no colour it restores it. `btTs.selectionMgr.setCommentHighlightForDeterministicIds(ids, path)` highlights any entities, and `clearCommentHighlights()` clears them.
-- `setOccurrenceAlphaModifier(occurrence, alpha)` fades a part, which still takes clicks unless it is also hidden from picks. The fade is lost on a rebuild and when another element is shown.
-- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it.
+- `setOccurrenceAlphaModifier(occurrence, alpha)` keeps an alpha for an occurrence, which still takes clicks unless it is also hidden from picks. In a Part Studio it draws no differently: an opaque body stays opaque. The alpha is lost on a rebuild and when another element is shown.
+- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [02_onshape.md](02_onshape.md)).
 
 ### Drawing in the scene
 
