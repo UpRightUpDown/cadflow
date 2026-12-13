@@ -1178,6 +1178,24 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toHaveLength(sent + 3);
   });
 
+  it('takes back a replace whose commit Onshape refuses, leaving the instance as it was', async () => {
+    const page = assembly({ refuse: ['ui.GBTUiCommit'] });
+    const made = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } }]);
+    const a = 'value' in made ? made.value.refs.a! : '';
+    const sent = page.writes().length;
+    expect(await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 1' } }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.writes().slice(sent)).toEqual(['ui.assembly.GBTUiBeginOperation', 'ui.assembly.GBTUiAssemblyReplace', 'ui.GBTUiCommit', 'ui.GBTUiCancel']);
+    expect(page.state().instances[a]).toMatchObject({ source: 'p1' });
+    expect(page.operationInProgress()).toBe(false);
+  });
+
+  it('fixes an instance of an Assembly that an earlier change in the step replaces with a part', async () => {
+    const page = assembly();
+    const answer = await step(page, [{ insert: { from: 'Assembly 2', ref: 'sub' } }, { replace: 'sub', with: { from: 'Part Studio 1', part: 'Part 1' } }, { fix: 'sub' }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.sub!]).toMatchObject({ source: 'p1', fixed: true });
+  });
+
   it('refuses an insert from another document that Onshape offers nothing for, before anything is sent', async () => {
     const page = assembly();
     const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };

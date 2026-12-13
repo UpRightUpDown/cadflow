@@ -2061,6 +2061,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // Every change is checked, and what it inserts looked up, before the first is sent.
     const prepared: Prepared[] = [];
+    // The instances a change replaces, or '*' when one replaces all of a kind, which can change
+    // what a later change finds them to be.
+    const replacing = new Set<string>();
     for (const change of plan) {
       if ('insert' in change) {
         const { from, part, ref, at, onto } = change.insert;
@@ -2094,6 +2097,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } else if ('replace' in change) {
         use('instanceReplace');
         const id = instance(change.replace);
+        replacing.add(change.all ? '*' : change.replace);
         const { offer, configuration, standardContentParametersId } = await insertable(change.with.from, change.with.part, change.with.configuration);
         let replaced = false;
         prepared.push({
@@ -2112,11 +2116,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                   message.editDescription = description;
                   try {
                     await send(message);
+                    await send(make('ui.GBTUiCommit', { elementId, featureNodeId: operation.operationId, editDescription: description }));
                   } catch (error) {
                     post(make('ui.GBTUiCancel', { elementId, featureNodeId: operation.operationId }));
                     throw error;
                   }
-                  await send(make('ui.GBTUiCommit', { elementId, featureNodeId: operation.operationId, editDescription: description }));
                 } finally {
                   call(element, 'set', 'isOperationInProgress', false);
                 }
@@ -2487,14 +2491,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const given = fixing ? change.fix : change.hide;
         const id = instance(given);
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
-        // entry, and fixes nothing.
-        if (fixing && (known.has(given) ? known.get(given)!.assembly : assembly().tree.get(pathOf(given) ?? given)?.type === 1)) {
-          throw new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
-        }
+        // entry, and fixes nothing. One an earlier change replaces is checked as it is sent.
+        const ofAssembly = () => (known.has(given) && !replacing.has(given) ? known.get(given)!.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
+        const noFix = () => new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
+        const later = replacing.has(given) || replacing.has('*');
+        if (fixing && !later && ofAssembly()) throw noFix();
         const wanted = fixing ? change.fixed : change.hidden;
         const is = () => (occurrence(id()) ?? (() => { throw gone(id()); })())[fixing ? 'isFixed' : 'isHidden'] === wanted;
         prepared.push({
           start() {
+            if (fixing && later && ofAssembly()) throw noFix();
             if (is()) return null;
             const occurrences = [make('assembly.GBTOccurrence', { path: [id()] })];
             const message = fixing
