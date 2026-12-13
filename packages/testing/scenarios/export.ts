@@ -3,7 +3,6 @@
 // there is refused with Onshape's message. Then it puts the part in the Assembly and exports that to STEP and STL.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -17,10 +16,7 @@ const app = await launchOnshape({
 const { client, document, assembly } = app;
 type Exported = { name: string; data?: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => {
-  const { result, error } = await client.call(packagesEval, { id: 'acme.views', code });
-  return (error ?? result);
-};
+const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const bytes = (file: Exported) => Buffer.from(file.data ?? '', 'base64');
 
 try {

@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, packagesAllowOutside, packagesDocs, packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
-import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -23,8 +23,7 @@ const app = await launchOnshape({
   },
 });
 const { document } = app;
-const { client } = app;
-const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;
+const { client, runCommand: run } = app;
 const info = async (id: string) => (await client.call(packagesList, {})).packages.find((p) => p.id === id)!;
 const refused = async (call: Promise<unknown>) => {
   try {

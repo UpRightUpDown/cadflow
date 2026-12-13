@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
 import { Kbd } from '@cadflow/ui/components/kbd';
+import { Notice } from '@cadflow/ui/components/notice';
 import { failureMessage } from '../bridge.ts';
 
 // A binding, or a key setting, is at most this many presses long.
@@ -64,7 +65,7 @@ export function KeyRecorder({
         <span className="ml-auto text-xs text-muted-foreground">Enter to keep, Esc to cancel</span>
       </div>
       {chords.length > 0 && renderWarning?.(text)}
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
     </div>
   );
 }

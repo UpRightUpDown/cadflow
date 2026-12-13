@@ -41,6 +41,7 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 | `pointer.moved` | After | What is under the pointer in the 3D view changed, at most once a frame | `over` |
 | `model.changing` | Before | A package, or an outside program as `outside`, is about to change the Part Studio or Assembly with `partStudio.change` or `assembly.change` | `changes`, `package`, `place` |
 | `model.changed` | After | The model changed, by an edit or an undo, by anyone | `elementId` |
+| `dialog.opened` | After | One of Onshape's feature dialogs opened, such as Extrude, a sketch or a mate, and its rows show | `feature`, `featureId`, `isNew`, `parameters` |
 
 The reference gives each event's fields in `EventMap`.
 
@@ -49,11 +50,11 @@ A few things to know:
 - Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now.
 - When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh, then hear `package.changed`.
 - `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. `cadflow.selection.items()` and `cadflow.selection.pointer()` say what kind of thing each is, and where the pointer is in the model. `partStudio.change` takes a face's id to sketch on, or an item's id for a parameter that takes a selection.
-- If Onshape's page has changed so that cadflow cannot watch the selection, the pointer or the model, those events stop coming in that tab, and the shell says that part of the toolkit is off.
+- If Onshape's page has changed so that cadflow cannot watch the selection, the pointer, the model or its dialogs, those events stop coming in that tab, and the shell says that part of the toolkit is off. `dialog.opened` can also stop with nothing said, when Onshape renames the dialog itself: see [Add to Onshape's dialogs](11_screen.md#add-to-onshapes-dialogs).
 
 ## Wrap another package's command
 
-Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`.
+Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`.
 
 A before-event's handler gets the event and `next`. Call `next` to let the event go on, and return what it answers. This package notes each time Acme's `acme.turn` runs, and what it answered:
 

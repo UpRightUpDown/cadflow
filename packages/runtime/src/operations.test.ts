@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineOperation } from '@cadflow/contracts/operation';
+import { programsNow } from './on-behalf.ts';
 import { OperationError, Operations } from './operations.ts';
 
 const echo = defineOperation({
@@ -98,5 +99,21 @@ describe('Operations', () => {
     const operations = new Operations();
     operations.handle(echo, ({ text }) => ({ text }));
     expect(() => operations.handle(echo, ({ text }) => ({ text }))).toThrow(/already/);
+  });
+});
+
+describe('Operations for paired programs', () => {
+  it("runs a paired program's call on its behalf, and the person's and the control file's on nobody's", async () => {
+    const operations = new Operations();
+    const seen: (readonly string[])[] = [];
+    operations.handle(echo, async ({ text }) => {
+      await Promise.resolve();
+      seen.push(programsNow());
+      return { text };
+    });
+    await operations.call('test.echo', { text: 'a' }, { access: 'act', via: 'outside', program: 'p1' });
+    await operations.call('test.echo', { text: 'b' }, { access: 'full', via: 'outside' });
+    await operations.call('test.echo', { text: 'c' }, { access: 'full', via: 'shell' });
+    expect(seen).toEqual([['p1'], [], []]);
   });
 });

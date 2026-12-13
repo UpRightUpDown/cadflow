@@ -10,7 +10,7 @@ import { programsList, programsRevoke } from '@cadflow/contracts/programs';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { askToPair, ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { onOnshape, overlayPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, onOnshape, pressButton, waitFor, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -45,7 +45,7 @@ async function key(page: Page, name: 'Enter' | 'Escape') {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
 }
 
-const overlay = await overlayPage(join(app.run, 'profile'));
+const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
 try {
   const mark = await logMark(client);
   await onOnshape(
@@ -113,16 +113,16 @@ try {
       assert.deepEqual(await dismissed, { choice: null });
       console.log('  asked twice: Enter chose "Replace bolts", Esc answered null');
 
-      // A pick shows its prompt over the view; Esc cancels it.
+      // A pick shows its prompt over the view; Esc answers null, as it does a question.
       await hostsAre(page, 'the second question to go', 1);
-      const picking = refusal(client.call(screenPick, { kind: 'face', prompt: 'Pick a face to measure' }));
+      const picking = client.call(screenPick, { kind: 'face', prompt: 'Pick a face to measure' });
       // Its prompt bar, and the hint beside the pointer.
       await hostsAre(page, 'the pick', 3);
       await drawn(page);
       await app.screenshot('outside-pick');
       await key(page, 'Escape');
-      assert.equal(await picking, 'cancelled');
-      console.log('  pick shown, and Esc cancelled it');
+      assert.deepEqual(await picking, { picked: null });
+      console.log('  pick shown, and Esc answered null');
 
       // A paired program's label is its own, and goes when the person unpairs it.
       const pairing = askToPair(port, { name: 'Label script', access: 'act' });

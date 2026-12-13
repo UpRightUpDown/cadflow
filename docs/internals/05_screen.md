@@ -46,6 +46,7 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 - Sizes and spacing come from the tokens.
 - Icons are Lucide.
 - A screen picks a component's variant and size. It never restyles the component with its own classes.
+- A layer raised over the page takes the `raised` class, a warning or error beside its subject is a `Notice`, and a list or page with nothing in it shows an `Empty`.
 - Controls are 28 px tall by default and never under 20 px. Spacing sits on a 4 px grid.
 - Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only: press feedback 100 to 150 ms, overlays up to 300 ms, exits faster than entrances, and no bounce or ease-in.
 - Nothing repaints while idle. A loading page shows a stop button in place of reload, not a spinner.
@@ -82,7 +83,6 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 **Colour and elevation**
 
-- [ ] Each raised layer has a 1 px `--border` edge as well as `--shadow-overlay`, because a shadow cannot be seen on a dark page.
 - [ ] Hover, pressed and hairline colours are the foreground at a low alpha, so they suit any surface below them.
 - [ ] In dark, a switch's thumb, a check and a selected row still meet 3:1 against what is around them.
 
@@ -100,7 +100,7 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 A tab's page is drawn over the window's own page, so the shell is two pages: the window's own draws the two rows, and an overlay page above the tabs draws the palette, the keys and settings screens and the tour. The overlay is see-through, so the page shows behind the palette, and stays loaded so the palette opens at once.
 
-Hidden, the shell gives the page the whole window on macOS. On Windows and Linux a bare strip stays at the top for the window's buttons, because the system will not remove them and they would cover the top corner of the page, where Onshape keeps its own menu.
+While a change an outside program asked for waits, the window's own page draws a third row, the approval bar, and the tab's page moves down to make room. Hidden, the shell gives the page the whole window on macOS. On Windows and Linux a bare strip stays at the top for the window's buttons, because the system will not remove them and they would cover the top corner of the page, where Onshape keeps its own menu.
 
 ## What shows
 
@@ -111,6 +111,7 @@ Hidden, the shell gives the page the whole window on macOS. On Windows and Linux
 | A round update button beside the menu when an update is found: download, its progress, restart, or try again | Hiding the tabs and address bar |
 | The first mistake in settings.json or keys.json, with its file and line | Every mistake, on the keys or settings screen |
 | A quiet mark while an outside program acts | Logs, ids and timings, which go to outside control only |
+| A bar under the address bar while a change a program asked for waits: who, where and what, with Refuse, Allow and Always allow here. It shows with the rows hidden too | Every line of the change, up to twenty with a count of the rest, and what each program may do, on the Programs screen |
 | The tour, on a new user folder's first start: a welcome, then a card under each control it shows, over a dimmed page | The tour, again from the palette |
 
 ## Packages' interfaces
@@ -120,7 +121,7 @@ A package's interface sits inside Onshape's page, so it takes Onshape's light or
 | Place | Where |
 |---|---|
 | Beside the document | A column at the right, below Onshape's own bars; Onshape's document gives up the room. Panels stack in it |
-| Floating | A stack in a corner of the 3D view |
+| Floating | A stack in a corner of the 3D view. A float panel moves by its title and sizes from its lower right corner, or with the arrow keys on its title, and stays where it was put, kept by panel id against the nearest corner, until Put panels back |
 | On a point | Centred above the point, with a dot on it, following each frame of the view |
 | By the pointer | Below and right of the pointer |
 | Prompt and messages | The top and bottom centre of the view |

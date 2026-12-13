@@ -8,8 +8,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
-import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -21,9 +20,8 @@ const app = await launchOnshape({
   },
 });
 const { assembly: assemblyUrl } = app;
-const { client } = app;
+const { client, runCommand: run } = app;
 type Pair = { base: string; top: string; mate: string; third?: string; connector?: string };
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const tree = async () => (await run('acme.pairs.tree')) as string[];
 // Every pair the run made, so the end takes away what is left even when a check fails.
 const made: Pair[] = [];
@@ -45,11 +43,7 @@ try {
   await app.screenshot('pair-added');
 
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
-  const evaluate = async (code: string) => {
-    const { result, error } = await client.call(packagesEval, { id: 'acme.pairs', code });
-    if (error) throw new Error(`The code threw ${error.code}: ${error.message}`);
-    return result;
-  };
+  const evaluate = (code: string) => app.evaluate('acme.pairs', code);
   const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
   await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
   assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
@@ -62,6 +56,43 @@ try {
   Object.assign(pair, { third: stacked.third, connector: stacked.connector });
   assert.deepEqual(stacked.position, [0, 0, 25]);
   console.log(`  stacked onto a connector: ${(await tree()).join(', ')}`);
+
+  // The origin, the connector and the fastened mate hidden as their rows' eyes hide them, then shown.
+  type Hidden = { origin: { hidden: boolean }; mates: { id: string; hidden: boolean }[]; connectors: { id: string; hidden: boolean }[] };
+  const hiddenNow = async () => {
+    const read = (await evaluate('return await cadflow.assembly.tree();')) as Hidden;
+    return [...(read.origin.hidden ? ['origin'] : []), ...[...read.mates, ...read.connectors].filter((item) => item.hidden).map((item) => item.id)];
+  };
+  // Two frames of the page, so what the view just drew is in the picture.
+  const shot = async (name: string) => {
+    await app.drawn('acme.pairs');
+    await app.screenshot(name);
+  };
+  const saved = ['origin', pair.mate, pair.connector!];
+  // The mates the pairs made start hidden, so the pair's is shown first; Onshape keeps others hidden,
+  // such as the connectors a mate made.
+  await evaluate(`await cadflow.assembly.change([{ show: ${JSON.stringify(pair.mate)} }]); return null;`);
+  const already = await hiddenNow();
+  assert.ok(!already.includes(pair.mate));
+  await shot('all-shown');
+  await evaluate(`await cadflow.assembly.change(${JSON.stringify(saved.map((hide) => ({ hide })))}); return null;`);
+  assert.deepEqual((await hiddenNow()).toSorted(), [...already, ...saved].toSorted());
+  await shot('saved-hidden');
+  await evaluate(`await cadflow.assembly.change(${JSON.stringify(saved.map((show) => ({ show })))}); return null;`);
+  assert.deepEqual(await hiddenNow(), already);
+
+  // The same and the top part hidden in the view alone: nothing is saved, the view keeps them hidden
+  // through a change to the model, and letting go shows them again.
+  const look = async (item: string, given: unknown) => evaluate(`return await cadflow.view.setPartLook(${JSON.stringify(item)}, ${JSON.stringify(given)});`);
+  for (const item of [...saved, pair.top]) assert.equal(await look(item, { hidden: true }), undefined);
+  assert.deepEqual(await hiddenNow(), already);
+  await shot('view-hidden');
+  assert.deepEqual(await run('acme.pairs.move', { ...pair, to: [0, 25, 0] }), { position: [0, 25, 0] });
+  await shot('view-hidden-after-move');
+  const refused = (await evaluate(`try { await cadflow.view.setPartLook(${JSON.stringify(pair.top)}, { color: '#ff0000' }); } catch (error) { return error.code; }`)) as string;
+  assert.equal(refused, 'invalid-args');
+  for (const item of [...saved, pair.top]) assert.equal(await look(item, null), undefined);
+  await shot('view-shown');
 
   assert.deepEqual(await run('acme.pairs.move', pair), { position: [0, 50, 0] });
   assert.deepEqual(await run('acme.pairs.fix', pair), { fixed: true });
@@ -88,7 +119,7 @@ try {
   await app.screenshot('after-rejected');
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
-  // Over the socket Onshape names no inputs of that Part Studio, so its input is given by id.
+  // Its input is given by id here; its name does as well.
   const { document: documentId, element: elementId } = parseAddress(app.document);
   const from = { documentId, versionId: app.startVersion, elementId };
   const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string; values: Record<string, string> };

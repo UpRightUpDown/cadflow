@@ -76,6 +76,9 @@ export class Listeners {
   #seq = 0;
   readonly #runs = new Map<string, number>();
   #names = '';
+  // While the person decides on a change, a handler that waits on it is not running out its time.
+  #holds = 0;
+  readonly #timing = new Set<{ hold: () => void; release: () => void }>();
 
   constructor(options: {
     /** The packages, in the person's order. */
@@ -94,6 +97,22 @@ export class Listeners {
     this.#onFailure = options.onFailure;
     this.#onAnswered = options.onAnswered;
     this.#onListening = options.onListening;
+  }
+
+  /**
+   * Stops every handler's clock until the answer given is called, as while a change waits for the
+   * person: a handler waiting on it would otherwise be skipped, and its change made out of turn.
+   * Nothing tells which handler waits on it, so every one in the tab is held, and a handler that
+   * hangs meanwhile is skipped only once the person has answered.
+   */
+  hold(): () => void {
+    if (this.#holds++ === 0) for (const running of this.#timing) running.hold();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--this.#holds === 0) for (const running of this.#timing) running.release();
+    };
   }
 
   add(pkg: string, name: string, filter: Filter | null, handler: Handler): () => void {
@@ -157,23 +176,45 @@ export class Listeners {
       let left = this.#limit;
       let since = 0;
       let timing = false;
-      // The handler's own time so far: the time it waited on the rest of the chain is not counted.
+      let held = false;
+      // The handler's own time so far: the time it waited on the rest of the chain, or on the
+      // person, is not counted.
       const own = () => this.#limit - left + (timing ? performance.now() - since : 0);
       const resume = () => {
         if (settled) return;
+        if (this.#holds > 0) {
+          held = true;
+          return;
+        }
         since = performance.now();
         timing = true;
         timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`, undefined, this.#limit), left);
       };
       const pause = () => {
+        held = false;
+        if (!timing) return;
         clearTimeout(timer);
         left -= performance.now() - since;
         timing = false;
       };
+      const clock = {
+        hold: () => {
+          if (!timing) return;
+          pause();
+          held = true;
+        },
+        release: () => {
+          if (!held) return;
+          held = false;
+          resume();
+        },
+      };
+      this.#timing.add(clock);
       const finish = (then: () => void) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        this.#timing.delete(clock);
         then();
       };
       // Skipped: the event carries on as if the handler had passed it on unchanged.

@@ -1,16 +1,14 @@
 import { ipcRenderer } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
+import { typesText } from '../package-screen/types-text.ts';
 
-const notText = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
-
-// Whether typing into the focused element types text. A focused frame counts, because what is
-// focused inside it cannot be seen from here, and a key typed into a text box must type.
-function typesText(element: Element | null): boolean {
+// Whether typing into the focused element types text, looking inside open shadow roots. A focused
+// frame counts, because what is focused inside it cannot be seen from here, and a key typed into a
+// text box must type.
+function focusTypesText(element: Element | null): boolean {
   let active = element;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-  if (!active) return false;
-  if (active instanceof HTMLInputElement) return !notText.has(active.type);
-  return active instanceof HTMLTextAreaElement || active instanceof HTMLIFrameElement || (active as HTMLElement).isContentEditable;
+  return typesText(active) || active instanceof HTMLIFrameElement;
 }
 
 /**
@@ -23,7 +21,7 @@ export function reportTextFocus(): (typing: boolean) => void {
   // Focus inside a package's interface is behind a closed shadow root, which only its world can see into.
   let inPackage = false;
   const report = (element: Element | null) => {
-    const now = typesText(element) || (inPackage && element !== null && element.closest('[data-cadflow-screen]') !== null);
+    const now = focusTypesText(element) || (inPackage && element !== null && element.closest('[data-cadflow-screen]') !== null);
     if (now !== last) ipcRenderer.send(channels.editable, now);
     last = now;
   };

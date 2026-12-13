@@ -79,7 +79,7 @@ export function packageReference(m: Manifest): string {
   }
   if (m.settings.length > 0) {
     out.push('## Settings', '', '| Setting | Title | Type | Default |', '|---|---|---|---|');
-    for (const s of m.settings) out.push(`| \`${s.id}\` | ${s.title} | ${s.type} | \`${JSON.stringify(s.default)}\` |`);
+    for (const s of m.settings) out.push(`| \`${s.id}\` | ${s.title} | ${s.type} | ${s.type === 'secret' ? '' : `\`${JSON.stringify(s.default)}\``} |`);
     out.push('');
   }
   return out.join('\n');
