@@ -114,12 +114,14 @@ export class Tabs {
 
   /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
   async show(url: string): Promise<Tab> {
+    // The tab this address was shown in still counts while it shows a page of the same package.
+    const at = readPackageTabUrl(url)?.id;
     const open = this.#order.find((id) => {
       const entry = this.#entries.get(id)!;
-      return entry.shown === url || this.#address(entry) === url;
+      const address = this.#address(entry);
+      return address === url || (at !== undefined && entry.shown === url && readPackageTabUrl(address)?.id === at);
     });
-    if (open !== undefined) return this.switch(open);
-    const tab = await this.open(url);
+    const tab = open === undefined ? await this.open(url) : this.switch(open);
     this.#entries.get(tab.id)!.shown = url;
     return tab;
   }

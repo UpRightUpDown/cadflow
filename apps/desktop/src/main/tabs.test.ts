@@ -93,6 +93,25 @@ describe("a package's tab", () => {
     expect(strip.count).toBe(2);
   });
 
+  it('brings back a tab found at the address, after its page moved on in its package', async () => {
+    const strip = tabs();
+    const first = await strip.open(parts);
+    await strip.show(parts);
+    made.at(-1)!.url = `${parts}#details`;
+    expect((await strip.show(parts)).id).toBe(first.id);
+    expect(strip.count).toBe(1);
+  });
+
+  it('opens afresh once the tab it opened went to a web page', async () => {
+    const strip = tabs();
+    const first = await strip.show(parts);
+    strip.navigate(first.id, 'https://cad.onshape.com/');
+    made.at(-1)!.url = 'https://cad.onshape.com/';
+    const again = await strip.show(parts);
+    expect(again.id).not.toBe(first.id);
+    expect(strip.count).toBe(2);
+  });
+
   it('closes without asking, and cannot be reopened, when its package stops', async () => {
     const strip = tabs();
     await strip.open('https://cad.onshape.com/');
