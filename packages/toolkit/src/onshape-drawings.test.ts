@@ -8,7 +8,7 @@ function page(elementType = 0) {
   type Mesh = { primitiveType: number; points: Float32Array; indices: Int32Array; normals?: Float32Array; colors?: Uint8Array; primitiveSizes?: Float32Array; vertexCount(): number };
   const P = { POINTS: 0, LINES: 1, TRIANGLES: 3, TRIANGLE_STRIP: 4, SILHOUETTES: 5 };
   const elements = new Set<UIElement>();
-  const occurrences = new Map<number, { transform: Float64Array | null; isolated: boolean; isHiddenFromPick: boolean }>();
+  const occurrences = new Map<number, { transform: Float64Array | null; isolated: boolean; isHiddenFromPick: boolean; visibility?: number }>();
   const names = new Map<string, number>();
   // In an Assembly, instance inst1 is drawn at occurrence 16, 100 mm along x, and sub1 is a
   // sub-assembly whose instance a1 is drawn at occurrence 17, 50 mm along y.
@@ -255,6 +255,24 @@ describe('onshapeDrawings', () => {
     expect(p.shared.children).toHaveLength(1);
   });
 
+  it("leaves Onshape's own occurrence alone when another tab gave a spare one's number to it", () => {
+    const p = page();
+    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
+    const [[name, before]] = [...p.names];
+    // Another tab shows: Onshape numbers its occurrences again, and the copy's old number is a part's.
+    p.showTab('e2');
+    p.names.set(name!, 200);
+    p.names.set('body.part', before!);
+    const part = { transform: null, isolated: false, isHiddenFromPick: false };
+    p.occurrences.set(before!, part);
+    drawings.call('view.endEffects', {});
+    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
+    expect(p.occurrences.get(before!)).toBe(part);
+    expect(part).toEqual({ transform: null, isolated: false, isHiddenFromPick: false });
+    expect(p.occurrences.get(200)).toMatchObject({ isolated: true, isHiddenFromPick: true });
+  });
+
   it('copies a sub-assembly with all that is inside it, and an instance inside one by its path', () => {
     const p = page(1);
     const drawings = onshapeDrawings({ fail: [] }, p.root);
@@ -266,6 +284,9 @@ describe('onshapeDrawings', () => {
     expect(transforms()).toEqual([[0, 0.05, 0]]);
     expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: ['sub1', 'a2'] } })).toMatchObject({ error: { code: 'not-found' } });
     expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: ['sub1.a1'] } })).toMatchObject({ error: { code: 'invalid-args' } });
+    // What the model hides, the copy hides too.
+    p.occurrences.get(17)!.visibility = 0;
+    expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'sub1' } })).toMatchObject({ error: { code: 'not-found' } });
   });
 
   it("draws a copy of an Assembly's instance where the instance is, moved by the frame", () => {

@@ -44,7 +44,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   type Viewer = {
     requestDraw(): void;
     getOccurrenceIdManager(): { getOrCreateIdForName(name: string): number; getNameForId(id: number): string | undefined };
-    getOccurrenceDataManager(): { setOccurrenceTransform(id: number, transform: Float64Array): Occurrence; getOccurrenceData(id: number): { transform?: ArrayLike<number> | null } | undefined; destroyOccurrenceData(id: number): void };
+    getOccurrenceDataManager(): { setOccurrenceTransform(id: number, transform: Float64Array): Occurrence; getOccurrenceData(id: number): { transform?: ArrayLike<number> | null; visibility?: number } | undefined; destroyOccurrenceData(id: number): void };
     getEventDispatcher(): { on(name: string, fn: () => void): unknown; off(name: string, fn: () => void): unknown };
     getModelViewManagers(): { getManager(): Manager | null };
   };
@@ -345,7 +345,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
 
   // What cadflow drew, by id, with whose it is: an interface element for its meshes, and for each
   // occurrence a copy draws an occurrence of its own, on the tab it was drawn in.
-  type Copy = { name: string; id: number; node: Node; of: number; look: Built['look'] };
+  type Copy = { name: string; id: number; node: Node; of: number; look: Built['look']; viewer: Viewer };
   type Drawing = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
   const drawings = new Map<string, Drawing>();
   let made = 0;
@@ -353,7 +353,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   let watching: { viewer: Viewer; fn: () => void } | null = null;
   // Occurrences cadflow made that no drawing uses now, kept for the next copy: a preview drawn
   // again at each move of the mouse would otherwise make a new one each time.
-  let spare: { viewer: Viewer; copies: Copy[] } | null = null;
+  let spare: Copy[] = [];
   // Onshape draws the model again after a rebuild, from new ranges: copies are made again from them.
   const rebuilt = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'ASSEMBLY_DATA_PROCESSED'];
   const identity = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -372,12 +372,14 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     const ids = manager.getDisplayedPartStudio()?.bodyComponent.partStudioBodyIdToOccurrenceId;
     const names = viewer.getOccurrenceIdManager();
     const asked = new Map<number, boolean>();
-    const wanted = (occurrence: number) => {
+    const named = (occurrence: number) => {
       if (ids) return Object.hasOwn(ids, item) && ids[item] === occurrence;
-      if (!asked.has(occurrence)) {
-        const name = names.getNameForId(occurrence);
-        asked.set(occurrence, name === item || (typeof name === 'string' && name.startsWith(`${item}.`)));
-      }
+      const name = names.getNameForId(occurrence);
+      return name === item || (typeof name === 'string' && name.startsWith(`${item}.`));
+    };
+    // What the model hides keeps its ranges, at a visibility of 0, and its copy hides it too.
+    const wanted = (occurrence: number) => {
+      if (!asked.has(occurrence)) asked.set(occurrence, named(occurrence) && viewer.getOccurrenceDataManager().getOccurrenceData(occurrence)?.visibility !== 0);
       return asked.get(occurrence)!;
     };
     const found: Held = new Map();
@@ -402,27 +404,28 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   // A spare occurrence, or a new one, drawn under the model's own.
   function take(scene: Scene, manager: Manager): Copy {
     const { viewer, names } = scene;
-    if (spare?.viewer !== viewer) spare = { viewer, copies: [] };
-    let copy = spare.copies.pop();
-    if (!copy) {
-      const name = `cadflow-drawing-${++made}`;
-      copy = { name, id: viewer.getOccurrenceIdManager().getOrCreateIdForName(name), node: new (names.Node as new (id: string) => Node)(name), of: -1, look: { color: [-1, -1, -1], opacity: 1, width: 2 } };
-    }
+    // A viewer Onshape made anew took its occurrences with it.
+    spare = spare.filter((copy) => copy.viewer === viewer);
+    const fresh = (name: string): Copy => ({ name, id: -1, node: new (names.Node as new (id: string) => Node)(name), of: -1, look: { color: [-1, -1, -1], opacity: 1, width: 2 }, viewer });
+    const copy = spare.pop() ?? fresh(`cadflow-drawing-${++made}`);
+    // Numbers change when another tab shows, and the name stays: the number is looked up each time.
+    copy.id = viewer.getOccurrenceIdManager().getOrCreateIdForName(copy.name);
     manager.getSharedBodyNode().addChild(copy.node);
     return copy;
   }
   // Takes a drawing's copies after the first `keep` off the view, and keeps their occurrences spare.
-  function dropCopies(drawing: Drawing, viewer: Viewer, keep = 0): void {
+  function dropCopies(drawing: Drawing, keep = 0): void {
     const dropped = drawing.copies.splice(keep);
     // Off the view first, so a failure after leaves none drawn.
     for (const copy of dropped) {
       copy.node.remove();
       empty(copy.node);
     }
-    if (spare?.viewer !== viewer) spare = { viewer, copies: [] };
     for (const copy of dropped) {
-      viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
-      spare.copies.push(copy);
+      // Only while its number is still its own: since another tab showed, it may be Onshape's.
+      const { viewer } = copy;
+      if (viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name) viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
+      spare.push(copy);
     }
   }
 
@@ -440,7 +443,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     if (drawing.copies.length === 0 && drawing.shapes.every((shape) => shape.copy === null)) return;
     const manager = use('copies') as Manager;
     const wanted = drawing.shapes.flatMap((shape) => (shape.copy === null ? [] : [...heldBy(manager, scene.viewer, shape.copy)].map(([of, held]) => ({ of, held, look: shape.look }))));
-    dropCopies(drawing, scene.viewer, wanted.length);
+    dropCopies(drawing, wanted.length);
     wanted.forEach(({ of, held, look }, index) => {
       // Kept before it is filled, so a failure part way still takes it away.
       const copy = (drawing.copies[index] ??= take(scene, manager));
@@ -520,7 +523,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       // Onshape made its viewer anew, and the element with it.
     }
     try {
-      dropCopies(drawing, (use('scene') as Scene).viewer);
+      dropCopies(drawing);
     } catch {
       drawing.copies = [];
     }
