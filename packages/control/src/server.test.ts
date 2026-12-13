@@ -8,6 +8,7 @@ import WebSocket from 'ws';
 import { z } from 'zod';
 import { controlFile } from '@cadflow/contracts/control';
 import { defineOperation } from '@cadflow/contracts/operation';
+import { functionsCall } from '@cadflow/contracts/package';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { Programs } from './programs.ts';
@@ -31,7 +32,7 @@ afterEach(async () => {
   await Promise.all(running.splice(0).map((r) => r.close()));
 });
 
-async function start() {
+async function start(functions?: Parameters<typeof startControlServer>[0]['functions']) {
   const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
   const operations = new Operations();
   operations.handle(echo, ({ text }) => {
@@ -45,6 +46,7 @@ async function start() {
     operations,
     userFolder,
     programs,
+    ...(functions ? { functions } : {}),
     log: (_level, message) => lines.push(message),
   });
   running.push(server);
@@ -159,6 +161,47 @@ describe('the control server', () => {
 
     const anonymous = mcpClient(file.port);
     await expect(anonymous.client.connect(anonymous.transport)).rejects.toMatchObject({ code: 401 });
+  });
+
+  it("offers each package function the person allowed as a tool of its own, to programs that may call functions", async () => {
+    const offered = [
+      {
+        id: 'acme.views.count',
+        description: 'Counts the features.',
+        args: { type: 'object' as const, properties: { failing: { type: 'boolean' as const } } },
+        errors: { 'wrong-place': 'The tab on screen is not a Part Studio.' },
+      },
+    ];
+    const started = await start(() => offered);
+    const calls: unknown[] = [];
+    started.operations.handle(functionsCall, (args) => {
+      calls.push(args);
+      return args.args?.failing ? { error: { code: 'wrong-place', message: 'Not a Part Studio.' } } : { result: { features: 3 } };
+    });
+    const { client, transport } = mcpClient(started.file.port, started.file.token);
+    await client.connect(transport);
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'acme.views.count');
+    expect(tool?.description).toBe('Counts the features.\nErrors:\nwrong-place: The tab on screen is not a Part Studio.');
+    expect(tool?.inputSchema).toEqual({ type: 'object', properties: { failing: { type: 'boolean' } } });
+    const answer = await client.callTool({ name: 'acme.views.count', arguments: {} });
+    expect(answer.content).toEqual([{ type: 'text', text: '{"features":3}' }]);
+    expect(calls).toEqual([{ id: 'acme.views.count', args: {} }]);
+    const failed = await client.callTool({ name: 'acme.views.count', arguments: { failing: true } });
+    expect(failed).toMatchObject({ isError: true, content: [{ type: 'text', text: 'wrong-place: Not a Part Studio.' }] });
+    // The person stopped it: the tool is gone and calling it fails.
+    offered.pop();
+    expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('acme.views.count');
+    expect((await client.callTool({ name: 'acme.views.count', arguments: {} })).isError).toBe(true);
+    await client.close();
+
+    // A program paired to read cannot call functions, so it is offered none.
+    offered.push({ id: 'acme.views.view', description: 'The view.', errors: {} } as never);
+    const { token } = await paired(started, 'read');
+    const reader = mcpClient(started.file.port, token);
+    await reader.client.connect(reader.transport);
+    expect((await reader.client.listTools()).tools.map((t) => t.name)).not.toContain('acme.views.view');
+    expect((await reader.client.callTool({ name: 'acme.views.view', arguments: {} })).isError).toBe(true);
+    await reader.client.close();
   });
 
   it('leaves a user folder to the cadflow already serving it', async () => {

@@ -192,6 +192,11 @@ export class PageScreen {
     if (this.#topRows.delete(pkg)) this.#send({ type: 'topRow', package: pkg, item: null });
   }
 
+  /** Ends a package's hold on the keyboard and pointer as Esc does: its question answers nothing, its pick is cancelled. */
+  endInput(pkg: string): void {
+    if (this.#holder?.pkg === pkg) this.#release(true);
+  }
+
   /** Input is over the view on screen, so it ends when the person moves to another place or tab of the document. */
   placeChanged(): void {
     if (this.#holder) this.#release(true);

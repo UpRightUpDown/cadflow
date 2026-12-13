@@ -29,7 +29,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const required = item.needs.filter((need) => !need.optional);
   const present = required.flatMap((need) => all.filter((p) => p.id === need.id).map((p) => p.name));
   const missing = required.filter((need) => !all.some((p) => p.id === need.id)).map((need) => need.id);
-  const offers = item.functions.length === 1 ? '1 function' : `${item.functions.length} functions`;
+  const count = (n: number, what: string) => (n === 1 ? `1 ${what}` : `${n} ${what}s`);
+  // What allowing it gives outside programs: its functions to call, and its events to hear.
+  const offers = [
+    ...(item.functions.length > 0 ? [`call its ${count(item.functions.length, 'function')}`] : []),
+    ...(item.events.length > 0 ? [`hear its ${count(item.events.length, 'event')}`] : []),
+  ].join(' and ');
   const label = `${item.on ? 'Turn off' : 'Turn on'} ${item.name}`;
   return (
     <div className="flex items-start gap-6 py-3">
@@ -45,11 +50,11 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         <Adds item={item} />
         {present.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {present.join(', ')}. Turning it on turns {present.length === 1 ? 'that' : 'those'} on first.</p>}
         {missing.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {missing.join(', ')}, which is not in your packages folder.</p>}
-        {item.functions.length > 0 && (
+        {offers && (
           <div className="mt-1.5 flex items-center gap-2">
             <Switch id={`outside-${item.id}`} checked={item.outside} onCheckedChange={allow} />
             <label htmlFor={`outside-${item.id}`} className="text-xs text-foreground">
-              Outside programs can call its {offers}
+              Outside programs can {offers}
             </label>
           </div>
         )}
