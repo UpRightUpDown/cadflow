@@ -205,6 +205,9 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a micrometre.
   const toMillimetres = (metres: number) => Math.round(metres * 1e6) / 1e3 || 0;
   const millimetres = (values: unknown, from: number) => three(values, from)?.map(toMillimetres);
+  // A point in millimetres, or a direction, moved by a transform; none when the transform is unknown.
+  const placed = (m: number[] | null, p: number[] | undefined) => (p && m ? [0, 1, 2].map((i) => toMillimetres((m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]!) / 1000 + m[12 + i]!)) : undefined);
+  const turned = (m: number[] | null, d: number[] | undefined) => (d && m ? [0, 1, 2].map((i) => m[i]! * d[0]! + m[4 + i]! * d[1]! + m[8 + i]! * d[2]! || 0) : undefined);
 
   // What an entry of a selection list is. Onshape's `type` says what kind of selection it is: 0 a
   // face, edge or vertex, 1 a feature, 2 a part, 3 an instance, 7 a mate, 8 a mate connector, 9 a
@@ -215,13 +218,20 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     const id = String(Array.isArray(rawPath) ? rawPath.at(-1) : raw);
     const occurrence = (entry.occurrence as { path?: unknown } | null)?.path;
     const path = Array.isArray(occurrence) ? occurrence.map(String) : [];
+    // In an Assembly the geometry is the Part Studio's, and the instance's transform (column-major,
+    // in metres) puts it where the instance is. One that cannot be read leaves positions out.
+    const m = path.length === 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : safely(() => {
+      const data = call(call(viewer(), 'getOccurrenceDataManager'), 'getOccurrenceData', (entry.sourcePick as { occurrenceId?: unknown } | undefined)?.occurrenceId) as { transform?: ArrayLike<number> } | null;
+      const values = data?.transform ? Array.from(data.transform) : [];
+      return values.length === 16 && values.every(Number.isFinite) ? values : null;
+    }, null);
     const meta = entry.entityMetaData as { bodyId?: unknown; bodyMetaData?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: unknown } | undefined;
     const geometry = Array.isArray(meta?.geometries) ? meta.geometries[0] : undefined;
     switch (entry.type) {
       case 0:
-        return { ...shape(id, geometry, meta?.meshIncrement, path.length > 0), ...(meta?.bodyMetaData ? { part: String(meta.bodyId) } : {}), ...(typeof meta?.featureIds?.[0] === 'string' ? { feature: meta.featureIds[0] } : {}), ...(path.length > 0 ? { path } : {}) };
+        return { ...shape(id, geometry, meta?.meshIncrement, m), ...(meta?.bodyMetaData ? { part: String(meta.bodyId) } : {}), ...(typeof meta?.featureIds?.[0] === 'string' ? { feature: meta.featureIds[0] } : {}), ...(path.length > 0 ? { path } : {}) };
       case 9: {
-        const point = path.length > 0 ? undefined : millimetres(geometry?.point, 0);
+        const point = placed(m, millimetres(geometry?.point, 0));
         return { kind: 'point', id, ...(point ? { point } : {}), ...(path.length > 0 ? { path } : {}) };
       }
       case 2:
@@ -241,27 +251,27 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   }
   // A face, edge or vertex by its geometry. On an instance, positions and directions are the part's
   // own, not where the instance puts them, so they are left out.
-  function shape(id: string, geometry: Record<string, unknown> | undefined, mesh: unknown, onInstance: boolean): Record<string, unknown> {
+  function shape(id: string, geometry: Record<string, unknown> | undefined, mesh: unknown, m: number[] | null): Record<string, unknown> {
     if (typeof geometry?.surfaceType === 'number') {
       const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
       const values = geometry.surfaceParameters;
       const direction = three(values, 3);
-      const facing = direction && surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction;
+      const facing = turned(m, direction && surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction);
       const radius = Number((values as ArrayLike<unknown> | undefined)?.[9]);
-      const origin = millimetres(values, 0);
+      const origin = placed(m, millimetres(values, 0));
       return {
         kind: 'face',
         id,
         surface,
-        ...(surface !== 'other' && origin && !onInstance ? { origin } : {}),
-        ...(facing && surface !== 'other' && !onInstance ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
+        ...(surface !== 'other' && origin ? { origin } : {}),
+        ...(facing && surface !== 'other' ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
         ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: toMillimetres(radius) } : {}),
       };
     }
     if (typeof geometry?.edgeType === 'number') return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
     if (geometry && 'point' in geometry) {
       // A vertex's own point is empty: Onshape keeps where it is in the mesh it draws.
-      const point = onInstance ? undefined : (millimetres(geometry.point, 0) ?? millimetres(safely(() => call(mesh, 'getPoint', 0), undefined), 0));
+      const point = placed(m, millimetres(geometry.point, 0) ?? millimetres(safely(() => call(mesh, 'getPoint', 0), undefined), 0));
       return { kind: 'vertex', id, ...(point ? { point } : {}) };
     }
     return { kind: 'other', id };
