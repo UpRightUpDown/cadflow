@@ -738,11 +738,12 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       const values = inputs.map((input) => {
         const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
         const range = (input.rangeAndDefault ?? {}) as { units?: string; defaultValue?: number };
+        // A quantity as a change sets one, by its expression and units alone.
         const parameterId = input.parameterId;
         if (kind === 'Enum') return make('bsedit.GBTMParameterEnum', { parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' });
         if (kind === 'Quantity') {
           const units = range.units ?? '';
-          return make('bsedit.GBTMParameterQuantity', { parameterId, units, value: range.defaultValue, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
+          return make('bsedit.GBTMParameterQuantity', { parameterId, units, isInteger: input.quantityType === 1, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
         }
         return make(kind === 'Boolean' ? 'bsedit.GBTMParameterBoolean' : 'bsedit.GBTMParameterString', { parameterId, value: input.defaultValue });
       });

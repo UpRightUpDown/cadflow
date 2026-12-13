@@ -320,6 +320,8 @@ const assemblySpecs = [
   { featureType: 'replicate', featureTypeName: 'Replicate', parameters: [queries('seedInstances'), queries('seedMate'), queries('targetInstances')] },
 ].map((gbtSpec) => ({ gbtSpec }));
 
+// How many times a version of another document has been read for its inputs.
+let versionReads = 0;
 function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number; rateLimited?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {}, folders: {}, parametric: {} };
@@ -805,6 +807,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         DocumentInsertableService: {
           getInsertables: (documentId: string, _kind: string, versionId: string) => ({
             subscribe(o: { next(v: unknown): void; error(e: unknown): void }) {
+              versionReads++;
               if (documentId !== other.documentId || versionId !== other.versionId) o.error({ status: 404 });
               else o.next({ items: [{ elementId: other.studio, name: 'Bolts' }, { elementId: other.assembly, name: 'Gearbox' }] });
               return { unsubscribe() {} };
@@ -1057,6 +1060,18 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[answer.value.refs.bolt!]).toMatchObject({ source: other.studio, configuration: { List_bolt: 'M4' } });
     expect(page.state().instances[answer.value.refs.box!]).toMatchObject({ source: other.assembly, assembly: true });
     expect(page.lists.undoStrings).toEqual(['Insert : Gearbox (Acme)', 'Insert : Bolt (Acme)']);
+  });
+
+  it('reads a version of another document for its inputs once in a step, however many inserts it gives', async () => {
+    const page = assembly();
+    const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
+    const before = versionReads;
+    const answer = await step(page, [
+      { insert: { from, part: 'Bolt', configuration: { Size: 'M4' } } },
+      { insert: { from, part: 'Bolt', configuration: { Size: 'M4' }, at: [50, 0, 0] } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(versionReads - before).toBe(1);
   });
 
   it("inserts Onshape's standard content as its Insert dialog makes it, in the size and finish asked for, as one step", async () => {

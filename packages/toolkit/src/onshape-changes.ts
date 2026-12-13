@@ -1993,6 +1993,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // with the configuration they are offered in: a configured Part Studio offers its parts only for
     // a configuration, so its parts are asked for in its default one.
     const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
+    // What versions of other documents hold, read for their inputs.
+    const versionReads = new Map<string, Promise<unknown>>();
     // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
     // names neither its kind nor its inputs, so what it is comes from what Onshape offers, and its
     // inputs, when a configuration is asked for, from the dialog's own read of the version.
@@ -2004,7 +2006,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (Object.keys(asked).length > 0) {
         const service = use('otherInputs');
         const filter = { includeParts: false, includeAssemblies: true, includePartStudios: true };
-        const answer = await new Promise<unknown>((resolve, reject) => {
+        // Each version is read once in a step, however many inserts it gives.
+        const key = `${from.documentId}/${from.versionId}`;
+        const reading = versionReads.get(key) ?? new Promise<unknown>((resolve, reject) => {
           const timer = setTimeout(() => reject(fail('failed', 'Onshape did not answer in time.')), answerWithin);
           const done = (fn: () => void) => (clearTimeout(timer), fn());
           try {
@@ -2016,6 +2020,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             done(() => reject(error));
           }
         });
+        versionReads.set(key, reading);
+        const answer = await reading;
         const offers = ((call(service, 'restResponseToWebsocketResponse', answer) as { contents?: Msg[] } | null)?.contents ?? []) as (Msg & { element?: { elementId?: unknown; name?: unknown }; configurationParameters?: unknown })[];
         const tab = offers.find((o) => o.element?.elementId === from.elementId);
         if (!tab) throw nothing();
