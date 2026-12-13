@@ -2,12 +2,18 @@
 // place are kept. The run works off screen, so the place saved before it is the place after it.
 // The cookie is a session cookie, the kind Onshape's sign-in uses, which Chromium drops at quit.
 // With "Reopen tabs at start" off, the tabs stay closed and the sign-in is still kept.
+// A tab brought back but not yet shown has no page, so everything that runs in a page fails there
+// the same way until the tab is switched to.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { screenAsk } from '@cadflow/contracts/outside-screen';
+import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { functionsCall, toolkitChecks } from '@cadflow/contracts/package';
+import { packagesEval } from '@cadflow/contracts/package-dev';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { ControlError } from '@cadflow/control/client';
 import { launchApp } from '../src/launcher.ts';
 import { html, serveSite } from '../src/site.ts';
 
@@ -39,6 +45,21 @@ try {
     const after = (await second.client.call(tabsList, {})).tabs.map((tab) => tab.url);
     assert.deepEqual(after, before);
     console.log(`  tabs came back: ${after.join(', ')}`);
+    const unshown = (await second.client.call(tabsList, {})).tabs.find((t) => !t.active)!.id;
+    const inPage = {
+      'toolkit.checks': () => second.client.call(toolkitChecks, { id: unshown }),
+      'packages.eval': () => second.client.call(packagesEval, { id: 'acme', code: 'return 1;', tab: unshown }),
+      'functions.call': () => second.client.call(functionsCall, { id: 'cadflow.document.info', tab: unshown }),
+      'screen.ask': () => second.client.call(screenAsk, { question: 'Replace?', choices: ['Replace'], tab: unshown }),
+    };
+    for (const [name, call] of Object.entries(inPage)) {
+      const refused = await call().then(() => null, (error: unknown) => error);
+      assert.ok(refused instanceof ControlError && refused.code === 'not-available' && refused.message === 'That tab has no page yet: switch to it first.', `${name}: ${String(refused)}`);
+      console.log(`  ${name} in a tab not shown yet: ${refused.code}: ${refused.message}`);
+    }
+    await second.client.call(tabsSwitch, { id: unshown });
+    const checks = await second.client.call(toolkitChecks, { id: unshown });
+    console.log(`  switched to it, toolkit.checks answers: place ${checks.place}`);
     const { tab } = await second.client.call(tabsOpen, { url: `${site.origin}/read` });
     assert.equal(tab.title, 'Cookies: session=kept');
     console.log(`  after the restart the site sees: ${tab.title}`);
