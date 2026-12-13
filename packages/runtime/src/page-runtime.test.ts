@@ -383,6 +383,37 @@ describe('startPage', () => {
     expect(calls).toEqual([{ name: 'view.endEffects', args: { owner: 'acme.a' } }]);
   });
 
+  it("hands a package its shapes to update, move and remove, under its own name, and ends them when it stops", async () => {
+    const calls: { name: string; args: unknown }[] = [];
+    const page = tab({ call: (name, args) => (calls.push({ name, args }), name === 'view.addShapes' ? { value: { id: 'shapes1' } } : { value: {} }) });
+    await page.send(
+      packages([
+        // The owner a package gives is ignored: the runtime names the caller itself.
+        pkg(
+          'acme.a',
+          `cadflow.commands.handle('acme.a.go', async () => {
+             const { id } = await cadflow.view.addShapes([{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], { frame: { origin: [0, 0, 0] }, owner: 'initech' });
+             await cadflow.view.moveShapes(id, { origin: [10, 0, 0] });
+             await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 2 } });
+             await cadflow.view.removeShapes(id);
+             return id;
+           });`,
+        ),
+      ]),
+    );
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    expect(page.of('result')[0]?.value).toBe('shapes1');
+    expect(calls.filter((c) => c.name.startsWith('view.'))).toEqual([
+      { name: 'view.addShapes', args: { frame: { origin: [0, 0, 0] }, shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], owner: 'acme.a' } },
+      { name: 'view.moveShapes', args: { id: 'shapes1', frame: { origin: [10, 0, 0] }, owner: 'acme.a' } },
+      { name: 'view.updateShapes', args: { id: 'shapes1', shapes: { sphere: { center: [0, 0, 0], radius: 2 } }, owner: 'acme.a' } },
+      { name: 'view.removeShapes', args: { id: 'shapes1', owner: 'acme.a' } },
+    ]);
+    calls.length = 0;
+    await page.send(packages([]));
+    expect(calls).toEqual([{ name: 'view.endEffects', args: { owner: 'acme.a' } }]);
+  });
+
   it('ends view effects when the tab on screen changes, and keeps one made as the tab first showed', async () => {
     const calls: string[] = [];
     let place: 'none' | 'partStudio' | 'assembly' = 'none';
@@ -2089,6 +2120,11 @@ describe('changes for outside programs', () => {
       'view.highlight',
       'view.isolate',
       'view.picture',
+      // Shapes are in this tab's view alone, as highlights are: the model is left alone.
+      'view.addShapes',
+      'view.updateShapes',
+      'view.moveShapes',
+      'view.removeShapes',
       'onshape.commands',
       // Read by the runtime itself as a run or close is asked for: which tab and dialog it meant.
       'onshape.pin',

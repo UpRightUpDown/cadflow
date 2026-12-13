@@ -434,13 +434,16 @@ const bootstrap = `(() => {
       variables: () => toolkit('variableStudio.variables'),
     }),
     view: Object.freeze({
+      addShapes: (shapes, options) => toolkit('view.addShapes', { ...options, shapes }),
       camera: () => toolkit('view.camera'),
       fit: () => toolkit('view.fit'),
       graphics: () => toolkit('view.graphics'),
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+      moveShapes: (id, frame) => toolkit('view.moveShapes', { id, frame }),
       namedViews: () => toolkit('view.namedViews'),
       picture: (options) => toolkit('view.picture', options ?? {}),
+      removeShapes: (id) => toolkit('view.removeShapes', { id }),
       renderMode: () => toolkit('view.renderMode'),
       section: () => toolkit('view.section'),
       setCamera: (camera) => toolkit('view.setCamera', { camera }),
@@ -450,6 +453,7 @@ const bootstrap = `(() => {
       setSection: (planes) => toolkit('view.setSection', { planes }),
       showNamedView: (name) => toolkit('view.showNamedView', { name }),
       turnTo: (view) => toolkit('view.turnTo', { view }),
+      updateShapes: (id, shapes, options) => toolkit('view.updateShapes', { ...options, id, shapes }),
     }),
   });
 })();`;
