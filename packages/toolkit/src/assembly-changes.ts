@@ -18,7 +18,7 @@ const mateTypes = {
 } as const;
 type MateType = (typeof mateTypes)[keyof typeof mateTypes];
 /** Onshape's numbers for the points it infers on a face, edge or vertex. */
-const inferences = { point: 1, centroid: 2, center: 3, midpoint: 4, axisTop: 5, axisMiddle: 6, axisBottom: 7, loopCenter: 11 } as const;
+const inferences = { point: 1, centroid: 2, center: 3, midpoint: 4, axisTop: 5, axisMiddle: 6, axisBottom: 7, loopCenter: 11, virtualSharp: 12 } as const;
 /** Onshape's names for where a connector's x axis points, as Reorient secondary axis sets it. */
 const reorients = { '+x': 'PLUS_X', '+y': 'PLUS_Y', '-x': 'MINUS_X', '-y': 'MINUS_Y' } as const;
 /** Onshape's names for the kinds of mate relation. */
@@ -80,7 +80,7 @@ export type PlannedAssemblyChange =
   | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } }
   // A mate's values by Onshape's number for each degree of freedom, in metres and radians.
   | { drive: string; values: Partial<Record<(typeof freedoms)[keyof typeof freedoms], number>> }
-  | { connector: { on: PlannedPlace; name?: string; ref?: string; settings: PlannedSettings } }
+  | { connector: { on: PlannedConnector; name?: string; ref?: string; settings: PlannedSettings } }
   | { edit: string; parameters: Record<string, PlannedValue> }
   | { edit: string; settings: PlannedSettings }
   | { rename: string; name: string }
@@ -180,7 +180,7 @@ const kinds = {
       .strictObject({ x: z.number().finite().optional(), y: z.number().finite().optional(), z: z.number().finite().optional(), angle: z.number().finite().optional() })
       .refine((v) => Object.values(v).some((value) => value !== undefined), 'give at least one of x, y, z or angle.'),
   }),
-  connector: z.strictObject({ connector: z.strictObject({ on: z.union([id, place]), name: name.optional(), ref: id.optional(), ...connectorSettings }) }),
+  connector: z.strictObject({ connector: z.strictObject({ on: z.union([id, connector]), name: name.optional(), ref: id.optional(), ...connectorSettings }) }),
   edit: z.union([
     z.strictObject({ edit: id, parameters }),
     z.strictObject({
@@ -210,9 +210,11 @@ const about = (axis: 'x' | 'y' | 'z') => `ABOUT_${axis.toUpperCase()}` as 'ABOUT
 function planPlace(given: z.infer<typeof place>): PlannedPlace {
   if ('at' in given) {
     const { at, ...rest } = given;
-    // Onshape finds a loop's centre from the face and one edge of the loop, and nothing else from two.
-    if (at === 'loopCenter' && rest.second === undefined) throw new Unplannable(": a loopCenter takes the face as id and one edge of the loop as second.");
-    if (at !== 'loopCenter' && rest.second !== undefined) throw new Unplannable(`: only a loopCenter takes a second id, not a ${at}.`);
+    // Onshape finds a loop's centre and a rounded corner's virtual sharp from the flat face and one
+    // edge, and nothing else from two.
+    if (at === 'loopCenter' && rest.second === undefined) throw new Unplannable(': a loopCenter takes the face as id and one edge of the loop as second.');
+    if (at === 'virtualSharp' && rest.second === undefined) throw new Unplannable(': a virtualSharp takes the flat face as id and the rounded edge of the corner as second.');
+    if (at !== 'loopCenter' && at !== 'virtualSharp' && rest.second !== undefined) throw new Unplannable(`: only a loopCenter or a virtualSharp takes a second id, not a ${at}.`);
     return { ...rest, inference: inferences[at] };
   }
   if ('assemblyOrigin' in given) return { assemblyOrigin: `ORIGIN_${given.assemblyOrigin.toUpperCase()}` as 'ORIGIN_X' | 'ORIGIN_Y' | 'ORIGIN_Z' };
@@ -304,7 +306,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('connector' in c) {
     const { on, name: connectorName, ref, ...settings } = c.connector;
     return {
-      connector: { on: typeof on === 'string' ? { origin: on } : planPlace(on), ...(connectorName ? { name: connectorName } : {}), ...(ref ? { ref } : {}), settings: planSettings(settings) },
+      connector: { on: typeof on === 'string' ? { origin: on } : planConnector(on), ...(connectorName ? { name: connectorName } : {}), ...(ref ? { ref } : {}), settings: planSettings(settings) },
     };
   }
   if ('edit' in c && 'settings' in c) return { edit: c.edit, settings: planSettings(c.settings) };

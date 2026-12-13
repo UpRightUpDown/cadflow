@@ -35,6 +35,8 @@ describe('planAssemblyChanges', () => {
       { mate: { type: 'revolute', between: [{ instance: 'shaft', partConnector: 'Fx1' }, { assemblyOrigin: 'y' }] } },
       { mate: { type: 'planar', between: [{ instance: 'plate', id: 'JbW', at: 'loopCenter', second: 'JbR' }, { connector: 'c' }] } },
       { connector: { on: { instance: 'plate', id: 'JTC', at: 'axisMiddle' }, ref: 'bore' } },
+      { connector: { on: { connector: 'bore' }, ref: 'above' } },
+      { mate: { type: 'fastened', between: [{ instance: 'plate', id: 'JNB', at: 'virtualSharp', second: 'JNF' }, { origin: 'a' }] } },
       { insert: { from: 'Part Studio 1', part: 'Bolt', onto: { instance: 'plate', id: 'JMB', at: 'center' } } },
     ]);
     expect(planned).toEqual({
@@ -43,11 +45,14 @@ describe('planAssemblyChanges', () => {
         { mate: { type: 'REVOLUTE', between: [{ instance: 'shaft', partConnector: 'Fx1' }, { assemblyOrigin: 'ORIGIN_Y' }], settings: {} } },
         { mate: { type: 'PLANAR', between: [{ instance: 'plate', id: 'JbW', inference: 11, second: 'JbR' }, { connector: 'c' }], settings: {} } },
         { connector: { on: { instance: 'plate', id: 'JTC', inference: 6 }, ref: 'bore', settings: {} } },
+        { connector: { on: { connector: 'bore' }, ref: 'above', settings: {} } },
+        { mate: { type: 'FASTENED', between: [{ instance: 'plate', id: 'JNB', second: 'JNF', inference: 12 }, { origin: 'a' }], settings: {} } },
         { insert: { from: 'Part Studio 1', part: 'Bolt', at: [0, 0, 0], onto: { instance: 'plate', id: 'JMB', inference: 3 } } },
       ],
     });
     expect(failure([{ connector: { on: { instance: 'p', id: 'JbW', at: 'loopCenter' } } }]).message).toBe('Change 1: a loopCenter takes the face as id and one edge of the loop as second.');
-    expect(failure([{ connector: { on: { instance: 'p', id: 'JMB', at: 'center', second: 'JMC' } } }]).message).toBe('Change 1: only a loopCenter takes a second id, not a center.');
+    expect(failure([{ connector: { on: { instance: 'p', id: 'JMB', at: 'center', second: 'JMC' } } }]).message).toBe('Change 1: only a loopCenter or a virtualSharp takes a second id, not a center.');
+    expect(failure([{ connector: { on: { instance: 'p', id: 'JNB', at: 'virtualSharp' } } }]).message).toBe('Change 1: a virtualSharp takes the flat face as id and the rounded edge of the corner as second.');
     expect(failure([{ mate: { type: 'fastened', between: [{ instance: 'p', id: 'JMB', at: 'middle' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.between\.0: give \{ origin \}/);
   });
 

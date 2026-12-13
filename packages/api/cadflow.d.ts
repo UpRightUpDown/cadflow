@@ -574,13 +574,16 @@ export interface MateValues {
  *
  * - `center`: the centre of a round edge, such as a hole's rim.
  * - `centroid`: the middle of a flat face.
- * - `point`: a vertex.
+ * - `point`: a vertex, or the tip of a conical face, such as where a chamfer's sides would meet.
  * - `midpoint`: the middle of a straight edge.
  * - `axisTop`, `axisMiddle` and `axisBottom`: the ends and middle of a round face's axis, such as a bore's.
- * - `loopCenter`: the centre of a loop of edges on a flat face, such as a square hole's. Give the face
- *   as `id` and one edge of the loop as `second`.
+ * - `loopCenter`: the centre of a hole's loop of straight edges in a flat face, such as a square
+ *   hole's. Give the face as `id` and one edge of the loop as `second`. A round hole's is `center`
+ *   on its rim.
+ * - `virtualSharp`: on a flat face, the corner a rounded edge cut off, where the straight edges either
+ *   side of it would meet. Give the face as `id` and the rounded edge as `second`.
  */
-export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axisTop' | 'axisMiddle' | 'axisBottom' | 'loopCenter';
+export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axisTop' | 'axisMiddle' | 'axisBottom' | 'loopCenter' | 'virtualSharp';
 
 /**
  * Where a mate or mate connector attaches, as Onshape's own mate dialog lets you pick it. An
@@ -601,9 +604,6 @@ export type Connector =
   | { instance: string; partConnector: string }
   | { assemblyOrigin: 'x' | 'y' | 'z' }
   | { connector: string };
-
-/** Where a new mate connector sits: anywhere a mate attaches but on another mate connector. */
-export type ConnectorPlace = Exclude<Connector, { connector: string }>;
 
 /** A turn about one of a connector's or mate's own axes, in degrees. */
 export interface Rotation {
@@ -798,7 +798,8 @@ export interface ExportedFile {
  * - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no
  *   connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair.
  * - `connector` makes a mate connector where `on` names: an instance's origin, by the instance's id
- *   or ref, or any place of `ConnectorPlace`, turned and moved by the settings of `ConnectorSettings`.
+ *   or ref, or anywhere `Connector` names, another connector too, turned and moved by the settings
+ *   of `ConnectorSettings`.
  * - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, or
  *   sets its `parameters` by Onshape's ids for them, such as `mateOffsetDistanceZ: '10 mm'`. A
  *   number in `parameters` is a number with its unit (mm, cm, m, in, ft, deg or rad), not an
@@ -867,7 +868,7 @@ export type AssemblyChange =
   | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } }
   | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } }
   | { drive: string; to: MateValues }
-  | { connector: { on: string | ConnectorPlace; name?: string; ref?: string } & ConnectorSettings }
+  | { connector: { on: string | Connector; name?: string; ref?: string } & ConnectorSettings }
   | { edit: string; parameters: Parameters }
   | { edit: string; settings: (MateSettings & { type?: MateType }) | TangentSettings | ConnectorSettings }
   | { rename: string; name: string }
@@ -1015,7 +1016,7 @@ export interface ConnectorDetails {
   /** Its name. */
   name: string;
   /** Where it sits, or null where Onshape holds it in a way cadflow does not name. */
-  on: Exclude<ConnectorRead, { connector: string }> | null;
+  on: ConnectorRead | null;
   /** How far it is moved along its own axes, in millimetres. */
   offset: Point;
   /** How it is turned, or null when it is not. */

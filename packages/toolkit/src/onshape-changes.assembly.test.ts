@@ -1734,6 +1734,7 @@ describe('onshapeChanges in an Assembly', () => {
       { connector: { on: { instance: 'a', id: 'JTC', at: 'axisMiddle' }, offset: [0, 0, 5], rotation: { axis: 'z', angle: 22.5 }, reorient: '+y', ref: 'bore' } },
       { connector: { on: { assemblyOrigin: 'x' }, ref: 'world' } },
       { connector: { on: 'b', align: { primary: { instance: 'a', id: 'JTG' } }, between: { instance: 'a', id: 'JTK' }, ref: 'mid' } },
+      { connector: { on: { connector: 'world' }, offset: [0, 0, 20], ref: 'stacked' } },
       { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { instance: 'a', id: 'JMB', at: 'center' }, ref: 'bolt' } },
     ]);
     if (!('value' in answer)) throw new Error(answer.error.message);
@@ -1742,6 +1743,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(held('bore')).toMatchObject({ originQuery: [['GBTMInferenceQueryWithOccurrence', [refs.a], ['JTC'], 6]], transform: true, translationZ: '5 mm', rotationType: 'ABOUT_Z', rotation: '22.5 deg', secondaryAxisType: 'PLUS_Y' });
     expect(held('world')).toMatchObject({ originQuery: [['GBTMFeatureQueryWithOccurrence', [], 'Origin', 'ORIGIN_X']], transform: false });
     expect(held('mid')).toMatchObject({ originType: 'BETWEEN_ENTITIES', originAdditionalQuery: [['GBTMIndividualQueryWithOccurrence', [refs.a], ['JTK'], undefined]], realign: true, primaryAxisQuery: [['GBTMIndividualQueryWithOccurrence', [refs.a], ['JTG'], undefined]], secondaryAxisQuery: [] });
+    expect(held('stacked')).toMatchObject({ originQuery: [['GBTMFeatureQueryWithOccurrence', [], refs.world, '']], translationZ: '20 mm' });
     expect(page.tree().slice(2, 5)).toEqual(['Part 1 <3> at 0,0,0', 'Mate connector 1', 'Mate connector 2']);
     expect(page.state().features[answer.value.added.at(-1)!]!.sides!.map((q) => q.deterministicIds)).toEqual([[], ['JMB']]);
   });
@@ -1814,6 +1816,12 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toEqual([]);
     // A turn taken away earlier in the step is not there to refuse.
     expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'z', angle: 0 } } }, { edit: refs.pair!, settings: { type: 'revolute' } }])).toMatchObject({ value: expect.any(Object) });
+    // One turned about z by hand is already failing, so an offset edit is not what turns it.
+    const parameter = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
+    Object.assign(parameter('rotation'), { expression: '30 deg', value: 30 });
+    Object.assign(parameter('rotationType'), { value: 'ABOUT_Z' });
+    Object.assign(parameter('mateOffsetEnabled'), { value: true });
+    expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 2] } }])).not.toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it('makes a folder of mates, moves mates into and out of it, renames and unpacks it, and checks a mate inside it as one at the top', async () => {

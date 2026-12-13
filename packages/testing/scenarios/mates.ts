@@ -1,11 +1,13 @@
 // Mates and mate connectors anywhere Onshape's own dialogs put them, on the run's branch of the
 // scratch document. Its Assembly must start empty, and its Part Studio must have Part 1, a block 40
-// by 20 by 25 mm. The run cuts a hole down through the block and a bore across it, stands a boss
-// beside it as a second part with a mate connector of its own, and then, through outside control
-// as a package would: mates a bolt to the centre of the hole's rim and edits the block, and the
-// bolt follows; seats a bearing in the side bore; turns a motor on a connector to line up with a
-// bolt circle; makes pin slot, ball, tangent and width mates and limits; reads back what it set;
-// refuses a turn Onshape would leave failing; and puts mates in a folder of the mate list.
+// by 20 by 25 mm. The run cuts a hole down through the block and a bore across it, chamfers the
+// bore's back rim, stands a boss beside it as a second part with a mate connector of its own, lays
+// a tab with a square hole and one rounded corner as a third part, and then, through outside control as a package would: mates a bolt to the centre of the hole's rim
+// and edits the block, and the bolt follows; seats a bearing in the side bore; turns a motor on a
+// connector to line up with a bolt circle; makes pin slot, ball, tangent and width mates and
+// limits; reads back what it set; refuses a turn Onshape would leave failing; puts mates in a
+// folder of the mate list; and stacks a connector on a connector, and puts parts on the chamfer's
+// tip, on the corner the tab's rounding cut off and on the centre of its square hole.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -30,7 +32,7 @@ const refused = async (id: string, args: Record<string, unknown>) => {
   return error;
 };
 type Point = [number, number, number];
-type Item = { kind: string; id: string; surface?: string; curve?: string; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; ends?: [Point, Point] };
+type Item = { kind: string; id: string; surface?: string; curve?: string; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; from?: Point; to?: Point };
 type Tree = {
   instances: { id: string; name: string; position: Point }[];
   mates: { id: string; name: string; type: string; state: string; message?: string; folder: string | null }[];
@@ -40,9 +42,12 @@ type Tree = {
 const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) < 1e-3);
 const change = async (changes: unknown[]) => (await call('cadflow.assembly.change', { changes })) as { added: string[]; refs: Record<string, string> };
 const tree = async () => (await call('cadflow.assembly.tree')) as Tree;
-// Pictures show the whole Assembly, so the parts that moved are in them.
+// Pictures show the whole Assembly, so the parts that moved are in them. The fit turns the camera
+// over the next moment, and the 3D view places what moved after the tree shows it.
 const picture = async (name: string) => {
+  await new Promise((done) => setTimeout(done, 1500));
   await call('cadflow.view.fit');
+  await new Promise((done) => setTimeout(done, 1000));
   await app.screenshot(name);
 };
 const mate = async (id: string) => (await tree()).mates.find((m) => m.id === id)!;
@@ -67,12 +72,17 @@ try {
       { add: { type: 'extrude', ref: 'bore', parameters: { entities: [{ sketchRegions: 'boreSketch' }], depth: '20 mm' } } },
       { sketch: { ref: 'bossSketch', on: { plane: 'top' }, entities: [{ circle: 'boss', center: [100, 0], radius: 5 }] } },
       { add: { type: 'extrude', ref: 'boss', parameters: { entities: [{ sketchRegions: 'bossSketch' }], depth: '30 mm' } } },
+      { sketch: { ref: 'tabSketch', on: { plane: 'top' }, entities: [{ rectangle: 'tab', from: [60, 30], to: [80, 40] }] } },
+      { add: { type: 'extrude', ref: 'tab', parameters: { entities: [{ sketchRegions: 'tabSketch' }], depth: '5 mm' } } },
+      { sketch: { ref: 'squareSketch', on: { plane: 'top' }, entities: [{ rectangle: 'square', from: [67, 33], to: [73, 37] }] } },
+      { add: { type: 'extrude', ref: 'square', parameters: { entities: [{ sketchRegions: 'squareSketch' }], depth: '5 mm' } } },
     ],
   })) as { refs: Record<string, string> };
   await call('cadflow.partStudio.change', {
     changes: [
       { edit: refs.hole, parameters: { operationType: 'REMOVE', endBound: 'THROUGH_ALL' } },
       { edit: refs.bore, parameters: { operationType: 'REMOVE', oppositeDirection: true, endBound: 'THROUGH_ALL' } },
+      { edit: refs.square, parameters: { operationType: 'REMOVE', endBound: 'THROUGH_ALL' } },
     ],
   });
 
@@ -91,6 +101,25 @@ try {
   const bore = await items(refs.bore!);
   const boss = await items(refs.boss!);
   const blockItems = await items(block.id);
+  // A 1 mm chamfer on the bore's back rim makes a conical face with a tip, and a 3 mm round on one
+  // corner of the tab leaves the corner it cut off as Onshape's virtual sharp.
+  const backRim = bore.find((i) => i.curve === 'circle' && near([i.center![1]], [20]))!;
+  const corner = (await items(refs.tab!)).find((i) => i.curve === 'line' && near([...i.from!.slice(0, 2), ...i.to!.slice(0, 2)], [80, 40, 80, 40]))!;
+  assert.ok(corner, 'The tab has no upright edge at its 80, 40 corner.');
+  const rounded = (await call('cadflow.partStudio.change', {
+    changes: [
+      { add: { type: 'chamfer', ref: 'chamfer', parameters: { entities: [{ id: backRim.id }], width: '1 mm' } } },
+      { add: { type: 'fillet', ref: 'round', parameters: { entities: [{ id: corner.id }], radius: '3 mm' } } },
+    ],
+  })) as { refs: Record<string, string> };
+  const cone = (await items(rounded.refs.chamfer!)).find((i) => i.surface === 'cone')!;
+  const roundedEdge = (await items(rounded.refs.round!)).find((i) => i.curve === 'circle' && near([i.center![2]], [5]))!;
+  // The round gives the tab's top a new id, so it is found among everything the view shows.
+  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists every face and edge, so the check reads the view
+  const shown = await page.read<string[]>('Object.keys(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData)');
+  const everything = ((await call('cadflow.partStudio.geometry', { ids: shown })) as (Item | null)[]).filter((item): item is Item => item !== null);
+  const squareEdge = (await items(refs.square!)).find((i) => i.curve === 'line' && near([i.from![2], i.to![2]], [5, 5]))!;
+  const tabTop = everything.find((i) => i.surface === 'plane' && near(i.normal!, [0, 0, 1]) && near([i.origin![2]], [5]) && i.origin![0]! > 55)!;
   page.close();
   const rimAt = (list: Item[], z: number) => list.find((i) => i.curve === 'circle' && near([i.center![2]], [z]))!;
   const topRim = rimAt(hole, 25);
@@ -101,7 +130,7 @@ try {
   const front = blockItems.find((i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 1, 0]) && near([i.origin![1]], [0]))!;
   const back = blockItems.find((i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 1, 0]) && near([i.origin![1]], [20]))!;
   const top = blockItems.find((i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 0, 1]) && near([i.origin![2]], [25]))!;
-  for (const [what, found] of Object.entries({ topRim, bossFoot, bossTop, boreFace, bossFace, front, back, top })) assert.ok(found, `The Part Studio has no ${what}: ${JSON.stringify({ hole, bore, boss })}`);
+  for (const [what, found] of Object.entries({ topRim, bossFoot, bossTop, boreFace, bossFace, front, back, top, cone, roundedEdge, squareEdge, tabTop })) assert.ok(found, `The Part Studio has no ${what}: ${JSON.stringify({ hole, bore, boss })}`);
   console.log(`  geometry: rim ${topRim.id}, bore ${boreFace.id}, boss ${bossFace.id}, front ${front.id}, back ${back.id}`);
 
   // A mate connector of the boss's own, at the centre of its top.
@@ -231,6 +260,38 @@ try {
   const unpacked = await tree();
   assert.deepEqual(unpacked.mateFolders, []);
   assert.ok(unpacked.mates.every((m) => m.folder === null));
+
+  // A connector 20 mm above the bolt circle's, with a cap on it, a part on the tip of the chamfer's
+  // cone, one on the corner the tab's round cut off, and one on the centre of the tab's square hole.
+  const placed = await change([
+    { connector: { on: { connector: motor.refs.circle }, offset: [0, 0, 20], ref: 'above', name: 'Above the bolt circle' } },
+    { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'cap', at: [0, 200, 0] } },
+    { mate: { type: 'fastened', between: [{ origin: 'cap' }, { connector: 'above' }], ref: 'capped' } },
+    { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'sharp', at: [0, -200, 0] } },
+    { mate: { type: 'fastened', between: [{ origin: 'sharp' }, { instance: plate, id: cone.id, at: 'point' }], ref: 'onTip' } },
+    { insert: { from: 'Part Studio 1', part: 'Part 3', ref: 'tab' } },
+    { fix: 'tab' },
+    { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'pointer', at: [0, -250, 0] } },
+    { mate: { type: 'fastened', between: [{ origin: 'pointer' }, { instance: 'tab', id: tabTop.id, at: 'virtualSharp', second: roundedEdge.id }], ref: 'onCorner' } },
+    { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'ringed', at: [0, -300, 0] } },
+    { mate: { type: 'fastened', between: [{ origin: 'ringed' }, { instance: 'tab', id: tabTop.id, at: 'loopCenter', second: squareEdge.id }], ref: 'onLoop' } },
+  ]);
+  assert.deepEqual(await Promise.all(['capped', 'onTip', 'onCorner', 'onLoop'].map(async (ref) => (await mate(placed.refs[ref]!)).state)), ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(((await call('cadflow.assembly.connector', { connector: placed.refs.above })) as { on: unknown }).on, { connector: motor.refs.circle });
+  // The cone runs from the bore's 4 mm radius at 19 mm to 5 mm at the back face, so its sides meet
+  // 4 mm in front of where it starts, on the bore's axis.
+  const placedAt = (ref: string) => tree().then((t) => t.instances.find((i) => i.id === placed.refs[ref])!.position);
+  const sharpAt = await placedAt('sharp');
+  assert.ok(near(sharpAt, [30, 15, 12.5]), `The part on the cone's tip is at ${JSON.stringify(sharpAt)}.`);
+  // The tab sits where its Part Studio made it, so the corner it lost is at 80, 40 on its 5 mm top.
+  const pointerAt = await placedAt('pointer');
+  assert.ok(near(pointerAt, [80, 40, 5]), `The part on the tab's virtual sharp is at ${JSON.stringify(pointerAt)}.`);
+  const ringedAt = await placedAt('ringed');
+  assert.ok(near(ringedAt, [70, 35, 5]), `The part on the square hole's centre is at ${JSON.stringify(ringedAt)}.`);
+  const onCorner = (await call('cadflow.assembly.mate', { mate: placed.refs.onCorner })) as { between: unknown };
+  assert.deepEqual(onCorner.between, [{ origin: placed.refs.pointer }, { instance: placed.refs.tab, at: 'virtualSharp' }]);
+  console.log(`  a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's centre at ${JSON.stringify(ringedAt)}`);
+  await picture('connector-on-connector-and-inferred-points');
 } finally {
   await app.quit();
 }

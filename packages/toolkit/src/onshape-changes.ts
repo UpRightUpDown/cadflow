@@ -1752,11 +1752,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const box = mate ? 'mateOffsetEnabled' : 'transform';
       if (Boolean(now(box)?.value) !== moved) set(box, { value: moved });
     }
-    // Checked on what the mate is left as, since a new type or offset can leave an old turn about z
-    // on. Other settings pass on a mate already turned that way, which is already failing.
-    if (mate && (s.type || s.offset || s.rotation) && turnsAboutZ.includes(type!) && now('mateOffsetEnabled')?.value === true && now('rotationType')?.value === 'ABOUT_Z' && amountOf(now('rotation')) !== 0) {
-      throw turnedAboutZ(what, type!);
-    }
+    // Refused when the edit leaves a mate turned about the z axis it turns freely about and it was
+    // not before, as a new type or offset can switch an old turn on. One already turned is failing.
+    const turned = (get: (id: string) => Msg | undefined) =>
+      turnsAboutZ.includes(String(get('mateType')?.value)) && get('mateOffsetEnabled')?.value === true && get('rotationType')?.value === 'ABOUT_Z' && amountOf(get('rotation')) !== 0;
+    if (mate && turned(now) && !turned((id) => parameters.find((p) => p.parameterId === id))) throw turnedAboutZ(what, type!);
     if (s.limits === null) set('limitsEnabled', { value: false });
     else if (s.limits) {
       set('limitsEnabled', { value: true });
@@ -3291,7 +3291,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!answer?.node || !Array.isArray(answer.node.parameters)) throw shapeless();
     return answer.node;
   }
-  const inferenceWords: Record<number, string> = { 1: 'point', 2: 'centroid', 3: 'center', 4: 'midpoint', 5: 'axisTop', 6: 'axisMiddle', 7: 'axisBottom', 11: 'loopCenter' };
+  const inferenceWords: Record<number, string> = { 1: 'point', 2: 'centroid', 3: 'center', 4: 'midpoint', 5: 'axisTop', 6: 'axisMiddle', 7: 'axisBottom', 11: 'loopCenter', 12: 'virtualSharp' };
   const reorientWords: Record<string, string> = { PLUS_X: '+x', PLUS_Y: '+y', MINUS_X: '-x', MINUS_Y: '-y' };
   const rounded = (value: number) => Number(value.toFixed(9));
   // Where a query attaches, in the api's words. Onshape's answer leaves out the face, edge or vertex
