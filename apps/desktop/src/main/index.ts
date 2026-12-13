@@ -133,7 +133,8 @@ const packages = new Packages({
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
 packages.pages.setClipboard((text) => clipboard.writeText(text));
 const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json'));
-packages.pages.setPanelPlaces(panelPlaces);
+// The View menu's Put panels back is offered only while a place is kept, so the menu hears each change.
+packages.pages.setPanelPlaces({ list: () => panelPlaces.list(), set: (panel) => (panelPlaces.set(panel), push()) });
 // A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
 // is kept until the page is gone, since a closing tab leaves the list before its page detaches.
 const tabOfPage = new Map<number, number>();
@@ -405,6 +406,7 @@ const browser = {
     reset: () => {
       panelPlaces.clear();
       packages.pages.panelsChanged();
+      push();
     },
   },
   chooseFolder: async (title = 'Choose a package folder') => {

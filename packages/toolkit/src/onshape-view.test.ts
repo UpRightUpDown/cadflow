@@ -309,7 +309,7 @@ class SelectionList {
   }
 }
 
-function effectsPage(elementType = 0) {
+function effectsPage(elementType = 0, fail: string[] = []) {
   const known = new Set(['JHD', 'JJD', 'JHC']);
   const selection = (id: string, occurrence?: string): Selection => ({
     id,
@@ -382,7 +382,8 @@ function effectsPage(elementType = 0) {
     highlights: Object.fromEntries(Object.entries(defaults).map(([type, color]) => [type, { color1: [...color], colorBorder: [...color] }])) as Record<string, { color1: number[]; colorBorder: number[] }>,
     updateHighlightColor(type: string, rgb?: number[]) {
       const h = this.highlights[type]!;
-      h.color1 = [...(rgb ?? defaults[type]!.slice(0, 3)), defaults[type]![3]!];
+      // With no colour, only the colour comes back: what else cadflow changed in the look stays.
+      h.color1 = [...(rgb ?? defaults[type]!.slice(0, 3)), rgb ? defaults[type]![3]! : h.color1[3]!];
       h.colorBorder = [...h.color1];
     },
   };
@@ -423,7 +424,7 @@ function effectsPage(elementType = 0) {
       .toSorted();
   // The kinds whose colour is not their own.
   const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
-  return { view: onshapeView({ fail: [] }, root), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
+  return { view: onshapeView({ fail }, root), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
 }
 
 describe('view.highlight', () => {
@@ -540,6 +541,21 @@ describe('view.highlight in a colour', () => {
     view.call('view.highlight', { owner: 'initech', items: ['JHD'] });
     view.call('view.endEffects', { owner: 'acme' });
     expect(shown()).toEqual(['COMMENT JHD']);
+  });
+
+  it("shows a highlight with no colour even when Onshape's colours cannot be found", () => {
+    const { view, shown } = effectsPage(0, ['highlightColors']);
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(shown()).toEqual(['COMMENT JHD']);
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: amber })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('lends a kind Onshape shows nothing in before one its own tool is using', () => {
+    const { view, lent, profileInspector } = effectsPage();
+    profileInspector.add([{ id: 'JHC', suppressInteriorHighlight: false, getIdForCollection: () => 'JHC' }]);
+    ['#ff0000', '#00ff00', '#0000ff', '#ffff00'].forEach((color, i) => view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color }));
+    expect(lent()).not.toContain('PROFILE_INSPECTOR');
+    expect(lent()).toHaveLength(4);
   });
 
   it('draws one colour named by two packages, in any case of its letters, once', () => {

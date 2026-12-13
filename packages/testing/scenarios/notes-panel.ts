@@ -117,8 +117,10 @@ try {
   const press = async (key: string, shift = false) => {
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowDown: 40 }[key] });
   };
+  const camera = await evaluate('return await cadflow.view.camera();');
   await press('ArrowLeft');
   await press('ArrowDown', true);
+  assert.deepEqual(await evaluate('return await cadflow.view.camera();'), camera, "The arrow keys on the panel's title turned Onshape's view.");
   const sized = await panelOf(page);
   assert.ok(near(sized.left, dragged.left - 16) && near(sized.height, dragged.height + 16), `The arrow keys left the panel at ${JSON.stringify(sized)}, from ${JSON.stringify(dragged)}.`);
   await drawn();
@@ -160,6 +162,9 @@ try {
   await evaluate('await new Promise((r) => setTimeout(r, 400)); return null;');
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
+  await run('acme.notes.mark', { question: [], change: [] });
+  await drawn();
+  await app.screenshot('marks-cleared');
   page.close();
 
   // The same marks on two instances in the Assembly.

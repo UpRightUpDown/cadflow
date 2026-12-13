@@ -769,7 +769,16 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   let shownIn: unknown = null;
 
   // The kind each colour in `wanted` takes: the one it has, or a free one. Throws when there are not enough.
-  function kindsFor(wanted: Map<string, Highlighted>): Map<string | null, string> {
+  // Onshape's own lists of a kind, which a lent kind's colour would show on too.
+  const onshapeLists = (kit: Highlights, kind: string) =>
+    [...kit.manager.selectionListNameToListAndHighlightType]
+      .filter(([name, entry]) => !name.startsWith('cadflow') && entry.highlightType === kind && entry.selectionList)
+      .map(([, entry]) => entry.selectionList!);
+
+  // A free kind Onshape shows nothing in is lent first, so its tool's own items keep their colour.
+  function kindsFor(wanted: Map<string, Highlighted>, kit: Highlights): Map<string | null, string> {
+    const shown = (kind: string) => onshapeLists(kit, kind).some((list) => list.models.length > 0);
+    const spare = [...spareKinds].sort((a, b) => Number(shown(a)) - Number(shown(b)));
     const colors = new Set([...wanted.values()].map((h) => h.color));
     const kinds = new Map<string | null, string>();
     for (const [kind, { color }] of drawn) if (color !== null && colors.has(color)) kinds.set(color, kind);
@@ -779,7 +788,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         kinds.set(null, commentKind);
         continue;
       }
-      const free = spareKinds.find((kind) => ![...kinds.values()].includes(kind));
+      const free = spare.find((kind) => ![...kinds.values()].includes(kind));
       if (!free) throw fail('busy', `A tab shows highlights in at most ${spareKinds.length} colours at once, besides the comment blue. Use a colour already showing, or clear a highlight first.`);
       kinds.set(color, free);
     }
@@ -799,14 +808,26 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     }
   }
 
+  // A lent kind's own look, put back whole when cadflow gives the kind back.
+  const ownLooks = new Map<string, { color1: number[]; colorBorder: number[] }>();
   function paint(kind: string, color: string | null): void {
     const { reference, resources } = use('highlightColors') as Kinds;
-    if (color === null) return reference.updateHighlightColor(kind);
-    reference.updateHighlightColor(kind, [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255));
-    // Every lent colour looks as the comment's does: half see-through, with a firmer edge.
-    const look = reference.highlights[kind]!;
-    look.color1[3] = 0.5;
-    look.colorBorder[3] = 0.8;
+    const look = () => reference.highlights[kind]!;
+    if (color === null) {
+      reference.updateHighlightColor(kind);
+      const own = ownLooks.get(kind);
+      ownLooks.delete(kind);
+      if (own) {
+        own.color1.forEach((n, i) => (look().color1[i] = n));
+        own.colorBorder.forEach((n, i) => (look().colorBorder[i] = n));
+      }
+    } else {
+      if (!ownLooks.has(kind)) ownLooks.set(kind, { color1: [...look().color1], colorBorder: [...look().colorBorder] });
+      reference.updateHighlightColor(kind, [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255));
+      // Every lent colour looks as the comment's does: half see-through, with a firmer edge.
+      look().color1[3] = 0.5;
+      look().colorBorder[3] = 0.8;
+    }
     resources.invalidateHighlightTexture();
   }
 
@@ -819,7 +840,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
 
   function drawHighlights(kit: Highlights): void {
-    const kinds = kindsFor(highlighted);
+    const kinds = kindsFor(highlighted, kit);
     const desired = new Map<string, Map<string, Selection>>();
     for (const { items: given, outline, color } of highlighted.values()) {
       const kind = kinds.get(color)!;
@@ -846,7 +867,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     for (const [kind, inKind] of desired) {
       const color = [...kinds].find(([, k]) => k === kind)![0];
       let entry = drawn.get(kind);
-      if (entry?.color !== color) paint(kind, color);
+      // The comment's own blue is never painted, so a highlight with no colour needs nothing more.
+      if (color !== null && entry?.color !== color) paint(kind, color);
       if (!entry) {
         const list = new kit.selections.SelectionList(listNameOf(kind));
         entry = { list, color };
@@ -871,9 +893,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // Onshape clears a kind when it clears a list of its own drawn in it, which takes cadflow's
   // entries with it: cadflow draws its list again after.
   function watchResets(kit: Highlights, kind: string): void {
-    const own = [...kit.manager.selectionListNameToListAndHighlightType]
-      .filter(([name, entry]) => !name.startsWith('cadflow') && entry.highlightType === kind && entry.selectionList)
-      .map(([, entry]) => entry.selectionList!);
+    const own = onshapeLists(kit, kind);
     if (kind === commentKind) own.push(kit.selections.getCommentSelectionList());
     for (const list of own) {
       if (watchedResets.has(list)) continue;
@@ -1051,7 +1071,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         const next = new Map(highlighted);
         if (given.length > 0) next.set(key, { items: given, outline: args.outline === true, color });
         else next.delete(key);
-        kindsFor(next);
+        kindsFor(next, kit);
         const previous = highlighted.get(key);
         if (given.length > 0) highlighted.set(key, next.get(key)!);
         else highlighted.delete(key);

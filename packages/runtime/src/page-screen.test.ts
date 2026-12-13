@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { PageMessage, PagePackage, PanelPlace } from '@cadflow/contracts/page';
+import { pageMessage, type PageMessage, type PagePackage, type PanelPlace } from '@cadflow/contracts/page';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
 
 const pkg = (id: string): PagePackage => ({ id, name: id, revision: 1, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [{ id: `${id}.go`, title: 'Go' }] });
 
-// A page with a 3D view at (0, 0) to (800, 600), and what the screen did to it.
-function page() {
+// A page with a 3D view at (0, 0) to (800, 600), or the one given, and what the screen did to it.
+function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const hosts = new Map<string, string>();
   let input: ((event: DomInput) => boolean) | null = null;
   const toolbars: Record<string, unknown[]> = {};
@@ -37,7 +37,7 @@ function page() {
   };
   const kit: Partial<OnshapeScreen> = {
     hovered: () => 'JHK',
-    rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: { left: 0, top: 40, width: 800, height: 560 } }),
+    rects: () => ({ view, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
     watch: () => null,
     project: (points) => points.map(() => ({ x: 10, y: 10 })),
@@ -70,13 +70,25 @@ describe('PageScreen', () => {
       expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([{ type: 'panelPlaced', package: 'acme.a', title: 'Timer', place: { corner: 'bottom-right', x: 60, y: 30 } }]);
     });
 
-    it('keeps the size the person gave it, and never lets it leave the view', () => {
+    it('never lets it leave the view, and sized past an edge, stops there where it stands', () => {
       const { screen, floats, sent } = page();
       const a = screen.raw(pkg('acme.a'), () => true);
       const timer = id(a.place({ place: 'float', corner: 'top-left', title: 'Timer' }));
-      a.moveFloat(timer, { left: 700, top: -40, width: 240, height: 160 }, { done: true, sized: true });
-      expect(floats.get(timer)).toEqual({ corner: 'top-right', x: 0, y: 0, width: 240, height: 160 });
-      expect(sent.at(-1)).toEqual({ type: 'panelPlaced', package: 'acme.a', title: 'Timer', place: { corner: 'top-right', x: 0, y: 0, width: 240, height: 160 } });
+      a.moveFloat(timer, { left: 700, top: -40, width: 240, height: 160 }, { done: true, sized: false });
+      expect(floats.get(timer)).toEqual({ corner: 'top-right', x: 0, y: 0 });
+      a.moveFloat(timer, { left: 600, top: 500, width: 300, height: 200 }, { done: true, sized: true });
+      expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 });
+      expect(sent.at(-1)).toEqual({ type: 'panelPlaced', package: 'acme.a', title: 'Timer', place: { corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 } });
+    });
+
+    it('keeps a place in whole pixels when the view is not, as with display scaling', () => {
+      const { screen, sent } = page({ left: 300.2, top: 80, width: 1229.6, height: 700.8 });
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'float', corner: 'top-left', title: 'Timer' }));
+      a.moveFloat(timer, { left: 1200, top: 600, width: 260, height: 140 }, { done: true, sized: false });
+      const placed = sent.at(-1);
+      expect(pageMessage.safeParse(placed).success).toBe(true);
+      expect(placed).toMatchObject({ place: { corner: 'bottom-right' } });
     });
 
     it('shows a panel where its package and title were last left, and back in its corner once that is forgotten', () => {

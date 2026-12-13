@@ -451,17 +451,23 @@ const isBox = (box: unknown): box is { left: number; top: number; width: number;
  * did not size keeps the size they gave it before, if any.
  */
 function placeIn(view: Rect, box: { left: number; top: number; width: number; height: number }, before: PanelPlace | null | undefined): PanelPlace {
-  const width = Math.round(Math.min(Math.max(box.width, 0), view.width));
-  const height = Math.round(Math.min(Math.max(box.height, 0), view.height));
-  const left = Math.round(Math.min(Math.max(box.left - view.left, 0), view.width - width));
-  const top = Math.round(Math.min(Math.max(box.top - view.top, 0), view.height - height));
-  const leftSide = left + width / 2 < view.width / 2;
-  const topSide = top + height / 2 < view.height / 2;
-  const size = before === null ? { width, height } : before?.width !== undefined && before.height !== undefined ? { width: before.width, height: before.height } : {};
+  // Whole pixels, as the view's size may not be: Windows' display scaling and the page's zoom give fractions.
+  const room = { width: Math.floor(view.width), height: Math.floor(view.height) };
+  const sized = before === null;
+  // A panel being sized stops at the view's edge, where it stands; a panel being moved stops at the edge too.
+  const fromLeft = Math.max(box.left - view.left, 0);
+  const fromTop = Math.max(box.top - view.top, 0);
+  const width = Math.round(Math.min(Math.max(box.width, 0), sized ? room.width - fromLeft : room.width));
+  const height = Math.round(Math.min(Math.max(box.height, 0), sized ? room.height - fromTop : room.height));
+  const left = Math.max(0, Math.round(Math.min(fromLeft, room.width - width)));
+  const top = Math.max(0, Math.round(Math.min(fromTop, room.height - height)));
+  const leftSide = left + width / 2 < room.width / 2;
+  const topSide = top + height / 2 < room.height / 2;
+  const size = sized ? { width, height } : before?.width !== undefined && before.height !== undefined ? { width: before.width, height: before.height } : {};
   return {
     corner: `${topSide ? 'top' : 'bottom'}-${leftSide ? 'left' : 'right'}` as const,
-    x: leftSide ? left : view.width - left - width,
-    y: topSide ? top : view.height - top - height,
+    x: leftSide ? left : Math.max(0, room.width - left - width),
+    y: topSide ? top : Math.max(0, room.height - top - height),
     ...size,
   };
 }

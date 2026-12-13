@@ -155,16 +155,32 @@ function makeScreen(raw: ScreenRaw) {
   // using a mouse. Onshape gets none of these keys.
   const keyStep = 16;
   const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  function keyMover({ host, moved }: Move) {
-    return (event: React.KeyboardEvent) => {
-      const way = arrows[event.key];
-      if (!way || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const { left, top, width, height } = host.getBoundingClientRect();
-      const [dx, dy] = [way[0] * keyStep, way[1] * keyStep];
-      if (event.shiftKey) moved({ left, top, width: Math.max(smallest.width, width + dx), height: Math.max(smallest.height, height + dy) }, { done: true, sized: true });
-      else moved({ left: left + dx, top: top + dy, width, height }, { done: true, sized: false });
+  // A held arrow key moves the panel at each repeat, and the place is kept once the key is let go.
+  function useKeys({ host, moved }: Move) {
+    const pending = React.useRef<{ box: Box; sized: boolean } | null>(null);
+    const keep = () => {
+      const last = pending.current;
+      pending.current = null;
+      if (last) moved(last.box, { done: true, sized: last.sized });
+    };
+    return {
+      onKeyDown(event: React.KeyboardEvent) {
+        const way = arrows[event.key];
+        if (!way || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const { left, top, width, height } = host.getBoundingClientRect();
+        const [dx, dy] = [way[0] * keyStep, way[1] * keyStep];
+        const sized = event.shiftKey;
+        const box = sized ? { left, top, width: Math.max(smallest.width, width + dx), height: Math.max(smallest.height, height + dy) } : { left: left + dx, top: top + dy, width, height };
+        if (pending.current && pending.current.sized !== sized) keep();
+        pending.current = { box, sized };
+        moved(box, { done: false, sized });
+      },
+      onKeyUp(event: React.KeyboardEvent) {
+        if (arrows[event.key] || event.key === 'Shift') keep();
+      },
+      onBlur: keep,
     };
   }
 
@@ -183,7 +199,8 @@ function makeScreen(raw: ScreenRaw) {
   function Movable({ move, ...rest }: { title: string; onClose: () => void; move: Move; children: Node }) {
     const drag = useDrag(move, false);
     const grip = useDrag(move, true);
-    const header = { ...drag, onKeyDown: keyMover(move), tabIndex: 0, role: 'group', 'aria-label': `${rest.title}: arrow keys move the panel, Shift and arrow keys size it` };
+    const keys = useKeys(move);
+    const header = { ...drag, ...keys, tabIndex: 0, role: 'group', 'aria-label': `${rest.title}: arrow keys move the panel, Shift and arrow keys size it` };
     return <Panel {...rest} header={header} grip={grip} />;
   }
 
@@ -237,6 +254,8 @@ function makeScreen(raw: ScreenRaw) {
     let spec: PlaceSpec;
     if (where.place === 'side' || where.place === 'float') {
       if (typeof where.title !== 'string' || where.title.trim() === '') throw invalid(`A ${where.place} panel needs a title.`);
+      // A floating panel's place is kept by its title, so the title is short enough to keep.
+      if (where.place === 'float' && where.title.length > 200) throw invalid('A float panel title is at most 200 characters.');
       if (where.corner !== undefined && !corners.includes(where.corner)) throw invalid(`corner must be one of ${corners.join(', ')}.`);
       spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right', title: where.title };
     } else if (where.place === 'point') {
