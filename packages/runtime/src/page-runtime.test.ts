@@ -549,8 +549,7 @@ describe('startPage', () => {
       });
       await page.send(packages([]));
       await page.send({ type: 'outside', events: ['model.changed', 'selection.changed'] });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(watching).toEqual(['start selection', 'start model']);
+      await vi.waitFor(() => expect(watching).toEqual(['start selection', 'start model']));
       told.get('model')?.({ elementId: 'e1' });
       told.get('selection')?.({ ids: ['JDC'] });
       expect(page.of('watched')).toEqual([

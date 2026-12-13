@@ -92,7 +92,8 @@ describe('the cadflow command line', () => {
     const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
     const operations = new Operations();
     const events = new OutsideEvents({ onWatch: () => {}, now: () => new Date('2026-12-12T10:00:00Z') });
-    operations.handle(eventsRead, (args) => events.read(args));
+    let reads = 0;
+    operations.handle(eventsRead, (args) => (reads++, events.read(args)));
     const server = await startControlServer({ operations, userFolder, log: () => {} });
     servers.push(server);
     events.add('tab.opened', { url: 'https://cad.onshape.com/' }, 2);
@@ -104,10 +105,12 @@ describe('the cadflow command line', () => {
     expect(wrong.code).toBe(2);
     expect(wrong.err).toContain('tab.exploded');
 
+    const before = reads;
     const following = cli('events', '--follow', '--json', '--user-folder', userFolder);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Its first read answers what happened so far; its second waits for what happens next.
+    await vi.waitFor(() => expect(reads).toBe(before + 2));
     events.add('tab.closed', {}, 2);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => expect(reads).toBe(before + 3));
     await server.close();
     events.close();
     const followed = await following;

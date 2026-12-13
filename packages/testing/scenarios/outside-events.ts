@@ -7,6 +7,7 @@ import { eventsRead, type OutsideEvent, type OutsideEventName } from '@cadflow/c
 import { functionsCall } from '@cadflow/contracts/package';
 import { onOnshape } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client } = app;
@@ -52,11 +53,10 @@ try {
 
       // A rename is a change to the model, and is taken back by renaming again.
       // The feature list fills in after the tab opens.
-      let features: { id: string; name: string }[] = [];
-      for (let tries = 0; tries < 40 && features.length === 0; tries++) {
-        features = (await toolkit('cadflow.partStudio.features')) as typeof features;
-        if (features.length === 0) await new Promise((resolve) => setTimeout(resolve, 250));
-      }
+      const features = await poll('the feature list', async () => {
+        const listed = (await toolkit('cadflow.partStudio.features')) as { id: string; name: string }[];
+        return listed.length > 0 ? listed : undefined;
+      }, 10_000);
       const [first] = features;
       assert.ok(first, 'The branch starts with features.');
       await toolkit('cadflow.partStudio.change', { changes: [{ rename: first.id, name: `${first.name} renamed` }] });
