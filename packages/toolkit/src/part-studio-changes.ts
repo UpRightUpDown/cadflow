@@ -22,8 +22,8 @@ export type PlannedValue = { boolean: boolean } | { text: string } | { geometry:
 type PlannedEntity =
   | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
   | { circle: string; x: number; y: number; radius: number; construction: boolean }
-  // Its start and end are angles round the circle, counterclockwise from the sketch's x, or
-  // clockwise for a clockwise arc, with the end past the start.
+  // Its circle starts at the arc's start, in the direction dirX, dirY from the center, and the arc
+  // runs from there through sweep radians, clockwise for a clockwise arc.
   | { arc: string; x: number; y: number; radius: number; dirX: number; dirY: number; sweep: number; clockwise: boolean; construction: boolean }
   | { point: string; x: number; y: number; construction: boolean }
   | { ellipse: string; x: number; y: number; radius: number; minorRadius: number; dirX: number; dirY: number; construction: boolean };
@@ -311,9 +311,11 @@ function arc(arcId: string, center: [number, number], from: [number, number], to
   if (Math.hypot(tx, ty) === 0) throw about(`arc ${arcId} ends at its center.`);
   // The arc's circle starts at its start, so the arc runs from 0 to the angle it sweeps, counted
   // clockwise for a clockwise one.
-  let sweep = Math.atan2(clockwise ? fy * tx - fx * ty : fx * ty - fy * tx, fx * tx + fy * ty);
+  const [cross, dot] = [fx * ty - fy * tx, fx * tx + fy * ty];
+  // Rounding leaves a start and end in one direction a hair apart, which is no arc either.
+  if (Math.abs(cross) <= 1e-9 * Math.hypot(fx, fy) * Math.hypot(tx, ty) && dot > 0) throw about(`arc ${arcId} starts and ends at the same angle. Draw a circle instead.`);
+  let sweep = Math.atan2(clockwise ? -cross : cross, dot);
   if (sweep < 0) sweep += 2 * Math.PI;
-  if (sweep === 0) throw about(`arc ${arcId} starts and ends at the same angle. Draw a circle instead.`);
   const length = Math.hypot(fx, fy);
   return { arc: arcId, x: metres(center[0]), y: metres(center[1]), radius: metres(radius ?? length), dirX: fx / length, dirY: fy / length, sweep, clockwise, construction };
 }

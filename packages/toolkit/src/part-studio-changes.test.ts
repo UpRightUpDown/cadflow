@@ -159,6 +159,7 @@ describe('planChanges', () => {
     };
     expect(failure([{ arc: 'a', center: [0, 0], from: [0, 0], to: [1, 1] }])).toContain('arc a starts at its center');
     expect(failure([{ arc: 'a', center: [0, 0], from: [10, 0], to: [20, 0] }])).toContain('arc a starts and ends at the same angle');
+    expect(failure([{ arc: 'a', center: [0, 0], from: [7.3, 4.6], to: [27.74, 17.48], clockwise: true }])).toContain('arc a starts and ends at the same angle');
     expect(failure([{ ellipse: 'e', center: [0, 0], radius: 2, minorRadius: 3 }])).toContain('ellipse e has a minor radius larger than its radius');
     expect(failure([{ point: 'p', at: [0, 0] }, { slot: 'p', width: 2 }])).toContain('A slot goes around p, which is no line or arc of the sketch');
     expect(failure([{ spline: [[0, 0]] }])).toContain('A spline goes through at least 2 points');
