@@ -1,6 +1,14 @@
 import { WebContentsView, type BrowserWindow, type WebContents } from 'electron';
 import type { Tab } from '@cadflow/contracts/operations';
+import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { OperationError } from '@cadflow/runtime/operations';
+
+/**
+ * The session every package's own tab shares. It holds none of Onshape's cookies, and each package
+ * is an origin of its own in it, so a package's tab reaches neither Onshape nor another package.
+ */
+export const packageTabPartition = 'package-tabs';
+const isPackageTab = (url: string) => readPackageTabUrl(url) !== null;
 
 // tabs.open answers once the page has loaded, so a screenshot after it shows the page. A page that
 // keeps loading gets its answer after this long anyway.
@@ -18,10 +26,14 @@ interface Entry {
   url: string;
   title: string;
   favicon?: string;
+  /** Whether its page is a package's own tab, which lives in the package session with its own preload. */
+  packaged?: boolean;
 }
 
 interface TabsOptions {
   preload: string;
+  /** The preload of a package's own tab: the small `cadflow` its page gets. */
+  packagePreload: string;
   /** Where pages start, below the shell's rows, or 0 while the shell is hidden. */
   top: () => number;
   onChange: () => void;
@@ -96,6 +108,17 @@ export class Tabs {
       clearTimeout(timer);
     }
     return this.#describe(entry.id);
+  }
+
+  /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
+  async show(url: string): Promise<Tab> {
+    const open = this.#order.find((id) => this.#address(this.#entries.get(id)!) === url);
+    return open === undefined ? this.open(url) : this.switch(open);
+  }
+
+  /** Closes, without asking its page and past reopening, each tab whose address fails the test, as when a package stops. */
+  closeWhere(test: (url: string) => boolean): void {
+    for (const id of this.#order.filter((each) => test(this.#address(this.#entries.get(each)!)))) this.#remove(id, false);
   }
 
   /** Puts back the tabs of the last run. Only the one on screen loads now. */
@@ -179,6 +202,8 @@ export class Tabs {
   navigate(id: number | undefined, url: string): Tab {
     const entry = this.#target(id);
     entry.url = url;
+    // A page goes between Onshape and a package's tab only by a fresh page, in the other session.
+    if (entry.view && Boolean(entry.packaged) !== isPackageTab(url)) this.#drop(entry);
     const live = this.#live(entry);
     if (live) void live.loadURL(url).catch(() => {});
     else void this.#createView(entry);
@@ -264,13 +289,17 @@ export class Tabs {
     else this.#options.onChange();
   }
 
-  #webPreferences() {
-    return { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: this.#options.preload };
+  #webPreferences(url: string) {
+    const common = { sandbox: true, contextIsolation: true, nodeIntegration: false };
+    if (isPackageTab(url)) return { ...common, partition: packageTabPartition, preload: this.#options.packagePreload };
+    return { ...common, preload: this.#options.preload };
   }
 
   #createView(entry: Entry): Promise<void> {
-    const view = new WebContentsView({ webPreferences: this.#webPreferences() });
+    const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url) });
+    entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
+    if (entry.id === this.#active) view.setVisible(true);
     // A page that fails to load still has its tab, showing Chromium's error page.
     return view.webContents.loadURL(entry.url).catch(() => {});
   }
@@ -278,6 +307,7 @@ export class Tabs {
   #attach(entry: Entry, view: WebContentsView): void {
     entry.view = view;
     const contents = view.webContents;
+    if (entry.packaged) return this.#attachPackageTab(entry, view);
     // A page's new windows, from target=_blank, window.open or a middle click, open as tabs. The
     // tab gets the new window's own page, so a form's POST stays a POST and the opener can still
     // reach the window it opened, as in other browsers. Blank and blob: windows are ones a page
@@ -287,7 +317,7 @@ export class Tabs {
       return {
         action: 'allow',
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences() },
+        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences(url) },
         createWindow: (options) => {
           const child = this.#add(url, { after: entry.id });
           this.#attach(child, new WebContentsView(options as Electron.WebContentsViewConstructorOptions));
@@ -296,6 +326,36 @@ export class Tabs {
         },
       };
     });
+    this.#follow(entry, view);
+    this.#options.onContents(contents);
+    this.#options.onPage(contents);
+    this.#addView(view);
+  }
+
+  // A package's tab stays on its package's own files. A link to the web opens in a tab of its own, as
+  // any web page there; anything else goes nowhere. No package code from the Onshape tabs runs in it.
+  #attachPackageTab(entry: Entry, view: WebContentsView): void {
+    const contents = view.webContents;
+    const elsewhere = (url: string) => {
+      if (/^https?:/.test(url)) void this.open(url);
+    };
+    contents.setWindowOpenHandler(({ url }) => {
+      elsewhere(url);
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (event) => {
+      if (readPackageTabUrl(event.url)?.id === readPackageTabUrl(contents.getURL() || entry.url)?.id) return;
+      event.preventDefault();
+      elsewhere(event.url);
+    });
+    this.#follow(entry, view);
+    this.#options.onContents(contents);
+    this.#addView(view);
+  }
+
+  // Keeps the strip up to date with the page, and closes the tab when the page closes itself.
+  #follow(entry: Entry, view: WebContentsView): void {
+    const contents = view.webContents;
     const changed = () => this.#options.onChange();
     contents.on('page-title-updated', changed);
     contents.on('did-start-loading', changed);
@@ -315,12 +375,25 @@ export class Tabs {
       this.#remove(entry.id, false);
       this.#options.onPageClosed();
     });
-    this.#options.onContents(contents);
-    this.#options.onPage(contents);
+  }
+
+  #addView(view: WebContentsView): void {
     view.setVisible(false);
     // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);
     this.layout();
+  }
+
+  // Takes a tab's page away, leaving the tab, so a new page can take its place.
+  #drop(entry: Entry): void {
+    const view = entry.view!;
+    entry.view = null;
+    this.#window.contentView.removeChildView(view);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+
+  #address(entry: Entry): string {
+    return this.#live(entry)?.getURL() || entry.url;
   }
 
   // The tab's page while it lives. A view whose page has gone hands back no page at all.

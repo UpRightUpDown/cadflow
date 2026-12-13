@@ -107,6 +107,7 @@ export class ShellWindow {
 
     this.tabs = new Tabs(this.window, {
       preload: join(preloads, 'page.cjs'),
+      packagePreload: join(preloads, 'package-tab.cjs'),
       top: () => this.pageTop(),
       onChange: () => this.#onChange(),
       onContents: options.onContents,

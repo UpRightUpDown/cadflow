@@ -5,13 +5,18 @@ import { describe, expect, it, vi } from 'vitest';
 // A page that draws its first frame only after `blank` pictures, as a page just opened does.
 let blank = 0;
 const image = (empty: boolean) => ({ isEmpty: () => empty, getSize: () => ({ width: 10, height: 10 }), toPNG: () => Buffer.from('') });
+const made: FakeView[] = [];
 class FakeView {
   visible = true;
+  url = '';
+  constructor(readonly options: { webPreferences: Record<string, unknown> }) {
+    made.push(this);
+  }
   webContents = Object.assign(new EventEmitter(), {
-    loadURL: async () => {},
+    loadURL: async (url: string) => void (this.url = url),
     setWindowOpenHandler: () => {},
     isDestroyed: () => false,
-    getURL: () => 'https://example.com/',
+    getURL: () => this.url,
     getTitle: () => '',
     isLoading: () => false,
     navigationHistory: { canGoBack: () => false, canGoForward: () => false },
@@ -34,7 +39,7 @@ function tabs() {
     getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
     isMinimized: () => minimised,
   }) as unknown as BrowserWindow;
-  return new Tabs(window, { preload: '', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}) });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}) });
 }
 
 describe('Tabs.captureImage', () => {
@@ -63,5 +68,46 @@ describe('Tabs.captureImage', () => {
     minimised = true;
     await expect(picture).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('minimised') });
     minimised = false;
+  });
+});
+
+describe("a package's tab", () => {
+  const parts = 'cadflow-package://acme/tabs/parts.html';
+
+  it('gets a session of its own and the package preload, apart from the Onshape tabs', async () => {
+    const strip = tabs();
+    await strip.open('https://cad.onshape.com/');
+    await strip.open(parts);
+    expect(made.at(-2)!.options.webPreferences).toMatchObject({ preload: 'page.cjs' });
+    expect(made.at(-2)!.options.webPreferences.partition).toBeUndefined();
+    expect(made.at(-1)!.options.webPreferences).toMatchObject({ preload: 'package-tab.cjs', partition: 'package-tabs', sandbox: true, contextIsolation: true });
+  });
+
+  it('comes on screen again when asked for again, rather than open twice', async () => {
+    const strip = tabs();
+    const first = await strip.show(parts);
+    await strip.open('https://cad.onshape.com/');
+    const again = await strip.show(parts);
+    expect(again).toMatchObject({ id: first.id, active: true });
+    expect(strip.count).toBe(2);
+  });
+
+  it('closes without asking, and cannot be reopened, when its package stops', async () => {
+    const strip = tabs();
+    await strip.open('https://cad.onshape.com/');
+    await strip.open(parts);
+    strip.closeWhere((url) => url.startsWith('cadflow-package://acme/'));
+    expect(strip.list().map((tab) => tab.url)).toEqual(['https://cad.onshape.com/']);
+    expect(strip.canReopen).toBe(false);
+  });
+
+  it('gets a fresh page of the right kind when an Onshape tab goes to a package address, and back', async () => {
+    const strip = tabs();
+    const tab = await strip.open('https://cad.onshape.com/');
+    strip.navigate(tab.id, parts);
+    expect(made.at(-1)!.options.webPreferences).toMatchObject({ partition: 'package-tabs' });
+    strip.navigate(tab.id, 'https://cad.onshape.com/');
+    expect(made.at(-1)!.options.webPreferences.partition).toBeUndefined();
+    expect(strip.count).toBe(1);
   });
 });

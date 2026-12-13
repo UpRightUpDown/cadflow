@@ -3,6 +3,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powe
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Tab } from '@cadflow/contracts/operations';
+import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Programs } from '@cadflow/control/programs';
@@ -32,6 +33,7 @@ import { registerBrowserOperations } from './operations.ts';
 import { bookmarklet, linkIn, readLink, registerLinkScheme } from './links.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
+import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabEvents } from './tab-events.ts';
@@ -72,6 +74,8 @@ if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1' || unseen) {
 
 // A test run can picture the shell in light or dark whatever the system's theme is.
 if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
+
+registerPackageTabScheme();
 
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
@@ -232,6 +236,11 @@ function push(): void {
   setImmediate(() => {
     pushQueued = false;
     if (!shell || shell.window.isDestroyed()) return;
+    // A package that stopped takes its own tabs with it, restored ones included.
+    shell.tabs.closeWhere((url) => {
+      const tab = readPackageTabUrl(url);
+      return tab !== null && !packages.runs(tab.id);
+    });
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
     const now = state(shell);
@@ -403,6 +412,7 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
+packages.openTab = (url) => browser.shell().tabs.show(url);
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
@@ -468,6 +478,7 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  startPackageTabs(packages);
   // Onshape opens even if this fails.
   if (encrypting) {
     await encryptStoredCookies(session.defaultSession, app.getPath('userData'), encrypting, (message) => log.write('warn', 'cadflow', message)).catch((error: unknown) =>

@@ -1218,6 +1218,47 @@
           }
         ]
       }
+    },
+    "tabs": {
+      "default": [],
+      "description": "The tabs of its own it can open, each with a command that opens it",
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+            "description": "The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. It is also the command that opens the tab"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "What the palette shows for the command that opens it, such as Parts browser. The tab shows the title of its page"
+          },
+          "page": {
+            "type": "string",
+            "pattern": "^(?!.*\\.\\.)[\\w-][\\w./-]*\\.html$",
+            "description": "The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "page"
+        ],
+        "additionalProperties": false,
+        "description": "A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs",
+        "examples": [
+          {
+            "id": "acme.parts",
+            "title": "Parts browser",
+            "page": "tabs/parts.html"
+          }
+        ]
+      }
     }
   },
   "required": [
