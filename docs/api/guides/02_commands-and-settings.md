@@ -103,7 +103,7 @@ A folder setting gives your host that folder, so only the person chooses one.
 
 An API key or a token goes in a setting of type `secret`. The person types it on the **Settings** screen, or your host code sets it with `cadflow.secrets.set`. cadflow keeps it encrypted with the system's key store, never in `settings.json`, and only your host reads it back:
 
-```ts
+```ts host
 const token = await cadflow.secrets.get('acme.token');
 ```
 
