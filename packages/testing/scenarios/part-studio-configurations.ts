@@ -3,7 +3,6 @@
 // shows it, as one step; renames and deletes it; and mirrors a block of its own by a feature list.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -17,7 +16,7 @@ const { document } = app;
 const { client } = app;
 type Input = { id: string; name: string; options?: { id: string; name: string }[] };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
 const inputs = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs: Input[] }).inputs;
 let input: string | null = null;
 let made: string[] = [];

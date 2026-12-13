@@ -589,10 +589,10 @@ export class Packages {
    * one of the toolkit's, which needs no allowing, as `cadflow.<name>`. Answers its value, or its
    * own error, one its manifest lists or the toolkit's; cadflow's errors are thrown. With `page`,
    * only while that page is on screen: the program said which tab it meant, so a tab switched to
-   * since cannot take its call. `null` is a tab with no page yet, which is not on screen.
+   * since cannot take its call.
    */
-  async callFunction(id: string, args: Record<string, unknown>, page?: number | null): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    if (page !== undefined && (page === null || page !== this.pages.activeId())) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+  async callFunction(id: string, args: Record<string, unknown>, page?: number): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
@@ -667,7 +667,7 @@ export class Packages {
    * Runs code in a package's world in a tab, for an outside program, and answers what it
    * returned. The code is the body of an async function.
    */
-  async evaluate(id: string, code: string, page: number | null): Promise<unknown> {
+  async evaluate(id: string, code: string, page: number): Promise<unknown> {
     const p = this.#need(id);
     const name = p.entry.manifest?.name ?? id;
     try {

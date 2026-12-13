@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
-import { noTab, problem, tabId, tabNotFound } from './operations.ts';
+import { problem, tabId, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -424,7 +424,10 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
-  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  panels: [
+    { id: 'acme.panel', title: 'Acme', place: 'side' },
+    { id: 'acme.bolt', title: 'Bolt', place: 'side' },
+  ],
   settings: [
     {
       id: 'acme.view',
@@ -442,6 +445,7 @@ export const acmeManifest = {
     { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
     { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
     { id: 'acme.folder', title: 'Parts folder', description: 'The folder that holds parts.csv.', type: 'folder' },
+    { id: 'acme.token', title: 'Acme token', description: "Your token for Acme's site.", type: 'secret' },
   ],
   functions: [
     {
@@ -723,7 +727,7 @@ export const functionsCall = defineOperation({
     'package-off': 'The package is off, or not running in the tab on screen.',
     'no-handler': 'The package runs, but its code did not hand cadflow the function.',
     'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
-    'not-available': 'No tab is open, or the tab on screen is not an Onshape document.',
+    'not-available': 'No tab is open, the tab you named has no page yet, or the tab on screen is not an Onshape document.',
     failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
     'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
     'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
@@ -747,5 +751,5 @@ export const toolkitChecks = defineOperation({
     tested: z.boolean().describe('Whether the self-test has run in this page yet'),
     checks: z.array(toolkitCheck),
   }),
-  errors: { ...tabNotFound, ...noTab, 'not-available': 'The tab has no page yet: switch to it first.' },
+  errors: { ...tabNotFound, 'not-available': 'No tab is open, or the tab has no page yet: switch to it first.' },
 });

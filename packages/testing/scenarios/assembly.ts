@@ -8,8 +8,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
-import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -21,9 +20,8 @@ const app = await launchOnshape({
   },
 });
 const { assembly: assemblyUrl } = app;
-const { client } = app;
+const { client, runCommand: run } = app;
 type Pair = { base: string; top: string; mate: string; third?: string; connector?: string };
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const tree = async () => (await run('acme.pairs.tree')) as string[];
 // Every pair the run made, so the end takes away what is left even when a check fails.
 const made: Pair[] = [];
@@ -45,7 +43,7 @@ try {
   await app.screenshot('pair-added');
 
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
-  const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.pairs', code })).result;
+  const evaluate = (code: string) => app.evaluate('acme.pairs', code);
   const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
   await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
   assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
@@ -67,7 +65,7 @@ try {
   };
   // Two frames of the page, so what the view just drew is in the picture.
   const shot = async (name: string) => {
-    await evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+    await app.drawn('acme.pairs');
     await app.screenshot(name);
   };
   const saved = ['origin', pair.mate, pair.connector!];

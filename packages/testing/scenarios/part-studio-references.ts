@@ -7,7 +7,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { onOnshape } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
@@ -27,7 +26,7 @@ type Entry = [kind: 'value' | 'passed through', input: string, value: string | b
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
 // The tab it runs in: the setup's tabs come and go, so the one on screen is not always the one meant.
 let tab: number | undefined;
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', tab, code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`, tab);
 const attempt = (changes: unknown[]) => evaluate(`return await cadflow.partStudio.change(${JSON.stringify(changes)});`);
 const change = async (changes: unknown[]) => {
   const answer = (await attempt(changes)) as { code?: string; message?: string };

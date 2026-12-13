@@ -1929,11 +1929,8 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
-const [first, second] = await cadflow.partStudio.parts();
-await cadflow.view.highlight([
-  { items: [first.id], color: '#e6a23c' },
-  { items: [second.id], color: '#9b6fe6', outline: true },
-]);
+const parts = await cadflow.partStudio.parts();
+await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
 await cadflow.view.highlight([]);
 ```
 
@@ -2910,7 +2907,7 @@ What a request answered when you asked for `as: 'base64'`.
 | `status` | `number` | The status, such as 200. |
 | `ok` | `boolean` | Whether the status is from 200 to 299. |
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. |
+| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. |
 
 ### FetchOptions
 
@@ -4784,6 +4781,11 @@ The manifest of acme, the made-up package every example uses:
       "id": "acme.panel",
       "title": "Acme",
       "place": "side"
+    },
+    {
+      "id": "acme.bolt",
+      "title": "Bolt",
+      "place": "side"
     }
   ],
   "settings": [
@@ -4830,6 +4832,12 @@ The manifest of acme, the made-up package every example uses:
       "title": "Parts folder",
       "description": "The folder that holds parts.csv.",
       "type": "folder"
+    },
+    {
+      "id": "acme.token",
+      "title": "Acme token",
+      "description": "Your token for Acme's site.",
+      "type": "secret"
     }
   ],
   "functions": [
@@ -5008,7 +5016,7 @@ Errors:
 - `package-off`: The package is off, or not running in the tab on screen.
 - `no-handler`: The package runs, but its code did not hand cadflow the function.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
-- `not-available`: No tab is open, or the tab on screen is not an Onshape document.
+- `not-available`: No tab is open, the tab you named has no page yet, or the tab on screen is not an Onshape document.
 - `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
@@ -5206,7 +5214,7 @@ Errors:
 - `package-not-found`: No package in the user folder has that id.
 - `tab-not-found`: No open tab has that id.
 - `package-off`: The package is off, or has not started in the tab.
-- `not-available`: No tab is open, or the tab is not an Onshape document.
+- `not-available`: No tab is open, or the tab has no page yet or is not an Onshape document.
 - `invalid-args`: The code does not parse. The message says where.
 - `failed`: The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.
 
@@ -5437,7 +5445,7 @@ Answers: `{ choice: string | null }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 
@@ -5456,7 +5464,7 @@ Answers: `{ id: number }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 
 ### screen.pick
@@ -5475,7 +5483,7 @@ Answers: `{ picked: { [key: string]: JSON }[] | null }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 - `wrong-place`: The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.
@@ -5495,7 +5503,7 @@ Answers: `{ id: number }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 
 ### screen.remove
@@ -5726,8 +5734,7 @@ Answers: `{ place: "none" | "onshape" | "partStudio" | "assembly" | "variableStu
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `no-tab`: No tab is open.
-- `not-available`: The tab has no page yet: switch to it first.
+- `not-available`: No tab is open, or the tab has no page yet: switch to it first.
 
 ### window.screenshot
 
