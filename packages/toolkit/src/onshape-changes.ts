@@ -1767,7 +1767,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const adding: Prepared = {
         start: () => ({
           description: label(`Insert feature : ${String(feature.name)}`),
-          async send() {
+          async send(still) {
             const insertion = make('diff.GBTTreeEditInsertion');
             call(element(), 'locationBeforeNode', insertion.location, call(element(), 'getRollbackBarNodeId'));
             insertion.newNode = feature;
@@ -1775,12 +1775,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             add.editDescription = add.constructEditMessage('Insert feature', '');
             await send(add);
             try {
+              // The feature is drawn and committed in this tab, as the step is: one that left the screen is not.
               for (const { message, what, check } of tools) {
+                still(true);
                 const answer = await send(message);
                 const error = (answer as { sketchError?: { statusType?: unknown; statusMsg?: unknown } } | null)?.sketchError;
                 if (typeof error?.statusType === 'number' && error.statusType >= 3) throw fail('rejected', `Onshape refused the ${what}: ${String(error.statusMsg)}`);
                 check?.(answer);
               }
+              still(true);
               await send(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: this.description }));
             } catch (error) {
               // Without its commit the feature's edit stays open on the server: close it.
@@ -2174,6 +2177,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Onshape draws text in a font it does not have in another one, so a font is checked first
     // against the ones its text dialog offers, which it lists only for an open sketch.
     const fonts = [...new Set(planned.tools.flatMap((t) => ('text' in t ? [t.font] : [])))];
+    // Without text the list is not asked for, so a release without it turns off only text.
+    if (fonts.length === 0) return tools;
     const offered: SketchTool = {
       what: 'list of fonts',
       message: make('ui.sketch.GBTUiGetSketchFontsCall', { elementId }),
@@ -2184,7 +2189,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (missing) throw fail('invalid-args', `Onshape has no font ${missing}. Its fonts are ${(names as string[]).toSorted().join(', ')}.`);
       },
     };
-    return fonts.length > 0 ? [offered, ...tools] : tools;
+    return [offered, ...tools];
   }
   type SketchTool = { message: Msg; what: string; check?: (answer: unknown) => void };
 
