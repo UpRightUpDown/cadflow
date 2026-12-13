@@ -926,7 +926,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
 
   // Everything the view shows that a picture of `only` leaves out: in a Part Studio its other parts,
-  // in an Assembly its other instances. An instance of a subassembly keeps every instance in it.
+  // in an Assembly its other instances, each `only` a path joined with '.'. An instance of a
+  // subassembly keeps every instance in it.
   function leftOut(kit: PictureKit, only: string[]): Shown[] {
     const manager = (kit.viewer.getModelViewManagers as () => { getManager(): Any | null })().getManager() ?? {};
     const missing = (id: string) => new RangeError(`Onshape shows nothing with the id ${id} in this tab.`);
@@ -939,7 +940,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       for (const id of only) if (!paths.some((path) => within(path, id))) throw missing(id);
       const names = call(kit.viewer, 'getOccurrenceIdManager');
       const data = call(kit.viewer, 'getOccurrenceDataManager');
-      return paths.filter((path) => !only.some((id) => within(path, id))).flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
+      // A sub-assembly that holds a kept instance stays too, or hiding it could hide what it holds.
+      return paths.filter((path) => !only.some((id) => within(path, id) || within(id, path))).flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
     }
     const parts = (manager.displayedPartStudio as PartStudio | null | undefined)?.bodyComponent;
     if (!parts) throw shapeless();
@@ -962,7 +964,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       only = items(args.items).map((item) => {
         if (typeof item === 'string') return item;
         if (place() !== 'assembly') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
-        return item.instance;
+        return pathOf(item).join('.');
       });
       if (only.length === 0) throw new RangeError('Give items at least one id, or leave items out for everything the view shows.');
     }

@@ -749,6 +749,8 @@ describe('pictures of the view', () => {
     const view = onshapeView({ fail: [] }, p.root);
     const answer = view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] }) as { value: { data: string } };
     expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2.I1']);
+    const picked = view.call('view.picture', { items: [{ path: ['M2', 'I2'], id: 'JHD' }, { kind: 'face', id: 'JHC', path: ['M1'] }] }) as { value: { data: string } };
+    expect(p.drawn(picked.value.data).shown).toEqual(['M1', 'M2.I2']);
   });
 
   it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', () => {
