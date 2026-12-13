@@ -773,10 +773,19 @@ export type AssemblyChange =
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
 
-/** An instance at the top of the Assembly on screen, or in one of its folders. */
+/**
+ * An instance in the Assembly on screen: at its top, in one of its folders, or inside an instance
+ * of another Assembly. Every instance's `position` and `axes` are in the frame of the Assembly on
+ * screen, wherever it sits.
+ */
 export interface Instance {
   /** Its id, which stays the same when it moves. */
   id: string;
+  /**
+   * The ids of the instances from the top of the Assembly down to it, ending with its own, as an
+   * `Item`'s `path` names them. Folders are not in it.
+   */
+  path: string[];
   /** The name shown in the instance list, such as `Part 1 <1>`. */
   name: string;
   /**
@@ -792,6 +801,11 @@ export interface Instance {
   outOfDate: boolean;
   /** Where its origin is, in millimetres. */
   position: Point;
+  /**
+   * Which way its own x, y and z axes point, as unit vectors. With `position` they place every
+   * point of its part: a point `p` of the part is at `position + p[0] * x + p[1] * y + p[2] * z`.
+   */
+  axes: { x: Point; y: Point; z: Point };
   /** Whether it is fixed where it is. */
   fixed: boolean;
   /** Whether it is hidden in the 3D view. */
@@ -800,6 +814,8 @@ export interface Instance {
   suppressed: boolean;
   /** The id of the folder it is in, or null at the top. */
   folder: string | null;
+  /** For an instance of an Assembly, the instances in it, in the order of its instance list. */
+  instances?: Instance[];
 }
 
 /** A mate in the Assembly on screen. */
@@ -850,7 +866,7 @@ export interface MateRelation {
 
 /** What `assembly.tree` answers: what is at the top of the Assembly. */
 export interface AssemblyTree {
-  /** The instances, in the order of the instance list. */
+  /** The instances at the top and in its folders, in the order of the instance list. */
   instances: Instance[];
   /** The mates, in the order of the mate list. */
   mates: Mate[];
@@ -1931,8 +1947,9 @@ export interface PartStudioTools {
 export interface AssemblyTools {
   /**
    * Answers what is at the top of the Assembly on screen: its instances, with where each comes
-   * from, where it is, whether it is fixed or hidden and the folder it is in; its mates, with the
-   * instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
+   * from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is
+   * in, and for an instance of an Assembly the instances inside it; its mates, with the instances
+   * each joins; its mate connectors; its mate relations; and the folders of its instance list.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
@@ -1942,6 +1959,16 @@ export interface AssemblyTools {
    * const tree = await cadflow.assembly.tree();
    * const failing = tree.mates.filter((mate) => mate.state === 'error');
    * cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
+   * @example
+   * // Two gears mesh only if their axles are parallel and their centres sit in one plane across them.
+   * const all = [...(await cadflow.assembly.tree()).instances];
+   * for (let n = 0; n < all.length; n++) all.push(...(all[n]?.instances ?? []));
+   * const [a, b] = all.filter((instance) => instance.name.startsWith('Gear'));
+   * if (a && b) {
+   *   const turn = a.axes.z.reduce((sum, n, k) => sum + n * b.axes.z[k], 0);
+   *   const offset = b.position.reduce((sum, n, k) => sum + (n - a.position[k]) * a.axes.z[k], 0);
+   *   cadflow.log(Math.abs(Math.abs(turn) - 1) < 1e-6 && Math.abs(offset) < 0.01 ? 'The gears are coplanar.' : 'The gears are not coplanar.');
+   * }
    */
   tree(): Promise<AssemblyTree>;
   /**

@@ -713,6 +713,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           standardContent?: boolean;
           revisionData?: { isValidRevisionReference?: () => boolean };
           indexInParent?: number;
+          // 1 for an instance of an Assembly, 0 for one of a part.
+          type?: number;
           mateType?: string;
           mateConnectors?: string[];
           occurrences?: string[];
@@ -747,31 +749,48 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
         const top = [...tree.entries()];
-        const instances = top
-          .filter(([path, node]) => inFolders(path) && kind(node) === 'Instance')
-          .map(([path, node]) => {
-            const id = path.split('.').at(-1)!;
-            const shown = occurrences[id]?.occurrenceData;
-            const t = shown?.transform ?? {};
-            // Onshape keeps metres; the api speaks millimetres. Rounded to a nanometre, so 60 mm reads as 60.
-            const mm = (metres: number | undefined) => Math.round((metres ?? 0) * 1e6) / 1e3;
-            return {
-              id,
-              name: String(node.displayName ?? ''),
-              source: {
-                documentId: node.referenceData?.documentId || documentId,
-                elementId: String(node.referenceData?.elementId ?? ''),
-                partId: String(node.partOrFeatureId ?? ''),
-                versionId: String(node.referenceData?.versionId ?? ''),
-              },
-              outOfDate: outOfDate(node),
-              position: [mm(t.m03), mm(t.m13), mm(t.m23)],
-              fixed: shown?.isFixed === true,
-              hidden: shown?.isHidden === true,
-              suppressed: flagged(node),
-              folder: parent(path),
-            };
-          });
+        // Onshape keeps metres; the api speaks millimetres. Rounded to a nanometre, so 60 mm reads as 60.
+        const mm = (metres: number | undefined) => Math.round((metres ?? 0) * 1e6) / 1e3;
+        const unit = (n: number | undefined) => Math.round((n ?? 0) * 1e9) / 1e9 + 0;
+        type Instance = Record<string, unknown>;
+        // An instance by its tree path, which holds the folders it is in. The 3D view keeps every
+        // instance, those inside sub-assemblies too, by the ids of the instances alone, and places
+        // each in this Assembly's frame, row by row.
+        const instanceAt = (path: string, node: TreeNode, ids: string[]): Instance => {
+          const shown = occurrences[ids.join('.')]?.occurrenceData;
+          const t = shown?.transform ?? { m00: 1, m11: 1, m22: 1 };
+          const inside = node.type === 1 ? { instances: within(path, ids) } : {};
+          return {
+            id: ids.at(-1)!,
+            path: ids,
+            name: String(node.displayName ?? ''),
+            source: {
+              documentId: node.referenceData?.documentId || documentId,
+              elementId: String(node.referenceData?.elementId ?? ''),
+              partId: String(node.partOrFeatureId ?? ''),
+              versionId: String(node.referenceData?.versionId ?? ''),
+            },
+            outOfDate: outOfDate(node),
+            position: [mm(t.m03), mm(t.m13), mm(t.m23)],
+            axes: { x: [unit(t.m00), unit(t.m10), unit(t.m20)], y: [unit(t.m01), unit(t.m11), unit(t.m21)], z: [unit(t.m02), unit(t.m12), unit(t.m22)] },
+            fixed: shown?.isFixed === true,
+            hidden: shown?.isHidden === true,
+            suppressed: flagged(node),
+            folder: kind(tree.get(path.split('.').slice(0, -1).join('.'))) === 'Folder' ? parent(path) : null,
+            ...inside,
+          };
+        };
+        // The instances of a sub-assembly sit under its tree path, in its own folders, beside its own
+        // lists of items and mates.
+        const within = (at: string, ids: string[]): Instance[] =>
+          top
+            .filter(([path, node]) => {
+              if (!path.startsWith(`${at}.`) || kind(node) !== 'Instance') return false;
+              const steps = path.slice(at.length + 1).split('.');
+              return steps.slice(0, -1).every((_, i) => kind(tree.get(`${at}.${steps.slice(0, i + 1).join('.')}`)) === 'Folder') && !lists.has(steps[0]!);
+            })
+            .map(([path, node]) => instanceAt(path, node, [...ids, path.split('.').at(-1)!]));
+        const instances = top.filter(([path, node]) => inFolders(path) && kind(node) === 'Instance').map(([path, node]) => instanceAt(path, node, [path.split('.').at(-1)!]));
         const folders = top
           .filter(([path, node]) => inFolders(path) && kind(node) === 'Folder')
           .map(([path, node]) => ({

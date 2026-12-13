@@ -805,7 +805,7 @@ cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
 tree(): Promise<AssemblyTree>;
 ```
 
-Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is, whether it is fixed or hidden and the folder it is in; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
+Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
 
 **Works in:** an Assembly.
 
@@ -822,6 +822,16 @@ Answers what is at the top of the Assembly on screen: its instances, with where 
 const tree = await cadflow.assembly.tree();
 const failing = tree.mates.filter((mate) => mate.state === 'error');
 cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
+
+// Two gears mesh only if their axles are parallel and their centres sit in one plane across them.
+const all = [...(await cadflow.assembly.tree()).instances];
+for (let n = 0; n < all.length; n++) all.push(...(all[n]?.instances ?? []));
+const [a, b] = all.filter((instance) => instance.name.startsWith('Gear'));
+if (a && b) {
+  const turn = a.axes.z.reduce((sum, n, k) => sum + n * b.axes.z[k], 0);
+  const offset = b.position.reduce((sum, n, k) => sum + (n - a.position[k]) * a.axes.z[k], 0);
+  cadflow.log(Math.abs(Math.abs(turn) - 1) < 1e-6 && Math.abs(offset) < 0.01 ? 'The gears are coplanar.' : 'The gears are not coplanar.');
+}
 ```
 
 ### cadflow.assembly.configuration
@@ -2817,19 +2827,22 @@ export type AssemblyChange = | { insert: { from: string | OtherDocumentTab | Sta
 
 ### Instance
 
-An instance at the top of the Assembly on screen, or in one of its folders.
+An instance in the Assembly on screen: at its top, in one of its folders, or inside an instance of another Assembly. Every instance's `position` and `axes` are in the frame of the Assembly on screen, wherever it sits.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `string` | Its id, which stays the same when it moves. |
+| `path` | `string[]` | The ids of the instances from the top of the Assembly down to it, ending with its own, as an `Item`'s `path` names them. Folders are not in it. |
 | `name` | `string` | The name shown in the instance list, such as `Part 1 <1>`. |
 | `source` | `{ documentId: string; elementId: string; partId: string; versionId: string }` | Where it comes from: the document and tab, the part's id, empty for an Assembly, and the version of the document, empty when it follows a tab of this workspace. |
 | `outOfDate` | `boolean` | Whether it comes from a version of a document that has a newer version, as Onshape's instance list marks it. Onshape checks a moment after the Assembly opens, and false until then. `assembly.change` with `update` moves it to the newest version. |
 | `position` | `Point` | Where its origin is, in millimetres. |
+| `axes` | `{ x: Point; y: Point; z: Point }` | Which way its own x, y and z axes point, as unit vectors. With `position` they place every point of its part: a point `p` of the part is at `position + p[0] * x + p[1] * y + p[2] * z`. |
 | `fixed` | `boolean` | Whether it is fixed where it is. |
 | `hidden` | `boolean` | Whether it is hidden in the 3D view. |
 | `suppressed` | `boolean` | Whether it is suppressed. |
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
+| `instances` | `Instance[]` | For an instance of an Assembly, the instances in it, in the order of its instance list. |
 
 ### Mate
 
@@ -2875,7 +2888,7 @@ What `assembly.tree` answers: what is at the top of the Assembly.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `instances` | `Instance[]` | The instances, in the order of the instance list. |
+| `instances` | `Instance[]` | The instances at the top and in its folders, in the order of the instance list. |
 | `mates` | `Mate[]` | The mates, in the order of the mate list. |
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 | `relations` | `MateRelation[]` | The mate relations, in the order of the mate list. |

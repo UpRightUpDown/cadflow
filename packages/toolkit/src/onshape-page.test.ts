@@ -672,7 +672,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the instances, mates, mate connectors and relations at the top of an Assembly', () => {
+  it('reads the instances, with those inside sub-assemblies, and the mates, mate connectors and relations at the top of an Assembly', () => {
     const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
@@ -695,24 +695,59 @@ describe('onshapePage', () => {
       ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'] })],
       ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
+      // An instance of an Assembly, whose own instances, lists and folders sit under its path.
+      ['S', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Drive <1>', type: 1, partOrFeatureId: '', referenceData: { documentId: '', elementId: 'a2' } })],
+      ['S.Sa', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', type: 0, partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      ['S.G2', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Inner' })],
+      ['S.G2.Sb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', type: 0, partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' }, commonFlags: 1 })],
+      ['S.itemList', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Items' })],
+      ['S.mateList', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Mate features' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
     Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' }, v1p3: { isOutOfDate: true, latestVersionId: 'v2' }, v1p4: { isOutOfDate: true, latestVersionId: 'v2' } } } });
-    const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
+    // Row by row, in metres, as Onshape keeps it: the axes are the first three columns.
+    const transform = (x: number, rows = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) => {
+      const [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = rows as [number[], number[], number[]];
+      return { m00, m01, m02, m03: x, m10, m11, m12, m13: 0.02, m20, m21, m22, m23: -0.0125 };
+    };
+    // A quarter turn about z, and a turn that takes z to x and x to y.
+    const quarter = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
+    const corner = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
     const occurrences = {
       Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } },
-      Mb: { occurrenceData: { transform: transform(0.06), isFixed: false, isHidden: true } },
+      Mb: { occurrenceData: { transform: transform(0.06, quarter), isFixed: false, isHidden: true } },
       Mc: { occurrenceData: { transform: transform(0), isFixed: false, isHidden: false } },
+      // Each instance in the Assembly's own frame, those in the sub-assembly too, by the instances' ids alone.
+      S: { occurrenceData: { transform: transform(0.1, quarter), isFixed: false, isHidden: false } },
+      'S.Sa': { occurrenceData: { transform: transform(0.1, quarter), isFixed: false, isHidden: false } },
+      'S.Sb': { occurrenceData: { transform: transform(0.2, corner), isFixed: false, isHidden: true } },
     };
     Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
     expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
       value: {
         instances: [
-          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
-          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
-          { id: 'Me', name: 'Bolt <1>', source: { documentId: 'd3', elementId: 'p3', partId: 'JBD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mf', name: 'Shaft <1>', source: { documentId: 'd4', elementId: 'p4', partId: 'JCD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          { id: 'Ma', path: ['Ma'], name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: true, hidden: false, suppressed: false, folder: null },
+          { id: 'Mb', path: ['Mb'], name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: true, suppressed: true, folder: null },
+          { id: 'Me', path: ['Me'], name: 'Bolt <1>', source: { documentId: 'd3', elementId: 'p3', partId: 'JBD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+          { id: 'Mf', path: ['Mf'], name: 'Shaft <1>', source: { documentId: 'd4', elementId: 'p4', partId: 'JCD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+          { id: 'Mc', path: ['Mc'], name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          {
+            id: 'S',
+            path: ['S'],
+            name: 'Drive <1>',
+            source: { documentId: 'd1', elementId: 'a2', partId: '', versionId: '' },
+            outOfDate: false,
+            position: [100, 20, -12.5],
+            axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] },
+            fixed: false,
+            hidden: false,
+            suppressed: false,
+            folder: null,
+            instances: [
+              { id: 'Sa', path: ['S', 'Sa'], name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [100, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+              { id: 'Sb', path: ['S', 'Sb'], name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [200, 20, -12.5], axes: { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] }, fixed: false, hidden: true, suppressed: true, folder: 'G2' },
+            ],
+          },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
