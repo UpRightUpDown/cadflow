@@ -26,6 +26,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.partStudio.measure(ids)` | Measures faces, edges and points, as Onshape's Measure tool does | A Part Studio |
 | `cadflow.partStudio.massProperties(parts)` | Answers the mass, volume, area, centroid and inertia of parts together, or of every part | A Part Studio |
 | `cadflow.partStudio.change(changes, { elementId })` | Adds, edits, renames, moves, suppresses and deletes features, sketches, variables and configuration inputs, as one step | A Part Studio, or any tab with `elementId` |
+| `cadflow.partStudio.export(options)` | Exports the Part Studio or some of its parts to STL, STEP, Parasolid or IGES, as Onshape's Export dialog does, and answers the file or saves it | A Part Studio |
 | `cadflow.assembly.tree()` | Answers the Assembly's instances, mates and mate connectors, with where each instance is | An Assembly |
 | `cadflow.assembly.configuration(instance)` | Answers an instance's configuration inputs and the option each list is set to | An Assembly |
 | `cadflow.assembly.billOfMaterials()` | Answers the Bill of Materials: each part in each configuration, with its part number | An Assembly |
@@ -33,6 +34,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.assembly.measure(entities)` | Measures faces, edges and points of instances, as Onshape's Measure tool does | An Assembly |
 | `cadflow.assembly.massProperties(instances)` | Answers the mass properties of instances together, or of the whole Assembly | An Assembly |
 | `cadflow.assembly.change(changes, { elementId })` | Inserts parts and Assemblies, mates, groups, patterns and mirrors, makes mate connectors, moves, fixes, hides, suppresses, configures and deletes, as one step | An Assembly, or any tab with `elementId` |
+| `cadflow.assembly.export(options)` | Exports the Assembly to STL, STEP, Parasolid or IGES, as Onshape's Export dialog does, and answers the file or saves it | An Assembly |
 | `cadflow.document.addVariableStudio()` | Adds a Variable Studio to the document | Any Onshape document |
 | `cadflow.document.featureStudios()` | Answers the text of every Feature Studio in the workspace, open or not | Any Onshape document |
 | `cadflow.variableStudio.variables()` | Answers the variables of the Variable Studio on screen | A Variable Studio |
