@@ -2342,10 +2342,17 @@ export interface ViewTools {
    * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays
    * through rebuilds until you give `null` or your package turns off. To hide a part for everyone,
    * use the `hidden` of a `part` change in `partStudio.change`.
-   * @places partStudio
-   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right.
-   * @throws not-found The Part Studio on screen has no such part.
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   *
+   * In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `assembly.tree`
+   * lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still
+   * shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone,
+   * use `hide` in `assembly.change`.
+   * @places partStudio, assembly
+   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right;
+   * in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw,
+   * such as a mate relation.
+   * @throws not-found The Part Studio on screen has no such part, or the Assembly no such item.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find how it draws parts.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -2353,6 +2360,12 @@ export interface ViewTools {
    * if (part !== undefined) {
    *   await cadflow.view.setPartLook(part.id, { color: '#e63c3c', opacity: 0.4 });
    *   await cadflow.view.setPartLook(part.id, null);
+   * }
+   * @example
+   * const { origin } = await cadflow.assembly.tree();
+   * if (!origin.hidden) {
+   *   await cadflow.view.setPartLook('origin', { hidden: true });
+   *   await cadflow.view.setPartLook('origin', null);
    * }
    */
   setPartLook(part: string, look: PartLook | null): Promise<Record<string, never>>;
