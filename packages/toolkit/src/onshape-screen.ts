@@ -664,7 +664,7 @@ export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit:
         if (!name.startsWith('selection.')) return page.call(name, args);
         const answer = screen.call(name, args);
         if ('error' in answer) return answer;
-        if (name !== 'selection.pointer') return described(answer.value as unknown[]);
+        if (name !== 'selection.pointer') return Array.isArray(answer.value) ? described(answer.value) : answer;
         const { item, at } = answer.value as { item: unknown; at: unknown };
         return described([item]).then(({ value }) => ({ value: { item: value[0], at } }));
       },
