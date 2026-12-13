@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOnshapePage, isSignIn, isSignInPage, isSignOut, watchSignInForm, type WatchedPage } from './onshape-sign-in.ts';
+import { isAccountPage, isOnshapePage, isSignIn, isSignInPage, isSignOut, watchSignInForm, type WatchedPage } from './onshape-sign-in.ts';
 
 type Listener = (event: { key?: string; target: unknown }) => void;
 
@@ -27,6 +27,10 @@ describe("Onshape's sign-in page", () => {
     expect(isSignInPage('https://evil.example/signin')).toBe(false);
     expect(isOnshapePage('https://cad.onshape.com/documents/1')).toBe(true);
     expect(isOnshapePage('https://cad.onshape.com/signin')).toBe(false);
+    expect(isAccountPage('https://cad.onshape.com/signup/forgotpassword?email=a')).toBe(true);
+    expect(isAccountPage('https://cad.onshape.com/signup/resetpassword')).toBe(true);
+    expect(isAccountPage('https://cad.onshape.com/documents/1')).toBe(false);
+    expect(isAccountPage('https://evil.example/signup/forgotpassword')).toBe(false);
     expect(isSignOut('DELETE', 'https://cad.onshape.com/api/v14/users/session')).toBe(true);
     expect(isSignOut('GET', 'https://cad.onshape.com/api/v14/users/session')).toBe(false);
     expect(isSignOut('DELETE', 'https://cad.onshape.com/api/v14/users/sessions/other')).toBe(false);
