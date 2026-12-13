@@ -756,7 +756,7 @@ export class PackagePages {
   failureProblems(): Problem[] {
     return this.#source().flatMap((p) => {
       const failed = this.failure(p.id);
-      return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}` }] : [];
+      return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}`, package: p.id }] : [];
     });
   }
 

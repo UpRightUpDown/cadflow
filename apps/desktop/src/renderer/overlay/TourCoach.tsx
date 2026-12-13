@@ -92,7 +92,7 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
 function Scrim({ children }: { children: ReactNode }) {
   return (
     <div className="fixed inset-0 flex animate-scrim-in items-center justify-center bg-scrim p-4">
-      <div role="dialog" aria-modal="false" aria-labelledby="tour-title" className="w-[min(400px,100%)] animate-coach-in rounded-lg border border-border bg-surface p-5 shadow-overlay">
+      <div role="dialog" aria-modal="false" aria-labelledby="tour-title" className="w-[min(400px,100%)] animate-coach-in rounded-lg raised p-5">
         {children}
       </div>
     </div>
@@ -115,7 +115,7 @@ function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourSte
       key={step}
       role="dialog"
       aria-labelledby="tour-title"
-      className="absolute top-2.5 animate-coach-in rounded-lg border border-border bg-surface p-4 shadow-overlay"
+      className="absolute top-2.5 animate-coach-in rounded-lg raised p-4"
       style={{ left, width: popoverWidth, transformOrigin: `${arrow}px -6px` }}
     >
       <span aria-hidden className="absolute -top-[6px] size-[11px] -translate-x-1/2 rotate-45 border-t border-l border-border bg-surface" style={{ left: arrow }} />
@@ -136,7 +136,7 @@ function Dock({ children }: { children: ReactNode }) {
       role="dialog"
       aria-labelledby="tour-title"
       // In the corner, beside the palette and the screens, which sit in the middle.
-      className="fixed right-4 bottom-4 w-[min(340px,calc(100%-32px))] animate-dock-in rounded-lg border border-border bg-surface p-4 shadow-overlay"
+      className="fixed right-4 bottom-4 w-[min(340px,calc(100%-32px))] animate-dock-in rounded-lg raised p-4"
     >
       {children}
     </div>
