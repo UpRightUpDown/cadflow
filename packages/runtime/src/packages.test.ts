@@ -865,8 +865,11 @@ describe('Packages calling each other', () => {
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
     expect(packages.list()[0]?.outside).toBe(false);
 
+    expect(packages.outsideFunctions()).toEqual([]);
     packages.allowOutside('acme.views', true);
     expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toContain('"outside": [\n    "acme.views"\n  ]');
+    // Each function it offers outside, with what a program needs to call it.
+    expect(packages.outsideFunctions()).toEqual([expect.objectContaining({ id: 'acme.views.count', description: 'Counts.', errors: expect.any(Object) })]);
     expect(packages.list()[0]).toMatchObject({ outside: true, functions: [{ id: 'acme.views.count', description: 'Counts.' }], events: [{ id: 'acme.views.turned', kind: 'after' }] });
     const answered = packages.callFunction('acme.views.count', { view: 'top' });
     const call = tab.last('call')!;
@@ -1112,7 +1115,7 @@ describe('outside control', () => {
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.watchOutside(['model.changed']);
-    expect(tab.last('outside')).toEqual({ type: 'outside', events: ['model.changed'] });
+    expect(tab.last('outside')).toEqual({ type: 'outside', events: ['model.changed'], packages: [] });
     // A tab that loads again is asked again.
     tab.load(doc);
     expect(tab.sent.filter((m) => m.type === 'outside')).toHaveLength(2);
@@ -1122,6 +1125,28 @@ describe('outside control', () => {
     packages.pages.receive(1, { type: 'watched', name: 'model.changed', event: { elementId: 3 } });
     expect(heard.filter(([name]) => name === 'model.changed' || name === 'selection.changed')).toEqual([['model.changed', { elementId: 'e1' }, 1]]);
     packages.pages.watchOutside([]);
-    expect(tab.last('outside')).toEqual({ type: 'outside', events: [] });
+    expect(tab.last('outside')).toEqual({ type: 'outside', events: [], packages: [] });
+  });
+
+  it("hears a package's own events only from the packages outside programs may hear, and only those it declares", () => {
+    const sending = { ...views, events: [{ id: 'acme.views.turned', kind: 'after', description: 'Turned.' }] };
+    const { packages } = setUp({ more: { views: sending }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
+    const heard: [string, unknown, number | undefined][] = [];
+    packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.outsideIds()).toEqual(['acme.views']);
+    const event = (name: string, pkg = 'acme.views') => packages.pages.receive(1, { type: 'packageEvent', package: pkg, name, event: { view: 'top' } });
+    event('acme.views.turned');
+    expect(heard).toEqual([]);
+    packages.pages.watchOutside([], packages.outsideIds());
+    expect(tab.last('outside')).toEqual({ type: 'outside', events: [], packages: ['acme.views'] });
+    event('acme.views.turned');
+    event('acme.views.nothing');
+    event('acme.other.turned', 'acme.other');
+    expect(heard).toEqual([['acme.views.turned', { view: 'top' }, 1]]);
+    // The person stopped it.
+    packages.allowOutside('acme.views', false);
+    expect(packages.outsideIds()).toEqual([]);
   });
 });

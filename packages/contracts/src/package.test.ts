@@ -45,6 +45,11 @@ describe('a manifest with host code', () => {
     ]);
   });
 
+  it("refuses an event named like one of cadflow's, so outside programs cannot mistake it for one", () => {
+    const tab = { ...acmeManifest, id: 'tab', commands: [], settings: [], functions: [], panels: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
+    expect(problems(tab)).toEqual(["events.0.id: tab.opened is one of cadflow's events"]);
+  });
+
   it('keeps the app place on its own, since a command runs either in the host or in a tab', () => {
     const mixed = { ...hosted, commands: [{ id: 'acme.tally', title: 'Tally', places: ['app', 'partStudio'] }] };
     expect(problems(mixed)).toEqual(['commands.0.places: app runs in the host, so it cannot share a command with a place in a tab']);
