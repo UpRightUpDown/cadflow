@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
-import { noTab, problem, tabId, tabNotFound } from './operations.ts';
+import { problem, tabId, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -456,7 +456,10 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
-  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  panels: [
+    { id: 'acme.panel', title: 'Acme', place: 'side' },
+    { id: 'acme.bolt', title: 'Bolt', place: 'side' },
+  ],
   settings: [
     {
       id: 'acme.view',
@@ -474,6 +477,7 @@ export const acmeManifest = {
     { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
     { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
     { id: 'acme.folder', title: 'Parts folder', description: 'The folder that holds parts.csv.', type: 'folder' },
+    { id: 'acme.token', title: 'Acme token', description: "Your token for Acme's site.", type: 'secret' },
   ],
   functions: [
     {
@@ -745,7 +749,15 @@ export const functionsCall = defineOperation({
       .optional()
       .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
   }),
-  errors: { ...outsideCallErrors, ...callErrors, ...hostCallErrors, ...tabNotFound, 'not-on-screen': 'The tab you named is not on screen: switch to it first.' },
+  errors: {
+    ...outsideCallErrors,
+    ...callErrors,
+    ...hostCallErrors,
+    ...tabNotFound,
+    'not-on-screen': 'The tab you named is not on screen: switch to it first.',
+    // An outside program can name a tab and calls no host code, so its not-available reads its own way.
+    'not-available': "No tab is open, the tab you named has no page yet, the tab is not an Onshape document or not ready, or the part of Onshape's page the function needs is off.",
+  },
 });
 
 export const toolkitCheck = z.object({
@@ -765,5 +777,5 @@ export const toolkitChecks = defineOperation({
     tested: z.boolean().describe('Whether the self-test has run in this page yet'),
     checks: z.array(toolkitCheck),
   }),
-  errors: { ...tabNotFound, ...noTab, 'not-available': 'The tab has no page yet: switch to it first.' },
+  errors: { ...tabNotFound, 'not-available': 'No tab is open, or the tab has no page yet: switch to it first.' },
 });

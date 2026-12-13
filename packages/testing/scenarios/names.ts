@@ -30,7 +30,7 @@ const open = async (url: string) => {
 type Feature = { id: string; name: string; state: string };
 type Part = { id: string; name: string; color: string | null; hidden: boolean };
 type Named = { id: string; name: string; hidden: boolean };
-type Tree = { instances: (Named & { fixed: boolean; suppressed: boolean })[]; mates: (Named & { type: string; state: string })[]; connectors: Named[] };
+type Tree = { instances: (Named & { fixed: boolean; suppressed: boolean })[]; mates: (Named & { type: string; state: string })[]; connectors: (Named & { state: string })[] };
 const features = async () => (await evaluate('return await cadflow.partStudio.features();')) as Feature[];
 const parts = async () => (await evaluate('return await cadflow.partStudio.parts();')) as Part[];
 const tree = async () => (await evaluate('return await cadflow.assembly.tree();')) as Tree;
@@ -125,13 +125,15 @@ try {
   assert.deepEqual([named(now.instances, base!).fixed, named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden, named(now.mates, 'Names hinge').hidden], [true, true, true, true]);
   assert.equal(((await evaluate("return await cadflow.assembly.mate('Names hinge');")) as { type: string }).type, 'revolute');
   await app.screenshot('assembly-hidden-by-name');
-  assert.equal(await change('assembly', [{ show: top }, { show: 'Names connector' }, { show: 'Names hinge' }, { suppress: 'Names hinge' }]), 'done');
+  assert.equal(await change('assembly', [{ show: top }, { show: 'Names connector' }, { show: 'Names hinge' }, { suppress: 'Names hinge' }, { suppress: 'Names connector' }]), 'done');
   now = await tree();
-  // The mate list shows Names hinge struck through. assembly.tree() still reads a suppressed mate
-  // as ok (issue #149), so the picture is the check.
   await app.screenshot('assembly-suppressed-by-name');
-  assert.deepEqual([named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden], [false, false]);
-  assert.equal(await change('assembly', [{ unsuppress: 'Names hinge' }, { unfix: base }]), 'done');
+  assert.deepEqual([named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden, named(now.mates, 'Names hinge').state, named(now.connectors, 'Names connector').state], [false, false, 'suppressed', 'suppressed']);
+  assert.equal(((await evaluate("return await cadflow.assembly.mateValues('Names hinge');")) as { code: string }).code, 'rejected');
+  assert.equal(await change('assembly', [{ unsuppress: 'Names hinge' }, { unsuppress: 'Names connector' }, { unfix: base }]), 'done');
+  now = await tree();
+  assert.notEqual(named(now.mates, 'Names hinge').state, 'suppressed');
+  assert.notEqual(named(now.connectors, 'Names connector').state, 'suppressed');
   console.log(`  ${base}, ${top}, Names hinge and Names connector changed by name`);
 
   // The view takes them by name too. A name it could not take would come back as the error.

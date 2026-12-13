@@ -5,7 +5,7 @@ import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contract
 import { approvalHeight, shellHeight, tabRowHeight, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
 import { isShellPage, shellPageUrl } from './own-page.ts';
-import { Tabs } from './tabs.ts';
+import { tabOf, Tabs } from './tabs.ts';
 
 interface ShellWindowOptions {
   bounds?: Rectangle;
@@ -150,6 +150,12 @@ export class ShellWindow {
       frame === event.sender.mainFrame &&
       isShellPage(frame.url, shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname))
     );
+  }
+
+  /** Whether a message came from the page of one of cadflow's tabs itself, in any window, not from a frame in it: what speaks for that tab. */
+  isTabFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    const frame = event.senderFrame;
+    return frame !== null && frame === event.sender.mainFrame && tabOf(event.sender.id) !== undefined;
   }
 
   get search(): string {

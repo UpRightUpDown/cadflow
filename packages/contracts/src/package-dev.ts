@@ -66,7 +66,7 @@ export const packagesEval = defineOperation({
     ...packageNotFound,
     ...tabNotFound,
     'package-off': 'The package is off, or has not started in the tab.',
-    'not-available': 'No tab is open, or the tab is not an Onshape document.',
+    'not-available': 'No tab is open, or the tab has no page yet or is not an Onshape document.',
     'invalid-args': 'The code does not parse. The message says where.',
     failed: 'Its answer could not be turned into JSON, the package stopped first, or it did not finish within 60 seconds.',
   },

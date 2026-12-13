@@ -811,9 +811,9 @@ export class PackagePages {
    * Runs code in a package's world in a page for an outside program, and answers what it returned
    * as `{ result }`, or what it threw as `{ error }`.
    */
-  evaluate(pageId: number | null, pkg: string, code: string): Promise<Evaluation> {
-    const page = pageId === null ? undefined : this.#pages.get(pageId);
-    if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab is not an Onshape document, where packages run.'));
+  evaluate(pageId: number, pkg: string, code: string): Promise<Evaluation> {
+    const page = this.#pages.get(pageId);
+    if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not an Onshape document, where packages run.'));
     return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code })) as Promise<Evaluation>;
   }
 
@@ -821,9 +821,9 @@ export class PackagePages {
    * Shows or changes what an outside program shows in a page, in cadflow's world for outside
    * programs there, waiting up to `wait` for the person.
    */
-  screen(pageId: number | null, action: OutsideAction, args: JsonObject, wait = longestRun): Promise<unknown> {
-    const page = pageId === null ? undefined : this.#pages.get(pageId);
-    if (!page || !page.ready || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab is not an Onshape document, or is still loading.'));
+  screen(pageId: number, action: OutsideAction, args: JsonObject, wait = longestRun): Promise<unknown> {
+    const page = this.#pages.get(pageId);
+    if (!page || !page.ready || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not an Onshape document, or is still loading.'));
     return this.#ask(pageId, 'outside control', `screen.${action}`, true, (call) => ({ type: 'screen', call, action, args }), wait);
   }
 

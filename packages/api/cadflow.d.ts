@@ -149,7 +149,7 @@ export interface FetchBytes {
   ok: boolean;
   /** The headers, by lowercase name. */
   headers: { [name: string]: string };
-  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. */
+  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. */
   data: string;
 }
 
@@ -1136,7 +1136,8 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  *   must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins
  *   and connectors, and Onshape refuses to replicate from it.
  * - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does,
- *   and Onshape moves instances to solve it. Values left out stay as they are.
+ *   and Onshape moves instances to solve it. Values left out stay as they are. A suppressed mate is
+ *   refused; unsuppress it earlier in the same step to drive it.
  * - `update` moves an instance that is `outOfDate` to the newest version of the document it comes
  *   from, as the Reference manager's selective update does. An instance already at the newest
  *   version is left as it is. One that follows a tab of this workspace, standard content, or one
@@ -2925,7 +2926,7 @@ export interface AssemblyTools {
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
+   * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing, or a drive named a suppressed mate. Nothing of the step is left. The message says why.
    * @throws wrong-place Without `tab`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
@@ -3217,11 +3218,8 @@ export interface ViewTools {
    * const [part] = await cadflow.partStudio.parts();
    * await cadflow.view.highlight([part.id], { outline: true });
    * cadflow.log(`Outlined ${part.name}.`);
-   * const [first, second] = await cadflow.partStudio.parts();
-   * await cadflow.view.highlight([
-   *   { items: [first.id], color: '#e6a23c' },
-   *   { items: [second.id], color: '#9b6fe6', outline: true },
-   * ]);
+   * const parts = await cadflow.partStudio.parts();
+   * await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
    * await cadflow.view.highlight([]);
    */
   highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;
