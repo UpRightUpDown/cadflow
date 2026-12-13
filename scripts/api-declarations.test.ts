@@ -1,10 +1,8 @@
-import { join } from 'node:path';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
 // Imported, not read from disk, so a change to the api file runs this file's tests.
 import declarations from '@cadflow/api/cadflow.d.ts?raw';
 import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
-import { root } from './run.ts';
 
 const sample = `// A header comment, skipped.
 

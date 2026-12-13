@@ -28,7 +28,7 @@ describe('oxlint-plugin-cadflow', () => {
     const config = JSON.parse(readFileSync(join(here, '..', '..', '..', '.oxlintrc.json'), 'utf8')) as {
       rules: Record<string, unknown>;
     };
-    for (const rule of Object.keys(plugin.rules)) expect(config.rules[`cadflow/${rule}`], rule).toBe('error');
+    expect(Object.keys(plugin.rules).filter((rule) => config.rules[`cadflow/${rule}`] !== 'error')).toEqual([]);
   });
 
   const output = lint();
@@ -49,7 +49,7 @@ describe('oxlint-plugin-cadflow', () => {
 
   it('reports an Onshape name outside the toolkit', () => {
     const names = lines('names-onshape.ts').join('\n');
-    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'btTs']) {
+    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'btTs', 'getXeApplication']) {
       expect(names).toContain(`${name} is internal to Onshape`);
     }
   });
