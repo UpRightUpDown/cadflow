@@ -860,6 +860,10 @@ describe('Packages calling each other', () => {
     const info = packages.callFunction('cadflow.document.info', {}, 1);
     packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });
     await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
+    // The toolkit's own not-allowed is its answer, not outside control's refusal of the same name.
+    const versions = packages.callFunction('cadflow.documents.versions', { document: 'f'.repeat(24) }, 1);
+    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' });
+    await expect(versions).resolves.toEqual({ error: { code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' } });
   });
 
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
@@ -891,10 +895,6 @@ describe('Packages calling each other', () => {
     const off = packages.callFunction('acme.views.count', {});
     packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'invalid-args', message: 'view: wrong.' });
     await expect(off).rejects.toMatchObject({ code: 'invalid-args', message: 'view: wrong.' });
-    // The code a page gives when the calling package was turned off is cadflow's, not the function's own.
-    const turnedOff = packages.callFunction('acme.views.count', {});
-    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'off', message: 'Acme views is turned off.' });
-    await expect(turnedOff).rejects.toMatchObject({ code: 'off' });
 
     await expect(packages.callFunction('acme.views.nothing', {})).rejects.toMatchObject({ code: 'function-not-found' });
     await expect(packages.callFunction('initech.none.count', {})).rejects.toMatchObject({ code: 'package-not-found' });

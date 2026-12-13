@@ -312,7 +312,8 @@ export class PackagePages {
         const copy = jsonCopy(value);
         answer({ type: 'proceeded', chain, ...(copy === undefined ? {} : { value: copy }) });
       },
-      (error: unknown) => answer({ type: 'proceeded', chain, error: failureOf(error, 'What the event is about') }),
+      // Named as command.finished names it: the command, or else the event.
+      (error: unknown) => answer({ type: 'proceeded', chain, error: failureOf(error, (state.event as Partial<CommandEvent>).command ?? state.name) }),
     );
   }
 

@@ -278,39 +278,44 @@ function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string 
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 /**
- * The errors cadflow itself gives a call to a function, from package code, host code or an outside
- * program, besides the function's own. A function's own errors cannot reuse these codes, nor those
- * of `hostCallErrors` and `outsideCallErrors`.
+ * The errors cadflow itself gives a call to a function, whoever calls: package code, host code or
+ * an outside program. A function's own errors cannot reuse these codes, nor those below.
  */
 export const callErrors = {
-  'not-needed': "The calling package's manifest does not list the package in `needs`.",
   'package-off': 'The package is off, missing or broken, or has not started in the tab on screen.',
   'function-not-found': 'The package, or cadflow, offers no function with that id.',
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
-  'no-handler': 'The package runs, but its code did not hand cadflow the function.',
-  'not-available': 'It needs an Onshape document in the tab on screen and there is none, or it works only in page code.',
-  off: 'The calling package was turned off before the call ended.',
-  failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
+  'no-handler': 'The package runs, but its code has not handed cadflow the function.',
+  'not-available': "The tab on screen is not an Onshape document, which page code functions and `cadflow`'s need, or host code called one of `cadflow`'s, which run only in page code.",
+  failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
+};
+/** The errors cadflow also gives a call from a package's code. */
+export const packageCallErrors = {
+  'not-needed': "The calling package's manifest does not list the package in `needs`.",
+  off: 'The calling package was turned off or stopped while its code still ran.',
 };
 /** The errors cadflow also gives a call to a host function. */
 export const hostCallErrors = {
   'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
   'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
 };
-/** The errors cadflow also gives a call from an outside program. */
+/** The errors cadflow also gives a call from an outside program, before the call reaches a tab or host. */
 export const outsideCallErrors = {
   'package-not-found': 'No package in the packages folder offers the function.',
   'not-allowed': "The person has not let outside programs call the package's functions.",
 };
-/** Whether an error code is one cadflow gives a call itself, rather than the function's own. */
-export const isCallError = (code: string) => [callErrors, hostCallErrors, outsideCallErrors].some((errors) => Object.hasOwn(errors, code));
+/**
+ * Whether a call's answer carries one of cadflow's own codes, rather than the function's or the
+ * toolkit's own. The outside codes never come back in an answer, so the toolkit may use them too.
+ */
+export const isCallError = (code: string) => [callErrors, packageCallErrors, hostCallErrors].some((errors) => Object.hasOwn(errors, code));
 /** An error as a caller gets it back: its code and its message. */
 export const callFailure = z.object({ code: z.string(), message: z.string() });
 const errorCode = z
   .string()
   .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')
   .max(40)
-  .refine((code) => !isCallError(code), "That code is one of cadflow's own for a call");
+  .refine((code) => !isCallError(code) && !Object.hasOwn(outsideCallErrors, code), "That code is one of cadflow's own for a call");
 
 const manifestFunction = z
   .object({

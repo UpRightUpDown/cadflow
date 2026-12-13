@@ -1194,7 +1194,9 @@ export function startPage(host: PageHost): void {
     if ('thrown' in answer) {
       // The code's first line is the script's second.
       const line = framesOf(answer.thrown.stack, url)[0]?.line;
-      return host.send({ type: 'result', call, value: { error: { code: answer.thrown.code, message: `${answer.thrown.message}${line && line > 1 ? ` (line ${line - 1} of the code)` : ''}` } } });
+      // Cut as a function's own error is, in the page's error message.
+      const message = `${answer.thrown.message}${line && line > 1 ? ` (line ${line - 1} of the code)` : ''}`;
+      return host.send({ type: 'result', call, value: { error: { code: String(answer.thrown.code).slice(0, 40), message: message.slice(0, 2000) } } });
     }
     // The world makes the JSON text, and a package can change how its world does that.
     let value: unknown;

@@ -164,7 +164,7 @@ export function registerBrowserOperations(
       throw error;
     }
     if (page === null) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
-    return (await packages.evaluate(id, code, page)) as never;
+    return await packages.evaluate(id, code, page);
   });
   // What outside programs show in a tab. What a program showed goes when the person unpairs it.
   const outsideScreen = new OutsideScreen(packages.pages);

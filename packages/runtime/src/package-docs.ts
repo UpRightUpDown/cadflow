@@ -1,4 +1,4 @@
-import { callErrors, hostCallErrors, type Manifest } from '@cadflow/contracts/package';
+import { callErrors, hostCallErrors, packageCallErrors, type Manifest } from '@cadflow/contracts/package';
 import { typeScriptOf, type ValueType } from '@cadflow/contracts/value-type';
 
 // A package's docs and types, made from its manifest the way cadflow's are made from its own
@@ -44,7 +44,7 @@ export function packageReference(m: Manifest): string {
   if (m.functions.length > 0) {
     out.push('## Functions', '', `Call them with \`cadflow.functions.call\`, with \`${m.id}\` in your manifest's \`needs\`.`, '');
     for (const f of m.functions) {
-      const errors = [...Object.entries(f.errors), ...Object.entries(callErrors), ...(f.host ? Object.entries(hostCallErrors) : [])].map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
+      const errors = [...Object.entries(f.errors), ...Object.entries(callErrors), ...Object.entries(packageCallErrors), ...(f.host ? Object.entries(hostCallErrors) : [])].map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
       out.push(
         `### ${f.id}`,
         '',

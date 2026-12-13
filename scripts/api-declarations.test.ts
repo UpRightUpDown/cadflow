@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { callErrors, hostCallErrors } from '@cadflow/contracts/package';
+import { callErrors, hostCallErrors, packageCallErrors } from '@cadflow/contracts/package';
 import { apiFunctions, apiProblems, readDeclarations, tag } from './api-declarations.ts';
 import { root } from './run.ts';
 
@@ -121,11 +121,11 @@ describe('the api file', () => {
     expect(apiProblems(readDeclarations(source))).toEqual([]);
   });
 
-  it("lists on cadflow.functions.call every error cadflow gives a call from package code, and no other", () => {
+  it('lists on cadflow.functions.call every error cadflow gives a call from package code, as contracts word it, and no other', () => {
     const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
     const call = apiFunctions(readDeclarations(source)).find((f) => f.path === 'cadflow.functions.call');
-    const codes = tag(call?.member.doc ?? null, 'throws').map((text) => text.split(' ')[0]);
-    expect(codes.toSorted()).toEqual([...Object.keys(callErrors), ...Object.keys(hostCallErrors)].toSorted());
+    const errors = { ...callErrors, ...packageCallErrors, ...hostCallErrors };
+    expect(tag(call?.member.doc ?? null, 'throws').toSorted()).toEqual(Object.entries(errors).map(([code, meaning]) => `${code} ${meaning}`).toSorted());
   });
 });
 
