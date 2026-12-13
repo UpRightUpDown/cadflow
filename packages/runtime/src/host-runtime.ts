@@ -180,7 +180,6 @@ const bootstrap = `'use strict';
       onshape: freeze({
         closeDialog: pageOnlyAsync('onshape.closeDialog'),
         commands: pageOnlyAsync('onshape.commands'),
-        commit: pageOnlyAsync('onshape.commit'),
         redo: pageOnlyAsync('onshape.redo'),
         run: pageOnlyAsync('onshape.run'),
         undo: pageOnlyAsync('onshape.undo'),

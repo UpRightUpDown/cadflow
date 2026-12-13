@@ -362,7 +362,6 @@ const bootstrap = `(() => {
     onshape: Object.freeze({
       closeDialog: () => toolkit('onshape.closeDialog'),
       commands: () => toolkit('onshape.commands'),
-      commit: (id, values) => toolkit('onshape.commit', values === undefined ? { id } : { id, values }),
       redo: () => toolkit('onshape.redo'),
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
       undo: () => toolkit('onshape.undo'),
@@ -818,7 +817,6 @@ export function startPage(host: PageHost): void {
   const workspaceNow = () => toolkit?.workspace() ?? undefined;
   function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
-    if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     // Pinning and ending effects are the page runtime's own, and stopping a step the person's, through the main process.
     if (name === 'onshape.pin' || name === 'view.endEffects' || name === 'step.stop') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
@@ -979,24 +977,6 @@ export function startPage(host: PageHost): void {
         return 'value' in result ? { value: jsonCopy(result.value) } : result;
       });
     return Promise.race([fromFunction, failed]).finally(() => inParts.delete(pkg.id));
-  }
-
-  // Committing one of Onshape's commands makes its feature without a dialog, as a step of
-  // partStudio.change, so it goes through the same chain and one undo as any other step.
-  async function commitCommand(pkg: ToolkitCaller, args: unknown): Promise<ToolkitAnswer> {
-    const { id, values } = isJsonObject(args) ? args : {};
-    if (typeof id !== 'string') return { error: { code: 'invalid-args', message: "Give commit the id of one of Onshape's commands, as onshape.commands() lists it." } };
-    // The feature goes to the tab on screen when it was asked for, or nowhere.
-    const tab = toolkit?.element();
-    const listed = await toolkitCall(pkg, 'onshape.commands', {});
-    if ('error' in listed) return listed;
-    if (toolkit?.element() !== tab) return { error: { code: 'wrong-place', message: 'The tab on screen changed while cadflow looked the command up, so it made nothing.' } };
-    const found = (listed.value as { id: string; label: string; feature?: string }[]).find((c) => c.id === id);
-    if (!found) return { error: { code: 'command-not-found', message: `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.` } };
-    if (!found.feature) {
-      return { error: { code: 'invalid-args', message: `${found.label} is not one of Onshape's own Part Studio features, so cadflow can open its dialog with run, but not make it with commit.` } };
-    }
-    return toolkitCall(pkg, 'partStudio.change', { changes: [{ add: { type: found.feature, ...(values === undefined ? {} : { parameters: values }) } }] });
   }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,

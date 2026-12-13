@@ -1,8 +1,7 @@
 // Onshape's own commands on the scratch document, through Acme dialogs. It lists the Part Studio's
 // commands, again after a reload; opens Fillet, a sketch with Line in it, and an Extrude with a depth filled in and closes each
 // without a change; checks the errors for an unknown id, a refused value and a parameter that is not
-// there; commits an extrude of the last sketch as one step and deletes it; and opens a fastened
-// mate with its offset on in the Assembly, and closes it.
+// there; and opens a fastened mate with its offset on in the Assembly, and closes it.
 import assert from 'node:assert/strict';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
@@ -25,9 +24,6 @@ const opened = async (mark: number) => {
   await logLine(client, 'acme.dialogs: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
 };
-// What the run added, so the end takes it out even when a check fails.
-let added: string | null = null;
-
 try {
   let mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
@@ -83,22 +79,6 @@ try {
   console.log(`  no such parameter: ${missing.code}: ${missing.message}`);
   assert.deepEqual(await names(), before);
 
-  // A committed extrude of the last sketch, which has regions: one step, which the run then deletes.
-  const sketch = (await features()).findLast((feature) => feature.type === 'newSketch');
-  assert.ok(sketch, 'The scratch Part Studio needs a sketch.');
-  const committed = (await run('acme.dialogs.commit', { id: 'extrude', values: { entities: [{ sketchRegions: sketch.id }], depth: '5 mm', operationType: 'NEW' } })) as { added?: string[]; code?: string; message?: string };
-  assert.ok(committed.added, `commit failed: ${committed.code}: ${committed.message}`);
-  added = committed.added[0]!;
-  console.log(`  committed an extrude of ${sketch.name}: ${(await names()).join(', ')}`);
-  await app.screenshot('committed');
-  await run('acme.dialogs.remove', { id: added });
-  added = null;
-  assert.deepEqual(await names(), before);
-  console.log('  deleted it again');
-  const wrong = (await run('acme.dialogs.commit', { id: 'extrude', values: { depth: 25 } })) as { code: string; message: string };
-  assert.equal(wrong.code, 'invalid-args');
-  console.log(`  commit with a number for a depth: ${wrong.code}: ${wrong.message}`);
-
   // The Assembly's tools, and a fastened mate with its offset on, closed again.
   mark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
@@ -110,7 +90,5 @@ try {
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   console.log(`  the Assembly offers ${tools.length} commands; opened a fastened mate with its offset on and closed it`);
 } finally {
-  // Leaves the Part Studio as it was.
-  if (added) await run('acme.dialogs.remove', { id: added }).catch((error: unknown) => console.log(`  could not delete ${added}: ${String(error)}`));
   await app.quit();
 }
