@@ -105,6 +105,9 @@ export const problem = z.object({
 });
 export type Problem = z.infer<typeof problem>;
 
+/** A problem as one line of text, such as "keys.json, line 3: There is no command named tabs.nwe." */
+export const problemText = (p: Problem) => `${p.file}${p.line ? `, line ${p.line}` : ''}: ${p.message}`;
+
 const logLine = z.object({
   seq: z.number().int().nonnegative().describe('Counts up from 0 each time cadflow starts'),
   time: z.string(),

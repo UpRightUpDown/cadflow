@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
-import type { Tab } from '@cadflow/contracts/operations';
+import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
-import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -213,7 +213,12 @@ const checkAll = async ({ asked = false }: { asked?: boolean } = {}) => {
 const schedule = new UpdateSchedule(checkAll);
 powerMonitor.on('resume', () => schedule.woke());
 
-const problems = () => [...settings.problems, ...keymap.problems, ...packages.problems];
+// Each source's problems are listed on its own screen, which clicking one in the toolbar opens.
+const problems = (): ShellProblem[] => [
+  ...settings.problems.map((p) => ({ ...p, screen: 'settings' as const })),
+  ...keymap.problems.map((p) => ({ ...p, screen: 'keys' as const })),
+  ...packages.problems.map((p) => ({ ...p, screen: 'packages' as const })),
+];
 
 function state(window: ShellWindow): ShellState {
   return {
@@ -424,7 +429,7 @@ operations.handle(eventsRead, (args) => outsideEvents.read(args));
 // A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
 function fileChanged(): void {
-  const text = problems().map((p) => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.message}`).join('\n');
+  const text = problems().map(problemText).join('\n');
   if (text && text !== lastProblems) log.write('warn', 'settings', text);
   lastProblems = text;
   push();
