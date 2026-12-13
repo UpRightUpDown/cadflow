@@ -167,7 +167,8 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   // A panel the manifest declares. Its show command runs `open`; its close command and its close
-  // button both run `byPerson`, so the package hears of either through onClose.
+  // button both reach `byPerson` through cadflow, so the package hears of either through onClose and
+  // cadflow logs what onClose throws.
   function panel(id: string, draw: () => Node, options: { onClose?: () => void } = {}) {
     if (typeof draw !== 'function') throw invalid('Give panel a function that answers what to draw.');
     if (options.onClose !== undefined && typeof options.onClose !== 'function') throw invalid('onClose must be a function.');
@@ -184,7 +185,7 @@ function makeScreen(raw: ScreenRaw) {
     // draw runs as a component, so what it throws turns off this package's interface as any component's would.
     const Body = () => draw();
     const open = () => {
-      if (!shown) shown = mount({ place: 'panel', id }, () => <Frame title={declared.title} onClose={byPerson}><Body /></Frame>, false, byPerson);
+      if (!shown) shown = mount({ place: 'panel', id }, () => <Frame title={declared.title} onClose={() => shown && raw.close(shown.id)}><Body /></Frame>, false, byPerson);
     };
     const declared = unwrap<{ title: string }>(raw.panel(String(id), open));
     return Object.freeze({

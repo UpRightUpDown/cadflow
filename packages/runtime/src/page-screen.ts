@@ -165,6 +165,10 @@ export class PageScreen {
       remove: (id) => {
         if (this.#hosts.get(id)?.pkg === pkg.id) this.#remove(id);
       },
+      close: (id) => {
+        const host = this.#hosts.get(id);
+        if (host?.pkg === pkg.id && host.panel) this.#closePanel(pkg, id);
+      },
       take: (handler, overView = true) => gone() ?? this.#take(pkg, handler, overView !== false),
       release: () => {
         if (this.#holder?.pkg === pkg.id) this.#release(false);
@@ -204,6 +208,19 @@ export class PageScreen {
     };
   }
 
+  // The close command and the close button both end here: the package hears of it through onClose.
+  #closePanel(pkg: PagePackage, id: string): void {
+    const host = this.#hosts.get(id)!;
+    try {
+      host.close?.();
+    } catch (error) {
+      // The package's onClose threw, or its world is gone; the panel still goes.
+      const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel;
+      this.#send({ type: 'log', package: pkg.id, level: 'error', message: `${title} closed, but what ${pkg.name} runs as it closes failed: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
+    }
+    this.#remove(id);
+  }
+
   /**
    * Runs a panel's show or close command, or answers null for a command that is no panel's. Showing
    * runs the package's own code; closing does what the panel's close button does.
@@ -213,14 +230,7 @@ export class PageScreen {
     if (!declared) return null;
     const open = [...this.#hosts].find(([, host]) => host.panel === declared.id);
     if (command.endsWith('.close')) {
-      if (!open) return ok;
-      try {
-        open[1].close?.();
-      } catch (error) {
-        // The package's onClose threw, or its world is gone; the panel still goes.
-        this.#send({ type: 'log', package: pkg.id, level: 'error', message: `${declared.title} closed, but what ${pkg.name} runs as it closes failed: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
-      }
-      this.#remove(open[0]);
+      if (open) this.#closePanel(pkg, open[0]);
       return ok;
     }
     if (open) return ok;

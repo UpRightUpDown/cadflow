@@ -3345,7 +3345,7 @@ A panel your manifest declares, as `screen.panel` answers it. Its show and close
 
 | Field | Type | Meaning |
 |---|---|---|
-| `show` | `() => void` | Shows it, drawing what your function answers. Showing it while it shows does nothing. |
+| `show` | `() => void` | Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it while another answer of `screen.panel` for the same id shows it fails with `invalid-args`. |
 | `close` | `() => void` | Takes it away, without calling `onClose`. Closing it twice does nothing. |
 | `render` | `() => void` | Calls your function again and draws what it answers, while it shows. |
 | `shown` | `boolean` | Whether it shows now. |

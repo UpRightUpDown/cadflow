@@ -44,6 +44,8 @@ export interface ScreenRaw {
   /** Moves a `point` host to another point. */
   move(id: string, at: Point): void;
   remove(id: string): void;
+  /** A panel's close button was pressed: closes it as its close command does. */
+  close(id: string): void;
   /**
    * Takes the keyboard and pointer over the view for this package, or answers `busy`. Without
    * `overView`, only the keyboard matters, as for a question, and no 3D view need be on screen.

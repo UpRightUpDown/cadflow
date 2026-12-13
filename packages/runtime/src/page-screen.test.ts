@@ -119,7 +119,7 @@ describe('PageScreen', () => {
     });
   });
 
-  it("still takes a panel away by its command when what runs as it closes throws, and logs the error", () => {
+  it("still takes a panel away by its command or close button when what runs as it closes throws, and logs the error", () => {
     const { screen, hosts, sent } = page();
     const raw = screen.raw(pkg('acme.a'), () => true);
     raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
@@ -128,6 +128,13 @@ describe('PageScreen', () => {
     expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
     expect(hosts.size).toBe(0);
     expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ package: 'acme.a', level: 'error', message: expect.stringContaining('gone') });
+    // The close button goes the same way.
+    const id = (raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
+      throw new Error('again');
+    }) as { value: string }).value;
+    raw.close(id);
+    expect(hosts.size).toBe(0);
+    expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ level: 'error', message: 'Side closed, but what acme.a runs as it closes failed: again' });
   });
 
   it('refuses a second copy of a panel that is already open', () => {

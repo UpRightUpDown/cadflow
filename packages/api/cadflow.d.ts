@@ -2650,8 +2650,8 @@ export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
  */
 export interface Panel {
   /**
-   * Shows it, drawing what your function answers. Showing it while it shows does nothing.
-   * @throws invalid-args The panel already shows from another answer of `screen.panel` for the same id.
+   * Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it
+   * while another answer of `screen.panel` for the same id shows it fails with `invalid-args`.
    */
   readonly show: () => void;
   /** Takes it away, without calling `onClose`. Closing it twice does nothing. */
