@@ -840,6 +840,69 @@ describe('startPage', () => {
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '25 mm' } } } }], elementId: 'e1', by: 'outside control', progress: expect.any(Function) } }]);
     });
 
+    describe('a step in parts', () => {
+      // A toolkit that sends each part it gets, answering each with the id it made, as onshapeChanges does.
+      function parts() {
+        const plans: unknown[] = [];
+        const page = tab({
+          element: () => 'e1',
+          call: (async (name: string, args: { plan: unknown; more: (result: unknown) => Promise<unknown> }) => {
+            plans.push(args.plan);
+            const added: string[] = [];
+            for (let part: unknown = { plan: args.plan }; ; ) {
+              added.push(`F${added.length + 1}`);
+              part = await args.more({ added: [added.at(-1)], refs: {} });
+              if (part === null) return { value: { added, refs: {} } };
+              if ((part as { error?: unknown }).error) return part;
+              plans.push((part as { plan: unknown }).plan);
+            }
+          }) as never,
+        });
+        return { page, plans };
+      }
+      const run = async (page: ReturnType<typeof tab>, code: string, handlers = '') => {
+        await page.send(packages([pkg('globex.b', handlers), pkg('acme.a', `globalThis.out = (async () => { ${codeOf(code)} })();`)]));
+        return page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>;
+      };
+
+      it('sends each part through model.changing as one step, answering each part and then the whole', async () => {
+        const { page, plans } = parts();
+        const out = await run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            const first = await step.change([{ add: { type: 'extrude', parameters: { depth: '25 mm' } } }]);
+            cadflow.log('first', first.added[0]);
+            await step.change([{ add: { type: 'extrude', parameters: { depth: '5 mm' } } }]);
+          })`,
+          "cadflow.events.on('model.changing', (event, next) => { cadflow.log('changing', event.changes.length); return next(); });",
+        );
+        expect(await out).toEqual({ added: ['F1', 'F2'], refs: {} });
+        expect(plans).toHaveLength(2);
+        expect(page.of('log').map((m) => m.message)).toEqual(['changing 1', 'first F1', 'changing 1']);
+      });
+
+      it('fails the whole step with what the function threw, and refuses a step of its own inside it', async () => {
+        const { page } = parts();
+        const out = await run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            await step.change([{ add: { type: 'extrude' } }]);
+            const inner = await cadflow.partStudio.change([{ add: { type: 'extrude' } }]).catch((e) => e.code);
+            cadflow.log('inner', inner);
+            throw Object.assign(new Error('No parts to mate.'), { code: 'no-parts' });
+          })`,
+        );
+        expect(await out).toEqual({ code: 'no-parts', message: 'No parts to mate.' });
+        expect(page.of('log').map((m) => m.message)).toEqual(['inner busy']);
+      });
+
+      it('answers nothing added, and sends nothing, when the function sends no part', async () => {
+        const { page, plans } = parts();
+        expect(await run(page, 'cadflow.partStudio.change(async () => {})')).toEqual({ added: [], refs: {} });
+        expect(plans).toEqual([]);
+      });
+    });
+
     it('tells the main process how far a running step has got, and passes on a stop', async () => {
       const calls: string[] = [];
       let finish: (answer: unknown) => void = () => {};
