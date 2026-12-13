@@ -365,13 +365,16 @@ const bootstrap = `'use strict';
         variables: pageOnlyAsync('variableStudio.variables'),
       }),
       view: freeze({
+        addShapes: pageOnlyAsync('view.addShapes'),
         camera: pageOnlyAsync('view.camera'),
         fit: pageOnlyAsync('view.fit'),
         graphics: pageOnlyAsync('view.graphics'),
         highlight: pageOnlyAsync('view.highlight'),
         isolate: pageOnlyAsync('view.isolate'),
+        moveShapes: pageOnlyAsync('view.moveShapes'),
         namedViews: pageOnlyAsync('view.namedViews'),
         picture: pageOnlyAsync('view.picture'),
+        removeShapes: pageOnlyAsync('view.removeShapes'),
         renderMode: pageOnlyAsync('view.renderMode'),
         section: pageOnlyAsync('view.section'),
         setCamera: pageOnlyAsync('view.setCamera'),
@@ -381,6 +384,7 @@ const bootstrap = `'use strict';
         setSection: pageOnlyAsync('view.setSection'),
         showNamedView: pageOnlyAsync('view.showNamedView'),
         turnTo: pageOnlyAsync('view.turnTo'),
+        updateShapes: pageOnlyAsync('view.updateShapes'),
       }),
     });
     globalThis.console = freeze({ log: log('info'), info: log('info'), debug: log('info'), warn: log('warn'), error: log('error') });

@@ -1856,6 +1856,14 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void };
   /** The same as `cadflow.view.picture(options)`. */
   'cadflow.view.picture': { args: PictureOptions; result: Picture };
+  /** The same as `cadflow.view.addShapes(shapes, { frame })`. The shapes are the caller's. */
+  'cadflow.view.addShapes': { args: { shapes: Shape | Shape[]; frame?: Frame }; result: { id: string } };
+  /** The same as `cadflow.view.updateShapes(id, shapes, { frame })`. */
+  'cadflow.view.updateShapes': { args: { id: string; shapes: Shape | Shape[]; frame?: Frame }; result: void };
+  /** The same as `cadflow.view.moveShapes(id, frame)`. */
+  'cadflow.view.moveShapes': { args: { id: string; frame: Frame }; result: void };
+  /** The same as `cadflow.view.removeShapes(id)`. */
+  'cadflow.view.removeShapes': { args: { id: string }; result: void };
   /** The same as `cadflow.drawing.selection()`. */
   'cadflow.drawing.selection': { args: Record<string, never>; result: string[] };
   /** The same as `cadflow.drawing.entities()`. */
@@ -3060,12 +3068,70 @@ export interface IsolateOptions {
 }
 
 /**
+ * How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a
+ * copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a
+ * see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
+ */
+export interface ShapeLook {
+  /** Its colour, as `#rrggbb`. */
+  color?: string;
+  /** How opaque it is, from 0, clear, to 1, the default. */
+  opacity?: number;
+  /** How many pixels wide its lines and points are drawn, from 1 to 20. 2 by default. */
+  width?: number;
+}
+
+/**
+ * One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids,
+ * a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
+ *
+ * - `box` is the box between two opposite corners.
+ * - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex
+ *   with 6. It is round by default.
+ * - `cone` narrows from `radius` at `from` to `toRadius`, 0 by default, at `to`.
+ * - `arrow` is a line with a head at `to`.
+ * - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part
+ *   in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as
+ *   `assembly.tree` lists it. A sub-assembly's instance is copied with all that is inside it. An
+ *   instance inside a sub-assembly is copied by its path, as a selected instance's `path` gives it,
+ *   such as `[subAssemblyId, instanceId]`. It draws it as the model has it, so it follows each
+ *   rebuild; one deleted since has no copy until it is back.
+ * - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
+ */
+export type Shape =
+  | (ShapeLook & { box: { from: Point; to: Point } })
+  | (ShapeLook & { cylinder: { from: Point; to: Point; radius: number; sides?: number } })
+  | (ShapeLook & { cone: { from: Point; to: Point; radius: number; toRadius?: number; sides?: number } })
+  | (ShapeLook & { sphere: { center: Point; radius: number } })
+  | (ShapeLook & { line: { from: Point; to: Point } })
+  | (ShapeLook & { arrow: { from: Point; to: Point } })
+  | (ShapeLook & { copy: string | string[] })
+  | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
+
+/**
+ * Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own
+ * z and x directions. Its shapes are given in this frame, so a bolt drawn once along z is moved onto
+ * a hole by its frame alone. Without one, the group sits at the model's origin, in the model's axes.
+ * Without `x`, the model's x is taken, or its y when `z` is along x; an `x` not square to `z` is
+ * made square.
+ */
+export interface Frame {
+  /** Where its origin is in the model, in millimetres. */
+  origin: Point;
+  /** Its z direction, `[0, 0, 1]` by default. */
+  z?: Point;
+  /** Its x direction. */
+  x?: Point;
+}
+
+/**
  * The 3D view: where it looks from, how it draws the model, how a part looks in it, and what
  * stands out in it. Part of the toolkit. Nothing here changes the model, or the person's own
  * settings: a change to the view lasts in this tab until something else changes it. Graphics
  * values and part looks are yours, held in this tab until you take them back or your package
  * turns off. A highlight or isolate is yours until you replace it or clear it with an empty
- * list, and ends by itself when your package stops or another tab shows.
+ * list, and shapes until you remove them. Each ends by itself when your package stops or another
+ * tab shows.
  */
 export interface ViewTools {
   /**
@@ -3320,6 +3386,69 @@ export interface ViewTools {
    * cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
    */
   picture(options?: PictureOptions): Promise<Picture>;
+  /**
+   * Draws shapes in the 3D view and answers their group's id, to change, move or take them away. Onshape
+   * draws them with the model, in its camera and depth, so the model hides what is behind them.
+   * They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and
+   * clicks pass through them to the model. Use them to show what a change will make before it is
+   * made, such as a bolt following the pointer before it is placed. Each package's shapes show
+   * beside the others'.
+   * @places partStudio, assembly
+   * @throws invalid-args A shape is not in a shape this function takes, a point is not three numbers, the shapes hold more than a million points, or a frame's `z` is `[0, 0, 0]` or along its `x`. Nothing of the call shows.
+   * @throws not-found A copy names a part or instance the tab on screen does not show.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // A bolt along z, its head at the origin, drawn once and placed by its frame.
+   * const bolt = [
+   *   { cylinder: { from: [0, 0, 0], to: [0, 0, -20], radius: 3 }, opacity: 0.6 },
+   *   { cylinder: { from: [0, 0, 0], to: [0, 0, 4], radius: 5.5, sides: 6 }, opacity: 0.6 },
+   * ];
+   * const { id } = await cadflow.view.addShapes(bolt, { frame: { origin: [0, 0, 20] } });
+   * await cadflow.view.moveShapes(id, { origin: [10, 0, 20], z: [0, 0, 1] });
+   * await cadflow.view.updateShapes(id, bolt.map((shape) => ({ ...shape, color: '#3cb371' })));
+   * await cadflow.view.removeShapes(id);
+   */
+  addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<{ id: string }>;
+  /**
+   * Draws other shapes in place of a group's. With `frame` the group moves there too; without one it
+   * stays where it is.
+   * @places partStudio, assembly
+   * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
+   * @throws invalid-args A shape or the frame is not as `addShapes` takes them; the group stays as it was.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { id } = await cadflow.view.addShapes({ sphere: { center: [0, 0, 0], radius: 2 } });
+   * await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 4 }, color: '#3cb371' });
+   * await cadflow.view.removeShapes(id);
+   */
+  updateShapes(id: string, shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<void>;
+  /**
+   * Puts a group in another frame, without drawing its shapes again: cheap enough to follow the
+   * pointer.
+   * @places partStudio, assembly
+   * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
+   * @throws invalid-args The frame is not as `addShapes` takes it.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { id } = await cadflow.view.addShapes({ arrow: { from: [0, 0, 0], to: [0, 0, 10] } });
+   * await cadflow.view.moveShapes(id, { origin: [5, 0, 0], z: [1, 0, 0] });
+   * await cadflow.view.removeShapes(id);
+   */
+  moveShapes(id: string, frame: Frame): Promise<void>;
+  /**
+   * Takes a group out of the view. Taking it away twice does nothing.
+   * @places partStudio, assembly
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { id } = await cadflow.view.addShapes({ box: { from: [0, 0, 0], to: [10, 10, 10] } });
+   * await cadflow.view.removeShapes(id);
+   */
+  removeShapes(id: string): Promise<void>;
 }
 
 /** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and selecting never changes the model. */

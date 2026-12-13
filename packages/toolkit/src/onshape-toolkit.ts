@@ -11,6 +11,7 @@ import { exportKit } from './onshape-export.ts';
 import { importKit } from './onshape-import.ts';
 import { pageKit, type WatchPage } from './onshape-page.ts';
 import { screenKit, type OnshapeScreen } from './onshape-screen.ts';
+import { shapesKit } from './onshape-shapes.ts';
 import { viewKit } from './onshape-view.ts';
 
 export interface OnshapePage {
@@ -41,6 +42,7 @@ export function onshapeToolkit(options: { fail: string[] }, root: unknown = glob
   commandsKit(world);
   documentKit(world);
   viewKit(world);
+  const shapes = shapesKit(world);
   exportKit(world);
   importKit(world);
   const screen = screenKit(world);
@@ -52,7 +54,14 @@ export function onshapeToolkit(options: { fail: string[] }, root: unknown = glob
       element: world.element,
       workspace: world.workspace,
       watch,
-      call: world.call,
+      call: (name, args) => {
+        // Ending effects ends shapes too: both are what a caller shows in the view.
+        if (name === 'view.endEffects') {
+          const owner = typeof args === 'object' && args !== null && typeof (args as { owner?: unknown }).owner === 'string' ? (args as { owner: string }).owner : '';
+          shapes.endEffects(owner);
+        }
+        return world.call(name, args);
+      },
       calls: world.calls(),
     },
     screen,
