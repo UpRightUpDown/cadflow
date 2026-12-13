@@ -57,7 +57,10 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
           const linked = options.tabLost ? tab(0xfff) : (options.makes?.[0]?.elementId ?? made);
           // The new tabs reach the page with the notification, or a second after it.
           const add = () => tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
-          if (!failed && !options.tabLost) (options.tabsLate ? setTimeout(add, 1000) : add());
+          if (!failed && !options.tabLost) {
+            if (options.tabsLate) setTimeout(add, 1000);
+            else add();
+          }
           const others = { btNotification: { eventKey: 'someone-else', upload: { state: 'documentImportSuccess' } } };
           const mine = failed
             ? { btNotification: { eventKey: key, upload: { state: 'documentImportFailed' }, stageResultMap: { TRANSLATION: 'FAILURE' }, message: `${file.name} failed to translate.` } }
