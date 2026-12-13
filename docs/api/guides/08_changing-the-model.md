@@ -77,7 +77,7 @@ A parameter's value depends on its kind:
 | A lookup table | its dropdowns' choices by name | `ansiHoleTableEx: { holeType: 'Tapped', size: '#8' }` |
 | An array | its items, each with its own parameters | `pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]` |
 
-Geometry is `{ plane: 'top' }`, an item by Onshape's id, `{ id: 'JHK' }`, or every region of a sketch, `{ sketchRegions: '<sketch>' }`. The ids are the ones `selection.changed` gives.
+Geometry is `{ plane: 'top' }`, an item by Onshape's id, `{ id: 'JHK' }`, or every region of a sketch, `{ sketchRegions: '<sketch>' }`. The ids are the ones `selection.changed` gives, or `partStudio.partGeometry` lists for a part you name.
 
 cadflow checks every change against Onshape's description of the feature before it sends anything. A parameter that does not exist, or a value of the wrong kind, fails with `invalid-args`, and the message lists the parameters the feature has. A choice the parameter does not offer fails with `not-found`, and the message lists the choices it takes.
 
