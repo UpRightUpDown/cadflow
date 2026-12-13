@@ -2,9 +2,9 @@
 // hears dialog.opened as Onshape's Extrude dialog opens, puts a row of its own after Depth, and
 // colours the dialog's labels with screen.css. The person changes the end type, with real clicks in
 // the same open dialog: Onshape redraws the rows, Depth goes, and the row stays. The dialog closes
-// and the row goes with it. An Assembly's mate dialog is heard
-// the same way. Turning Acme measure off takes its stylesheet away. Every dialog is closed without
-// its feature, so the document does not change.
+// and the row goes with it. An Assembly's mate dialog is heard the same way. Turning Acme measure
+// off takes its stylesheet away. Every dialog is closed without its feature, so the document does
+// not change.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
