@@ -251,10 +251,12 @@ export class Packages {
       id: 'app.stop',
       title: 'Stop what is running',
       available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancellable),
-      // The tab it was asked in, though its chain may run while the person switches tabs.
-      capture: () => this.pages.activeId(),
-      run: (_args, tab) => {
-        if (!this.pages.stopStep(tab as number | null) && !this.hosts.cancel()) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
+      // What to stop is settled when asked, in the tab asked in: a step that ends while the chain
+      // runs leaves nothing to stop, rather than a host task the person did not mean.
+      capture: () => ({ tab: this.pages.activeId(), task: this.pages.step() === null ? this.hosts.tasks().findLast((t) => t.cancellable)?.id : undefined }),
+      run: (_args, captured) => {
+        const { tab, task } = captured as { tab: number | null; task: string | undefined };
+        if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
     // Every command runs through its chain in the tab on screen.

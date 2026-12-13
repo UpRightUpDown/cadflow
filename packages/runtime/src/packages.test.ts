@@ -1323,7 +1323,7 @@ describe('Packages with hosts', () => {
     expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
   });
 
-  it('stops the step in the tab on screen before a host task, and the host task once no step runs', async () => {
+  it('stops the step in the tab on screen before a host task, and the host task once no step runs, as settled when asked', async () => {
     const { packages, commands } = withHosts();
     packages.allowOutside('acme.parts', true);
     const tab = page(packages, 1);
@@ -1335,7 +1335,14 @@ describe('Packages with hosts', () => {
     await commands.run('app.stop', { source: 'shell' });
     expect(tab.last('stopStep')).toEqual({ type: 'stopStep' });
     expect(packages.hosts.tasks()).toHaveLength(1);
-    packages.pages.receive(1, { type: 'step', step: null });
+    // A step that ends between asking and running leaves the host task alone.
+    commands.setChain((event, final) => {
+      packages.pages.receive(1, { type: 'step', step: null });
+      return packages.pages.command(event, final);
+    });
+    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
+    commands.setChain((event, final) => packages.pages.command(event, final));
+    expect(packages.hosts.tasks()).toHaveLength(1);
     await commands.run('app.stop', { source: 'shell' });
     expect(await counting).toEqual({ result: 'cancelled' });
   });
