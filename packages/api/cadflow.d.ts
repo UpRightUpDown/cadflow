@@ -739,6 +739,9 @@ export interface ExportedFile {
  *   leaving what it held where it was.
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
  *   An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one.
+ *   `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own
+ *   origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide
+ *   something from this view alone, use `view.setPartLook`.
  *   Delete a mate and the connectors on an instance before the instance.
  * - `configure` sets the configuration an instance uses: the option for each list input named, by
  *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
@@ -857,6 +860,8 @@ export interface Mate {
   message?: string;
   /** The ids of the instances each of its two connectors sits on, or null where Onshape does not say. */
   instances: (string | null)[];
+  /** Whether it is hidden, as the eye of its row in the mate list sets it. */
+  hidden: boolean;
 }
 
 /** A mate connector at the top of the Assembly on screen. */
@@ -871,6 +876,8 @@ export interface MateConnector {
   state: FeatureState;
   /** Onshape's message about it, if it has one. */
   message?: string;
+  /** Whether it is hidden, as the eye of its row in the mate list sets it. */
+  hidden: boolean;
 }
 
 /** A mate relation in the Assembly on screen. */
@@ -891,6 +898,8 @@ export interface MateRelation {
 
 /** What `assembly.tree` answers: what is at the top of the Assembly. */
 export interface AssemblyTree {
+  /** The Assembly's own origin: whether it is hidden, as the eye of its row in the instance list sets it. */
+  origin: { hidden: boolean };
   /** The instances, in the order of the instance list. */
   instances: Instance[];
   /** The mates, in the order of the mate list. */

@@ -149,6 +149,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
+    featureVisibility: ['ui.assembly.GBTUiSetFeatureOccurrenceVisibility', 'assembly.GBTFeatureReference'],
     instanceUpdates: [
       'ui.assembly.GBTUiUpdateExternalReferences',
       'ui.externalreference.GBTChangeReferenceItem',
@@ -309,6 +310,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!data || !has(proto, 'isValidData', 'getMateType', 'getFirstTransform', 'getSecondTransform')) throw shapeless();
       return (mateData = data);
     },
+    // The eye of the origin's, a mate's or a mate connector's row.
+    featureVisibility: () => classesFor('featureVisibility'),
     assemblyFolders: () => {
       classesFor('assemblyFolders');
       if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
@@ -2486,6 +2489,33 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: there,
         });
+      } else if ('hide' in change && !(known.get(change.hide)?.kind === 'instance' || (!known.has(change.hide) && isInstance(change.hide)))) {
+        use('featureVisibility');
+        const given = change.hide;
+        const ref = known.get(given);
+        if (ref?.kind === 'folder' || (!ref && isTreeFolder(given))) throw new RangeError(`${given} is a folder. Hide the instances in it.`);
+        if (ref?.kind === 'parametric' || (!ref && isParametric(given))) throw new RangeError(`${given} is a pattern or mirror. Hide the instances it makes.`);
+        const origin = !ref && given === 'origin';
+        if (!origin && !ref && !featureNode(given)) throw new RangeError(`${given} is not an instance, mate or mate connector in this Assembly, nor its origin or a ref an earlier change in this step gave.`);
+        // The origin's tree node is Onshape's own, by the feature id its eye sends.
+        const id = origin ? () => 'Origin' : feature(given);
+        const is = () => {
+          const node = assembly().tree.get(origin ? 'Origin' : `mateList.${id()}`);
+          if (!node) throw gone(id());
+          // A hidden row's tree node has the second of its common flags.
+          return ((Number(node.commonFlags) & 2) === 2) === change.hidden;
+        };
+        prepared.push({
+          start() {
+            if (is()) return null;
+            // As the row's eye sends it, for the origin, a mate or a mate connector alike.
+            const features = [make('assembly.GBTFeatureReference', { featureId: id(), occurrence: make('assembly.GBTOccurrence', { path: [] }) })];
+            const message = make('ui.assembly.GBTUiSetFeatureOccurrenceVisibility', { elementId, features, visibility: change.hidden ? 1 : 2, handleFeatureForGroup: true });
+            message.editDescription = label(message.constructEditMessage(change.hidden ? 'Hide' : 'Show', origin ? 'Origin' : String(featureOf(id()).name_)));
+            return sends(message);
+          },
+          landed: is,
+        });
       } else if ('fix' in change || 'hide' in change) {
         const fixing = 'fix' in change;
         const given = fixing ? change.fix : change.hide;
@@ -3059,7 +3089,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'featureVisibility', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));

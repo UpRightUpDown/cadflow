@@ -679,17 +679,19 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the instances, mates, mate connectors and relations at the top of an Assembly', () => {
+  it('reads the origin, instances, mates, mate connectors and relations at the top of an Assembly', () => {
     const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
       ['', node('assembly.tree.GBTAssemblyTreeInstance', {})],
       ['mateList', node('assembly.tree.GBTAssemblyTreeFolder', {})],
+      // A row hidden with its eye: the second of its tree node's common flags.
+      ['Origin', node('assembly.tree.GBTAssemblyTreeOrigin', { displayName: 'Origin', commonFlags: 2 })],
       ['Ma', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       // A suppressed instance, as Onshape's tree has it: in its common flags, not its status.
       // From a version of another document that has a newer version, as Onshape marks it.
       ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
-      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false } })],
+      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, commonFlags: 2 })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
       ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
       // Standard content, which Onshape never marks out of date.
@@ -714,6 +716,7 @@ describe('onshapePage', () => {
     Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
     expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
       value: {
+        origin: { hidden: true },
         instances: [
           { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
           { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
@@ -722,8 +725,8 @@ describe('onshapePage', () => {
           { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
-        mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
-        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
+        mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], hidden: true }],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', hidden: false }],
         relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok' }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },

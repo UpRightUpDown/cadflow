@@ -39,6 +39,7 @@ interface Feature {
   failing: string;
   parameters: Fields[];
   owner?: string;
+  hidden?: boolean;
   // Where a mate holds its second side from its first, by Onshape's number for each degree of freedom.
   values?: Record<number, number>;
 }
@@ -55,6 +56,8 @@ interface State {
   features: Record<string, Feature>;
   folders: Record<string, { name: string; order: number }>;
   parametric: Record<string, Parametric>;
+  // The Assembly's own origin, hidden with its eye in the instance list.
+  originHidden?: boolean;
 }
 
 // Another document the account can open: a version of it holding a configured Part Studio of
@@ -220,12 +223,15 @@ const names = [
   'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest',
   'ui.assembly.GBTUiChangeOccurrenceFixedStatus',
   'ui.assembly.GBTUiChangeOccurrenceVisibility',
+  'ui.assembly.GBTUiSetFeatureOccurrenceVisibility',
+  'assembly.GBTFeatureReference',
   'assembly.GBTAlignAxisTransformOccurrences',
   'assembly.GBTOccurrence',
   'assembly.GBTMInferenceQueryWithOccurrence',
   'assembly.GBTMFeatureQueryWithOccurrence',
   'assembly.tree.GBTAssemblyTreeInstance',
   'assembly.tree.GBTAssemblyTreeFolder',
+  'assembly.tree.GBTAssemblyTreeOrigin',
   'ui.GBTUiBatchPartPropertyChange',
   'ui.GBTUiPartProperty',
   'partstudiofolders.GBTUiCreateFolder',
@@ -328,6 +334,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       folders: s.folders,
       features: Object.fromEntries(Object.entries(s.features).map(([k, f]) => [k, { ...f, parameters: [] }])),
       parametric: Object.fromEntries(Object.entries(s.parametric).map(([k, f]) => [k, { ...f, parameters: [] }])),
+      originHidden: s.originHidden,
     }) as State;
   // structuredClone drops classes, so parameters are copied by hand.
   const snapshot = (s: State): State => {
@@ -608,6 +615,14 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         }
         record(String(message.editDescription));
         return {};
+      // The eye of a row in the instance or mate list: the origin, a mate or a mate connector, by feature id.
+      case 'ui.assembly.GBTUiSetFeatureOccurrenceVisibility':
+        for (const f of message.features as Fields[]) {
+          if (f.featureId === 'Origin') s.originHidden = message.visibility === 1;
+          else s.features[String(f.featureId)]!.hidden = message.visibility === 1;
+        }
+        record(String(message.editDescription));
+        return {};
       case 'ui.GBTUiDeleteFeature':
         for (const id of message.nodeIds as string[]) {
           delete s.instances[id];
@@ -692,7 +707,9 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
             standardContent: instance.standard !== undefined,
             revisionData: { isValidRevisionReference: () => instance.revision === true },
           }));
-      for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
+      // A hidden row's tree node has the second of its common flags.
+      tree.set('Origin', make('assembly.tree.GBTAssemblyTreeOrigin', { displayName: 'Origin', commonFlags: state.originHidden ? 2 : 0 }));
+      for (const [id, f] of Object.entries(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder', { commonFlags: f.hidden ? 2 : 0 }));
       for (const [id, f] of Object.entries(state.parametric)) {
         const failing = parametricFailing(f);
         tree.set(id, make('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: f.name, status: { statusType: failing ? 3 : 0, statusMsg: failing, suppressed: f.suppressed === true } }));
@@ -845,8 +862,9 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
   // What the Assembly holds, as a person would read it.
   const tree = () => [
+    ...(state.originHidden ? ['Origin (hidden)'] : []),
     ...Object.values(state.instances).map((i) => `${i.name} at ${i.at.map((v) => Math.round(v * 1000)).join(',')}${i.fixed ? ' fixed' : ''}${i.hidden ? ' hidden' : ''}${i.suppressed ? ' suppressed' : ''}${i.folder ? ` in ${state.folders[i.folder]!.name}` : ''}`),
-    ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
+    ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}${f.hidden ? ' (hidden)' : ''}`),
     ...Object.values(state.parametric).map((f) => `${f.name}${parametricFailing(f) ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
   ];
   const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration') && !name.endsWith('AtInstanceOrigin'));
@@ -1295,6 +1313,34 @@ describe('onshapeChanges in an Assembly', () => {
     await step(page, [{ show: id }, { unfix: id }], changing);
     expect(page.tree()).toEqual(['Part 1 <1> at 10,20,30']);
     expect(page.lists.undoStrings.slice(0, 4)).toEqual(['Unfix : Part 1 <1> (Acme)', 'Show : Part 1 <1> (Acme)', 'Hide : Part 1 <1> (Acme)', 'Fix : Part 1 <1> (Acme)']);
+  });
+
+  it("hides and shows the origin, a mate and a mate connector as their rows' eyes do, each one entry", async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }, { hide: 'origin' }, { hide: 'pair' }, { hide: 'c' }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const { pair: mate, c } = made.value.refs;
+    expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)', 'Mate connector 2 (hidden)']);
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Hide : Mate connector 2 (Acme)', 'Hide : Pair (Acme)', 'Hide : Origin (Acme)']);
+    // What already is sends nothing.
+    const before = page.writes().length;
+    await step(page, [{ hide: 'origin' }, { hide: mate! }, { hide: c! }], changing);
+    expect(page.writes()).toHaveLength(before);
+    expect(await step(page, [{ show: 'origin' }, { show: mate! }, { show: c! }], changing)).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair', 'Mate connector 2']);
+    // One Ctrl+Z takes the whole step back.
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)', 'Mate connector 2 (hidden)']);
+  });
+
+  it('refuses to hide a folder, and what is not in the Assembly', async () => {
+    const page = assembly();
+    const made = await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'f' } }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    expect(await step(page, [{ hide: made.value.refs.f! }])).toEqual({ error: { code: 'invalid-args', message: `${made.value.refs.f!} is a folder. Hide the instances in it.` } });
+    expect(await step(page, [{ hide: 'nothing' }])).toEqual({ error: { code: 'invalid-args', message: 'nothing is not an instance, mate or mate connector in this Assembly, nor its origin or a ref an earlier change in this step gave.' } });
   });
 
   it('takes the whole step back when Onshape refuses a change, and answers with its message', async () => {
