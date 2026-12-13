@@ -10,7 +10,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.document.name()` | Answers the document's name | Any Onshape document |
 | `cadflow.document.units()` | Answers the workspace's length, angle and mass units | Any Onshape document |
 | `cadflow.document.setUnits(units)` | Sets the workspace's length, angle or mass units, as Onshape's Workspace units dialog does | Any Onshape document |
-| `cadflow.document.tabs()` | Answers the document's tabs, by id, name and kind | Any Onshape document |
+| `cadflow.document.tabs()` | Answers the open workspace's tabs, by id, name and kind | Any Onshape document |
 | `cadflow.document.workspaces()` | Answers the document's workspaces, by id and name | Any Onshape document |
 | `cadflow.document.switchWorkspace(workspace)` | Opens another workspace of the document in this tab, by its name or id | Any Onshape document |
 | `cadflow.documents.find(options)` | Answers documents the person can open, newest change first or matching a search, as the Insert dialog lists them | Any Onshape document |

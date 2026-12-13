@@ -1,7 +1,8 @@
 // The document's units and workspaces on the scratch document. A package sets the length unit to
 // another one and back, and a unit Onshape does not offer is refused. It lists the workspaces, opens
 // Main by its name and the run's branch again by its name, and a workspace the document does not
-// have is refused before anything opens.
+// have is refused before anything opens. Opening Main makes it the account's workspace for the
+// document for a moment; every run opens the scratch document by its branch's address, so none lands there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesEval } from '@cadflow/contracts/package-dev';
@@ -46,7 +47,8 @@ try {
   console.log(`  opened Main and ${branch.name} by name, among ${workspaces.length} workspaces`);
   const missing = (await evaluate("return await cadflow.document.switchWorkspace('aaaaaaaaaaaaaaaaaaaaaaaa');")) as { code: string; message: string };
   assert.equal(missing.code, 'not-found', JSON.stringify(missing));
-  assert.match(missing.message, /^This document has no workspace named aaaaaaaaaaaaaaaaaaaaaaaa\. Its workspaces are .*Main/);
+  // The message lists at most 40 workspaces, and the scratch document may have more.
+  assert.match(missing.message, /^This document has no workspace named aaaaaaaaaaaaaaaaaaaaaaaa\. Its workspaces are /);
   assert.equal(((await evaluate('return await cadflow.document.info();')) as { workspaceId: string }).workspaceId, workspaceId, 'Nothing opened.');
   console.log('document-settings: passed');
 } finally {
