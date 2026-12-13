@@ -255,8 +255,15 @@ describe('document.switchWorkspace', () => {
     expect(visits).toEqual([]);
   });
 
-  it("is not available when Onshape's list of workspaces is not a list", async () => {
-    const { root, visits } = page({ listed: { items: [] } });
+  it('refuses a switch asked for in another document, though this one has a workspace by that name', async () => {
+    const { root, visits } = page();
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: workspaces[0] })).toEqual({ value: { workspaceId: workspaces[1] } });
+    expect(visits).toEqual([`d1/${workspaces[1]}`]);
+  });
+
+  it.each([{ items: [] }, [{ name: 'Design' }]])("is not available when Onshape's list of workspaces is not in its shape (%j)", async (listed) => {
+    const { root, visits } = page({ listed });
     const off = (name: string) => ({ error: { code: 'not-available', message: `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.` } });
     expect(await call(root, 'document.workspaces')).toEqual(off('document.workspaces'));
     expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual(off('document.switchWorkspace'));
@@ -297,7 +304,7 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
       }
     };
   const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
-  const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '', r6: '' };
+  const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '', r6: '', r7: '' };
   const cell = (row: string) => ({ parameter: { value: numbers[row] }, clone: () => ({ parameter: { value: numbers[row] } }) });
   // A part of this workspace, the same part in a version, and standard content, whose address has a
   // segment of its own before the part.
@@ -308,6 +315,7 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
   const historyHref = 'https://cad.onshape.com/api/metadata/d/d1/w/w1/m/m7/e/p1/p/JKD?configuration=default';
   const strangeHref = 'https://cad.onshape.com/api/metadata/elsewhere/e/p1/p/JLD';
   const microversionHref = 'https://cad.onshape.com/api/metadata/d/d1/m/m7/e/p1/p/JMD';
+  const otherWorkspaceHref = 'https://cad.onshape.com/api/metadata/d/d1/w/w2/e/p1/p/JND';
   const table = () => ({
     nodeId: 'bomTable',
     tableRows: [
@@ -317,6 +325,7 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
       { Id: 'r4', name: 'Part 2', metadataUpdateHref: historyHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r4') } },
       { Id: 'r5', name: 'Part 3', metadataUpdateHref: strangeHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r5') } },
       { Id: 'r6', name: 'Part 4', metadataUpdateHref: microversionHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r6') } },
+      { Id: 'r7', name: 'Part 5', metadataUpdateHref: otherWorkspaceHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r7') } },
     ],
   });
   // Each workspace the tab opens has its own connection, with its own listeners.
@@ -379,9 +388,10 @@ describe("an Assembly's Bill of Materials", () => {
       // The same part in a version: its tab is named by documents.contents, not the tab bar.
       { id: 'r2', name: 'Part 1', partNumber: '', source: { documentId: 'd1', versionId: 'v1', elementId: 'p1', tab: null, partId: 'JHD', configuration: 'List_size=Large' } },
       { id: 'r3', name: 'Hex socket head cap screw M5x0.80 x 12', partNumber: '', source: { documentId: 'd9', versionId: 'v9', elementId: 'e9', tab: null, partId: 'JHD', configuration: 'ZW5jb2RlZA' } },
-      { id: 'r4', name: 'Part 2', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JKD', configuration: '' } },
+      { id: 'r4', name: 'Part 2', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: null, partId: 'JKD', configuration: '' } },
       { id: 'r5', name: 'Part 3', partNumber: '', source: { documentId: '', versionId: '', elementId: 'p1', tab: null, partId: 'JLD', configuration: '' } },
       { id: 'r6', name: 'Part 4', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: null, partId: 'JMD', configuration: '' } },
+      { id: 'r7', name: 'Part 5', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: null, partId: 'JND', configuration: '' } },
     ];
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
@@ -395,7 +405,7 @@ describe("an Assembly's Bill of Materials", () => {
     const { root } = bomPage();
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { getElements?: unknown };
     delete model.getElements;
-    expect(await onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}] });
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}, {}] });
   });
 
   it('reads a number the person set since, though no table was pushed for it', async () => {
@@ -403,7 +413,7 @@ describe("an Assembly's Bill of Materials", () => {
     const kit = onshapeDocument({ fail: [] }, root);
     await kit.call('assembly.billOfMaterials', {});
     personSets('r1', 'CF-009');
-    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }] });
+    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }, { id: 'r7' }] });
   });
 
   it('sends no edit when another workspace opened while the table was read', async () => {

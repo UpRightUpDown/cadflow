@@ -214,8 +214,8 @@ export interface PartSource {
   elementId: string;
   /**
    * The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a
-   * version, a point in history or another document, whose tabs `documents.contents` names, and
-   * for a tab this workspace no longer has.
+   * version, a point in history, another workspace or another document, whose tabs
+   * `documents.contents` names, and for a tab this workspace no longer has.
    */
   tab: string | null;
   /** The part's id, or `''` for an Assembly. */
@@ -2033,7 +2033,7 @@ export interface DocumentTools {
    * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
    * @throws rejected Onshape refused to list the workspaces. The message says why.
    * @throws failed Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
-   * @throws wrong-place Another document opened in the tab while its workspaces were read. Nothing is opened.
+   * @throws wrong-place Another document opened in the tab after you asked. Nothing is opened.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

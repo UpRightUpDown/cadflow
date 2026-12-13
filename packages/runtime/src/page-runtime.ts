@@ -973,7 +973,8 @@ export function startPage(host: PageHost): void {
     if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
-        ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
+        // A switch is bound only by the workspace it was asked from, as it moves the tab itself.
+        ...(name === 'document.switchWorkspace' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
