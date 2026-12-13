@@ -1553,9 +1553,7 @@ export function startPage(host: PageHost): void {
             ),
             host.toolkit(onshapeImport, message.toolkit.fail),
           );
-          const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
-          screenKit = kit;
-          toolkit = withScreen(page, kit);
+          ({ toolkit, screen: screenKit } = withScreen(page, host.toolkit(onshapeScreen, message.toolkit.fail)));
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
