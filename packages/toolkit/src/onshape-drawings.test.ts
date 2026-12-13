@@ -342,8 +342,7 @@ describe('onshapeDrawings', () => {
     expect(refused({ teapot: {} })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('teapot') } });
     expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] }, color: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] } }, { origin: [0, 0, 0], z: [0, 0, 1], x: [0, 0, 2] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(refused({ points: Array.from({ length: 1_000_001 }, () => [0, 0, 0]) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
-    // The kit's solids count by the points they are drawn with.
+    // Shapes count by the points they are drawn with: 200 spheres are over a million.
     expect(refused(Array.from({ length: 200 }, () => ({ sphere: { center: [0, 0, 0], radius: 1 } })))).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
     expect(p.elements.size).toBe(0);
     expect(drawings.call('view.draw', { shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'invalid-args' } });

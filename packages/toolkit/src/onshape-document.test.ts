@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapeDocument } from './onshape-document.ts';
 
 // A stand-in for the parts of Onshape's page that the document's own settings use: its units model,
@@ -93,6 +93,14 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
 // Units are asked for in the workspace open then, as the page runtime asks for them.
 const call = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument({ fail: [] }, root).call(name, name === 'document.setUnits' ? { workspaceId: workspaces[0], ...args } : args);
 
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
+});
+afterEach(() => vi.useRealTimers());
+
 describe('document.units', () => {
   it("reads the workspace's length, angle and mass units", async () => {
     const { root } = page();
@@ -182,7 +190,6 @@ describe('document.setUnits', () => {
   });
 
   it('fails when Onshape never shows the new units', async () => {
-    vi.useFakeTimers();
     try {
       const { root } = page({ unitsShowIn: Infinity });
       const answer = call(root, 'document.setUnits', { units: { mass: 'kilogram' } });
@@ -337,7 +344,6 @@ describe("an Assembly's Bill of Materials", () => {
   });
 
   it('reads only a table the open workspace pushed, not a late one from the workspace before', async () => {
-    vi.useFakeTimers();
     try {
       const { root, reopen } = bomPage();
       const kit = onshapeDocument({ fail: [] }, root);
@@ -357,7 +363,6 @@ describe("an Assembly's Bill of Materials", () => {
   });
 
   it("takes no table pushed for another Assembly on the same connection", async () => {
-    vi.useFakeTimers();
     try {
       const { root, reopen } = bomPage();
       const { now } = reopen();
@@ -373,7 +378,6 @@ describe("an Assembly's Bill of Materials", () => {
   });
 
   it('fails in time when Onshape never answers, rather than hold the tab', async () => {
-    vi.useFakeTimers();
     try {
       const answer = onshapeDocument({ fail: [] }, bomPage({ silent: true }).root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' });
       await vi.advanceTimersByTimeAsync(60_000);
@@ -562,7 +566,6 @@ describe("a Variable Studio's variables", () => {
     expect(await onshapeDocument({ fail: [] }, other.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
     expect(other.sent).toEqual([]);
     expect(await onshapeDocument({ fail: [] }, studioPage().root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
-    vi.useFakeTimers();
     try {
       const answer = onshapeDocument({ fail: [] }, studioPage({ silent: true }).root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' });
       await vi.advanceTimersByTimeAsync(60_000);
@@ -603,7 +606,6 @@ describe("a Variable Studio's variables", () => {
     expect(await add({}, { workspaceId: 'w2' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await add({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
     expect(await add({ newStudio: async () => undefined })).toMatchObject({ error: { code: 'rejected' } });
-    vi.useFakeTimers();
     try {
       const answer = add({ newStudio: () => new Promise(() => {}) });
       await vi.advanceTimersByTimeAsync(60_000);
@@ -649,7 +651,6 @@ describe("a Variable Studio's variables", () => {
   });
 
   it('fails when Onshape adds no row by that name', async () => {
-    vi.useFakeTimers();
     try {
       const answer = onshapeDocument({ fail: [] }, studioPage({ addsNothing: true }).root).call('variableStudio.addVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' });
       await vi.advanceTimersByTimeAsync(60_000);
@@ -675,7 +676,6 @@ describe("a Variable Studio's variables", () => {
     expect(switched.sent.filter((s) => s.name.endsWith('DeleteVariable'))).toEqual([]);
     expect(await onshapeDocument({ fail: [] }, studioPage().root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await onshapeDocument({ fail: [] }, studioPage({ canEdit: false }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'cannot-edit' } });
-    vi.useFakeTimers();
     try {
       const answer = onshapeDocument({ fail: [] }, studioPage({ keepsDeleted: true }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' });
       await vi.advanceTimersByTimeAsync(60_000);
@@ -889,7 +889,6 @@ describe('other documents, when Onshape refuses', () => {
   });
 
   it('fails when Onshape never answers', async () => {
-    vi.useFakeTimers();
     try {
       const answer = otherCall(otherDocuments({ never: true }).root, 'documents.find');
       await vi.advanceTimersByTimeAsync(60_000);
@@ -980,7 +979,6 @@ describe("the document's Feature Studios", () => {
   });
 
   it('fails in time when Onshape never answers, and is off when the search cannot be found', async () => {
-    vi.useFakeTimers();
     try {
       const answer = onshapeDocument({ fail: [] }, studiosPage({ answer: () => new Promise(() => {}) }).root).call('document.featureStudios', {});
       await vi.advanceTimersByTimeAsync(60_000);
