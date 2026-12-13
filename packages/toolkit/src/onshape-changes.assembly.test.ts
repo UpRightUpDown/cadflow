@@ -1,6 +1,6 @@
 /* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
-   lags each test sets, and these waits sit those lags out. */
-import { describe, expect, it } from 'vitest';
+   lags each test sets, and these waits sit those lags out, on the fake clock set below. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planAssemblyChanges } from './assembly-changes.ts';
 import { onshapeChanges } from './onshape-changes.ts';
 
@@ -81,11 +81,16 @@ const observable = (answer: () => unknown) => ({
     return { unsubscribe: () => clearTimeout(timer) };
   },
 });
-function standardContent(options: { rateLimited?: boolean } = {}) {
+// `rateLimited` reads are refused as too many, each naming the wait `retryAfter` gives in seconds.
+function standardContent(options: { rateLimited?: number; retryAfter?: string } = {}) {
   const calls: string[] = [];
   const names = (o: object | undefined) => Object.keys(o ?? {});
+  let refused = 0;
   const limit = () => {
-    if (options.rateLimited) throw { status: 429, error: { message: 'Too many requests' } };
+    if (refused < (options.rateLimited ?? 0)) {
+      refused += 1;
+      throw { status: 429, error: { message: 'Too many requests' }, headers: { get: (name: string) => (name === 'Retry-After' ? (options.retryAfter ?? null) : null) } };
+    }
   };
   type Q = { standard: string | null; category: string | null; types: string | null; type: string | null };
   const solved = (id: string, given: Record<string, string>) => {
@@ -246,6 +251,8 @@ const names = [
   'ui.externalreference.GBTChangeReferenceItem',
   'ui.externalreference.GBTChangeReferenceMatchVersion',
   'ui.externalreference.GBTChangeReferenceToVersion',
+  'ui.assembly.GBTUiBeginOperation',
+  'ui.assembly.GBTUiAssemblyReplace',
 ];
 const classes = new Map(names.map((name) => [name, classOf(name)]));
 const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Message;
@@ -296,12 +303,25 @@ const assemblySpecs = [
   { featureType: 'replicate', featureTypeName: 'Replicate', parameters: [queries('seedInstances'), queries('seedMate'), queries('targetInstances')] },
 ].map((gbtSpec) => ({ gbtSpec }));
 
-function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number; rateLimited?: boolean } = {}) {
+// What an instance takes from the insertable it is made from: its name, numbered as Onshape numbers
+// it, its source and configuration, and the parameters standard content was made with.
+function sourceOf(insertables: Message[], message: Fields, number: number): Omit<Instance, 'at' | 'fixed' | 'hidden' | 'order'> {
+  const offer = insertables[0]! as Message & { standard?: boolean; getInsertableName(): string };
+  const whole = offer.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
+  const name = `${whole ? 'Assembly 2' : offer.standard ? offer.getInsertableName() : 'Part 1'} <${number}>`;
+  const configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
+  return { name, ...(whole ? { assembly: true } : {}), source: String((offer as Fields).source ?? 'p1'), configuration, ...(message.standardContentParametersId ? { standard: String(message.standardContentParametersId) } : {}) };
+}
+
+function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number; rateLimited?: number; retryAfter?: string; refuseReplace?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {}, folders: {}, parametric: {} };
   const entries: { description: string; after: State }[] = [];
   let at = 0;
   let pending: { node: Message; owner: string } | null = null;
+  // An operation open on the server, such as Replace instance's, and the model before it.
+  let operation: { id: string; before: State } | null = null;
+  let operationInProgress = false;
   const copy = (s: State): State =>
     structuredClone({
       instances: s.instances,
@@ -407,13 +427,28 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       case 'ui.assembly.GBTUiAssemblyInsertOccurrence': {
         const id = `M${++ids}`;
         const t = message.initialTransform as Record<string, number>;
-        const whole = (message.insertables as Message[])[0]!.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
-        const offer = (message.insertables as Message[])[0]! as Message & { standard?: boolean; getInsertableName(): string };
-        const name = `${whole ? 'Assembly 2' : offer.standard ? offer.getInsertableName() : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
-        const configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
-        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}), source: String((message.insertables as Fields[])[0]!.source ?? 'p1'), configuration, ...(message.standardContentParametersId ? { standard: String(message.standardContentParametersId) } : {}) };
+        s.instances[id] = { at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...sourceOf(message.insertables as Message[], message, Object.keys(s.instances).length + 1) };
         record(String(message.editDescription));
         return { error: '', insertedOccurrences: [{ path: [id] }] };
+      }
+      // Replace instance, inside its operation: the instance keeps its id, place and mates, and takes
+      // the new source, as do the others of the same source with `allOccurrences`.
+      case 'ui.assembly.GBTUiBeginOperation':
+        operation = { id: String(message.operationId), before: snapshot(s) };
+        return undefined;
+      case 'ui.assembly.GBTUiAssemblyReplace': {
+        if (!operation) return { errorEnum: 1, error: 'No operation is open.' };
+        if (options.refuseReplace) return { errorEnum: 848, error: 'Cannot replace instances in subassemblies.' };
+        const id = ((message.toReplace as Fields[])[0]!.path as string[])[0]!;
+        const seed = s.instances[id];
+        if (!seed) return { errorEnum: 846, error: 'No instance to replace.' };
+        const same = (i: Instance) => i.source === seed.source && JSON.stringify(i.configuration) === JSON.stringify(seed.configuration) && i.standard === seed.standard;
+        const targets = message.allOccurrences ? Object.entries(s.instances).filter(([, i]) => same(i)) : [[id, seed] as const];
+        for (const [key, target] of targets) {
+          const { assembly: _assembly, standard: _standard, ...kept } = target;
+          s.instances[key] = { ...kept, ...sourceOf([message.replaceInsertable as Message], message, Number(/<(\d+)>/.exec(target.name)![1])) };
+        }
+        return { errorEnum: 0, error: '' };
       }
       case 'ui.assembly.GBTUiCreateInferencedMate': {
         const id = `F${++ids}`;
@@ -438,6 +473,11 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         pending = { node: message.node as Message, owner: String((message.node as Fields).owner) };
         return undefined;
       case 'ui.GBTUiCommit': {
+        if (operation && message.featureNodeId === operation.id) {
+          operation = null;
+          record(String(message.editDescription));
+          return {};
+        }
         const node = pending?.node;
         // A pattern's, mirror's or replicate's own feature is inside the node that was added.
         const inner = (node?.patternFeature ?? node?.mirrorFeature ?? node?.replicateFeature) as Message | undefined;
@@ -481,6 +521,11 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         return {};
       }
       case 'ui.GBTUiCancel':
+        if (operation && message.featureNodeId === operation.id) {
+          state = operation.before;
+          operation = null;
+          view();
+        }
         pending = null;
         return {};
       // Onshape's Set mate value. A value it cannot apply, such as one beyond what the solve can
@@ -624,7 +669,15 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: f.suppressed === true };
   };
   const element = {
-    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: modelVersion } })[key],
+    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: operationInProgress, microversionId: { theId: modelVersion } })[key],
+    set: (key: string, value: unknown) => {
+      if (key === 'isOperationInProgress') operationInProgress = value === true;
+    },
+    // Onshape's own start of an operation, which marks the Assembly busy until its dialog closes.
+    createOperationMessage: (operationName: string, operationType: number) => {
+      operationInProgress = true;
+      return make('ui.assembly.GBTUiBeginOperation', { elementId: 'a1', operationName, operationType, operationId: `O${++ids}` });
+    },
     get definition() {
       const tree = new Map<string, Message>([['', make('assembly.tree.GBTAssemblyTreeInstance')], ['mateList', make('assembly.tree.GBTAssemblyTreeFolder')]]);
       // Each entry's place among what is beside it, as Onshape numbers it.
@@ -709,7 +762,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     },
   };
   const exported = Object.fromEntries([...classes].filter(([name]) => !options.without?.includes(name)).map(([, c], i) => [`x${i}`, c]));
-  const standard = standardContent({ rateLimited: options.rateLimited });
+  const standard = standardContent({ rateLimited: options.rateLimited, retryAfter: options.retryAfter });
   // Onshape's own mate data, which its mate value display works out a mate's values from: the
   // frame of each side in the Assembly, column-major, the first moved from the second by its values.
   class MateData {
@@ -805,7 +858,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   };
   // An edit from another tab or person: the model's version moves, with no call from this tab.
   const remoteEdit = () => view();
-  return { root, sent, writes, lists, tree, undo, redo, callPending, remoteEdit, overlapping, state: () => state, standardCalls: standard.calls };
+  return { root, sent, writes, lists, tree, undo, redo, callPending, remoteEdit, overlapping, state: () => state, standardCalls: standard.calls, operationInProgress: () => operationInProgress };
 }
 
 const plan = (changes: unknown) => {
@@ -822,6 +875,14 @@ const pair = [
 type Answer = { value: { added: string[]; refs: Record<string, string> } } | { error: { code: string; message: string } };
 const step = async (page: ReturnType<typeof assembly>, changes: unknown, changing = onshapeChanges({ fail: [] }, page.root)) =>
   (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(changes) })) as Answer;
+
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
+});
+afterEach(() => vi.useRealTimers());
 
 describe('onshapeChanges in an Assembly', () => {
   it('groups, patterns and mirrors instances, and suppresses them, as one step that one undo takes back', async () => {
@@ -1045,14 +1106,105 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toEqual([]);
   });
 
-  it("stops at Onshape's limit on standard content reads without trying again, and turns off only standard content when its service is missing", async () => {
+  it("asks again once the wait Onshape names has passed when it limits standard content reads, stops after a few tries or at a long wait, and turns off only standard content when its service is missing", async () => {
     const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
-    const limited = assembly({ rateLimited: true });
+    const eased = assembly({ rateLimited: 2, retryAfter: '0' });
+    expect(await step(eased, [{ insert: { from: nut } }])).toHaveProperty('value');
+    expect(eased.standardCalls.filter((c) => c === 'getHierarchy')).toHaveLength(5 + 2);
+    const limited = assembly({ rateLimited: 99, retryAfter: '0' });
     expect(await step(limited, [{ insert: { from: nut } }])).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads standard content. Try again in a while.' } });
-    expect(limited.standardCalls).toEqual(['getHierarchy']);
+    expect(limited.standardCalls).toEqual(['getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy']);
+    const far = assembly({ rateLimited: 1, retryAfter: '120' });
+    expect(await step(far, [{ insert: { from: nut } }])).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads standard content. Try again in 120 seconds, as Onshape asks.' } });
+    expect(far.standardCalls).toEqual(['getHierarchy']);
+    expect(limited.writes()).toEqual([]);
     const without = assembly({ without: ['StandardContentService'] });
     expect(await step(without, [{ insert: { from: nut } }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('standard content service was not found') } });
     expect(await step(without, [{ insert: { from: 'Part Studio 1', part: 'Part 1' } }])).toHaveProperty('value');
+  });
+
+  it('reads standard content once for every insert of it in a step, and again only for what it has not read', async () => {
+    const page = assembly();
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    const forty = Array.from({ length: 40 }, (_, i) => ({ insert: { from: nut, configuration: { Size: 'M8' }, at: [i * 10, 0, 0] } }));
+    const answer = await step(page, [...forty, { insert: { from: nut, configuration: { Size: 'M6' } } }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(answer.value.added).toHaveLength(41);
+    expect(Object.values(page.state().instances).filter((i) => i.standard === 'iso-flange-nut M8 Plain')).toHaveLength(40);
+    // The hierarchy and the component's own parameters once, then each size solved and made once.
+    expect(page.standardCalls).toEqual(['getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getContentForId', 'getContentForId', 'createContentForId', 'getContentForId', 'createContentForId']);
+  });
+
+  it('replaces an instance with another part, keeping its id, place and mate, as one step that one undo takes back', async () => {
+    const page = assembly();
+    const made = await step(page, pair);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const { a, b } = made.value.refs as { a: string; b: string };
+    const before = page.tree();
+    const answer = await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' } } }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[a]).toMatchObject({ name: 'Part 1 <1>', source: 'p3', configuration: { List_size: 'Large' } });
+    expect(page.state().instances[b]).toMatchObject({ source: 'p1' });
+    expect(page.tree()).toEqual(before);
+    expect(page.lists.undoStrings[0]).toBe('Replace Part 1 <1> (Acme)');
+    expect(page.writes().slice(-3)).toEqual(['ui.assembly.GBTUiBeginOperation', 'ui.assembly.GBTUiAssemblyReplace', 'ui.GBTUiCommit']);
+    expect(page.operationInProgress()).toBe(false);
+    page.undo();
+    await settle();
+    expect(page.state().instances[a]).toMatchObject({ source: 'p1', configuration: {} });
+  });
+
+  it('replaces standard content with another size, and every instance of the same with all, from what the step already read', async () => {
+    const page = assembly();
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    const answer = await step(page, [
+      { insert: { from: nut, configuration: { Size: 'M8' }, ref: 'first' } },
+      { insert: { from: nut, configuration: { Size: 'M8' }, ref: 'second', at: [20, 0, 0] } },
+      { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'plate' } },
+      { replace: 'first', with: { from: nut, configuration: { Size: 'M6' } }, all: true },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { first, second, plate } = answer.value.refs as Record<string, string>;
+    expect(page.state().instances[first!]).toMatchObject({ name: 'Hex flange nut ISO 4161 <1>', standard: 'iso-flange-nut M6 Plain' });
+    expect(page.state().instances[second!]).toMatchObject({ standard: 'iso-flange-nut M6 Plain', at: [0.02, 0, 0] });
+    expect(page.state().instances[plate!]).toMatchObject({ source: 'p1' });
+    expect(page.standardCalls.filter((c) => c === 'getHierarchy')).toHaveLength(5);
+  });
+
+  it('takes back a replace Onshape refuses, with its message and no operation left open, and refuses what it cannot replace before sending', async () => {
+    const page = assembly({ refuseReplace: true });
+    const made = await step(page, pair.slice(0, 1));
+    if (!('value' in made)) throw new Error(made.error.message);
+    const { a } = made.value.refs as { a: string };
+    const sent = page.writes().length;
+    expect(await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 1' } }])).toEqual({ error: { code: 'rejected', message: 'Change 1: Onshape refused it: Cannot replace instances in subassemblies.' } });
+    expect(page.writes().slice(sent)).toEqual(['ui.assembly.GBTUiBeginOperation', 'ui.assembly.GBTUiAssemblyReplace', 'ui.GBTUiCancel']);
+    expect(page.state().instances[a]).toMatchObject({ source: 'p1' });
+    expect(page.operationInProgress()).toBe(false);
+    expect(await step(page, [{ replace: 'nothing', with: { from: 'Sizes', part: 'Part 1' } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 9' } }])).toEqual({ error: { code: 'invalid-args', message: 'Sizes has no part named Part 9. Its parts are Part 1.' } });
+    expect(page.writes()).toHaveLength(sent + 3);
+  });
+
+  it('takes back a replace whose commit Onshape refuses, leaving the instance as it was', async () => {
+    const page = assembly({ refuse: ['ui.GBTUiCommit'] });
+    const made = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } }]);
+    const a = 'value' in made ? made.value.refs.a! : '';
+    const sent = page.writes().length;
+    expect(await step(page, [{ replace: a, with: { from: 'Sizes', part: 'Part 1' } }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.writes().slice(sent)).toEqual(['ui.assembly.GBTUiBeginOperation', 'ui.assembly.GBTUiAssemblyReplace', 'ui.GBTUiCommit', 'ui.GBTUiCancel']);
+    expect(page.state().instances[a]).toMatchObject({ source: 'p1' });
+    expect(page.operationInProgress()).toBe(false);
+  });
+
+  it('fixes an instance of an Assembly that an earlier change in the step replaces with a part', async () => {
+    const page = assembly();
+    const answer = await step(page, [{ insert: { from: 'Assembly 2', ref: 'sub' } }, { replace: 'sub', with: { from: 'Part Studio 1', part: 'Part 1' } }, { fix: 'sub' }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.sub!]).toMatchObject({ source: 'p1', fixed: true });
+    const every = await step(page, [{ insert: { from: 'Assembly 2', ref: 'next' } }, { replace: 'next', with: { from: 'Part Studio 1', part: 'Part 1' }, all: true }, { fix: 'next' }]);
+    if (!('value' in every)) throw new Error(every.error.message);
+    expect(page.state().instances[every.value.refs.next!]).toMatchObject({ source: 'p1', fixed: true });
   });
 
   it('refuses an insert from another document that Onshape offers nothing for, before anything is sent', async () => {
@@ -1192,7 +1344,7 @@ describe('onshapeChanges in an Assembly', () => {
     // The undo goes, but the 3D view does not show it either, so the answer says to look.
     expect(step1).toEqual({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. cadflow sent Onshape's undo for the 1 change the step made, but Onshape has not shown it yet/) } });
     expect(page.lists.undoStrings).toEqual([]);
-  }, 20_000);
+  });
 
   it('reads what a mate moved only once the 3D view shows the solve', async () => {
     const page = assembly({ viewLag: 900 });
@@ -1204,7 +1356,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(answer).toMatchObject({ value: {} });
     expect(page.writes()).toContain('assembly.GBTAlignAxisTransformOccurrences');
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
-  }, 15_000);
+  });
 
   it("waits for a view of the version a write made, though the model's version is late too", async () => {
     const page = assembly({ viewLag: 900, versionLag: 250 });
@@ -1214,7 +1366,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
     expect(answer).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
-  }, 15_000);
+  });
 
   it('starts a step only once the 3D view shows the model after a step taken back', async () => {
     const page = assembly({ viewLag: 900 });
@@ -1225,7 +1377,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.a!, to: [5, 0, 0] }], changing)).toMatchObject({ error: { code: 'rejected' } });
     expect(await step(page, [{ move: refs.b!, to: [0, 0, 0] }], changing)).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0, 0, 0]);
-  }, 20_000);
+  });
 
   it("starts after the person's undo has landed, though the model's version and the view are late", async () => {
     const page = assembly({ viewLag: 300, versionLag: 250 });
@@ -1237,7 +1389,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
     expect(answer).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
-  }, 20_000);
+  });
 
   it('starts only when no call waits and the view is current, in the same instant', async () => {
     const page = assembly({ viewLag: 300 });
@@ -1249,7 +1401,7 @@ describe('onshapeChanges in an Assembly', () => {
     setTimeout(() => page.callPending(400), 100);
     expect(await step(page, [{ fix: id }], changing)).toMatchObject({ value: {} });
     expect(page.overlapping).toEqual([]);
-  }, 20_000);
+  });
 
   it('stops a step when another edit is sent from the tab during it, rather than guess which version shows it', async () => {
     const page = assembly({ viewLag: 300 });
@@ -1261,7 +1413,7 @@ describe('onshapeChanges in an Assembly', () => {
     // The fix was made and stays, and the answer says so, as take-back never undoes another's edit.
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1 was made\. Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the 1 change it made/) } });
     expect(page.state().instances[refs.a!]!.fixed).toBe(true);
-  }, 20_000);
+  });
 
   it('answers a refused step with its own refusal once the undo shows, though a change in it put a value back', async () => {
     const page = assembly({ refuse: ['ui.assembly.GBTUiChangeOccurrenceVisibility'] });
@@ -1293,7 +1445,7 @@ describe('onshapeChanges in an Assembly', () => {
     person = () => page.callPending(5300, 'Undo : 1 steps');
     const answer = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
     expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
-  }, 20_000);
+  });
 
   it("never undoes the person's edit sent while a refused step waits to be taken back", async () => {
     let person = () => {};
@@ -1332,7 +1484,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Onshape has not shown it yet') } });
     expect(page.tree().filter((line) => line.startsWith('Fastened'))).toEqual([]);
-  }, 20_000);
+  });
 
   it('sends nothing for a number a mate already holds, however Onshape wrote it', async () => {
     const page = assembly();
@@ -1364,7 +1516,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refused = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
     expect(refused).toMatchObject({ error: { code: 'rejected' } });
     expect(page.state().features[refs.pair!]!.parameters[0]!.value).toBe('FASTENED');
-  }, 15_000);
+  });
 
   it('answers a refused step only once the model no longer shows what was taken back', async () => {
     const page = assembly({ modelLag: 300 });
