@@ -358,10 +358,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // document, version and Feature Studio of one from another document, and in this document the
   // Feature Studio's own name. Its namespace stays inside the toolkit; onshape-changes.ts finds it
   // again from this name.
+  const specSet = () =>
+    (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[String(get(use('activeElement'), 'elementId'))]
+      ?.specs;
   const studioName = (namespace: string, linked?: unknown) => {
     if (linked === undefined) {
-      const set = (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[String(get(use('activeElement'), 'elementId'))]?.specs;
-      linked = (Array.isArray(set) ? set : []).find((s) => s.gbtSpec?.namespace === namespace)?.gbtSpec?.linkedLocationName;
+      // Without Onshape's spec manager, a Feature Studio of this document is still named by its tab.
+      let set: unknown;
+      try {
+        set = specSet();
+      } catch {}
+      linked = (Array.isArray(set) ? (set as { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[]) : []).find((s) => s.gbtSpec?.namespace === namespace)?.gbtSpec?.linkedLocationName;
     }
     if (typeof linked === 'string' && linked.trim()) return linked.trim();
     const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
@@ -403,7 +410,18 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
         if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
         const namespace = String(get(node, 'namespace') ?? '');
-        return { ...listed(node), from: namespace ? studioName(namespace) : null, parameters: valuesOf(message.parameters as Msg[]) };
+        const read = () => ({ ...listed(node), from: namespace ? studioName(namespace) : null, parameters: valuesOf(message.parameters as Msg[]) });
+        if (!namespace) return read();
+        // A custom feature's Feature Studio is named by the specs Onshape loads a while after the
+        // Part Studio shows. Without its spec manager there is nothing to wait for.
+        const loaded = () => {
+          try {
+            return Array.isArray(specSet());
+          } catch {
+            return true;
+          }
+        };
+        return settle(loaded, null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(read);
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
@@ -479,7 +497,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureList'],
       run: () =>
         (use('featureList') as unknown[])
-          .filter((node) => get(node, 'featureType') === 'assignVariable')
+          // A custom feature can share the type, but only Onshape's own has no namespace.
+          .filter((node) => get(node, 'featureType') === 'assignVariable' && !get(node, 'namespace'))
           .map((node) => {
             const parameters = ((get(node, 'featureMsg') as { parameters?: unknown } | undefined)?.parameters ?? []) as { parameterId: string; value?: unknown; expression?: unknown }[];
             const holding = (id: string) => parameters.find((p) => p.parameterId === id);
@@ -536,8 +555,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           };
         };
         type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; linkedLocationName?: string; parameters: Spec[] } }[];
-        const elementId = String(get(use('activeElement'), 'elementId'));
-        const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+        const specs = () => specSet() as Specs | undefined;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
           specs()!

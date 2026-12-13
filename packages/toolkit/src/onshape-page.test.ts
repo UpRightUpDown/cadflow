@@ -355,7 +355,7 @@ describe('onshapePage', () => {
     await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", () => {
+  it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", async () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
     const parameters = [
@@ -413,8 +413,16 @@ describe('onshapePage', () => {
       },
     });
     expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F9') } });
-    // A custom feature reads the same way, with the Feature Studio it is from.
-    expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
+    // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
+    // loaded the specs that name it.
+    const set: Record<string, unknown> = {};
+    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set } } } } } });
+    const read = loading.call('partStudio.feature', { id: 'F3' });
+    setTimeout(() => (set.e1 = { specs }), 50);
+    expect(await read).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
+    // Without Onshape's spec manager it still reads its parameters.
+    const { elements: _elements, ...noSpecs } = root.btTs;
+    expect(await onshapePage({ fail: [] }, { ...root, btTs: noSpecs }).call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', parameters: { teeth: '12' } } });
   });
 
   it("reads a sketch's entities where the 3D view draws them, in millimetres in the sketch's plane, with its constraints and dimensions", () => {
