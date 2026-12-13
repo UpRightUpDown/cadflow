@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-install';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { registerBrowserOperations } from './operations.ts';
+
+// Pictures need Electron, which these tests never reach; loading the real one would fetch its binary.
+vi.mock('electron', () => ({ nativeImage: {} }));
 
 const outside = { access: 'full', via: 'outside' } as const;
 
