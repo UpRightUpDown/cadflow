@@ -10,3 +10,6 @@ export const transparent = '#00000000';
 export const tabRowHeight = 36;
 const toolbarHeight = 40;
 export const shellHeight = tabRowHeight + toolbarHeight;
+// The bar under them while a change an outside program asked for waits for the person. It shows
+// even with the rows hidden: a change must never wait where the person cannot see it.
+export const approvalHeight = 40;

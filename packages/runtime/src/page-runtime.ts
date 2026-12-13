@@ -10,10 +10,10 @@ import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
 import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapeImport, withImport, type OnshapeImport } from '@cadflow/toolkit/onshape-import';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type ToolkitCheck, type Watch } from '@cadflow/toolkit/onshape-page';
-import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
+import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
-import { planChanges } from '@cadflow/toolkit/part-studio-changes';
+import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
@@ -504,9 +504,90 @@ function failureOf(error: unknown): { code: string; message: string } {
 
 const off = (name: string) => ({ error: { code: 'off', message: `${name} is turned off.` } });
 // Who reaches the toolkit: a package, or an outside program, which a function's caller and a step's
-// package name `outside`, an id no package may take.
-type ToolkitCaller = Pick<PagePackage, 'id' | 'name'>;
+// package name `outside`, an id no package may take. An outside program's call carries the paired
+// programs it is for; none is the person's own, through the control file.
+type ToolkitCaller = Pick<PagePackage, 'id' | 'name'> & { programs?: readonly string[] };
 const outside: ToolkitCaller = { id: 'outside', name: 'outside control' };
+
+// The toolkit's functions that leave the model as it is: they read, or change only the view or the
+// selection. Any other waits for the person when outside programs ask for it, so one added later
+// is asked about until it is listed here. One name a line.
+const leavesModel = new Set([
+  'document.info',
+  'document.name',
+  'document.units',
+  'document.featureStudios',
+  'document.switchWorkspace',
+  'documents.find',
+  'documents.versions',
+  'documents.contents',
+  'variableStudio.variables',
+  'partStudio.features',
+  'partStudio.feature',
+  'partStudio.sketch',
+  'partStudio.parts',
+  'partStudio.geometry',
+  'partStudio.partGeometry',
+  'partStudio.alongLine',
+  'partStudio.folders',
+  'partStudio.variables',
+  'partStudio.configuration',
+  'partStudio.featureTypes',
+  'partStudio.measure',
+  'partStudio.massProperties',
+  'partStudio.export',
+  'assembly.tree',
+  'assembly.geometry',
+  'assembly.partGeometry',
+  'assembly.alongLine',
+  'assembly.configuration',
+  'assembly.mateValues',
+  'assembly.mate',
+  'assembly.connector',
+  'assembly.billOfMaterials',
+  'assembly.measure',
+  'assembly.massProperties',
+  'assembly.export',
+  'onshape.commands',
+]);
+// The view and the selection are the person's to look at, never the model.
+const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.') || name.startsWith('selection.');
+
+// What a change outside programs asked for does, a line each, for the person to decide on.
+const mostLines = 20;
+const cut = (text: string, max = 120) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+// A change's kind is the key the planner reads it by, wherever it comes among the others.
+function changeLine(change: unknown, kinds: readonly string[]): string {
+  if (!isJsonObject(change)) return cut(JSON.stringify(change) ?? String(change));
+  const key = Object.keys(change).find((each) => kinds.includes(each)) ?? Object.keys(change)[0] ?? 'change';
+  const value = change[key] ?? '';
+  if (key === 'rename') return `Rename ${String(value)} to ${String(change.name)}`;
+  if (key === 'setVariable') return `Set ${String(value)} to ${String(change.expression)}`;
+  if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
+  const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
+  return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
+}
+function described(name: string, args: unknown): string[] {
+  const given = isJsonObject(args) ? args : {};
+  const lines = (() => {
+    if (name === 'partStudio.change' || name === 'assembly.change') return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, name === 'assembly.change' ? assemblyKinds : partStudioKinds)) : [];
+    if (name === 'document.setUnits') return [`Set units: ${Object.entries(isJsonObject(given.units) ? given.units : {}).map(([kind, unit]) => `${kind} ${String(unit)}`).join(', ')}`];
+    if (name === 'assembly.setPartNumber') return [`Set the part number of ${String(given.row)} to ${String(given.partNumber)}`];
+    if (name === 'variableStudio.setVariable') return [`Set ${String(given.name)} to ${String(given.expression)}`];
+    if (name === 'variableStudio.addVariable') return [`Add variable ${String(given.name)} = ${String(given.expression)}`];
+    if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
+    if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
+    if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
+    if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
+    if (name === 'onshape.closeDialog') return ['Close the open dialog'];
+    if (name === 'onshape.undo') return ['Undo'];
+    if (name === 'onshape.redo') return ['Redo'];
+    return [cut(`${name} ${JSON.stringify(given)}`)];
+  })();
+  if (lines.length === 0) return [name];
+  return lines.length > mostLines ? [...lines.slice(0, mostLines - 1), `and ${lines.length - mostLines + 1} more`] : lines;
+}
 // How often, and how long, a page waits for Onshape to open its document before the self-test.
 const readyEvery = 500;
 const readyFor = 60_000;
@@ -853,7 +934,7 @@ export function startPage(host: PageHost): void {
   // on Onshape's server between its own messages, and one started then would land in the other.
   let turn: Promise<unknown> = Promise.resolve();
   // A package turned off or restarted while its call waited its turn sends nothing.
-  const alive = (pkg: ToolkitCaller) => pkg === outside || (running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true);
+  const alive = (pkg: ToolkitCaller) => pkg.id === outside.id || (running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true);
   // Out of sight, a throttled page reads Onshape's answers seconds late and its waits stretch from
   // milliseconds to seconds, so a step that went on as the person switched tabs failed. While any
   // call is in turn the tab stays awake.
@@ -869,15 +950,58 @@ export function startPage(host: PageHost): void {
   };
   // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
   const workspaceNow = () => toolkit?.workspace() ?? undefined;
-  function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
+
+  // Package code outside programs asked for that is running in this tab, by call or chain, with the programs
+  // it is for. Any package's change meanwhile may be theirs, and nothing tells it apart from the
+  // person's own, so it waits for the person. What a package leaves running after it answers is not followed.
+  const outsideWork = new Map<unknown, readonly string[]>();
+  async function forOutside<T>(call: unknown, programs: readonly string[] | undefined, work: () => Promise<T>): Promise<T> {
+    if (!programs?.length) return work();
+    outsideWork.set(call, programs);
+    try {
+      return await work();
+    } finally {
+      outsideWork.delete(call);
+    }
+  }
+  // The programs a caller's change is for, taken as it is asked for: none is the person's own.
+  const askingFor = (pkg: ToolkitCaller): string[] => [...new Set(pkg.id === outside.id ? (pkg.programs ?? []) : [...outsideWork.values()].flat())];
+  // A change outside programs asked for waits for the person's answer, which the main process gives,
+  // or gives for them when it cannot ask. Null is allowed; otherwise the refusal to answer with.
+  const asks = new Map<number, (answer: { allowed: boolean; reason?: string }) => void>();
+  let nextAsk = 1;
+  async function refusal(programs: readonly string[], what: string[], onAsked?: (ask: number) => void): Promise<ToolkitAnswer | null> {
+    // An ask names at most this many programs; leaving one out could skip its read only, so refuse.
+    if (programs.length > 20) return { error: { code: 'refused', message: 'Too many programs are at work in this tab at once for cadflow to ask about this change.' } };
+    const ask = nextAsk++;
+    // The person is asked about the document, by its own name rather than the tab's title.
+    const named = toolkit ? await toolkit.call('document.name', {}) : null;
+    const name = named && 'value' in named && typeof named.value === 'string' && named.value ? named.value.slice(0, 200) : undefined;
+    // A handler waiting on this change is not running out its time while the person decides.
+    const release = listeners.hold();
+    const answer = await new Promise<{ allowed: boolean; reason?: string }>((resolve) => {
+      asks.set(ask, (given) => (release(), resolve(given)));
+      host.send({ type: 'ask', ask, programs: [...programs], what, ...(name ? { name } : {}) });
+      onAsked?.(ask);
+    });
+    return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
+  }
+  // With nobody to ask, the change goes on at once, so it keeps its place in turn.
+  // `onAsked` hears the ask's id, for a step that ends while its part waits to take the ask back.
+  const gated = (asking: readonly string[], what: () => string[], then: () => ToolkitAnswer | Promise<ToolkitAnswer>, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> =>
+    asking.length === 0 ? then() : refusal(asking, what(), onAsked).then((refused) => refused ?? then());
+
+  function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown, asking: readonly string[] = leaves(name) ? [] : askingFor(pkg)): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
-    if (name === 'onshape.commit') return commitCommand(pkg, args);
+    if (name === 'onshape.commit') return commitCommand(pkg, args, asking);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     // Pinning and ending effects are the page runtime's own, and stopping a step the person's, through the main process.
     if (name === 'onshape.pin' || name === 'view.endEffects' || name === 'step.stop') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
     const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
       inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
+    // A change that would be busy is not asked about first; it is looked at again after the answer.
+    const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, () => described(name, given), () => ownTurn(fn)));
     // A view effect is its caller's, to end when the caller stops.
     if (name === 'view.highlight' || name === 'view.isolate') {
       withEffects.add(pkg.id);
@@ -893,28 +1017,31 @@ export function startPage(host: PageHost): void {
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
-      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     // An import goes to the workspace open when it was asked for. It is not a step and can take
     // minutes, so it does not wait its turn or hold up the steps after it.
-    if (name === 'document.import') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), workspaceId: workspaceNow() });
+    if (name === 'document.import') {
+      const given = { ...(isJsonObject(args) ? args : {}), workspaceId: workspaceNow() };
+      return gated(asking, () => described(name, given), () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+    }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
       // What cannot be pinned cannot be acted on safely later. The error names what the package called.
       if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
       const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
       const given = isJsonObject(args) ? args : {};
-      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
+      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
     }
     // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
     if (name === 'onshape.undo' || name === 'onshape.redo') {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
-      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     // What a caller holds in the view is theirs, and is taken back when they stop.
     if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
-    if (!planner) return toolkit.call(name, args);
+    if (!planner) return gated(asking, () => described(name, args), () => toolkit!.call(name, args));
     // A step of its own would wait for the step in parts the package has open, which waits for it.
     if (inParts.has(pkg.id)) return { error: { code: 'busy', message: 'A step in parts of yours is open: send these changes with step.change.' } };
     const { place: where, plan } = planner;
@@ -944,7 +1071,9 @@ export function startPage(host: PageHost): void {
       });
     // Changes go through the model.changing chain, then to `final` planned. What final did is the
     // answer, whatever a handler returns after passing them on.
-    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
+    // `now` is who the changes are for as they are sent, which for a part of a step is as it is sent.
+    // `over` says a part's step has ended, so the person is not asked about a part that cannot be sent.
+    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>, now: readonly string[] = asking, onAsked?: (ask: number) => void, over?: () => boolean): ToolkitAnswer | Promise<ToolkitAnswer> => {
       const changes = jsonCopy(given);
       const first = plan(changes);
       if ('error' in first) return first;
@@ -955,14 +1084,17 @@ export function startPage(host: PageHost): void {
         return { changes: passed, package: pkg.id, place: where };
       };
       let done: ToolkitAnswer | undefined;
+      // The person is asked last, about the changes as every package passed them on: that is what is sent.
       const send = (event: { changes?: unknown }) =>
-        final((plan(event.changes) as { plan: unknown }).plan).then((answer) => {
+        Promise.resolve(over?.() ? final(undefined) : gated(now, () => described(name, event), () => final((plan(event.changes) as { plan: unknown }).plan), onAsked)).then((answer) => {
           done = answer;
           if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
           return answer.value;
         });
       const sent = () => (done && 'value' in done ? { value: jsonCopy(done.value) } : done!);
-      return listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept).then(
+      // The handlers that run for a program's own step do its work, so their changes wait too.
+      const changing = () => listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept);
+      return (pkg.id === outside.id ? forOutside({}, now, changing) : changing()).then(
         (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
         (error: unknown) => (done ? sent() : { error: failureOf(error) }),
       );
@@ -976,11 +1108,20 @@ export function startPage(host: PageHost): void {
     let whole: Promise<ToolkitAnswer> | undefined;
     let finished: FunctionAnswer | undefined;
     let toolkitWaits: ((part: unknown) => void) | undefined;
+    // Stops the toolkit's minute for the next part, once the package has sent it.
+    let holdToolkit: (() => () => void) | undefined;
+    // The part's ask while it waits for the person, taken back if the step ends meanwhile.
+    let openAsk: number | undefined;
+    const withdraw = () => {
+      if (openAsk !== undefined) host.send({ type: 'unask', ask: openAsk });
+      openAsk = undefined;
+    };
     let packageWaits: ((answer: ToolkitAnswer) => void) | undefined;
     // What the toolkit gets once the function is done: no more parts, or the function's failure.
     const ending = (answer: FunctionAnswer) => ('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : null);
-    const more = (result: unknown) =>
+    const more = (result: unknown, hold?: () => () => void) =>
       new Promise<unknown>((resolve) => {
+        holdToolkit = hold;
         const waiting = packageWaits;
         packageWaits = undefined;
         waiting?.({ value: result });
@@ -996,6 +1137,10 @@ export function startPage(host: PageHost): void {
       if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
       if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
       sending = true;
+      // Who a part is for is who works in the tab as it is sent: the step may have opened for no one.
+      const now = [...new Set([...asking, ...askingFor(pkg)])];
+      // The hold stays for a part after this one, should the toolkit never get this one.
+      const resume = holdToolkit?.();
       const sent = chained(given, (planned) => {
         // The step, or the function, may have ended while a handler held this part.
         if (ended || finished) return Promise.resolve(ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
@@ -1009,6 +1154,7 @@ export function startPage(host: PageHost): void {
           }
           whole = toToolkit(planned, more).then((answer) => {
             ended = answer;
+            withdraw();
             if ('error' in answer) failedWith?.(answer);
             // A part still waiting gets the step's failure.
             const waiting = packageWaits;
@@ -1017,13 +1163,23 @@ export function startPage(host: PageHost): void {
             return answer;
           });
         });
+      }, now, (ask) => {
+        openAsk = ask;
+        // The step may have ended while the person's question was made ready.
+        if (ended || finished) withdraw();
+      }, () => Boolean(ended || finished));
+      return Promise.resolve(sent).finally(() => {
+        sending = false;
+        openAsk = undefined;
+        // A part that was never given back to the toolkit leaves its minute running again.
+        resume?.();
       });
-      return Promise.resolve(sent).finally(() => (sending = false));
     };
     const fromFunction = Promise.resolve()
       .then(() => (run as (send: typeof part) => Promise<FunctionAnswer>)(part))
       .then(async (answer): Promise<ToolkitAnswer> => {
         finished = answer;
+        withdraw();
         const waiting = toolkitWaits;
         toolkitWaits = undefined;
         waiting?.(ending(answer));
@@ -1036,7 +1192,7 @@ export function startPage(host: PageHost): void {
 
   // Committing one of Onshape's commands makes its feature without a dialog, as a step of
   // partStudio.change, so it goes through the same chain and one undo as any other step.
-  async function commitCommand(pkg: ToolkitCaller, args: unknown): Promise<ToolkitAnswer> {
+  async function commitCommand(pkg: ToolkitCaller, args: unknown, asking: readonly string[]): Promise<ToolkitAnswer> {
     const { id, values } = isJsonObject(args) ? args : {};
     if (typeof id !== 'string') return { error: { code: 'invalid-args', message: "Give commit the id of one of Onshape's commands, as onshape.commands() lists it." } };
     // A Drawing's commands make no Part Studio feature.
@@ -1051,7 +1207,7 @@ export function startPage(host: PageHost): void {
     if (!found.feature) {
       return { error: { code: 'invalid-args', message: `${found.label} is not one of Onshape's own Part Studio features, so cadflow can open its dialog with run, but not make it with commit.` } };
     }
-    return toolkitCall(pkg, 'partStudio.change', { changes: [{ add: { type: found.feature, ...(values === undefined ? {} : { parameters: values }) } }] });
+    return toolkitCall(pkg, 'partStudio.change', { changes: [{ add: { type: found.feature, ...(values === undefined ? {} : { parameters: values }) } }] }, asking);
   }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
@@ -1490,15 +1646,18 @@ export function startPage(host: PageHost): void {
         asked?.resolve(message.error ? { error: message.error } : { value: message.value });
         break;
       }
-      case 'call':
-        void Promise.resolve(
+      case 'call': {
+        // A program's call of the toolkit is its own change; one into package code makes the changes meanwhile its.
+        const direct = message.function.startsWith('cadflow.');
+        const caller: ToolkitCaller = { ...outside, programs: message.outside ?? [] };
+        void forOutside(message.call, direct ? undefined : message.outside, async () =>
           callFunction({
             id: message.function,
             args: message.args,
             caller: message.caller ? { host: message.caller } : 'outside',
             running: offerings,
             // callFunction never gives host code cadflow's own functions, so only an outside program gets here.
-            toolkit: (name, a) => toolkitCall(outside, name, a),
+            toolkit: (name, a) => toolkitCall(caller, name, a),
           }),
         ).then((answer) => {
           if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
@@ -1506,17 +1665,28 @@ export function startPage(host: PageHost): void {
           host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });
         });
         break;
+      }
       case 'run':
-        void runCommand(message.call, message.package, message.command, message.args);
+        void forOutside(message.call, message.outside, () => runCommand(message.call, message.package, message.command, message.args));
         break;
       case 'eval':
-        void evaluate(message.call, message.package, message.code);
+        void forOutside(message.call, message.outside, () => evaluate(message.call, message.package, message.code));
         break;
+      case 'gaveUp':
+        outsideWork.delete('call' in message ? message.call : `chain ${message.chain}`);
+        break;
+      case 'answered': {
+        const answer = asks.get(message.ask);
+        asks.delete(message.ask);
+        answer?.({ allowed: message.allowed, ...(message.reason === undefined ? {} : { reason: message.reason }) });
+        break;
+      }
       case 'screen':
         void showOutside(message.call, message.action, message.args);
         break;
       case 'chain':
-        void runChain(message.chain, message.name, message.event);
+        // Its handlers do the work of the programs whose call set it off.
+        void forOutside(`chain ${message.chain}`, message.outside, () => runChain(message.chain, message.name, message.event));
         break;
       case 'proceeded': {
         const waiting = proceeding.get(message.chain);
