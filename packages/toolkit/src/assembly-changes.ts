@@ -32,7 +32,7 @@ const freedoms = { x: 0, y: 1, z: 2, angle: 3 } as const;
  * connector, the Assembly's origin with the connector's z along one of its axes, or a mate
  * connector made in the Assembly.
  */
-export type PlannedPlace =
+type PlannedPlace =
   | { origin: string }
   | { instance: string; id: string; inference: number; second?: string }
   | { instance: string; partConnector: string }
