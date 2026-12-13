@@ -15,7 +15,7 @@ const app = await launchOnshape({
 });
 const { document, client } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
+const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 // Two frames of the page, so what the view just drew is in the picture.
 const shot = async (name: string) => {
   await app.drawn('acme.views');

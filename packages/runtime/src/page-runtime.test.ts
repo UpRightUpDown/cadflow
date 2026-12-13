@@ -2,19 +2,12 @@ import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { pageMessage, type JsonObject, type MainToPage, type PageMessage, type PagePackage } from '@cadflow/contracts/page';
-import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
-import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
-import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
-import { onshapeExport } from '@cadflow/toolkit/onshape-export';
-import { onshapeImport } from '@cadflow/toolkit/onshape-import';
-import type { OnshapePage, ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
-import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
-import { onshapeView } from '@cadflow/toolkit/onshape-view';
+import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeToolkit, type OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { startPage, type PageHost } from './page-runtime.ts';
 
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
 const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
-  selfTest: () => [],
   hovered: () => null,
   rects: () => ({ view: null, document: null }),
   theme: () => 'light',
@@ -22,7 +15,6 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   project: (points) => points.map(() => null),
   geometry: () => ({ value: null }),
   pointAt: () => ({ value: null }),
-  call: () => ({ error: { code: 'unknown-function', message: 'None here.' } }),
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
@@ -39,12 +31,10 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
   const host: PageHost = {
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
-    toolkit: ((make: unknown) => {
-      const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands, the document's settings, export, import and the selection answer as the rest of this toolkit does.
-      if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport || make === onshapeImport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
-    }) as never,
+    toolkit: () => ({
+      toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit },
+      screen: screenKit(),
+    }),
     world: async (id, name, api, scripts, policy) => {
       if (worldsWait) await worldsWait();
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
@@ -209,7 +199,7 @@ describe('startPage', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn),
-      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null })) as never,
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null }, screen: screenKit() }),
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -249,7 +239,7 @@ describe('startPage', () => {
     startPage({
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
-      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null })) as never,
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null }, screen: screenKit() }),
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
         const context = createContext({ __cadflowRaw: api });
@@ -539,7 +529,7 @@ describe('startPage', () => {
       startPage({
         send: (message) => sent.push(message),
         onMessage: (fn) => (listener = fn),
-        toolkit: ((make: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => make({ fail }, root)) as never,
+        toolkit: (fail) => onshapeToolkit({ fail }, root),
         world: async () => {},
         run: async () => {},
       });
@@ -1767,19 +1757,22 @@ describe('startPage', () => {
       }
     });
 
-    it("runs code in a package's world and answers what it returns, or where it failed", async () => {
+    it("runs code in a package's world and answers what it returns, or what it threw and where", async () => {
       const page = tab();
       await page.send(packages([pkg('acme.a', 'globalThis.made = 41;')]));
       await page.send({ type: 'eval', call: 1, package: 'acme.a', code: 'return { made: made + 1, view: cadflow.settings.get("acme.a.view"), info: await cadflow.document.info() };' });
       await page.send({ type: 'eval', call: 2, package: 'acme.a', code: 'const a = 1;\nthrow new Error("Not here.");' });
       await page.send({ type: 'eval', call: 3, package: 'acme.a', code: 'return () => 1;' });
       await page.send({ type: 'eval', call: 4, package: 'acme.b', code: 'return 1;' });
+      await page.send({ type: 'eval', call: 5, package: 'acme.a', code: 'throw Object.assign(new Error("No Part Studio."), { code: "wrong-place" });' });
       await page.settle();
-      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { made: 42, view: 'top', info: 'toolkit answer' } }, { type: 'result', call: 3 }]);
-      expect(page.of('error')).toEqual([
-        { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
-        { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
+      expect(page.of('result')).toEqual([
+        { type: 'result', call: 1, value: { result: { made: 42, view: 'top', info: 'toolkit answer' } } },
+        { type: 'result', call: 2, value: { error: { code: 'failed', message: 'Not here. (line 2 of the code)' } } },
+        { type: 'result', call: 3, value: {} },
+        { type: 'result', call: 5, value: { error: { code: 'wrong-place', message: 'No Part Studio. (line 1 of the code)' } } },
       ]);
+      expect(page.of('error')).toEqual([{ type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' }]);
     });
   });
 
