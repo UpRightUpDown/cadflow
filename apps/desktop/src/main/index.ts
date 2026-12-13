@@ -152,15 +152,19 @@ const updates = new Updates({
   onChange: () => push(),
   packaged: app.isPackaged,
   env: process.env,
+  home: app.getPath('home'),
   configDir: app.getPath('userData'),
   platform: process.platform,
+  version: app.getVersion(),
   openPage: (url) => void desktop.openExternal(url),
 });
 // Packages are looked for on the same schedule as cadflow itself, so one setting turns both off.
-const checkAll = async () => {
-  await Promise.all([updates.check(), installs.checkUpdates().then(() => {})]);
+const checkAll = async ({ asked = false }: { asked?: boolean } = {}) => {
+  const [result] = await Promise.all([updates.check({ asked }), installs.checkUpdates()]);
+  return result;
 };
 const schedule = new UpdateSchedule(checkAll);
+powerMonitor.on('resume', () => schedule.woke());
 
 const problems = () => [...settings.problems, ...keymap.problems, ...packages.problems];
 
@@ -342,6 +346,7 @@ const browser = {
   packages,
   installs,
   checkAll,
+  say: (text: string) => packages.pages.say(text, 'info'),
   tour,
   signBackIn,
   copyBookmarklet: () => {
