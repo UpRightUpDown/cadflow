@@ -3040,7 +3040,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           asked.every(([dof, value]) => Math.abs(dof === 3 ? Math.atan2(Math.sin(values[dof]! - value), Math.cos(values[dof]! - value)) : values[dof]! - value) < 1e-7);
         // Checked now against the mate as it is, when it is already there and no earlier edit in
         // the step changes it; start checks it again as the step has left it.
-        const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && mateKey(earlier.edit) === mateKey(change.drive));
+        const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && mateKey(earlier.edit) === idOf(change.drive, ['mate'], ['mate', 'mates']));
         if (!known.has(change.drive) && !edited) check((await mateValuesOf(elementId, id())).type);
         prepared.push({
           async start() {
