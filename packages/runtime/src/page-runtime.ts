@@ -470,8 +470,6 @@ interface Running {
   ready: Promise<boolean>;
   settings: Record<string, SettingValue>;
   stops: (() => void)[];
-  /** Ends each call and command its code is still answering, as code that was stopped. */
-  answering: Set<() => void>;
 }
 
 // How long a handler may take of its own time before it is skipped. Waiting on the rest of
@@ -911,14 +909,6 @@ export function startPage(host: PageHost): void {
     toolkit?.call('view.endEffects', {});
   }
 
-  // What a package's code answers, or off once the package stops first.
-  const answered = (run: Running, answer: Promise<FunctionAnswer>) =>
-    new Promise<FunctionAnswer>((resolve, reject) => {
-      const end = () => resolve(off(run.pkg.name));
-      run.answering.add(end);
-      answer.then(resolve, reject).finally(() => run.answering.delete(end));
-    });
-
   function stop(run: Running): void {
     if (!run.alive) return;
     run.alive = false;
@@ -935,9 +925,7 @@ export function startPage(host: PageHost): void {
         // Clearing up is best effort; the bridge is already cut.
       }
     }
-    // What it still answers, and what it asked of cadflow or a host and still waits on, end as code
-    // that was stopped, so the work they are part of ends with the programs it was for.
-    for (const end of run.answering) end();
+    // What it asked of cadflow or a host and still waits on ends as code that was stopped.
     for (const [call, asked] of hostCalls) {
       if (asked.pkg !== run.pkg) continue;
       hostCalls.delete(call);
@@ -985,7 +973,8 @@ export function startPage(host: PageHost): void {
   // Package code outside programs asked for that is running in this tab, by call or chain, with the programs
   // it is for. Any package's change meanwhile may be theirs, and nothing tells it apart from the
   // person's own, so it waits for the person. It counts until the code answers, even after the main
-  // process stopped waiting. What a package leaves running after it answers is not followed.
+  // process stopped waiting and even if its package stops, as code it called in other packages may
+  // still run. What a package leaves running after it answers is not followed.
   const outsideWork = new Map<unknown, readonly string[]>();
   async function forOutside<T>(call: unknown, programs: readonly string[] | undefined, work: () => Promise<T>): Promise<T> {
     if (!programs?.length) return work();
@@ -1282,7 +1271,7 @@ export function startPage(host: PageHost): void {
   function start(pkg: PagePackage, given: ReadonlyMap<string, PagePackage>): void {
     let settle!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => (settle = resolve));
-    const run: Running = { pkg, world: nextWorld++, alive: true, handlers: new Map(), functions: new Map(), ready, settings: { ...pkg.settings }, stops: [], answering: new Set() };
+    const run: Running = { pkg, world: nextWorld++, alive: true, handlers: new Map(), functions: new Map(), ready, settings: { ...pkg.settings }, stops: [] };
     running.set(pkg.id, run);
     starting.set(pkg.id, ready);
     const url = codeUrl(pkg);
@@ -1359,9 +1348,7 @@ export function startPage(host: PageHost): void {
         if (!pkg.functions.some((f) => f.id === id)) return { error: { code: 'function-not-found', message: `${pkg.id}'s manifest declares no function named ${id}.` } };
         run.functions.set(id, async (args, info) => {
           const begun = performance.now();
-          const answer = await answered(run, fn(args, info));
-          // A call cut short as its package stopped is not the package's failure.
-          if (!run.alive) return answer;
+          const answer = await fn(args, info);
           // As the caller gets it (functions.ts): only a code the manifest lists keeps its code, and an
           // answer the manifest does not allow fails.
           const declared = pkg.functions.find((f) => f.id === id);
@@ -1495,21 +1482,15 @@ export function startPage(host: PageHost): void {
     }
     const begun = performance.now();
     // The bootstrap's wrapper answers instead of throwing; anything else that fails is said the same way.
-    const answer = await answered(
-      run,
-      Promise.resolve()
-        .then(() => fn(args))
-        .then(
-          (got): FunctionAnswer => (got && typeof got === 'object' && ('value' in got || 'error' in got) ? got : { value: got }),
-          (error: unknown): FunctionAnswer => ({ error: thrownFailure(error) }),
-        ),
-    );
+    const answer = await Promise.resolve()
+      .then(() => fn(args))
+      .then(
+        (got): FunctionAnswer => (got && typeof got === 'object' && ('value' in got || 'error' in got) ? got : { value: got }),
+        (error: unknown): FunctionAnswer => ({ error: thrownFailure(error) }),
+      );
     if ('error' in answer) {
-      // A command cut short as its package stopped is not the package's failure.
-      if (run.alive) {
-        trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), error: failureIn(run.pkg, answer.error), values: args });
-        flush();
-      }
+      trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), error: failureIn(run.pkg, answer.error), values: args });
+      flush();
       host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
       return;
     }
