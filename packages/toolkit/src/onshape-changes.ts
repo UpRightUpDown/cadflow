@@ -235,6 +235,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!builder) throw shapeless();
       return (materialBuilder = builder);
     },
+    // The material dialog's reads of the material libraries, which ask Onshape's server as the person.
+    materialLibraries: () => {
+      use('materialBuilder');
+      const resource = (btTs()?.injector as Any | undefined)?.MaterialsResource;
+      if (resource == null) throw new Missing("Onshape's material libraries were not found.");
+      if (!has(resource, 'findLibraries', 'getLibraryAtRecentVersion')) throw shapeless();
+      return resource;
+    },
     featureFolders: () => classesFor('featureFolders'),
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
@@ -768,7 +776,57 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
-  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>, inserts: Map<PlannedChange, Insertable>): Prepared[] {
+  // A material from a material library, as the material dialog makes one when it is picked from
+  // the library's latest version: what the builder takes, not yet built.
+  type LibraryMaterial = Record<string, unknown>;
+  // The library Onshape's own material dialog lists first, by the document its code names.
+  const onshapeLibraries = '2718281828459eacfeeda11f';
+  const nameMatch = (a: string, b: string) => a.trim() === b.trim();
+  // Each library is read once a step, whatever number of parts take its materials.
+  async function libraryMaterials(plan: PlannedChange[]): Promise<Map<PlannedChange, LibraryMaterial>> {
+    const found = new Map<PlannedChange, LibraryMaterial>();
+    const asked = plan.filter((change) => 'part' in change && change.material !== undefined && 'library' in change.material);
+    if (asked.length === 0) return found;
+    const resource = use('materialLibraries');
+    type Library = { libraryName: string; documentId: string; elementId: string };
+    type Read = { materials?: { id: string; displayName: string; description?: string; category?: string; propertyValues?: Record<string, string> }[]; propertyDefinitions?: Record<string, unknown>[]; externalElementReference?: unknown };
+    const read = <T>(observable: unknown) => observed<T>(observable, 'material libraries');
+    // Onshape's own libraries, and the ones the account has, as the material dialog lists them.
+    let onshape: Promise<Library[]> | undefined;
+    let theirs: Promise<Library[]> | undefined;
+    const reads = new Map<string, Promise<Read>>();
+    for (const change of asked) {
+      const { name, library } = (change as { material: { library: { name: string; library: string | null } } }).material.library;
+      const libraries = [...(await (onshape ??= read<Library[]>(call(resource, 'findLibraries', { documentId: onshapeLibraries })))), ...(library === null ? [] : await (theirs ??= read<Library[]>(call(resource, 'findLibraries', {}))))];
+      const from = library === null ? libraries.find((l) => l.documentId === onshapeLibraries) : libraries.find((l) => nameMatch(l.libraryName, library));
+      if (!from) {
+        if (library === null) throw fail('failed', "Onshape did not list its own material library.");
+        throw new RangeError(`There is no material library named ${library}. Your libraries are ${libraries.map((l) => l.libraryName).join(', ')}.`);
+      }
+      const key = `${from.documentId}/${from.elementId}`;
+      if (!reads.has(key)) reads.set(key, read<Read>(call(resource, 'getLibraryAtRecentVersion', { documentId: from.documentId, elementId: from.elementId })));
+      const { materials = [], propertyDefinitions = [], externalElementReference } = await reads.get(key)!;
+      const material = materials.find((m) => nameMatch(m.displayName, name)) ?? materials.find((m) => nameMatch(m.id, name));
+      if (!material) {
+        const close = materials.filter((m) => m.displayName.toLowerCase().includes(name.trim().toLowerCase())).map((m) => m.displayName.trim());
+        throw new RangeError(`${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.slice(0, 10).join(', ')}.` : ''}`);
+      }
+      // As the dialog picks one: its own words, the library's name and reference, and a value for
+      // each property the library defines.
+      found.set(change, {
+        id: material.id,
+        displayName: material.displayName,
+        ...(material.description === undefined ? {} : { description: material.description }),
+        ...(material.category === undefined ? {} : { category: material.category }),
+        libraryName: from.libraryName,
+        libraryReference: externalElementReference,
+        properties: propertyDefinitions.map((d) => ({ name: d.name, category: d.category, units: d.units, type: d.type, displayName: d.displayName, description: d.description, value: material.propertyValues?.[String(d.name)] })),
+      });
+    }
+    return found;
+  }
+
+  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>, inserts: Map<PlannedChange, Insertable>, materials: Map<PlannedChange, LibraryMaterial>): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
@@ -1162,10 +1220,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A copy is of the material the other part has when the change is sent. A change the step made
         // to that part before counted only once the part list showed it, so this reads it as it is.
         let copy = () => wanted;
+        const build = (rest: unknown) => (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
-          const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
-          wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
+          wanted = build({ id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] });
+        } else if ('library' in given) {
+          wanted = build(materials.get(change));
         } else {
           if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
           copy = () => {
@@ -2699,6 +2759,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const insertable = insertables(elementId, 'partStudio');
       for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
     }
+    const fromLibraries = kind === 'partStudio' ? await libraryMaterials(plan as PlannedChange[]) : new Map<PlannedChange, LibraryMaterial>();
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
     const nameOf = (id: string) => {
@@ -2725,7 +2786,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
-    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts);
+    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts, fromLibraries);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -2970,7 +3031,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -2992,10 +3053,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       ];
     }
     const parts = changes.filter((c) => 'part' in c);
-    const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
+    const material = (kind: string) => parts.some((c) => typeof c.material === 'object' && c.material !== null && kind in c.material);
+    const custom = material('custom');
+    const library = material('library');
     const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(library ? ['materialLibraries'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
   const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>

@@ -750,9 +750,9 @@ With `elementId`, the step goes to that Part Studio, from any tab of the documen
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+- `busy`: A feature or sketch is open for editing in Onshape, Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -2572,10 +2572,14 @@ A sketch to add at the end of the feature list. It goes `on` a default plane or 
 
 ### Material
 
-A part's material: one of your own, by its name and density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's material, such as one from a library, by that part's id.
+A part's material, as Onshape's material dialog sets one:
+
+- `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such as `'Aluminum - 6061'`. - `{ name, library }` picks one from another material library your account has, by the library's name. - `{ name, density }` makes one of your own, in kilograms per cubic metre, as the dialog's Custom tab does. - `{ from }` copies another part's material, by that part's id.
+
+A library material comes from the library's latest version, with every property it defines.
 
 ```ts
-export type Material = { name: string; density: number } | { from: string };
+export type Material = { name: string } | { name: string; library: string } | { name: string; density: number } | { from: string };
 ```
 
 ### PartChange
