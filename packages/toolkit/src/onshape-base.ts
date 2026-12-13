@@ -75,10 +75,30 @@ export interface Piece {
 export const piecesIn = (places: Place[], finds: Record<string, () => unknown>): Record<string, Piece> =>
   Object.fromEntries(Object.entries(finds).map(([name, find]) => [name, { places, find }]));
 /**
+ * How the page runtime sends a call to a toolkit function, so it keeps no list of the toolkit's names.
+ * A function without flags is called as it was asked for.
+ */
+export interface CallFlags {
+  /** Only cadflow's own page runtime calls it; to a package it does not exist. */
+  own?: true;
+  /**
+   * The caller's id goes with the call as `owner`, and what it holds is taken back when the caller
+   * stops. An `effect` also ends when the tab leaves its place.
+   */
+  owner?: 'held' | 'effect';
+  /**
+   * It acts on what was open when it was asked for, though it may run later: the `workspace`, the
+   * workspace and the `tab`, the workspace it moves `from`, or the tab and dialog `pin`ned then.
+   */
+  bound?: 'workspace' | 'tab' | 'from' | 'pin';
+  /** It waits for the changes before it in the tab, and the next one waits for it. */
+  inTurn?: true;
+}
+/**
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
  */
-export interface ToolkitFunction {
+export interface ToolkitFunction extends CallFlags {
   places?: Place[];
   needs: string[] | ((args: Any) => string[]);
   run: (args: Any) => unknown;
@@ -255,6 +275,15 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
     messageClasses,
     messageClass,
     place,
+    /** How the page runtime sends each function that has flags, by name. */
+    calls(): Record<string, CallFlags> {
+      const flagged: Record<string, CallFlags> = {};
+      for (const [name, { own, owner, bound, inTurn }] of Object.entries(functions)) {
+        const flags: CallFlags = { ...(own ? { own } : {}), ...(owner ? { owner } : {}), ...(bound ? { bound } : {}), ...(inTurn ? { inTurn } : {}) };
+        if (Object.keys(flags).length > 0) flagged[name] = flags;
+      }
+      return flagged;
+    },
     /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
     ready(): boolean {
       try {
