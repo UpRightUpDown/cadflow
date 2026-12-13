@@ -2,7 +2,7 @@
 // and a 16 mm boss stands beside it; outside control reads their faces and edges by id, as a
 // package would, tells the hole from the boss, and reads the block's own flat faces and edges.
 // Then it lists the block's faces by the part's name, selects its top and picks it with the pointer,
-// and the three answers are the same.
+// and the three answers are the same; a face selected with a feature dialog open reads the same too.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -89,6 +89,13 @@ try {
   assert.deepEqual(await call('cadflow.selection.items'), [top]);
   await call('cadflow.selection.set', { ids: [] });
   console.log('  selected, the same');
+  // With a feature's dialog open, the view shows its preview, never the model as it is: the selection
+  // still reads what the view draws, at once: the hole's rim as a circle, with its centre and radius.
+  assert.equal(((await call('cadflow.onshape.run', { id: 'fillet' })) as { dialog: boolean }).dialog, true);
+  await call('cadflow.selection.set', { ids: [rims[0]!.id] });
+  assert.deepEqual(await call('cadflow.selection.items'), [rims[0]]);
+  await call('cadflow.onshape.closeDialog');
+  console.log('  selected in an open dialog, the rim as it reads by id');
 
   // Picked with the pointer, from above, at a point of the top beside the hole.
   await call('cadflow.view.turnTo', { view: 'top' });

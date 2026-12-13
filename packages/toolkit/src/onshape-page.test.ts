@@ -342,6 +342,14 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  it("reads what the view draws at once for the selection, as with a dialog's preview showing", async () => {
+    const { root, element } = page();
+    geometry(element, root);
+    // The view shows another version than the model's, as a feature dialog's preview does, for good.
+    Object.assign(element.attributes, { microversionId: { theId: 'preview' } });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], drawn: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
+  });
+
   it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {
     const { root, element } = page();
     const { idToMetaData, studio } = geometry(element, root);

@@ -505,8 +505,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   };
   // The Part Studio on screen as the 3D view drew it, once the view shows the model as it is now.
   // The view draws another tab, or a change, a moment after the feature list shows it, and ids are
-  // only unique within a tab, so the read is of the tab on screen as it was asked.
-  const drawnStudio = (): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
+  // only unique within a tab, so the read is of the tab on screen as it was asked. `now` reads what
+  // the view draws at once, as the selection and the pointer are on it: with a feature's dialog open,
+  // the view shows its preview, which never is the model as it is.
+  const drawnStudio = (now = false): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
     const elementId = get(use('activeElement'), 'elementId');
     const found = () => use('partGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
     const current = () => {
@@ -520,7 +522,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
         throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
       }
-      return studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad();
+      return now || (studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad());
     };
     return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
       const studio = found().manager.displayedPartStudio!;
@@ -529,7 +531,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   };
   // The Assembly on screen as the 3D view placed it, once it shows the model as it is now.
   type Drawn = { manager: { getPartStudioDataFromOccurrence: (occurrence: unknown) => Studio | null }; occurrences: Record<string, Occurrence | undefined> };
-  const drawnAssembly = (): Promise<Drawn> => {
+  const drawnAssembly = (now = false): Promise<Drawn> => {
     const elementId = String(get(use('activeElement'), 'elementId'));
     const found = () => use('assemblyGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: Drawn['manager'] & { assemblies: Record<string, { occurrences?: Drawn['occurrences']; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | undefined> } };
     const current = () => {
@@ -537,7 +539,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (get(element, 'elementId') !== elementId) throw new Refused('The tab on screen changed while cadflow read its geometry.');
       const { viewer, manager } = found();
       const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-      return manager.assemblies[elementId]?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad();
+      const shown = manager.assemblies[elementId];
+      return (now && shown != null) || (shown?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
     };
     return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] }));
   };
@@ -1035,7 +1038,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const ids = args.ids;
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
         const none = frameOf(undefined);
-        return drawnStudio().then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
+        // `drawn`: as the view draws it now, for the selection and the pointer (see drawnStudio).
+        return drawnStudio(args.drawn === true).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
       },
     },
     // An instance's part is its Part Studio's, drawn where the instance's transform puts it.
@@ -1049,7 +1053,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           if (typeof id !== 'string') throw new RangeError("Give each item Onshape's id of a face, edge or vertex, as { instance, id } or { path, id }.");
           return { path: pathOf(item), id };
         });
-        return drawnAssembly().then((drawn) => {
+        return drawnAssembly(args.drawn === true).then((drawn) => {
           const unread = new Set<string>();
           const answer = items.map(({ path, id }) => {
             const { where, part } = drawnPart(drawn, path);

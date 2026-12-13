@@ -313,7 +313,7 @@ describe('withScreen', () => {
     expect(await toolkit.call('selection.items', {})).toEqual({
       value: [filled, { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' }, { kind: 'part', id: 'JID', name: 'Part 1' }],
     });
-    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'] } }]);
+    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], drawn: true } }]);
   });
 
   it('answers what is under the pointer, and what pick is over, as the selection does', async () => {
@@ -326,7 +326,7 @@ describe('withScreen', () => {
   it('reads an item in an Assembly on its instance, by its path', async () => {
     const { toolkit, asked } = kit([{ ...hole, occurrence: { path: ['M1', 'M2'] } }], [], 1);
     expect(await toolkit.call('selection.items', {})).toEqual({ value: [{ ...filled, path: ['M1', 'M2'] }] });
-    expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }] } }]);
+    expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }], drawn: true } }]);
   });
 
   // The selection and pick keep working when the page's reader is off or behind, or no longer has the item.

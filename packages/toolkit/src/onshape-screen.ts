@@ -646,8 +646,11 @@ export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit:
   const described = async (items: unknown[]): Promise<{ value: unknown[] }> => {
     const mine = items.filter(onPart);
     if (mine.length === 0) return { value: items };
-    // In an Assembly, every item of a part is on an instance.
-    const read = await (mine[0]!.path ? page.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })) }) : page.call('partStudio.geometry', { ids: mine.map(({ id }) => id) }));
+    // In an Assembly, every item of a part is on an instance. Read as the view draws it now, as the
+    // selection and the pointer are, a feature dialog's preview included.
+    const read = await (mine[0]!.path
+      ? page.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })), drawn: true })
+      : page.call('partStudio.geometry', { ids: mine.map(({ id }) => id), drawn: true }));
     // When the page's reader is off or behind, or no longer has an item, as when the model changed a
     // moment ago, the item keeps what the screen read: the selection and pick keep working.
     const answers = 'error' in read ? [] : (read.value as unknown[]);
