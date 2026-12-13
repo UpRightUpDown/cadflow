@@ -85,6 +85,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   events: [],
   needs: [],
   commands: [],
+  panels: [],
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -121,6 +122,22 @@ describe('startPage', () => {
       { type: 'error', call: 2, code: 'failed', message: 'No parts to turn.' },
       { type: 'error', call: 3, code: 'no-handler', message: expect.stringContaining('acme.a.none') },
     ]);
+  });
+
+  it("runs a panel's show and close commands through the screen, not the package's command handlers", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', '', 1, { panels: [{ id: 'acme.a.side', title: 'Side', place: 'side' }] })]));
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.side.show', args: {} });
+    await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.side.close', args: {} });
+    expect(page.of('error')).toEqual([{ type: 'error', call: 1, code: 'no-handler', message: 'acme.a.side has no code in this tab: the package did not hand it to cadflow.screen.panel.' }]);
+    expect(page.of('result')).toEqual([{ type: 'result', call: 2 }]);
+  });
+
+  it("refuses a handler for a panel's show or close command, which cadflow runs itself", async () => {
+    const page = tab();
+    const code = `try { cadflow.commands.handle('acme.a.side.show', () => 1); } catch (e) { globalThis.handled = e.message; }`;
+    await page.send(packages([pkg('acme.a', code, 1, { panels: [{ id: 'acme.a.side', title: 'Side', place: 'side' }] })]));
+    expect(page.worlds[0]?.context.handled).toBe('acme.a.side.show shows a panel, so cadflow runs it: draw the panel with cadflow.screen.panel.');
   });
 
   it("refuses a command that is not the package's own, and a setting that is not its own", async () => {

@@ -1,5 +1,5 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
-import { eventKinds } from '@cadflow/contracts/package';
+import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { sameValue } from './setting-value.ts';
@@ -290,6 +290,7 @@ const bootstrap = `(() => {
     : Object.freeze(Object.fromEntries([
       'ask',
       'menu',
+      'panel',
       'pick',
       'progress',
       'show',
@@ -399,6 +400,7 @@ const bootstrap = `(() => {
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
       namedViews: () => toolkit('view.namedViews'),
+      picture: (options) => toolkit('view.picture', options ?? {}),
       renderMode: () => toolkit('view.renderMode'),
       section: () => toolkit('view.section'),
       setCamera: (camera) => toolkit('view.setCamera', { camera }),
@@ -971,6 +973,9 @@ export function startPage(host: PageHost): void {
       handle(command, fn) {
         if (!run.alive) return off(pkg.name);
         if (!command.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${command} is not one of ${pkg.id}'s commands.` } };
+        if (pkg.panels.some((p) => panelCommands(p.id).includes(command as never))) {
+          return { error: { code: 'invalid-args', message: `${command} shows a panel, so cadflow runs it: draw the panel with cadflow.screen.panel.` } };
+        }
         run.handlers.set(command, fn);
         return { value: undefined };
       },
@@ -1123,6 +1128,16 @@ export function startPage(host: PageHost): void {
 
   async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
     let run = running.get(pkg);
+    // A panel's commands are the screen's: it shows the panel with the package's code or closes it.
+    if (run?.pkg.panels.some((p) => panelCommands(p.id).includes(command as never))) {
+      await run.ready;
+      run = running.get(pkg) ?? run;
+      const begun = performance.now();
+      const answer = screen.panelCommand(run.pkg, command) ?? { error: { code: 'no-handler', message: `${command} is not one of ${pkg}'s panels any more.` } };
+      trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), ...('error' in answer ? { error: answer.error } : {}) });
+      host.send('error' in answer ? { type: 'error', call, ...answer.error } : { type: 'result', call });
+      return;
+    }
     // A command that comes as the package starts, as during a reload, waits until its code has run,
     // and for a newer start that replaced it meanwhile.
     while (run && !run.handlers.has(command)) {
@@ -1167,7 +1182,7 @@ export function startPage(host: PageHost): void {
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
   // What outside programs show in this tab runs in a world of cadflow's own, made when one first
   // shows something, as a package named outside, an id no package may take.
-  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [] };
+  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [] };
   let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
   // A question or a pick nobody answers ends after five minutes, as Esc ends it.
   const outsideWait = 5 * 60_000;
