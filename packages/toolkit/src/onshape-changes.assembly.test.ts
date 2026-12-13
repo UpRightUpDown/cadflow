@@ -836,7 +836,8 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       }
       for (const [id, f] of Object.entries(state.parametric)) {
         const failing = parametricFailing(f);
-        tree.set(id, make('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: f.name, status: { statusType: failing ? 3 : 0, statusMsg: failing, suppressed: f.suppressed === true } }));
+        // As Onshape marks a suppressed pattern: in the common flags, with status.suppressed false.
+        tree.set(id, make('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: f.name, status: { statusType: failing ? 3 : 0, statusMsg: failing, suppressed: false }, commonFlags: f.suppressed === true ? 1 : 0 }));
       }
       return { assemblyTree: { pathToNodes: tree } };
     },
@@ -1274,6 +1275,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ suppress: made.value.refs.a! }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Linear pattern 1: Pattern cannot be computed.') } });
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Linear pattern 1']);
     expect(await step(page, [{ rename: made.value.refs.row!, name: 'Row' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a pattern or mirror, not a mate') } });
+    // Suppressed with its seed, the pattern counts for nothing, failing or not.
+    expect(await step(page, [{ suppress: made.value.refs.a! }, { suppress: made.value.refs.row! }])).toHaveProperty('value');
   });
 
   it('inserts a configured part in the configuration asked for, by input and option names, and refuses an option it has not', async () => {

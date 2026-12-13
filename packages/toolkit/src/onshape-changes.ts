@@ -3433,6 +3433,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           try {
             return mateKey(given) === driven;
           } catch {
+            // An earlier suppress may name an instance or pattern, which is not the driven mate.
             return false;
           }
         };

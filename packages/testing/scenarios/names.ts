@@ -133,7 +133,8 @@ try {
   assert.equal(((await evaluate("return await cadflow.assembly.mateValues('Names hinge');")) as { code: string }).code, 'rejected');
   assert.equal(await change('assembly', [{ unsuppress: 'Names hinge' }, { unsuppress: 'Names connector' }, { unfix: base }]), 'done');
   now = await tree();
-  assert.deepEqual([named(now.mates, 'Names hinge').state, named(now.connectors, 'Names connector').state].includes('suppressed'), false);
+  assert.notEqual(named(now.mates, 'Names hinge').state, 'suppressed');
+  assert.notEqual(named(now.connectors, 'Names connector').state, 'suppressed');
   console.log(`  ${base}, ${top}, Names hinge and Names connector changed by name`);
 
   // The view takes them by name too. A name it could not take would come back as the error.
