@@ -33,7 +33,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
   toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
-  world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
+  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
   /**
@@ -49,6 +49,12 @@ export interface PageHost {
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
+/** What the world cadflow makes for outside programs gets: the screen, and a way to hand over what it does. */
+interface OutsideRaw {
+  screen: ScreenRaw;
+  serve(fn: (action: string, args: JsonObject) => Promise<FunctionAnswer>): void;
+}
+
 interface RawApi {
   /** Takes the code for one of the package's commands, wrapped so it answers instead of throwing. */
   handle(command: string, fn: (args: unknown) => Promise<FunctionAnswer>): ToolkitAnswer;
@@ -115,6 +121,60 @@ export function framesOf(stack: string, url: string, code?: string): Frame[] {
 // so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
 // its own copies of these functions, so this changes nothing for the page or another package. Code
 // that means harm can get round it; turning a package off reloads the tab instead.
+// The world for outside programs runs the screen library and this, and nothing of a package's. It
+// keeps what each program showed by the id the main process gave it.
+const outsideBootstrap = `(() => {
+  const raw = globalThis.__cadflowRaw;
+  const screen = globalThis.__cadflowScreen(raw.screen);
+  delete globalThis.__cadflowScreen;
+  const shown = new Map();
+  const coded = (code, message) => Object.assign(new Error(message), { code });
+  const actions = {
+    ask: async ({ question, choices }) => ({ choice: await screen.ask(question, choices) }),
+    pick: async ({ kind, prompt, count }) => {
+      const picked = await screen.pick(count === undefined ? { kind, prompt } : { kind, prompt, count });
+      return { picked: Array.isArray(picked) ? picked : [picked] };
+    },
+    progress: ({ id, text, done }) => {
+      const note = screen.progress(text);
+      if (done !== undefined) note.update(text, done);
+      shown.set(id, { kind: 'progress', note, text, done });
+      return {};
+    },
+    label: ({ id, text, at }) => {
+      shown.set(id, { kind: 'label', label: screen.show(at === 'pointer' ? { place: 'pointer' } : { place: 'point', at }, text), point: at !== 'pointer' });
+      return {};
+    },
+    update: ({ id, text, done, at }) => {
+      const entry = shown.get(id);
+      if (!entry) throw coded('not-found', 'Nothing this program showed in the tab has the id ' + id + '.');
+      if (entry.kind === 'progress') {
+        if (at !== undefined) throw coded('invalid-args', 'A progress note has no point to move to.');
+        entry.text = text ?? entry.text;
+        entry.done = done ?? entry.done;
+        entry.note.update(entry.text, entry.done);
+        return {};
+      }
+      if (done !== undefined) throw coded('invalid-args', 'Only a progress note has a part done.');
+      if (at !== undefined && !entry.point) throw coded('invalid-args', 'Only a label at a point moves.');
+      if (at !== undefined) entry.label.move(at);
+      if (text !== undefined) entry.label.render(text);
+      return {};
+    },
+    remove: ({ id }) => {
+      const entry = shown.get(id);
+      shown.delete(id);
+      if (entry?.kind === 'progress') entry.note.end();
+      else entry?.label.close();
+      return {};
+    },
+  };
+  raw.serve((action, args) => Promise.resolve().then(() => actions[action](args)).then(
+    (value) => ({ value }),
+    (error) => ({ error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
+  ));
+})();`;
+
 const bootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
   const ends = new Set();
@@ -524,6 +584,11 @@ export function startPage(host: PageHost): void {
   const watches = new Map<Watch, () => void>();
   // What an outside program reads that only this page sees; the main process says while it does.
   let outsideReads: WatchedOutside[] = [];
+  // The packages whose own events go out to an outside program reading them.
+  let outsidePackages = new Set<string>();
+  const tellOutside = (pkg: PagePackage, name: string, event: unknown) => {
+    if (outsidePackages.has(pkg.id)) host.send({ type: 'packageEvent', package: pkg.id, name, event: event as JsonObject });
+  };
   // What is under the pointer: the latest Onshape said, and the latest packages were told.
   let pointerOver: string | null = null;
   let pointerTold: string | null = null;
@@ -834,6 +899,7 @@ export function startPage(host: PageHost): void {
     if (wrong) return { error: { code: 'invalid-args', message: `${name} cannot carry this: ${wrong}.` } };
     if (declared.kind === 'after') {
       listeners.emit(name, event as object);
+      tellOutside(pkg, name, event);
       return { value: {} };
     }
     if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
@@ -843,11 +909,14 @@ export function startPage(host: PageHost): void {
       if (bad) throw new TypeError(`Pass on ${name} as its manifest allows: ${bad}.`);
       return copy as object;
     };
-    const last = (current: object) =>
-      final(current).then((answer) => {
+    // A before-event goes out once its handlers let it go ahead, as they left it.
+    const last = (current: object) => {
+      tellOutside(pkg, name, current);
+      return final(current).then((answer) => {
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
       });
+    };
     return listeners.chain(name, event as object, last, accept).then(
       (outcome) => {
         const value = jsonCopy(outcome.value);
@@ -1071,6 +1140,32 @@ export function startPage(host: PageHost): void {
   // and says what it gave through the world's own link to cadflow, so nothing waits on how the
   // browser hands back a script's value.
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
+  // What outside programs show in this tab runs in a world of cadflow's own, made when one first
+  // shows something, as a package named outside, an id no package may take.
+  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [] };
+  let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
+  // A question or a pick nobody answers ends after five minutes, as Esc ends it.
+  const outsideWait = 5 * 60_000;
+  async function showOutside(call: number, action: string, args: JsonObject): Promise<void> {
+    const library = host.screen?.library;
+    if (library === undefined) return host.send({ type: 'error', call, code: 'not-available', message: 'This page has no screen.' });
+    outsideWorld ??= new Promise((resolve) => {
+      const api: OutsideRaw = { screen: screen.raw(outsideScreen, () => true), serve: (fn) => resolve(fn) };
+      const scripts = [
+        { code: library, url: 'cadflow-package:///screen.js' },
+        { code: outsideBootstrap, url: 'cadflow-outside:///bootstrap.js' },
+      ];
+      host.world(nextWorld++, 'outside control', api, scripts).then(() => resolve(null), () => resolve(null));
+    });
+    const serve = await outsideWorld;
+    if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });
+    const asking = action === 'ask' || action === 'pick';
+    const timer = asking ? setTimeout(() => screen.endInput(outsideScreen.id), outsideWait) : undefined;
+    const answer = await serve(action, args).finally(() => clearTimeout(timer));
+    if ('error' in answer) return host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
+    host.send({ type: 'result', call, value: jsonCopy(answer.value) as never });
+  }
+
   async function evaluate(call: number, pkg: string, code: string): Promise<void> {
     const run = running.get(pkg);
     if (!run || !(await run.ready) || !run.alive) {
@@ -1201,6 +1296,9 @@ export function startPage(host: PageHost): void {
       case 'eval':
         void evaluate(message.call, message.package, message.code);
         break;
+      case 'screen':
+        void showOutside(message.call, message.action, message.args);
+        break;
       case 'chain':
         void runChain(message.chain, message.name, message.event);
         break;
@@ -1219,6 +1317,7 @@ export function startPage(host: PageHost): void {
         break;
       case 'outside':
         outsideReads = message.events;
+        outsidePackages = new Set(message.packages);
         watch();
         break;
     }
