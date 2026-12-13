@@ -4,7 +4,22 @@ import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
 
-const pkg = (id: string): PagePackage => ({ id, name: id, revision: 1, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [{ id: `${id}.go`, title: 'Go' }] });
+const pkg = (id: string): PagePackage => ({
+  id,
+  name: id,
+  revision: 1,
+  code: '',
+  file: '',
+  settings: {},
+  functions: [],
+  events: [],
+  needs: [],
+  commands: [{ id: `${id}.go`, title: 'Go' }],
+  panels: [
+    { id: `${id}.side`, title: 'Side', place: 'side' },
+    { id: `${id}.float`, title: 'Float', place: 'float', corner: 'top-left' },
+  ],
+});
 
 // A page with a 3D view at (0, 0) to (800, 600), and what the screen did to it.
 function page() {
@@ -57,6 +72,83 @@ function page() {
 }
 
 describe('PageScreen', () => {
+  // A package's world as the screen library makes it: a panel it draws, shown and closed by command.
+  function drawn(screen: PageScreen, id: string, onClose: () => void = () => {}) {
+    const raw = screen.raw(pkg(id.split('.').slice(0, 2).join('.')), () => true);
+    let host: string | null = null;
+    const close = () => {
+      onClose();
+      raw.remove(host!);
+      host = null;
+    };
+    const declared = raw.panel(id, () => {
+      host = (raw.place({ place: 'panel', id }, close) as { value: string }).value;
+    });
+    return { raw, declared, shown: () => host !== null };
+  }
+
+  it('shows and closes a declared panel by its commands, as its own code and close button do, and says which are open', () => {
+    const { screen, hosts, sent } = page();
+    const closed: string[] = [];
+    const side = drawn(screen, 'acme.a.side', () => closed.push('side'));
+    expect(side.declared).toEqual({ value: { title: 'Side' } });
+    drawn(screen, 'acme.a.float');
+
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.show')).toEqual({ value: undefined });
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.float.show')).toEqual({ value: undefined });
+    expect([...hosts.values()]).toEqual(['side', 'top-left']);
+    expect(sent.filter((m) => m.type === 'panels').at(-1)).toEqual({ type: 'panels', package: 'acme.a', open: ['acme.a.side', 'acme.a.float'] });
+    // Showing one already open does nothing more.
+    screen.panelCommand(pkg('acme.a'), 'acme.a.side.show');
+    expect(hosts.size).toBe(2);
+
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
+    expect(closed).toEqual(['side']);
+    expect(side.shown()).toBe(false);
+    expect([...hosts.values()]).toEqual(['top-left']);
+    expect(sent.filter((m) => m.type === 'panels').at(-1)).toEqual({ type: 'panels', package: 'acme.a', open: ['acme.a.float'] });
+    // Closing one already closed does nothing, and a command that is no panel's is not the screen's.
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
+    expect(closed).toEqual(['side']);
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.go')).toBeNull();
+  });
+
+  it('draws only panels the manifest declares, and says so when the page code never drew one', () => {
+    const { screen } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    expect(raw.panel('acme.a.other', () => {})).toMatchObject({ error: { code: 'invalid-args', message: "acme.a.other is not one of acme.a's panels. Declare it in the manifest's panels." } });
+    expect(raw.place({ place: 'panel', id: 'acme.b.side' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.show')).toEqual({
+      error: { code: 'no-handler', message: 'acme.a.side has no code in this tab: the package did not hand it to cadflow.screen.panel.' },
+    });
+  });
+
+  it("still takes a panel away by its command or close button when what runs as it closes throws, and logs the error", () => {
+    const { screen, hosts, sent } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
+      throw new Error('gone');
+    });
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
+    expect(hosts.size).toBe(0);
+    expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ package: 'acme.a', level: 'error', message: expect.stringContaining('gone') });
+    // The close button goes the same way.
+    const id = (raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
+      throw new Error('again');
+    }) as { value: string }).value;
+    raw.close(id);
+    expect(hosts.size).toBe(0);
+    expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ level: 'error', message: 'Side closed, but what acme.a runs as it closes failed: again' });
+  });
+
+  it('refuses a second copy of a panel that is already open', () => {
+    const { screen, hosts } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    raw.place({ place: 'panel', id: 'acme.a.side' });
+    expect(raw.place({ place: 'panel', id: 'acme.a.side' })).toMatchObject({ error: { code: 'invalid-args', message: 'acme.a.side is already open.' } });
+    expect(hosts.size).toBe(1);
+  });
+
   it('lets one package hold the keyboard and pointer at a time, and Esc gives them back', () => {
     const { screen, event } = page();
     const told: ScreenInput[] = [];
@@ -95,15 +187,15 @@ describe('PageScreen', () => {
     const { screen, hosts, toolbars, sent } = page();
     const a = screen.raw(pkg('acme.a'), () => true);
     const b = screen.raw(pkg('acme.b'), () => true);
-    a.place({ place: 'side' });
-    b.place({ place: 'float', corner: 'top-left' });
+    a.place({ place: 'panel', id: 'acme.a.side' });
+    b.place({ place: 'panel', id: 'acme.b.float' });
     a.toolbar([{ command: 'acme.a.go', icon: 'ruler' }]);
     a.take(() => {});
     a.failed('Cannot read properties of undefined', 'at Panel');
     expect([...hosts.values()]).toEqual(['top-left']);
     expect(toolbars['acme.a']).toEqual([]);
     expect(b.take(() => {})).toEqual({ value: undefined });
-    expect(a.place({ place: 'side' })).toMatchObject({ error: { code: 'screen-off' } });
+    expect(a.place({ place: 'panel', id: 'acme.a.side' })).toMatchObject({ error: { code: 'screen-off' } });
     expect(sent).toContainEqual({ type: 'screenFailed', package: 'acme.a', revision: 1, message: 'Cannot read properties of undefined' });
   });
 
@@ -177,7 +269,7 @@ describe('PageScreen, council round 1', () => {
     let kit: OnshapeScreen | null = null;
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
-    screen.raw(pkg('acme.a'), () => true).place({ place: 'side' });
+    screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
     kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
     screen.toolkitReady();
     expect(rooms).toEqual([320]);
@@ -199,6 +291,17 @@ describe('PageScreen, council round 1', () => {
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.take(() => {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(a.take(() => {}, false)).toEqual({ value: undefined });
+  });
+
+  it("ends a package's hold on input as Esc would, and leaves another's alone", () => {
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const screen = new PageScreen({ dom, kit: () => null, hover: () => null, icons: () => null, send: () => {} });
+    const told: ScreenInput[] = [];
+    screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e), false);
+    screen.endInput('globex.b');
+    expect(told).toEqual([]);
+    screen.endInput('acme.a');
+    expect(told).toEqual([{ type: 'end' }]);
   });
 
   it('gives input back when the person moves to another tab of the document, and shows a point only in its own', () => {

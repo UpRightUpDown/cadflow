@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -572,6 +572,21 @@ export class Packages {
     return this.#callInTab(id, args);
   }
 
+  /** The packages that run and that the person lets outside programs call and hear. */
+  outsideIds(): string[] {
+    return [...new Set(this.#outside)].filter((id) => this.#active.has(id));
+  }
+
+  /** The events of the packages that run and that the person lets outside programs hear. */
+  outsideEvents(): string[] {
+    return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
+  }
+
+  /** The functions of the packages that run and that the person lets outside programs call. */
+  outsideFunctions(): Manifest['functions'] {
+    return this.outsideIds().flatMap((id) => this.#find(id)?.entry.manifest?.functions ?? []);
+  }
+
   async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
@@ -665,7 +680,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
     });
   }
 
@@ -930,6 +945,20 @@ ${code}
           }),
         );
       }
+      // Each panel's commands run in the tab like the package's own; the page draws or closes it.
+      for (const c of panelCommandsOf(m)) {
+        removes.push(
+          this.#commands.register({
+            id: c.id,
+            title: c.title,
+            package: p.id,
+            ...(c.keys ? { keys: c.keys } : {}),
+            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(p.id, c.panel) === c.open,
+            capture: () => this.pages.activeId(),
+            run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+          }),
+        );
+      }
       p.removeCommands = removes;
     } catch (error) {
       for (const remove of removes) remove();
@@ -1051,4 +1080,15 @@ ${code}
       ...(this.refusedUpdate(p.id) ? { refused: this.refusedUpdate(p.id) } : {}),
     };
   }
+}
+
+/** The command that shows each panel and the one that closes it, which run only while it is shut or open. */
+function panelCommandsOf(m: Manifest): { id: string; title: string; panel: string; open: boolean; keys?: string[] }[] {
+  return m.panels.flatMap((panel) => {
+    const [show, close] = panelCommands(panel.id);
+    return [
+      { id: show, title: `Show ${panel.title}`, panel: panel.id, open: false, ...(panel.keys ? { keys: panel.keys } : {}) },
+      { id: close, title: `Close ${panel.title}`, panel: panel.id, open: true },
+    ];
+  });
 }

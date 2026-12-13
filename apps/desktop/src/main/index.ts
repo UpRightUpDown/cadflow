@@ -90,11 +90,24 @@ if (!mac) Menu.setApplicationMenu(null);
 const commands = new Commands();
 // What happened, for outside control to read. Tabs watch the model and selection only while a program reads them.
 const outsideEvents = new OutsideEvents({
-  onWatch: (names) => {
-    packages.pages.watchOutside(names.filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name)));
+  onWatch: () => {
+    watchOutside();
     watchIdle();
   },
 });
+// Tabs send packages' own events only for the packages the person lets outside programs hear, so
+// they are told again when that changes.
+let toldOutside = '';
+const watchOutside = () => {
+  const names = outsideEvents.watching().filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name));
+  // What a package no longer allowed sent is not read any more, by any program.
+  outsideEvents.keepPackageEvents(packages.outsideEvents());
+  const ids = outsideEvents.packagesWatched() ? packages.outsideIds() : [];
+  const told = JSON.stringify([names, ids]);
+  if (told === toldOutside) return;
+  toldOutside = told;
+  packages.pages.watchOutside(names, ids);
+};
 commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
 // The person counts as idle after five minutes with no input anywhere on the computer.
 const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
@@ -116,6 +129,7 @@ const packages = new Packages({
   log: (level, source, message) => log.write(level, source, message),
   onChange: () => {
     watchIdle();
+    watchOutside();
     push();
   },
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
@@ -221,6 +235,7 @@ function state(window: ShellWindow): ShellState {
     tour: tour.step,
     tourAnchor,
     topRow: packages.pages.topRow(),
+    progress: packages.pages.step(),
   };
 }
 
@@ -403,6 +418,18 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
+// Stops what is running in a tab: a step of changes stops before its next change and takes back
+// what it made, so it has no default key.
+commands.register({
+  id: 'app.stop',
+  title: 'Stop what is running',
+  available: () => packages.pages.step() !== null,
+  // The tab it was asked in, though its chain may run while the person switches tabs.
+  capture: () => packages.pages.activeId(),
+  run: (_args, tab) => {
+    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'Nothing is running in that tab.');
+  },
+});
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
@@ -487,6 +514,7 @@ void app.whenReady().then(async () => {
       operations,
       userFolder: folder,
       programs,
+      functions: () => packages.outsideFunctions(),
       log: (level, message) => log.write(level, 'control', message),
     });
   } catch (error) {
