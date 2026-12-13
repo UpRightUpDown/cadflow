@@ -3450,11 +3450,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A turn a whole turn more is the same turn.
         const holds = (values: Record<number, number>) =>
           asked.every(([dof, value]) => Math.abs(dof === 3 ? Math.atan2(Math.sin(values[dof]! - value), Math.cos(values[dof]! - value)) : values[dof]! - value) < 1e-7);
-        // Checked now against the mate as it is, when it is already there, not suppressed, and no
-        // earlier edit in the step changes it; start checks it again as the step has left it, so
-        // an earlier unsuppress, however it names the mate, comes first.
+        // Checked now against the mate as it is, when it is already there and no earlier edit in
+        // the step changes it; start checks it again as the step has left it. A suppressed mate has
+        // no values, so its kind is read from the tree, and an earlier unsuppress, however it names
+        // the mate, comes first.
         const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && mateKey(earlier.edit) === idOf(change.drive, ['mate'], ['mate', 'mates']));
-        if (!known.has(change.drive) && !edited && featureNode(id())?.suppressed !== true) check((await mateValuesOf(elementId, id())).type);
+        if (!known.has(change.drive) && !edited) {
+          if (featureNode(id())?.suppressed !== true) check((await mateValuesOf(elementId, id())).type);
+          else {
+            const type = assembly().tree.get(matePathOf(id()) ?? '')?.mateType;
+            if (typeof type === 'string') check(type);
+          }
+        }
         prepared.push({
           async start() {
             const now = await mateValuesOf(elementId, id());

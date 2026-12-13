@@ -832,7 +832,9 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       for (const [id, f] of Object.entries(state.folders)) if (f.mates) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder', { displayName: f.name }));
       for (const [id, f] of Object.entries(state.features)) {
         const className = f.featureType === 'mateConnector' ? 'assembly.tree.GBTAssemblyTreeMateConnector' : 'assembly.tree.GBTAssemblyTreeMate';
-        tree.set(`mateList.${f.folder ? `${f.folder}.` : ''}${id}`, make(className, { displayName: f.name, indexInParent: mateRank(f.folder, f.order ?? 0), commonFlags: f.hidden ? 2 : 0 }));
+        // A mate's row names its kind, as Onshape's does.
+        const mateType = f.parameters.find((p) => p.parameterId === 'mateType')?.value;
+        tree.set(`mateList.${f.folder ? `${f.folder}.` : ''}${id}`, make(className, { displayName: f.name, indexInParent: mateRank(f.folder, f.order ?? 0), commonFlags: f.hidden ? 2 : 0, ...(mateType ? { mateType } : {}) }));
       }
       for (const [id, f] of Object.entries(state.parametric)) {
         const failing = parametricFailing(f);
@@ -1206,6 +1208,10 @@ describe('onshapeChanges in an Assembly', () => {
     const suppressed = { error: { code: 'rejected', message: 'Slide is suppressed, so it holds nothing to read or drive. Unsuppress it first.' } };
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual(suppressed);
     expect(await step(page, [{ drive: refs.slide!, to: { angle: 10 } }], changing)).toEqual({ error: { code: 'rejected', message: `Change 1: ${suppressed.error.message}` } });
+    // A move its kind does not make is refused before anything is sent, suppressed or not.
+    const sent = page.writes().length;
+    expect(await step(page, [{ unsuppress: 'Slide' }, { drive: refs.slide!, to: { z: 1 } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Slide is a revolute mate, which moves by angle only.' } });
+    expect(page.writes().length).toBe(sent);
     // A step that unsuppresses the mate first drives it, whether it names the mate the same way or not.
     expect(await step(page, [{ unsuppress: 'Slide' }, { drive: refs.slide!, to: { angle: 45 } }], changing)).toHaveProperty('value');
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 45 } });
