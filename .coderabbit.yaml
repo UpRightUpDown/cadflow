@@ -31,3 +31,7 @@ knowledge_base:
     filePatterns:
       - files: "docs/internals/*.md"
         applyTo: "**/*"
+chat:
+  # Agents answer each finding in its thread; without this, every answer costs a CodeRabbit reply.
+  # Tag @coderabbitai to ask it something.
+  auto_reply: false
