@@ -3948,7 +3948,7 @@ The manifest of acme, the made-up package every example uses:
 
 ## Outside control operations
 
-Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`.
+Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.
 
 ### app.quit
 
@@ -4093,16 +4093,121 @@ Errors:
 
 ### events.read
 
-Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Pass `next` back as `after` with `wait` to follow them. model.changed and selection.changed come only while a program reads them. Access: read.
+Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Also the events that packages declare, by their ids such as acme.views.turned, from the packages the person lets outside programs call: an after-event once it is sent, a before-event once its handlers let it go ahead, with what they changed. Pass `next` back as `after` with `wait` to follow them. model.changed, selection.changed and packages' events come only while a program reads them. Access: read.
 
 Arguments:
 
 - `after` (optional): `number`. Only events after this seq. Without it, the latest events.
-- `names` (optional): `("tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed")[]`. Only these events. Without it, every one.
+- `names` (optional): `("tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed" | string)[]`. Only these events, cadflow's or packages'. Without it, every one.
 - `limit` (optional): `number`. Without it: `200`.
 - `wait` (optional): `boolean`. If no event matches yet, wait for one, for up to 25 seconds. Without it: `false`.
 
-Answers: `{ events: ({ seq: number; time: string; name: "tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed"; tab?: number; data: { [key: string]: JSON } })[]; next: number }`
+Answers: `{ events: ({ seq: number; time: string; name: "tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed" | string; tab?: number; data: { [key: string]: JSON } })[]; next: number }`
+
+### screen.ask
+
+Ask the person a question in a tab's Onshape page, with one to four choices as buttons, and answer the one they pressed, or null when they pressed Esc or nobody answered within five minutes. The first choice is the main one. Each choice names its action, such as 'Replace bolts', not 'Yes'. Access: act.
+
+Arguments:
+
+- `question`: `string`.
+- `choices`: `string[]`.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ choice: string | null }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+- `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
+
+### screen.label
+
+Pin a short label in a tab's Onshape page: at a point in the model, where it follows the view, or beside the pointer. Answers its id for screen.update and screen.remove. It stays until it is removed, the program is unpaired, or the tab reloads. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `at`: `JSON[] | "pointer"`. A point in the model, or "pointer" to follow the pointer.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ id: number }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+
+### screen.pick
+
+Let the person pick faces, edges or vertices in the 3D view of a tab, with the prompt shown, and answer what they picked, each as cadflow.d.ts's Item with the point they clicked. Enter finishes a pick of several. Fails as cancelled when they press Esc or nobody finishes within five minutes. Access: act.
+
+Arguments:
+
+- `kind`: `"face" | "edge" | "vertex" | ("face" | "edge" | "vertex")[]`. What can be picked.
+- `prompt`: `string`. What to pick, such as "Pick a face to measure".
+- `count` (optional): `number | { min?: number; max?: number }`. How many: exactly a number, or { min, max }. Without it, one.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ picked: { [key: string]: JSON }[] }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+- `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
+- `wrong-place`: The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.
+- `cancelled`: The person pressed Esc, or nobody finished within five minutes.
+
+### screen.progress
+
+Show a progress note at the bottom of a tab's 3D view, and answer its id for screen.update and screen.remove. It stays until it is removed, the program is unpaired, or the tab reloads. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `done` (optional): `number`. How much is done, from 0 to 1. Without it, no bar shows.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ id: number }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+
+### screen.remove
+
+Take away a progress note or a label this program showed. Taking away one that is already gone does nothing. Access: act.
+
+Arguments:
+
+- `id`: `number`. What screen.progress or screen.label answered.
+
+Answers: `{}`
+
+### screen.update
+
+Change what a progress note or a label says, how much of a progress note is done, or move a label at a point to another point. Access: act.
+
+Arguments:
+
+- `id`: `number`. What screen.progress or screen.label answered.
+- `text` (optional): `string`.
+- `done` (optional): `number`. A progress note's part done.
+- `at` (optional): `JSON[]`. A point label's new point.
+
+Answers: `{}`
+
+Errors:
+
+- `not-found`: Nothing this program showed has that id: it was removed, or its tab reloaded or closed.
+- `invalid-args`: done is only for a progress note, and at only for a label at a point.
 
 ### commands.list
 
@@ -4303,7 +4408,7 @@ Errors:
 
 ### packages.allowOutside
 
-Let outside programs call a package's functions, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json. Access: full.
+Let outside programs call a package's functions and hear its events, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json. Access: full.
 
 Arguments:
 

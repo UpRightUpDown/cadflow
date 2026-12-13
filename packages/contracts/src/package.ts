@@ -505,7 +505,7 @@ export const packageInfo = z.object({
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
-  outside: z.boolean().describe('Whether the person lets outside programs call its functions, in packages.json'),
+  outside: z.boolean().describe('Whether the person lets outside programs call its functions and hear its events, in packages.json'),
   reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
   host: z
     .object({
@@ -595,7 +595,7 @@ export const packagesReload = defineOperation({
 export const packagesAllowOutside = defineOperation({
   name: 'packages.allowOutside',
   description:
-    "Let outside programs call a package's functions, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json.",
+    "Let outside programs call a package's functions and hear its events, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json.",
   access: 'full',
   args: z.object({ id: z.string(), allowed: z.boolean() }),
   result: z.object({ package: packageInfo }),

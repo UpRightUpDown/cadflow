@@ -29,7 +29,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen']) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -52,6 +52,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
     ...(awake ? { awake } : {}),
+    ...(screen ? { screen } : {}),
   };
   startPage(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -1201,6 +1202,62 @@ describe('startPage', () => {
     const page = tab();
     await page.send({ type: 'packages', packages: [], hosts: [], onshape: false, toolkit: { fail: [] } });
     expect(page.of('place')).toEqual([]);
+  });
+
+  describe('what outside programs show', () => {
+    // A screen library that says what it was asked to do, in place of the real one.
+    const library = `globalThis.shown = [];
+      globalThis.__cadflowScreen = () => ({
+        ask: async (question, choices) => (shown.push(['ask', question]), choices[0]),
+        pick: async (options) => (shown.push(['pick', options.prompt]), { kind: 'face', id: 'JHD', at: null }),
+        progress: (text) => (shown.push(['progress', text]), { update: (t, done) => shown.push(['note', t, done]), end: () => shown.push(['end']) }),
+        show: (where, text) => (shown.push([where.place, text]), { move: (at) => shown.push(['move', at]), render: (t) => shown.push(['render', t]), close: () => shown.push(['close']) }),
+      });`;
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const screened = () => tab({}, undefined, undefined, { library, icon: () => null, dom });
+    const answers = (page: ReturnType<typeof tab>) => page.sent.flatMap((m) => (m.type === 'result' ? [[m.call, m.value]] : m.type === 'error' ? [[m.call, m.code]] : []));
+
+    it('shows them in a world of its own, made once, which keeps what each showed by its id', async () => {
+      const page = screened();
+      await page.send(packages([]));
+      await page.send({ type: 'screen', call: 1, action: 'label', args: { id: 1, text: 'Hole', at: [0, 0, 0] } });
+      await page.send({ type: 'screen', call: 2, action: 'update', args: { id: 1, text: 'Bolt', at: [1, 2, 3] } });
+      await page.send({ type: 'screen', call: 3, action: 'update', args: { id: 1, done: 0.5 } });
+      await page.send({ type: 'screen', call: 4, action: 'progress', args: { id: 2, text: 'Checking' } });
+      await page.send({ type: 'screen', call: 5, action: 'update', args: { id: 2, done: 0.5 } });
+      await page.send({ type: 'screen', call: 6, action: 'remove', args: { id: 2 } });
+      await page.send({ type: 'screen', call: 7, action: 'update', args: { id: 2, text: 'Gone' } });
+      await page.send({ type: 'screen', call: 8, action: 'ask', args: { question: 'Replace?', choices: ['Replace', 'Keep'] } });
+      await page.send({ type: 'screen', call: 9, action: 'pick', args: { kind: 'face', prompt: 'Pick a face' } });
+      expect(answers(page)).toEqual([
+        [1, {}],
+        [2, {}],
+        [3, 'invalid-args'],
+        [4, {}],
+        [5, {}],
+        [6, {}],
+        [7, 'not-found'],
+        [8, { choice: 'Replace' }],
+        [9, { picked: [{ kind: 'face', id: 'JHD', at: null }] }],
+      ]);
+      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[999, 'outside control']]);
+      expect(page.worlds[0]?.context.shown).toEqual([
+        ['point', 'Hole'],
+        ['move', [1, 2, 3]],
+        ['render', 'Bolt'],
+        ['progress', 'Checking'],
+        ['note', 'Checking', 0.5],
+        ['end'],
+        ['ask', 'Replace?'],
+        ['pick', 'Pick a face'],
+      ]);
+    });
+
+    it('says when the page has no screen to show anything on', async () => {
+      const page = tab();
+      await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 1, text: 'Checking' } });
+      expect(answers(page)).toEqual([[1, 'not-available']]);
+    });
   });
 
   describe('the package log and code from outside', () => {

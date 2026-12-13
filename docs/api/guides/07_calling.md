@@ -169,6 +169,14 @@ cadflow call functions.call '{"id":"acme.features","args":{"failing":true}}'
 
 The answer has `result`, or `error` with one of the function's own error codes. cadflow's own errors, such as `not-allowed` or `invalid-args`, end the call. The function's code gets `outside` as its caller.
 
+Over MCP, each function you allowed is also a tool of its own, named by its id, with your manifest's description, errors and arguments, for a program paired with act access. Write the description for an agent that reads it to decide when to call.
+
+A package you allowed is heard too: `events.read` gives the events its manifest declares, by their ids. An after-event comes when your code sends it, and a before-event once its handlers let it go ahead, with what they changed:
+
+```sh
+cadflow events --follow --name acme.turned
+```
+
 The toolkit's functions need no allowing. An outside program calls them by the same names, in the Onshape document on screen, and a step it makes reaches `model.changing` with `outside` as its package:
 
 ```sh

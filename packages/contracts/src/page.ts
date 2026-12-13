@@ -89,7 +89,15 @@ export type MainToPage =
    */
   | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'eval'; call: number; package: string; code: string };
+  | { type: 'eval'; call: number; package: string; code: string }
+  /**
+   * Shows or changes what an outside program shows in the page, in cadflow's world for outside
+   * programs. A progress note or label is known by the `id` the main process gave it. The page
+   * answers `result` or `error`, as for `run`.
+   */
+  | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject };
+
+export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 
 const packageId = z.string().max(60);
 /** A text cut to `max` characters, for what a page or a host sends. */

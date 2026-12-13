@@ -30,7 +30,7 @@ type Track = (work: () => Promise<unknown>) => void;
 type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
 
 /** A package's function the person lets outside programs call, which MCP offers as a tool of its own. */
-export type OfferedFunction = Pick<Manifest['functions'][number], 'id' | 'description' | 'args' | 'errors'>;
+type OfferedFunction = Pick<Manifest['functions'][number], 'id' | 'description' | 'args' | 'errors'>;
 type Offered = () => readonly OfferedFunction[];
 
 /** Who is calling: the holder of the control file's token, or a paired program at its own access. */

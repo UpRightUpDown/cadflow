@@ -56,7 +56,7 @@ If you turn off a package that another one requires, the other one stays on but 
 
 ## Let outside programs call a package
 
-Some packages offer functions to other packages. An outside program, such as an AI agent you run, can call those functions too, once you allow it. To allow it, open the **Packages** screen and turn on **Outside programs can call its functions** under the package. An outside program cannot turn this on for itself. Turn the switch off to stop it.
+Some packages offer functions and send events to other packages. An outside program, such as an AI agent you run, can call those functions and hear those events too, once you allow it. To allow it, open the **Packages** screen and turn on **Outside programs can call its functions** under the package. An outside program cannot turn this on for itself. Turn the switch off to stop it.
 
 ## packages.json
 
