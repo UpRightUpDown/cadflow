@@ -1812,6 +1812,8 @@ describe('onshapeChanges in an Assembly', () => {
       error: { code: 'invalid-args', message: 'Pair is a revolute mate, which turns freely about its z axis, and Onshape leaves one turned about that axis failing. Turn it about x or y.' },
     });
     expect(page.writes()).toEqual([]);
+    // A turn taken away earlier in the step is not there to refuse.
+    expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'z', angle: 0 } } }, { edit: refs.pair!, settings: { type: 'revolute' } }])).toMatchObject({ value: expect.any(Object) });
   });
 
   it('makes a folder of mates, moves mates into and out of it, renames and unpacks it, and checks a mate inside it as one at the top', async () => {

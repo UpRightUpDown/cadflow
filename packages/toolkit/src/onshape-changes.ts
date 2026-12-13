@@ -2309,8 +2309,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // Every change is checked, and what it inserts looked up, before the first is sent.
     const prepared: Prepared[] = [];
-    // The kind of mate an earlier edit in the step leaves each mate as, which a later edit is checked against.
-    const typesLeft = new Map<string, NonNullable<PlannedSettings['type']>>();
+    // The parameters earlier edits in the step leave each feature with, which a later edit is checked against.
+    const leftWith = new Map<string, Msg[]>();
     for (const change of plan) {
       if ('insert' in change) {
         const { from, part, ref, at, onto } = change.insert;
@@ -2542,13 +2542,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = feature(change.edit);
         const settings = 'settings' in change ? change.settings : undefined;
         const queries = settings ? settingQueries(settings) : {};
-        const wantedOf = (node: Msg, as = settings) =>
-          as ? applySettings(String(node.featureType), node.parameters as Msg[], as, String(featureOf(id()).name_), queries) : filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
-        // Checked now against the feature as it is, when it is already there, as the kind of mate
-        // earlier edits in the step leave it.
-        const leftAs = typesLeft.get(change.edit);
-        if (!known.has(change.edit)) wantedOf(await definition(id()), settings && leftAs && !settings.type ? { ...settings, type: leftAs } : settings);
-        if (settings?.type) typesLeft.set(change.edit, settings.type);
+        const wantedOf = (node: Msg, parameters = node.parameters as Msg[]) =>
+          settings ? applySettings(String(node.featureType), parameters, settings, String(featureOf(id()).name_), queries) : filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
+        // Checked now against the feature as it is, when it is already there, as earlier edits in
+        // the step leave it.
+        if (!known.has(change.edit)) {
+          const node = await definition(id());
+          const before = leftWith.get(change.edit) ?? (node.parameters as Msg[]);
+          leftWith.set(change.edit, replaced(before, wantedOf(node, before)));
+        }
         let wanted: Msg[] = [];
         // Before the write, a parameter is already as asked only if it holds exactly that, so a
         // formula is replaced by the number even when they agree. After it, a quantity reads back
