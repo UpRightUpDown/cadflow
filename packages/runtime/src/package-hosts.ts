@@ -43,7 +43,7 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
 
 /** What a package's host may reach: what its manifest asked for, and the folders the person chose for it. */
 export function grantsOf(manifest: Manifest, value: (id: string) => SettingValue, guarded: Guarded): HostGrants {
-  const asks = manifest.asks ?? { data: false, network: [], programs: [] };
+  const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [] };
   const folders = manifest.settings.flatMap((s) => {
     if (s.type !== 'folder') return [];
     const path = value(s.id);
