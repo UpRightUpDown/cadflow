@@ -93,6 +93,22 @@ describe('Approvals', () => {
     expect(programs.changesFor(id, doc)).toBe('read');
   });
 
+  it('saves Always allow though a program acted while the document was named, since acting is no choice of the person', async () => {
+    const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
+    const asked = programs.ask({ name: 'Program 1', access: 'act' });
+    const id = programs.approve().id;
+    await asked;
+    let name: (value: string) => void = () => {};
+    const approvals = new Approvals({ programs, documentName: () => new Promise((resolve) => (name = resolve)), onChange: () => {} });
+    const answer = approvals.ask({ page: 1, document: doc, programs: [id], what: ['Undo'] });
+    const always = approvals.allowHere(approvals.waiting!.id);
+    programs.acted(id);
+    name('Robot Arm');
+    await always;
+    expect(programs.changesFor(id, doc)).toBe('allow');
+    expect(await answer).toMatchObject({ allowed: true });
+  });
+
   // The main process names the document only while its tab still shows it, so a name never goes with another's id.
   it('asks for the name of the very document it saves a choice for', async () => {
     const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));

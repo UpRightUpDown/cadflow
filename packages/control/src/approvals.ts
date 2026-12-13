@@ -40,18 +40,13 @@ export class Approvals {
   readonly #onChange: () => void;
   #waiting: Waiting[] = [];
   #nextId = 1;
-  // Counts the person's choices, so one made while a name is read is not overwritten.
-  #choices = 0;
 
   constructor(options: { programs: Programs; documentName: (page: number, document: string) => Promise<string>; onChange: () => void }) {
     this.#programs = options.programs;
     this.#documentName = options.documentName;
     this.#onChange = options.onChange;
     // A choice the person makes meanwhile decides what waits, as it would decide a new change.
-    this.#programs.subscribe(() => {
-      this.#choices++;
-      this.#recheck();
-    });
+    this.#programs.subscribe(() => this.#recheck());
   }
 
   /** The first change waiting for the person, as the shell shows it. */
@@ -110,21 +105,26 @@ export class Approvals {
     if (!entry) return;
     const { document, programs, page } = entry.request;
     if (document === null) return this.#end(entry, { allowed: true });
-    const choices = this.#choices;
+    const choices = this.#choicesIn(document);
     const name = entry.name ?? (await this.#documentName(page, document));
     // The change may have ended, or the person chosen otherwise, while its document's name was
     // read: then their later choice stands, and the change, if it still waits, waits for them.
-    if (!this.#waiting.includes(entry) || this.#choices !== choices) return;
+    if (!this.#waiting.includes(entry) || this.#choicesIn(document) !== choices) return;
     this.#programs.setChangesIn({ id: document, name }, 'allow', programs);
   }
 
   /** Chooses what programs at act access may do in the document in a tab, every one. */
   async setHere(document: string, page: number, changes: Changes): Promise<void> {
-    const choices = this.#choices;
+    const choices = this.#choicesIn(document);
     const name = await this.#documentName(page, document);
     // A choice the person made while the name was read is their later word, and stands.
-    if (this.#choices !== choices) return;
+    if (this.#choicesIn(document) !== choices) return;
     this.#programs.setChangesIn({ id: document, name }, changes);
+  }
+
+  // What the person chose for a document, for every paired program. A program acting is no choice.
+  #choicesIn(document: string): string {
+    return JSON.stringify(this.#programs.list().map((p) => [p.id, p.access, p.changes, p.documents.find((d) => d.id === document)?.changes ?? null]));
   }
 
   #find(id: number | undefined): Waiting | undefined {
