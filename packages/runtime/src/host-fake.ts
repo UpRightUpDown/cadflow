@@ -1,4 +1,5 @@
 // For tests: a host's process, run in the test's own process by the real host runtime.
+import { AsyncResource } from 'node:async_hooks';
 import type { HostMessage, MainToHost } from '@cadflow/contracts/host';
 import { startHost } from './host-runtime.ts';
 import type { HostProcess } from './hosts.ts';
@@ -6,7 +7,8 @@ import type { HostProcess } from './hosts.ts';
 let pids = 100;
 
 // A host's process, run in this process by the real host runtime. Killing it drops its messages,
-// as a process that ended would.
+// as a process that ended would. Its messages arrive in the context it was started in, as a real
+// process's pipe delivers them.
 export class FakeHostProcess implements HostProcess {
   readonly pid = pids++;
   alive = true;
@@ -18,10 +20,11 @@ export class FakeHostProcess implements HostProcess {
   #listeners: ((message: unknown) => void)[] = [];
   #exits: (() => void)[] = [];
   constructor() {
+    const deliver = AsyncResource.bind((message: HostMessage) => this.alive && this.#listeners.forEach((l) => l(message)));
     startHost({
       post: (message: HostMessage) => {
         if (!this.alive || this.hung) return;
-        queueMicrotask(() => this.alive && this.#listeners.forEach((l) => l(message)));
+        queueMicrotask(() => deliver(message));
       },
       onMessage: (listener) => (this.#toHost = listener),
       memory: () => this.memory,

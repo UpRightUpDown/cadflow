@@ -1,7 +1,8 @@
 // Variables and configurations on the scratch document. Its Part Studio's first extrude must have
 // the depth `25 mm`, and no variables; its Assembly must start empty. Acme variables
 // drives the first extrude's depth from #width as one step; Onshape refuses an expression it cannot
-// read; Globex limits keeps a variable as it is through model.changing. The Part Studio must have a
+// read; Globex limits keeps a variable as it is through model.changing; a variable reads back the
+// description set on its Variable feature. The Part Studio must have a
 // list configuration input: Acme pairs inserts a pair from it in the Assembly and Acme variables
 // switches one to its next option. Acme variables' undo and redo send Onshape's own, as Ctrl+Z and
 // Ctrl+Y do: one undo takes each step back whole, and one redo puts the first back. The run puts
@@ -9,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
+import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -79,6 +81,13 @@ try {
   console.log(`  kept: ${kept.message}`);
   await client.call(settingsSet, { id: 'globex.limits.variables', value: false });
   assert.deepEqual(((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression), ['50 mm']);
+
+  // A variable's description is its Variable feature's own parameter, read back as Onshape keeps it.
+  const describe = `const width = (await cadflow.partStudio.variables()).find((v) => v.name === 'width');
+    await cadflow.partStudio.change([{ edit: width.feature, parameters: { description: 'Across the base' } }]);
+    return (await cadflow.partStudio.variables()).find((v) => v.name === 'width').description;`;
+  assert.equal((await client.call(packagesEval, { id: 'acme.variables', code: describe })).result, 'Across the base');
+  console.log('  #width reads back its description: Across the base');
 
   // The configuration inputs of the Part Studio; switching an instance needs a list among them.
   const { inputs, values } = await listed();

@@ -29,6 +29,7 @@ export const eventKinds = {
   'pointer.moved': 'after',
   'model.changing': 'before',
   'model.changed': 'after',
+  'dialog.opened': 'after',
 } as const;
 export const packageId = z
   .string()
@@ -37,15 +38,15 @@ export const packageId = z
   .refine((id) => !reservedIds.includes(id.split('.')[0]!), 'That first word belongs to cadflow');
 
 /**
- * Where a command works. `onshape` is any Onshape document; `partStudio` and `assembly`
- * are the tab of the document on screen. `app` is anywhere, even with no document open: such a
+ * Where a command works. `onshape` is any Onshape document; `partStudio`, `assembly`, `variableStudio`
+ * and `drawing` are the tab of the document on screen. `app` is anywhere, even with no document open: such a
  * command runs in the package's host.
  */
-const place = z.enum(['app', 'onshape', 'partStudio', 'assembly']);
+const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
 
 /** Where the tab on screen is: `none` for a page that is not an Onshape document. */
-export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly']);
+export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 
@@ -56,7 +57,7 @@ const manifestCommand = z
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
     title: z.string().min(1).max(80).describe('What the palette and the Keys screen show, such as Count the features'),
     places: z
-      .array(place.describe('onshape is any Onshape document; partStudio and assembly are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
+      .array(place.describe('onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
@@ -259,6 +260,14 @@ const manifestSetting = z.discriminatedUnion('type', [
         'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
       examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
     }),
+  z
+    .object({ ...settingCommon, type: z.literal('secret').describe('A secret, such as an API key') })
+    .strict()
+    .meta({
+      description:
+        "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+      examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
+    }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
 // Whether a setting can ever have a value, or hold it among several, as a when condition asks.
@@ -271,6 +280,9 @@ function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string 
     case 'choice':
     case 'choices':
       return setting.options.some((o) => o.value === is);
+    // Whether a secret is kept is not something another setting can wait on.
+    case 'secret':
+      return false;
     default:
       return typeof is === 'string';
   }
@@ -537,7 +549,7 @@ export const packageInfo = z.object({
   ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
-  settings: z.array(z.object({ id: z.string(), title: z.string() })),
+  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which removing the package clears even when its other settings stay") })),
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
@@ -685,9 +697,9 @@ export const functionsCall = defineOperation({
 });
 
 export const toolkitCheck = z.object({
-  piece: z.string().describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
+  piece: z.string().max(100).describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
   ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string().max(1000).optional(),
 });
 
 export const toolkitChecks = defineOperation({

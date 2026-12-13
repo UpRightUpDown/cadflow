@@ -43,19 +43,10 @@ A pick works only in a Part Studio, so the command names only that place. A comm
 Here is all of `page.js`. The sections after it go through each step. A package cannot draw geometry in the 3D view, so the tool makes its change without showing it first.
 
 ```ts
-// Step 1: ask for a flat face. Esc cancels the pick, and the tool then stops with nothing changed.
-async function pickFace() {
-  try {
-    return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a flat face to round its edges', filter: (face) => face.surface === 'plane' });
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'cancelled') return null;
-    throw error;
-  }
-}
-
 cadflow.commands.handle('acme.round.face', async () => {
-  const face = await pickFace();
-  if (!face) return { cancelled: true };
+  // Step 1: ask for a flat face. Esc ends the pick with null, and the tool then stops with nothing changed.
+  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a flat face to round its edges', filter: (face) => face.surface === 'plane' });
+  if (face === null) return { cancelled: true };
   const radius = String(cadflow.settings.get('acme.round.radius'));
 
   // Step 2: make the change as one step, which one Ctrl+Z takes back.
@@ -79,7 +70,7 @@ cadflow.commands.handle('acme.round.face', async () => {
 
 `screen.pick` shows its prompt at the top of the 3D view and holds the keyboard and pointer until you answer it. As you move the pointer, a label says what a click would pick. The `filter` accepts only flat faces, so a curved face cannot be picked. The answer is the face, with the id that Onshape gives it.
 
-A pick has two endings. Your click answers the face. Esc, or moving to another place, makes `pick` throw `cancelled`. The tool treats that as an ordinary way out: it changes nothing and its answer says so. Any other error is rethrown, so cadflow names it in a notice and in the package's log.
+A pick has two endings. Your click answers the face. Esc, or moving to another place, answers null. The tool treats that as an ordinary way out: it changes nothing and its answer says so. A pick that fails, such as one in a tab with no 3D view, throws, so cadflow names the error in a notice and in the package's log.
 
 ## Step 2: make the change
 

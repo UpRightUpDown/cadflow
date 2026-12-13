@@ -43,6 +43,12 @@ export interface ScreenRaw {
   panel(id: string, show: () => void): ToolkitAnswer;
   /** Moves a `point` host to another point. */
   move(id: string, at: Point): void;
+  /**
+   * The person moved or sized a float panel to `box`, in the page's pixels. Once `done`, where it
+   * ended is kept for the next time the panel shows. `sized`: they changed its size too, which is
+   * kept as well.
+   */
+  moveFloat(id: string, box: { left: number; top: number; width: number; height: number }, how: { done: boolean; sized: boolean }): void;
   remove(id: string): void;
   /** A panel's close button was pressed: closes it as its close command does. */
   close(id: string): void;
@@ -62,6 +68,8 @@ export interface ScreenRaw {
   topRow(item: unknown): ToolkitAnswer;
   toolbar(items: unknown): ToolkitAnswer;
   menu(items: unknown): ToolkitAnswer;
+  /** Puts the package's stylesheet in Onshape's page, in place of its last; empty text takes it away. */
+  css(text: unknown): ToolkitAnswer;
   /** A component threw: the package's interface turns off in this tab. */
   failed(message: string, stack: string): void;
 }

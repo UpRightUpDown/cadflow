@@ -13,6 +13,7 @@ const spec = (code: string, more: Partial<HostSpec> = {}): HostSpec => ({
   code,
   file: 'packages/acme/host.js',
   settings: {},
+  secrets: [],
   functions: ['acme.go'],
   commands: ['acme.run'],
   grants: { data: null, folders: [], network: [], programs: [] },
@@ -39,6 +40,8 @@ function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; cal
     onChange: () => watchers.splice(0).forEach((w) => w()),
     callOut: options.callOut ?? (async () => ({ value: null }) as never),
     ...(options.pick ? { pick: options.pick } : {}),
+    notify: (from, text) => said.push(`${from}: ${text}`),
+    serve: async () => ({ value: null }),
     limits: { idle: 60_000, checkEvery: 60_000, hungAfter: 60_000, ...limits },
   });
   // Resolves once the host's state fits, checked each time the hosts change.
@@ -60,6 +63,14 @@ describe('Hosts', () => {
     expect(await h.run('acme', 'acme.run', {})).toBe('ran');
     expect(made).toHaveLength(1);
     expect(h.state('acme')).toEqual({ state: 'running', pid: made[0]!.pid });
+  });
+
+  // A command whose change for a program the person refused says so, as it does from a tab.
+  it("keeps a command's refused failure, and calls any other failed", async () => {
+    const { h } = hosts();
+    h.sync([spec("cadflow.commands.handle('acme.no', () => { throw Object.assign(new Error('You said no.'), { code: 'refused' }); }); cadflow.commands.handle('acme.odd', () => { throw Object.assign(new Error('Odd.'), { code: 'odd' }); });", { commands: ['acme.no', 'acme.odd'] })]);
+    await expect(h.run('acme', 'acme.no', {})).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('You said no.') });
+    await expect(h.run('acme', 'acme.odd', {})).rejects.toMatchObject({ code: 'failed' });
   });
 
   it('stops a host with nothing to do, and starts it again on the next call', async () => {
@@ -163,7 +174,7 @@ describe('Hosts', () => {
   });
 
   it('answers a call with an error when the host cannot start', async () => {
-    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, onChange: () => {}, callOut: async () => ({ value: null }) });
+    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, onChange: () => {}, callOut: async () => ({ value: null }), notify: () => {}, serve: async () => ({ value: null }) });
     h.sync([spec(answers)]);
     expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'failed', message: expect.stringContaining('no process') } });
   });

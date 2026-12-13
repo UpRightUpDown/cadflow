@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { onshapeScreen } from './onshape-screen.ts';
+import type { OnshapePage } from './onshape-page.ts';
+import { onshapeScreen, withScreen } from './onshape-screen.ts';
 
 // A document area as Onshape keeps one: its width set inline.
 function area(width: number) {
@@ -152,7 +153,6 @@ describe('onshapeScreen, the selection', () => {
       { selectionId: 'JIF', type: 9, entityMetaData: { bodyId: 'JID', featureIds: ['Fextrude'], geometries: [{ point: new Float32Array([0.04, 0, 0.0125]) }] } },
       { selectionId: 'JID', type: 2, name: 'Part 1' },
       { selectionId: 'Fextrude', type: 1, featureType: 'extrude' },
-      // A round face's radius is the tenth of its parameters, which may be the last.
       { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: new Float32Array([0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003]) }] } },
     ]);
     expect(screen.call('selection.items', {})).toEqual({
@@ -163,7 +163,8 @@ describe('onshapeScreen, the selection', () => {
         { kind: 'point', id: 'JIF', point: [40, 0, 12.5] },
         { kind: 'part', id: 'JID', name: 'Part 1' },
         { kind: 'feature', id: 'Fextrude', type: 'extrude' },
-        { kind: 'face', id: 'JHole', surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, part: 'JID', feature: 'Fhole' },
+        // What a round face of a part is, the page's reader answers: see withScreen.
+        { kind: 'face', id: 'JHole', surface: 'cylinder', part: 'JID', feature: 'Fhole' },
       ],
     });
   });
@@ -284,5 +285,69 @@ describe('onshapeScreen.geometry', () => {
     // Turned a quarter about z, and 25 mm down.
     const answer = assembly([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -0.025, 1]).geometry('JIC');
     expect(answer).toEqual({ value: { kind: 'face', id: 'JIC', path: ['M0AdgIf7eXytCL8vM'], surface: 'plane', origin: [0, 20, 0], normal: [-1, 0, 0], part: 'JID' } });
+  });
+});
+
+describe('withScreen', () => {
+  // The screen, beside the page's one reader, which answers a face, edge or vertex of a part fully.
+  function kit(selected: unknown[], hovered: unknown[] = [], elementType = 0) {
+    const { screen } = onshape(elementType, selected, hovered);
+    const asked: unknown[] = [];
+    const read = (id: string, path?: unknown) => ({ kind: 'face', id, surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID', ...(path ? { path } : {}) });
+    const page = {
+      selfTest: () => [],
+      call: (name: string, args: { ids?: string[]; items?: { id: string; path: string[] }[] }) => {
+        asked.push({ name, args });
+        if (name === 'partStudio.geometry') return Promise.resolve({ value: args.ids!.map((id) => read(id)) });
+        if (name === 'assembly.geometry') return Promise.resolve({ value: args.items!.map(({ id, path }) => read(id, path)) });
+        return { error: { code: 'unknown-function', message: name } };
+      },
+    } as unknown as OnshapePage;
+    return { asked, ...withScreen(page, screen) };
+  }
+  const hole = { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: [0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003] }] } };
+  const filled = { kind: 'face', id: 'JHole', surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID' };
+
+  it("answers a selected face, edge or vertex of a part as the page's reader does, and the rest as the screen reads it", async () => {
+    const { toolkit, asked } = kit([hole, plane, { selectionId: 'JID', type: 2, name: 'Part 1' }]);
+    expect(await toolkit.call('selection.items', {})).toEqual({
+      value: [filled, { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' }, { kind: 'part', id: 'JID', name: 'Part 1' }],
+    });
+    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], drawn: true } }]);
+  });
+
+  it('answers what is under the pointer, and what pick is over, as the selection does', async () => {
+    const { toolkit, screen } = kit([], [hole]);
+    expect(await toolkit.call('selection.pointer', {})).toEqual({ value: { item: filled, at: null } });
+    expect(await screen.geometry('JHole')).toEqual({ value: filled });
+    expect(await screen.geometry('JOther')).toEqual({ value: null });
+  });
+
+  it('keeps reading as drawn now, without the wait for the model, to the selection and the pointer', async () => {
+    const { toolkit, asked } = kit([]);
+    await toolkit.call('partStudio.geometry', { ids: ['JHole'], drawn: true });
+    await toolkit.call('assembly.geometry', { items: [{ id: 'JHole', path: ['M1'] }], drawn: true });
+    expect(asked).toEqual([
+      { name: 'partStudio.geometry', args: { ids: ['JHole'] } },
+      { name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1'] }] } },
+    ]);
+  });
+
+  it('reads an item in an Assembly on its instance, by its path', async () => {
+    const { toolkit, asked } = kit([{ ...hole, occurrence: { path: ['M1', 'M2'] } }], [], 1);
+    expect(await toolkit.call('selection.items', {})).toEqual({ value: [{ ...filled, path: ['M1', 'M2'] }] });
+    expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }], drawn: true } }]);
+  });
+
+  // The selection and pick keep working when the page's reader is off or behind, or no longer has the item.
+  it("keeps what the screen read when the page's reader cannot read the item", async () => {
+    const thin = { kind: 'face', id: 'JHole', surface: 'cylinder', part: 'JID', feature: 'Fhole' };
+    for (const answer of [{ error: { code: 'not-available', message: 'partStudio.geometry is off.' } }, { value: [null] }]) {
+      const { screen } = onshape(0, [hole], [hole]);
+      const page = { selfTest: () => [], call: () => Promise.resolve(answer) } as unknown as OnshapePage;
+      const kit = withScreen(page, screen);
+      expect(await kit.toolkit.call('selection.items', {})).toEqual({ value: [thin] });
+      expect(await kit.screen.geometry('JHole')).toEqual({ value: thin });
+    }
   });
 });
