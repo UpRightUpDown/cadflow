@@ -33,25 +33,28 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
     uploadFilesWithImportOptions(files: File[], given: Record<string, unknown>) {
       uploads.push({ files, options: given });
       const file = files[0]!;
+      // Each upload's own ids: the first's are u1, blob1, key1, and the Part Studio ps2.
+      const n = uploads.length;
+      const [id, blob, key, made] = [`u${n}`, `blob${n}`, `key${n}`, `ps${n + 1}`];
       // Another tab's upload first, then this one, as Onshape's bus hands each round to every listener.
       setTimeout(() => emit('FILE_UPLOAD_START', { uploadId: 'u0', fileName: 'other.step' }), 1);
       setTimeout(() => {
-        uploadsById.u1 = { _file: file };
-        emit('FILE_UPLOAD_START', { uploadId: 'u1', fileName: file.name });
+        uploadsById[id] = { _file: file };
+        emit('FILE_UPLOAD_START', { uploadId: id, fileName: file.name });
       }, 2);
       setTimeout(() => {
-        if (options.upload === 'error') return emit('FILE_UPLOAD_ERROR', { uploadId: 'u1', message: 'File is empty', status: 400 });
-        tabs.push({ elementId: 'blob1', name: file.name, elementType: 4 });
+        if (options.upload === 'error') return emit('FILE_UPLOAD_ERROR', { uploadId: id, message: 'File is empty', status: 400 });
+        tabs.push({ elementId: blob, name: file.name, elementType: 4 });
         const translates = !file.name.endsWith('.png');
-        emit('FILE_UPLOAD_SUCCESS', { uploadId: 'u1', documentId: doc, workspaceId: ws, elementId: 'blob1', translationEventKey: translates ? 'key1' : '', response: { id: 'blob1', name: file.name } });
+        emit('FILE_UPLOAD_SUCCESS', { uploadId: id, documentId: doc, workspaceId: ws, elementId: blob, translationEventKey: translates ? key : '', response: { id: blob, name: file.name } });
         if (!translates || options.translation === 'never') return;
         setTimeout(() => {
           const failed = options.translation === 'failed';
-          if (!failed) tabs.push(...(options.makes ?? [{ elementId: 'ps2', name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
+          if (!failed) tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
           const others = { btNotification: { eventKey: 'someone-else', upload: { state: 'documentImportSuccess' } } };
           const mine = failed
-            ? { btNotification: { eventKey: 'key1', upload: { state: 'documentImportFailed' }, stageResultMap: { TRANSLATION: 'FAILURE' }, message: `${file.name} failed to translate.` } }
-            : { btNotification: { eventKey: 'key1', upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/ps2'>${file.name}</a> was translated successfully.`, importedDocumentLink: '/documents/d1/w/w1/e/ps2' } };
+            ? { btNotification: { eventKey: key, upload: { state: 'documentImportFailed' }, stageResultMap: { TRANSLATION: 'FAILURE' }, message: `${file.name} failed to translate.` } }
+            : { btNotification: { eventKey: key, upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/${made}'>${file.name}</a> was translated successfully.`, importedDocumentLink: `/documents/d1/w/w1/e/${made}` } };
           emit('USER_NOTIFICATIONS_UPDATED', { notifications: [others, mine] });
         }, 10);
       }, 5);
@@ -113,6 +116,14 @@ describe('onshapeImport', () => {
     });
     expect(p.broadcasts).toContain('TRANSLATE_REQUESTED');
     expect(p.listening()).toBe(0);
+  });
+
+  it('imports one file at a time, so each answers only the tabs its own file made', async () => {
+    const p = page();
+    const kit = onshapeImport({ fail: [] }, p.root);
+    const [first, second] = await Promise.all([kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } }), kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } })]);
+    expect(first).toEqual({ value: { file: { elementId: 'blob1', name: 'a.step' }, tabs: [{ elementId: 'ps2', name: 'a', type: 'partStudio' }] } });
+    expect(second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: 'ps3', name: 'b', type: 'partStudio' }] } });
   });
 
   it('answers every Part Studio and Assembly an assembly’s file made', async () => {

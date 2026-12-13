@@ -69,6 +69,9 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
   };
   const off = new Map<string, string>();
   let lastMissing = '';
+  // One import at a time: an import knows its tabs as the ones that were not there before it, so
+  // two at once would each count the other's.
+  let queue: Promise<unknown> = Promise.resolve();
   function use(piece: string): unknown {
     try {
       if (off.has(piece)) throw new Missing(off.get(piece));
@@ -182,10 +185,10 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
         }
       }),
       listen('FILE_UPLOAD_ERROR', (event) => {
-        if (uploadId && event.uploadId === uploadId) settle(fail('rejected', `Onshape refused the file: ${plain(event.message) || String(event.status ?? 'no reason given')}`));
+        if (uploadId && String(event.uploadId) === uploadId) settle(fail('rejected', `Onshape refused the file: ${plain(event.message) || String(event.status ?? 'no reason given')}`));
       }),
       listen('FILE_UPLOAD_SUCCESS', (event) => {
-        if (!uploadId || event.uploadId !== uploadId) return;
+        if (!uploadId || String(event.uploadId) !== uploadId) return;
         fileTab = { elementId: String(event.elementId), name: String((event.response as Any | undefined)?.name ?? name) };
         translationKey = String(event.translationEventKey ?? '');
         // A file Onshape does not translate, such as an image, is done once it is uploaded.
@@ -254,11 +257,9 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
         if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: cadflow could not find the ${lastMissing}. ${error.message} Onshape itself is fine.` } };
         return { error: { code: 'failed', message: `${name} failed: ${error instanceof Error ? error.message : String(error)}` } };
       };
-      try {
-        return Promise.resolve(fn.run(typeof args === 'object' && args !== null ? (args as Any) : {})).then((value: unknown) => ({ value }), failure);
-      } catch (error) {
-        return failure(error);
-      }
+      const turn = queue.then(() => fn.run(typeof args === 'object' && args !== null ? (args as Any) : {}));
+      queue = turn.catch(() => undefined);
+      return turn.then((value: unknown) => ({ value }), failure);
     },
   };
 }

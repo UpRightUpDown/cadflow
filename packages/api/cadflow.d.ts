@@ -1540,6 +1540,9 @@ export interface DocumentTools {
    * the import. It answers once Onshape has made the tabs, naming them, so your next step can insert
    * or mate what it made. The file can come from your host, or from a file the person dropped on the
    * page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list.
+   * Imports run one at a time, so each answers only the tabs its own file made; a tab someone else
+   * adds while one runs is counted with them. An outside program's call is one message of at most
+   * 1 MB, so it can send a file of about 750 KB; a larger file comes through a package.
    * @places onshape
    * @throws invalid-args The file has no name or its data is not base64, a choice is not one this function takes, units were given for a file that is not a mesh, or `composite` or `joinSurfaces` came with `singlePartStudio`.
    * @throws too-large The file is larger than 50 MB.
