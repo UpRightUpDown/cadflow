@@ -94,6 +94,16 @@ describe('Commands for outside programs', () => {
     expect(commands.forPerson('outside.allow')).toBe(true);
   });
 
+  it("runs the person's command as theirs, even where a program's call left its context", async () => {
+    const commands = new Commands();
+    let seen: readonly string[] = [];
+    commands.register({ id: 'acme.go', title: 'Go', run: () => void (seen = programsNow()) });
+    await onBehalfOf(['p1'], () => commands.run('acme.go', { source: 'key' }));
+    expect(seen).toEqual([]);
+    await onBehalfOf(['p1'], () => commands.run('acme.go', { source: 'outside' }));
+    expect(seen).toEqual(['p1']);
+  });
+
   it('runs a command for the programs that asked, even when a tab ends its chain', async () => {
     const commands = new Commands();
     // A tab's answer ends the chain, from code that knows nothing of who asked.

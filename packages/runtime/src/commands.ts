@@ -2,7 +2,7 @@ import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts
 import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
-import { forTheSameCaller } from './on-behalf.ts';
+import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
 import { OperationError } from './operations.ts';
 
 /** A named action. Packages add theirs the same way. */
@@ -96,7 +96,12 @@ export class Commands {
    * Runs a command, whoever asked, through its chain, so a package can act before it, change its
    * arguments or stop it. Answers what it gave back, and the package that stopped it if one did.
    */
-  async run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+  run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+    // A key or the shell is the person, whatever a program's call left behind where it reached cadflow.
+    return options.source === 'outside' ? this.#run(id, options) : onBehalfOf([], () => this.#run(id, options));
+  }
+
+  async #run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);

@@ -893,23 +893,32 @@ ${code}
     if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
     const wrong = problemWith(declared.args ?? { type: 'object' }, args);
     if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
+    return checkedAnswer(declared, m.name, await this.#forHost(owner.id, () => this.hosts.call(owner.id, id, args, caller)), hostErrors);
+  }
+
+  // Work in a package's host for the programs whose call is running, so what the host reaches in a
+  // tab meanwhile is theirs. Each call is counted apart, even for the same programs.
+  async #forHost<T>(owner: string, work: () => Promise<T>): Promise<T> {
     const programs = programsNow();
-    if (programs.length === 0) return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
-    const working = this.#hostWork.get(owner.id) ?? new Set();
-    this.#hostWork.set(owner.id, working.add(programs));
+    if (programs.length === 0) return work();
+    const call = [...programs];
+    const working = this.#hostWork.get(owner) ?? new Set();
+    this.#hostWork.set(owner, working.add(call));
     try {
-      return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
+      return await work();
     } finally {
-      working.delete(programs);
-      if (working.size === 0 && this.#hostWork.get(owner.id) === working) this.#hostWork.delete(owner.id);
+      working.delete(call);
+      if (working.size === 0 && this.#hostWork.get(owner) === working) this.#hostWork.delete(owner);
     }
   }
 
   // A function host code called: a host function, or a page function in the tab on screen, of its
   // own package or one it needs.
+  // A host's messages arrive in whatever context started it, maybe a program's call, so whom a call
+  // is for comes only from the work counted for that host, and none is the person's own.
   async #callOut(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
     const programs = [...new Set([...(this.#hostWork.get(from) ?? [])].flat())];
-    return programs.length === 0 ? this.#callOutNow(from, id, args) : onBehalfOf(programs, () => this.#callOutNow(from, id, args));
+    return onBehalfOf(programs, () => this.#callOutNow(from, id, args));
   }
 
   async #callOutNow(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
@@ -942,7 +951,7 @@ ${code}
             ...(c.keys ? { keys: c.keys } : {}),
             // A command in the app place runs in the package's host, with or without a tab.
             ...(c.places.includes('app')
-              ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.hosts.run(p.id, c.id, args) }
+              ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)) }
               : {
                   available: () => this.pages.canRun(p.id, c.places),
                   capture: () => this.pages.activeId(),

@@ -7,7 +7,7 @@ import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type 
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
-import { programsNow } from './on-behalf.ts';
+import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { OperationError } from './operations.ts';
 import { failureLine, type PackageLog } from './package-log.ts';
 
@@ -418,6 +418,11 @@ export class PackagePages {
 
   /** A message from a page, checked here: a page runs Onshape's code and every package's. */
   receive(id: number, raw: unknown): void {
+    // What a tab starts is its own, never the call of a program that happened to open the tab.
+    onBehalfOf([], () => this.#receive(id, raw));
+  }
+
+  #receive(id: number, raw: unknown): void {
     const page = this.#pages.get(id);
     const parsed = pageMessage.safeParse(raw);
     if (!page || !parsed.success) return;

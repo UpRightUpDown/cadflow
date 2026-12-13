@@ -864,7 +864,10 @@ describe('Packages with hosts', () => {
     page: 'page.js',
     host: 'host.js',
     asks: { data: true },
-    commands: [{ id: 'acme.parts.tally', title: 'Tally the parts', places: ['app'] }],
+    commands: [
+      { id: 'acme.parts.tally', title: 'Tally the parts', places: ['app'] },
+      { id: 'acme.parts.mark', title: 'Mark the part', places: ['app'] },
+    ],
     functions: [
       {
         id: 'acme.parts.read',
@@ -875,6 +878,7 @@ describe('Packages with hosts', () => {
         errors: { 'no-file': 'There is no such file.' },
       },
       { id: 'acme.parts.stock', description: 'Asks acme.stock.', host: true },
+      { id: 'acme.parts.label', description: 'Labels the part in the tab.' },
     ],
     settings: [{ id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' }],
     needs: [{ id: 'acme.stock' }],
@@ -887,7 +891,8 @@ describe('Packages with hosts', () => {
       return cadflow.files.read(folder() + '/' + args.file);
     });
     cadflow.functions.handle('acme.parts.stock', () => cadflow.functions.call('acme.stock.count'));
-    cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);`;
+    cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);
+    cadflow.commands.handle('acme.parts.mark', () => cadflow.functions.call('acme.parts.label', {}));`;
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
@@ -960,6 +965,23 @@ describe('Packages with hosts', () => {
     expect(await ask(5, 'acme.stock', 'bolts.csv')).toMatchObject({ error: { code: 'not-needed' } });
     packages.pages.receive(1, { type: 'hostCall', call: 6, package: 'initech.reader', function: 'acme.parts.read', args: {} });
     expect(await vi.waitUntil(() => tab.sent.find((m) => m.type === 'hostAnswer' && m.call === 6))).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("says which program a host's call into a tab is for, and none once the program's call is over", async () => {
+    const { packages, commands } = withHosts();
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.setActive(() => 1);
+    const labels = () => tab.sent.filter((m) => m.type === 'call' && m.function === 'acme.parts.label');
+    // The program's command starts the host, whose call into the tab is the program's.
+    const marked = onBehalfOf(['p1'], () => commands.run('acme.parts.mark', { source: 'outside' }));
+    const first = await vi.waitUntil(() => labels()[0]);
+    expect(first).toMatchObject({ outside: ['p1'] });
+    packages.pages.receive(1, { type: 'result', call: first.call, value: 'marked' });
+    expect(await marked).toEqual({ value: 'marked' });
+    // The person's own command, through the host the program started, is nobody else's.
+    void commands.run('acme.parts.mark', { source: 'key' }).catch(() => {});
+    expect(await vi.waitUntil(() => labels()[1])).not.toHaveProperty('outside');
   });
 
   it("calls a host function of a package it needs from host code", async () => {
