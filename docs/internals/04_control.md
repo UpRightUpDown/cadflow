@@ -4,9 +4,9 @@ Outside control is one server in the main process with three clients: JSON-RPC o
 
 ## The trust boundary
 
-The server listens on 127.0.0.1 only, so another computer cannot reach it. Any program on this computer can reach the port, so the token is what stands between cadflow and other local programs.
+The server listens on 127.0.0.1 only, so another computer cannot reach it. Any program on this computer can reach the port, so a token is what stands between cadflow and other local programs.
 
-- Every request carries the token as `Authorization: Bearer <token>`: the WebSocket upgrade at `/rpc` and every MCP request at `/mcp`. The server compares it in constant time and refuses a missing or wrong token before it reads anything else.
+- Every request carries a token as `Authorization: Bearer <token>`: the WebSocket upgrade at `/rpc` and every MCP request at `/mcp`. The token is the control file's or a paired program's. The server compares it in constant time and refuses a missing or wrong token before it reads anything else. Only `/pair` takes no token.
 - The token never goes in an address or a log line. Addresses end up in logs and histories.
 - A request with an `Origin` header is refused. Browsers send one on every WebSocket and every POST, so a web page open in any browser on this computer can never act, even with a guessed token.
 - Every call's arguments are checked against the operation's Zod schema before its handler runs, and its answer is checked before it leaves. An error the operation does not document reaches the caller as `internal`, with no detail, because the detail may name files or internals; the detail goes to the log.
@@ -25,15 +25,18 @@ Whoever can read the file is treated as the person, so the token grants full acc
 
 ## Access levels
 
-Each operation declares the level it needs: read, act or full. The runtime checks the caller's level on every call. Today every caller holds the file's token, so every caller is full. The levels exist now so that each operation is written with its level from the start.
+Each operation declares the level it needs: read, act or full. The runtime checks the caller's level on every call. The control file's token is full. A paired program holds the level the person gave it, and MCP lists it only the tools it may run.
 
-## Left for pairing
+## Pairing
 
-These need the shell's screens and come with them:
+A paired program has its own token, its own level and a way for the person to take it back. A program that can read control.json can always take full access instead. Pairing does not stop that. It gives a program the person hands a token to, such as an agent told to use one, less than everything, and lets the person see and unpair it.
 
-- Pairing a client with the person's approval, at a level they choose, with its own token.
-- The quiet mark while a program acts, and the list of paired clients with when each last acted and a way to revoke it.
-- Reaching cadflow from another computer. It is off, and there is no switch for it yet.
+- A program opens a WebSocket at `/pair` without a token, says its name and the level it asks for, and waits. The request opens the Programs screen, where the person pairs it, at that level or lower, or turns it away. The program gets one answer, with its token if paired, and the connection closes. `cadflow pair` does this from the command line.
+- Only the shell approves. A program, paired at full or holding the file's token, can list, turn away and unpair, but never pair another, or a program could pair itself.
+- One request waits at a time, and after the person turns one away no request is taken for a few seconds. A program cannot keep a request on screen.
+- `programs.json` in the user folder keeps each program's name, level, and when it was paired and last acted. It keeps a SHA-256 of the token, never the token. Unpairing closes the program's open connections at once. A broken file pairs nothing, so every paired token fails closed.
+
+Reaching cadflow from another computer is not built. The server listens on 127.0.0.1 only.
 
 ## Launching
 

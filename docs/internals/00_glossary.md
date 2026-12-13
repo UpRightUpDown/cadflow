@@ -19,7 +19,7 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | Setting | A named value the person can change |
 | Toolkit | The functions a package uses to read the model, control the view, change the model and use the screen |
 | Outside control | The command line, socket and MCP server through which other programs drive cadflow |
-| Client | An outside program paired with cadflow |
+| Paired program | An outside program the person approved, with its own token and access level |
 | Developer | Someone who builds packages, often through an AI agent |
 | Scenario | A script that drives the real app through outside control, used as a test |
 | Shell | cadflow's own screen around the tabs |

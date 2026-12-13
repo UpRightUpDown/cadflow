@@ -46,6 +46,8 @@ import {
   packagesSearch,
 } from '@cadflow/contracts/package-install';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
+import { programsApprove, programsDecline, programsList, programsRevoke } from '@cadflow/contracts/programs';
+import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
@@ -72,10 +74,11 @@ export function registerBrowserOperations(
     keymap: Keymap;
     packages: Packages;
     installs: PackageInstalls;
+    programs: Programs;
     chooseFolder: (title?: string) => Promise<string | null>;
   },
 ): void {
-  const { shell, log, quit, commands, settings, keymap, packages, installs } = browser;
+  const { shell, log, quit, commands, settings, keymap, packages, installs, programs } = browser;
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
@@ -201,6 +204,24 @@ export function registerBrowserOperations(
   });
   operations.handle(keysRemove, ({ keys, command, source, row }) => {
     keymap.remove(keys, command, source, row);
+    return {};
+  });
+  operations.handle(programsList, () => ({ programs: programs.list(), waiting: programs.waiting }));
+  operations.handle(programsApprove, ({ access }, caller) => {
+    // Only the person pairs a program: a program, even a paired one, never lets another in.
+    if (caller.via === 'outside') throw new OperationError('not-allowed', 'Only you can approve a program, on the Programs screen.');
+    const program = programs.approve(access);
+    log.write('info', 'control', `Paired ${program.name} with ${program.access} access.`);
+    return { program };
+  });
+  operations.handle(programsDecline, () => {
+    programs.decline();
+    return {};
+  });
+  operations.handle(programsRevoke, ({ id }) => {
+    const name = programs.list().find((p) => p.id === id)?.name;
+    programs.revoke(id);
+    log.write('info', 'control', `Unpaired ${name ?? id}.`);
     return {};
   });
   operations.handle(shellShow, ({ screen, search }) => {

@@ -9,7 +9,8 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
-import { ControlClient, ControlError } from './client.ts';
+import { askToPair, ControlClient, ControlError } from './client.ts';
+import { readControlFile } from './control-file.ts';
 import { launch, profileFor } from './launch.ts';
 import { pack, PackError } from './pack.ts';
 
@@ -48,8 +49,12 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   pack <folder> [--out <dir>]             Write a package's release: its archive and the
                                           cadflow-package.json to attach to a GitHub release
   call <operation> [<json arguments>]     Run any operation by name
+  pair <name> [--access read|act|full]    Ask cadflow to pair a program, and print its own token
+                                          once you approve it on the Programs screen. Read
+                                          access is the default
 
 --user-folder picks which cadflow to talk to (default ~/.cadflow). --json prints answers as JSON.
+With CADFLOW_TOKEN set to a paired program's token, commands run as that program, at its access.
 `;
 
 class UsageError extends Error {}
@@ -66,6 +71,7 @@ const options = {
   follow: { type: 'boolean', default: false },
   grep: { type: 'string' },
   name: { type: 'string' },
+  access: { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
 } as const;
 
@@ -144,7 +150,10 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     const print = (answer: unknown, text: string) => io.out(json ? `${JSON.stringify(answer)}\n` : text);
     const connect = async () => {
       try {
-        client = await ControlClient.connect(folder);
+        // A paired program's token, when given, stands in for the control file's.
+        const token = process.env.CADFLOW_TOKEN;
+        const file = readControlFile(folder);
+        client = token && file ? await ControlClient.connectTo({ port: file.port, token }) : await ControlClient.connect(folder);
         return client;
       } catch (error) {
         if (error instanceof ControlError && error.code === 'not-running') {
@@ -262,6 +271,15 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const written = pack(sub, values.out ?? 'release');
       const next = `Attach both to a GitHub release, such as: gh release create v1.0.0 "${written.archive}" "${written.release}"`;
       print(written, `${written.archive}\n${written.release}\n${next}\n`);
+    } else if (command === 'pair' && sub) {
+      const access = values.access ?? 'read';
+      if (access !== 'read' && access !== 'act' && access !== 'full') throw new UsageError(`"${access}" is not an access level: use read, act or full.`);
+      const file = readControlFile(folder);
+      if (!file) throw new ControlError('not-running', 0, `cadflow is not running on ${folder}. Start it with \`cadflow launch\`.`);
+      io.err(`Approve "${sub}" on cadflow's Programs screen.\n`);
+      const answer = await askToPair(file.port, { name: sub, access });
+      if (!answer.approved) throw new ControlError('declined', 0, answer.reason);
+      print(answer, `${answer.token}\n`);
     } else if (command === 'call' && sub) {
       let args: unknown = {};
       try {

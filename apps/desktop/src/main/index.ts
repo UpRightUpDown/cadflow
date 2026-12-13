@@ -5,6 +5,7 @@ import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contra
 import type { Tab } from '@cadflow/contracts/operations';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
@@ -159,6 +160,14 @@ function github(): GitHub {
   }
 }
 const tour = new Tour(() => push());
+// The person sees a program asking to pair as it asks.
+const programs = new Programs(folder);
+let pairingShown = false;
+programs.subscribe(() => {
+  if (programs.waiting && !pairingShown) shell?.setScreen('programs');
+  pairingShown = programs.waiting !== null;
+  push();
+});
 // Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
 let tourAnchor: TourAnchor | null = null;
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
@@ -206,6 +215,8 @@ function state(window: ShellWindow): ShellState {
     bindings: keymap.bindings,
     packages: packages.list(),
     installs: installs.waiting,
+    programs: programs.list(),
+    pairing: programs.waiting,
     notice: packages.notice,
     tour: tour.step,
     tourAnchor,
@@ -376,6 +387,7 @@ const browser = {
   updates,
   packages,
   installs,
+  programs,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
   tour,
@@ -474,6 +486,7 @@ void app.whenReady().then(async () => {
     control = await startControlServer({
       operations,
       userFolder: folder,
+      programs,
       log: (level, message) => log.write(level, 'control', message),
     });
   } catch (error) {
