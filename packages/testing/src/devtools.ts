@@ -169,8 +169,9 @@ export async function pressHidden(page: Page, selector: string): Promise<void> {
   const at = await waitFor(`${selector} on the page`, async () => {
     await page.send('DOM.getDocument', { depth: -1, pierce: true });
     const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: selector, includeUserAgentShadowDOM: false })) as { searchId: string; resultCount: number };
-    if (resultCount === 0) return null;
-    const { nodeIds } = (await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] };
+    const { nodeIds } = resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
+    await page.send('DOM.discardSearchResults', { searchId });
+    if (nodeIds.length === 0) return null;
     const { model } = (await page.send('DOM.getBoxModel', { nodeId: nodeIds[0] })) as { model: { content: number[] } };
     const [x1, y1, , , x3, y3] = model.content as [number, number, number, number, number, number];
     return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };

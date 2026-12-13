@@ -53,8 +53,14 @@ function Panel() {
   );
 }
 
-// Its show and close commands come from the manifest; closing it by either way logs once.
-cadflow.screen.panel('acme.measure.panel', () => h(Panel), { onClose: () => cadflow.log('The measure panel closed.') });
+// Its show and close commands come from the manifest; closing it by either way logs once. A run
+// sets globalThis.failClose to see an onClose that throws logged as an error.
+cadflow.screen.panel('acme.measure.panel', () => h(Panel), {
+  onClose: () => {
+    cadflow.log('The measure panel closed.');
+    if (globalThis.failClose) throw new Error(globalThis.failClose);
+  },
+});
 
 async function pick() {
   try {

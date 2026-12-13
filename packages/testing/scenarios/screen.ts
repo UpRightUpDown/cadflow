@@ -77,7 +77,9 @@ try {
   await app.windowShot('panel-closed');
   await run('acme.measure.panel.show');
   await drawn();
-  // Its close button goes the same way, pressed as a person's mouse does.
+  // Its close button goes the same way, pressed as a person's mouse does: what its onClose throws
+  // is logged, and the panel still goes.
+  await evaluate('acme.measure', "globalThis.failClose = 'Closing failed on purpose.'; return null;");
   const pressing = await logMark(client);
   const tab = await openedPage(join(app.run, 'profile'), document.split('/w/')[0]!);
   try {
@@ -85,8 +87,9 @@ try {
   } finally {
     tab.close();
   }
-  await logLine(client, 'The measure panel closed.', pressing);
+  await logLine(client, 'Measure closed, but what Acme measure runs as it closes failed: Closing failed on purpose.', pressing);
   assert.equal(await panelIs('acme.measure.panel'), 'shut');
+  await evaluate('acme.measure', 'globalThis.failClose = null; return null;');
   await run('acme.measure.panel.show');
   await drawn();
 
