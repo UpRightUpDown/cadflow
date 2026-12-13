@@ -97,6 +97,7 @@ export const programsSetChanges = defineOperation({
 
 /** A change outside programs asked for, waiting for the person: who asked, where, and what it does. */
 export const approvalInfo = z.object({
+  id: z.number().int().describe('Which change this is, so an answer goes to the change the person saw'),
   programs: z.array(z.string()).describe('The names of the programs it is for'),
   document: documentRef.nullable().describe('The document it changes, or null when its tab has none'),
   what: z.array(z.string()).describe('What it does, a line each'),

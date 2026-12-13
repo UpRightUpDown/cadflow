@@ -79,7 +79,7 @@ interface Chain {
 
 /** What a page asks the person about: a change outside programs asked for in it, by id, and the document it is in. */
 export type Asker = (
-  request: { page: number; document: string | null; programs: string[]; what: string[] },
+  request: { page: number; document: string | null; name?: string; programs: string[]; what: string[] },
   ended: AbortSignal,
 ) => Promise<{ allowed: boolean; reason?: string }>;
 
@@ -360,14 +360,14 @@ export class PackagePages {
   }
 
   // A page asks the person about a change outside programs asked for, and gets the answer.
-  #asked(page: PageState, ask: number, programs: string[], what: string[]): void {
+  #asked(page: PageState, ask: number, programs: string[], what: string[], name?: string): void {
     const id = page.link.id;
     const asking = this.#asking.get(id) ?? { count: 0, ended: new AbortController() };
     this.#asking.set(id, asking);
     // The page's calls wait on the person meanwhile, so their time runs again once nothing waits.
     if (asking.count++ === 0) for (const pending of this.#calls.values()) if (pending.page === id) clearTimeout(pending.timer);
     const generation = page.generation;
-    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), programs, what }, asking.ended.signal)
+    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, asking.ended.signal)
       .catch((error: unknown) => ({ allowed: false, reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}` }))
       .then((answer) => {
         if (this.#asking.get(id) === asking && --asking.count === 0) {
@@ -567,7 +567,7 @@ export class PackagePages {
         else page.topRow.delete(message.package);
         break;
       case 'ask':
-        this.#asked(page, message.ask, message.programs, message.what);
+        this.#asked(page, message.ask, message.programs, message.what, message.name);
         return;
       case 'runCommand': {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.

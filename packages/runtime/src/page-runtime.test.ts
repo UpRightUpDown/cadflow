@@ -1357,10 +1357,16 @@ describe('startPage', () => {
 
 describe('changes for outside programs', () => {
   const extrude = [{ add: { type: 'extrude', parameters: { depth: '25 mm' } } }];
-  // A tab whose toolkit records what it was sent and answers each write.
+  // A tab whose toolkit records what it was sent and answers each write. The document's name, read
+  // for each ask, is not recorded.
   function recording() {
     const sent: { name: string; args: unknown }[] = [];
-    const page = tab({ element: () => 'e1', call: (name: string, args: unknown) => (sent.push({ name, args }), { value: name === 'document.info' ? { name: 'Arm' } : { added: ['F1'], refs: {} } }) });
+    const call = (name: string, args: unknown) => {
+      if (name === 'document.name') return { value: 'Arm' };
+      sent.push({ name, args });
+      return { value: name === 'document.info' ? { name: 'Arm' } : { added: ['F1'], refs: {} } };
+    };
+    const page = tab({ element: () => 'e1', call });
     return { page, sent, names: () => sent.map((s) => s.name) };
   }
 
@@ -1368,7 +1374,7 @@ describe('changes for outside programs', () => {
     const { page, names } = recording();
     await page.send(packages([]));
     await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude }, outside: ['p1'] });
-    await vi.waitFor(() => expect(page.of('ask')).toEqual([{ type: 'ask', ask: expect.any(Number), programs: ['p1'], what: ['Add extrude'] }]));
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([{ type: 'ask', ask: expect.any(Number), programs: ['p1'], what: ['Add extrude'], name: 'Arm' }]));
     expect(names()).toEqual([]);
     expect(page.of('result')).toEqual([]);
     await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
@@ -1418,7 +1424,7 @@ describe('changes for outside programs', () => {
     await vi.waitFor(() => expect(world.release).toEqual(expect.any(Function)));
     // The person's own package acting in the meantime cannot be told apart, so it asks too.
     void (world.change as () => Promise<unknown>)();
-    await vi.waitFor(() => expect(page.of('ask')).toEqual([{ type: 'ask', ask: expect.any(Number), programs: ['p1', 'p2'], what: ['Undo'] }]));
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([{ type: 'ask', ask: expect.any(Number), programs: ['p1', 'p2'], what: ['Undo'], name: 'Arm' }]));
     (world.release as () => void)();
     await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'built' }]));
     void (world.change as () => Promise<unknown>)();

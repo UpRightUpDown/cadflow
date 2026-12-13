@@ -25,7 +25,7 @@ describe('Approvals', () => {
   it('holds a change for the person, shows it, and makes it once they allow it', async () => {
     const { approvals, ask, changes } = await setUp('act');
     const answer = ask();
-    expect(approvals.waiting).toEqual({ programs: ['Program 1'], document: { id: doc, name: 'this document' }, what: ['Undo'], more: 0 });
+    expect(approvals.waiting).toEqual({ id: expect.any(Number), programs: ['Program 1'], document: { id: doc, name: 'this document' }, what: ['Undo'], more: 0 });
     // The tab names the document a moment later.
     await vi.waitFor(() => expect(approvals.waiting?.document?.name).toBe('Robot Arm'));
     expect(changes()).toBe(2);
@@ -43,6 +43,31 @@ describe('Approvals', () => {
     approvals.answer(true);
     expect(await first).toEqual({ allowed: false, reason: 'You refused this change.' });
     expect(await second).toEqual({ allowed: true });
+  });
+
+  it('answers only the change the person saw, never the one after it', async () => {
+    const { approvals, ask } = await setUp('act');
+    const ended = new AbortController();
+    const first = ask(undefined, doc, ended.signal);
+    const second = ask();
+    const seen = approvals.waiting!.id;
+    // The change the person was looking at ends just before their Allow arrives.
+    ended.abort();
+    approvals.answer(true, seen);
+    await approvals.allowHere(seen);
+    expect(await first).toMatchObject({ allowed: false });
+    expect(approvals.waiting?.more).toBe(0);
+    approvals.answer(false, approvals.waiting!.id);
+    expect(await second).toEqual({ allowed: false, reason: 'You refused this change.' });
+  });
+
+  it('names the document as its tab says it, without asking the tab again', async () => {
+    const { programs, approvals, ids } = await setUp('act');
+    const answer = approvals.ask({ page: 1, document: doc, name: 'Gearbox', programs: ids, what: ['Undo'] });
+    expect(approvals.waiting?.document).toEqual({ id: doc, name: 'Gearbox' });
+    await approvals.allowHere(approvals.waiting!.id);
+    expect(await answer).toEqual({ allowed: true });
+    expect(programs.list()[0]?.documents).toEqual([{ id: doc, name: 'Gearbox', changes: 'allow' }]);
   });
 
   it('refuses at once for a program that only reads, and allows at once where every program may change', async () => {

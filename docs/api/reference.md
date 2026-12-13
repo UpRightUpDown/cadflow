@@ -4132,7 +4132,7 @@ Errors:
 
 ### keys.add
 
-Bind keys to a command. The binding is saved to keys.json. Access: act.
+Bind keys to a command. The binding is saved to keys.json. A key runs its command as the person, without asking, so it needs full access. Access: full.
 
 Arguments:
 
@@ -4151,7 +4151,7 @@ Errors:
 
 ### keys.change
 
-Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. Access: act.
+Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. A key runs its command as the person, without asking, so it needs full access. Access: full.
 
 Arguments:
 

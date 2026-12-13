@@ -972,7 +972,7 @@ describe('Packages with hosts', () => {
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.setActive(() => 1);
-    const labels = () => tab.sent.filter((m) => m.type === 'call' && m.function === 'acme.parts.label');
+    const labels = () => tab.sent.filter((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label');
     // The program's command starts the host, whose call into the tab is the program's.
     const marked = onBehalfOf(['p1'], () => commands.run('acme.parts.mark', { source: 'outside' }));
     const first = await vi.waitUntil(() => labels()[0]);
@@ -1122,9 +1122,9 @@ describe('changes outside programs ask for', () => {
     const asked: unknown[] = [];
     const { packages } = setUp({ ask: async (request) => (asked.push(request), { allowed: false, reason: 'No.' }) });
     const tab = ready(packages);
-    packages.pages.receive(1, { type: 'ask', ask: 7, programs: ['p1'], what: ['Undo'] });
+    packages.pages.receive(1, { type: 'ask', ask: 7, programs: ['p1'], what: ['Undo'], name: 'Robot Arm' });
     await vi.waitFor(() => expect(tab.last('answered')).toEqual({ type: 'answered', ask: 7, allowed: false, reason: 'No.' }));
-    expect(asked).toEqual([{ page: 1, document: docId, programs: ['p1'], what: ['Undo'] }]);
+    expect(asked).toEqual([{ page: 1, document: docId, name: 'Robot Arm', programs: ['p1'], what: ['Undo'] }]);
   });
 
   it('refuses every change when nothing can ask the person', async () => {

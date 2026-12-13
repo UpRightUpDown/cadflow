@@ -80,12 +80,12 @@ function Waiting({ approval }: { approval: ApprovalInfo }) {
       </ul>
       {approval.more > 0 && <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">{approval.more} more waiting after this one.</p>}
       <div className="mt-3 flex gap-2">
-        <Button onClick={() => run('outside.allow')}>Allow</Button>
-        <Button variant="outline" onClick={() => run('outside.refuse')}>
+        <Button onClick={() => run('outside.allow', { id: approval.id })}>Allow</Button>
+        <Button variant="outline" onClick={() => run('outside.refuse', { id: approval.id })}>
           Refuse
         </Button>
         {approval.document && (
-          <Button variant="ghost" onClick={() => run('outside.allowAlways')}>
+          <Button variant="ghost" onClick={() => run('outside.allowAlways', { id: approval.id })}>
             Always allow in {approval.document.name}
           </Button>
         )}

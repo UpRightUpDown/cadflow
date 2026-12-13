@@ -64,8 +64,9 @@ for (const theme of ['light', 'dark'] as const) {
     await app.windowShot('approval-bar');
     assert.equal(await refusal(program.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
     assert.equal(await refusal(client.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
-    // Nor can the program bind a key the person would press anyway.
+    // Nor can either bind a key the person would press anyway, which runs as the person.
     assert.equal(await refusal(program.call(keysAdd, { keys: 'Escape', command: 'outside.allow', inText: true })), 'not-allowed');
+    assert.equal(await refusal(client.call(keysAdd, { keys: 'Escape', command: 'outside.allow', inText: true })), 'not-allowed');
     await pressButton(shell, 'Refuse');
     assert.equal((await refused).error?.code, 'refused', JSON.stringify(await refused));
     assert.deepEqual(await units(), start, 'A refused change sends nothing.');

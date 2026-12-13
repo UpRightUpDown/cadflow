@@ -5,6 +5,8 @@ import type { Programs } from './programs.ts';
 export interface ApprovalRequest {
   page: number;
   document: string | null;
+  /** The document's name, when its tab could say it. */
+  name?: string;
   programs: string[];
   what: string[];
 }
@@ -12,6 +14,7 @@ export interface ApprovalRequest {
 export type ApprovalAnswer = { allowed: boolean; reason?: string };
 
 interface Waiting {
+  id: number;
   request: ApprovalRequest;
   answer: (answer: ApprovalAnswer) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -34,6 +37,7 @@ export class Approvals {
   readonly #documentName: (page: number) => Promise<string>;
   readonly #onChange: () => void;
   #waiting: Waiting[] = [];
+  #nextId = 1;
 
   constructor(options: { programs: Programs; documentName: (page: number) => Promise<string>; onChange: () => void }) {
     this.#programs = options.programs;
@@ -50,6 +54,7 @@ export class Approvals {
     const { request } = first;
     const names = request.programs.map((id) => this.#programs.list().find((p) => p.id === id)?.name ?? 'A program no longer paired');
     return {
+      id: first.id,
       programs: [...new Set(names)],
       document: request.document === null ? null : { id: request.document, name: first.name ?? 'this document' },
       what: request.what,
@@ -62,12 +67,14 @@ export class Approvals {
     if (decided) return Promise.resolve(decided);
     return new Promise((resolve) => {
       const entry: Waiting = {
+        id: this.#nextId++,
         request,
+        ...(request.name ? { name: request.name } : {}),
         answer: resolve,
         timer: setTimeout(() => this.#end(entry, { allowed: false, reason: `You did not answer within ${answerWithin / 60_000} minutes, so cadflow refused this change.` }), answerWithin),
       };
       this.#waiting.push(entry);
-      if (request.document !== null) {
+      if (request.document !== null && !request.name) {
         void this.#documentName(request.page).then((name) => {
           entry.name = name;
           if (this.#waiting.includes(entry)) this.#onChange();
@@ -78,28 +85,38 @@ export class Approvals {
     });
   }
 
-  /** The person's answer to the first change waiting. */
-  answer(allowed: boolean): void {
-    const first = this.#waiting[0];
-    if (first) this.#end(first, allowed ? { allowed: true } : { allowed: false, reason: 'You refused this change.' });
+  /**
+   * The person's answer to the change they saw, by its id, or to the first one waiting. A change
+   * that has ended meanwhile gets no answer, and neither does the one after it.
+   */
+  answer(allowed: boolean, id?: number): void {
+    const entry = this.#find(id);
+    if (entry) this.#end(entry, allowed ? { allowed: true } : { allowed: false, reason: 'You refused this change.' });
   }
 
-  /** Lets every program the first change waiting is for change its document from now on, which allows it. */
-  async allowHere(): Promise<void> {
-    const first = this.#waiting[0];
-    if (!first) return;
-    const { document, programs } = first.request;
-    if (document === null) return this.answer(true);
-    await this.setHere(document, first.request.page, 'allow', programs);
+  /** Lets every program a change waiting is for change its document from now on, which allows it. */
+  async allowHere(id?: number): Promise<void> {
+    const entry = this.#find(id);
+    if (!entry) return;
+    const { document, programs, page } = entry.request;
+    if (document === null) return this.#end(entry, { allowed: true });
+    this.#setIn({ id: document, name: entry.name ?? (await this.#documentName(page)) }, 'allow', programs);
   }
 
-  /** Chooses what programs at act access may do in a document, every one or the ones given. */
-  async setHere(document: string, page: number, changes: Changes, only?: readonly string[]): Promise<void> {
-    const name = await this.#documentName(page);
+  /** Chooses what programs at act access may do in the document in a tab, every one. */
+  async setHere(document: string, page: number, changes: Changes): Promise<void> {
+    this.#setIn({ id: document, name: await this.#documentName(page) }, changes);
+  }
+
+  #setIn(document: { id: string; name: string }, changes: Changes, only?: readonly string[]): void {
     for (const program of this.#programs.list()) {
       if (program.access !== 'act' || (only && !only.includes(program.id))) continue;
-      this.#programs.setChanges(program.id, changes, { id: document, name });
+      this.#programs.setChanges(program.id, changes, document);
     }
+  }
+
+  #find(id: number | undefined): Waiting | undefined {
+    return id === undefined ? this.#waiting[0] : this.#waiting.find((entry) => entry.id === id);
   }
 
   #decide({ document, programs }: ApprovalRequest): ApprovalAnswer | null {

@@ -755,9 +755,12 @@ export function startPage(host: PageHost): void {
   let nextAsk = 1;
   async function refusal(programs: readonly string[], what: string[]): Promise<ToolkitAnswer | null> {
     const ask = nextAsk++;
+    // The person is asked about the document, by its own name rather than the tab's title.
+    const named = toolkit ? await toolkit.call('document.name', {}) : null;
+    const name = named && 'value' in named && typeof named.value === 'string' && named.value ? named.value.slice(0, 200) : undefined;
     const answer = await new Promise<{ allowed: boolean; reason?: string }>((resolve) => {
       asks.set(ask, resolve);
-      host.send({ type: 'ask', ask, programs: programs.slice(0, 20), what });
+      host.send({ type: 'ask', ask, programs: programs.slice(0, 20), what, ...(name ? { name } : {}) });
     });
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
   }

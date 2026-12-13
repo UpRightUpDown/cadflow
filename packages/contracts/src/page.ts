@@ -179,7 +179,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   // What a package shows in the shell's top row for this tab, or null to take it away.
   z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
   // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
-  z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20) }),
+  // The document's name, when the tab can say it.
+  z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
 ]);

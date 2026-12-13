@@ -28,7 +28,7 @@ export function Shell() {
           <Toolbar state={state} tab={tab} />
         </>
       )}
-      {state.approval && <ApprovalBar approval={state.approval} />}
+      {state.approval && <ApprovalBar approval={state.approval} besideWindowButtons={state.hidden && state.platform === 'darwin'} />}
       {state.tabs.length === 0 && (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
           <p className="text-md font-semibold text-foreground">No tabs are open</p>

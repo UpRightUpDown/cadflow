@@ -140,9 +140,11 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   // answers for itself. No key is suggested, so nothing is allowed by a stray press.
   const { approvals, programs } = browser;
   const waiting = () => approvals.waiting !== null;
-  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, run: () => approvals.answer(true) });
-  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, run: () => approvals.answer(false) });
-  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, run: () => approvals.allowHere() });
+  // The bar and the Programs screen name the change the person saw; the palette answers the first.
+  const seen = (args: { id?: unknown }) => (typeof args.id === 'number' ? args.id : undefined);
+  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, run: (args) => approvals.answer(true, seen(args)) });
+  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, run: (args) => approvals.answer(false, seen(args)) });
+  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, run: (args) => approvals.allowHere(seen(args)) });
   const here = () => {
     const contents = tabs().activeContents();
     const document = contents ? documentIdOf(contents.getURL()) : null;

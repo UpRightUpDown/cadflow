@@ -213,8 +213,8 @@ const personOnly = { 'not-allowed': 'Only the person can bind a key to this comm
 
 export const keysAdd = defineOperation({
   name: 'keys.add',
-  description: 'Bind keys to a command. The binding is saved to keys.json.',
-  access: 'act',
+  description: 'Bind keys to a command. The binding is saved to keys.json. A key runs its command as the person, without asking, so it needs full access.',
+  access: 'full',
   args: z.object({
     keys: z.string().describe('Such as Ctrl+Shift+T, or Ctrl+K Ctrl+S'),
     command: z.string(),
@@ -240,8 +240,8 @@ export const keysRemove = defineOperation({
 
 export const keysChange = defineOperation({
   name: 'keys.change',
-  description: 'Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes.',
-  access: 'act',
+  description: 'Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. A key runs its command as the person, without asking, so it needs full access.',
+  access: 'full',
   args: z.object({
     command: z.string(),
     from: z.string().describe('The keys it has now'),
