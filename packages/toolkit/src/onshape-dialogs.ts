@@ -6,7 +6,7 @@
 import { has, Missing, type Any, type PageWorld } from './onshape-base.ts';
 
 /** A feature dialog as packages hear of it. */
-export interface OpenDialog {
+interface OpenDialog {
   feature: string;
   featureId: string;
   isNew: boolean;
