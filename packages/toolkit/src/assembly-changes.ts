@@ -208,6 +208,8 @@ const kinds = {
   configure: z.strictObject({ configure: id, values: z.record(id, name).refine((v) => Object.keys(v).length > 0, 'give at least one input and the option to set it to.') }),
   update: z.strictObject({ update: id }),
 };
+/** The keys that name a kind of change, one of which each change has. */
+export const assemblyKinds = Object.keys(kinds);
 const metres = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
 const mm = (value: number) => `${value} mm`;
 const deg = (value: number) => `${value} deg`;

@@ -90,8 +90,9 @@ export async function callFunction(options: {
  */
 export function checkedAnswer(declared: Manifest['functions'][number], ownerName: string, answer: FunctionAnswer, kept: readonly string[] = []): FunctionAnswer {
   if ('error' in answer) {
-    // Only the errors the manifest lists keep their code, so a caller can rely on each.
-    const code = Object.hasOwn(declared.errors, answer.error.code) || kept.includes(answer.error.code) ? answer.error.code : 'failed';
+    // Only the errors the manifest lists keep their code, so a caller can rely on each. A refusal
+    // is the person's, which cadflow gave the package, and its caller is told so as it was.
+    const code = Object.hasOwn(declared.errors, answer.error.code) || kept.includes(answer.error.code) || answer.error.code === 'refused' ? answer.error.code : 'failed';
     return failure(code, answer.error.message);
   }
   const value = jsonCopy(answer.value);
