@@ -100,4 +100,22 @@ describe('OutsideEvents', () => {
     expect(watching.at(-1)).toEqual([]);
     expect(list.watching()).toEqual([]);
   });
+
+  it("keeps packages' events by their ids, and has tabs send them only while a program reads them", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const list = events(() => calls++);
+    await read(list, { names: ['tab.opened'] });
+    expect(list.packagesWatched()).toBe(false);
+    await read(list, { names: ['acme.views.turned'] });
+    expect([list.packagesWatched(), calls]).toEqual([true, 1]);
+    list.add('acme.views.turned', { view: 'top' }, 1);
+    list.add('tab.opened', {}, 1);
+    expect((await read(list, { after: -1, names: ['acme.views.turned'] })).events).toMatchObject([{ name: 'acme.views.turned', tab: 1, data: { view: 'top' } }]);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect([list.packagesWatched(), calls]).toEqual([false, 2]);
+    // Reading every event reads packages' too.
+    await read(list);
+    expect(list.packagesWatched()).toBe(true);
+  });
 });

@@ -115,8 +115,10 @@ export class PackagePages {
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
-  #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
+  #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
   #outsideWatch: WatchedOutside[] = [];
+  // The packages whose own events pages send, for an outside program that reads them.
+  #outsidePackages: string[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
   #nextCall = 1;
@@ -162,14 +164,18 @@ export class PackagePages {
   }
 
   /** Where outside control hears what happened, with the page it happened in. */
-  setOutside(hear: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void): void {
+  setOutside(hear: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void): void {
     this.#outside = hear;
   }
 
-  /** Asks every page to watch for the events only it sees, while an outside program reads them. */
-  watchOutside(names: WatchedOutside[]): void {
+  /**
+   * Asks every page to watch for the events only it sees, and to send the events of `packages`,
+   * while an outside program reads them.
+   */
+  watchOutside(names: WatchedOutside[], packages: string[] = []): void {
     this.#outsideWatch = names;
-    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'outside', events: names });
+    this.#outsidePackages = packages;
+    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'outside', events: names, packages });
   }
 
   attach(link: PageLink): void {
@@ -400,7 +406,7 @@ export class PackagePages {
         if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
         this.#send(page);
-        if (this.#outsideWatch.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch });
+        if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         break;
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);
@@ -455,6 +461,12 @@ export class PackagePages {
       case 'watched':
         if (this.#outsideWatch.includes(message.name)) this.#outside(message.name, message.event, id);
         break;
+      case 'packageEvent': {
+        // Only an event the package declares, from a package outside programs may hear now.
+        const declared = this.#source().find((p) => p.id === message.package)?.events.some((e) => e.id === message.name);
+        if (declared && this.#outsidePackages.includes(message.package)) this.#outside(message.name, message.event, id);
+        break;
+      }
       case 'listening':
         page.listening = message.listeners;
         break;

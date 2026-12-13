@@ -549,7 +549,7 @@ describe('startPage', () => {
         },
       });
       await page.send(packages([]));
-      await page.send({ type: 'outside', events: ['model.changed', 'selection.changed'] });
+      await page.send({ type: 'outside', events: ['model.changed', 'selection.changed'], packages: [] });
       await vi.waitFor(() => expect(watching).toEqual(['start selection', 'start model']));
       told.get('model')?.({ elementId: 'e1' });
       told.get('selection')?.({ ids: ['JDC'] });
@@ -557,7 +557,7 @@ describe('startPage', () => {
         { type: 'watched', name: 'model.changed', event: { elementId: 'e1' } },
         { type: 'watched', name: 'selection.changed', event: { ids: ['JDC'] } },
       ]);
-      await page.send({ type: 'outside', events: ['selection.changed'] });
+      await page.send({ type: 'outside', events: ['selection.changed'], packages: [] });
       expect(watching.at(-1)).toBe('stop model');
       told.get('model')?.({ elementId: 'e2' });
       expect(page.of('watched')).toHaveLength(2);
@@ -730,6 +730,25 @@ describe('startPage', () => {
       // Filters fit the event as it starts: initech's does not, and globex changes the view.
       expect(await turn('front')).toEqual({ value: { view: 'top' } });
       expect(page.of('log').map((m) => m.message)).toEqual(['first', 'first', 'turned top']);
+    });
+
+    it("sends a package's own events out while an outside program hears that package: a before-event once it goes ahead, as changed", async () => {
+      const code = `cadflow.commands.handle('acme.a.go', async (args) => cadflow.events.emit('acme.a.turned', { view: args.view }));
+        globalThis.turn = (view) => cadflow.events.emit('acme.a.turning', { view }, async (event) => ({ view: event.view }));`;
+      const change = "cadflow.events.on('acme.a.turning', (event, next) => event.view === 'stop' ? { held: true } : next({ view: 'top' }));";
+      const page = tab();
+      await page.send(packages([pkg('globex.b', change, 1, needsA), pkg('acme.a', code, 1, offers)]));
+      const turn = page.worlds.find((w) => w.name === 'acme.a')?.context.turn as (view: string) => Promise<unknown>;
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: { view: 'top' } });
+      expect(page.of('packageEvent')).toEqual([]);
+      await page.send({ type: 'outside', events: [], packages: ['acme.a'] });
+      await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.go', args: { view: 'front' } });
+      await turn('front');
+      await turn('stop');
+      expect(page.of('packageEvent')).toEqual([
+        { type: 'packageEvent', package: 'acme.a', name: 'acme.a.turned', event: { view: 'front' } },
+        { type: 'packageEvent', package: 'acme.a', name: 'acme.a.turning', event: { view: 'top' } },
+      ]);
     });
 
     it('refuses to send an event that is not the package\'s own, or does not fit its manifest', async () => {

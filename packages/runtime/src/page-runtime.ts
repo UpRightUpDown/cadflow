@@ -478,6 +478,11 @@ export function startPage(host: PageHost): void {
   const watches = new Map<Watch, () => void>();
   // What an outside program reads that only this page sees; the main process says while it does.
   let outsideReads: WatchedOutside[] = [];
+  // The packages whose own events go out to an outside program reading them.
+  let outsidePackages = new Set<string>();
+  const tellOutside = (pkg: PagePackage, name: string, event: unknown) => {
+    if (outsidePackages.has(pkg.id)) host.send({ type: 'packageEvent', package: pkg.id, name, event: event as JsonObject });
+  };
   // What is under the pointer: the latest Onshape said, and the latest packages were told.
   let pointerOver: string | null = null;
   let pointerTold: string | null = null;
@@ -788,6 +793,7 @@ export function startPage(host: PageHost): void {
     if (wrong) return { error: { code: 'invalid-args', message: `${name} cannot carry this: ${wrong}.` } };
     if (declared.kind === 'after') {
       listeners.emit(name, event as object);
+      tellOutside(pkg, name, event);
       return { value: {} };
     }
     if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
@@ -797,11 +803,14 @@ export function startPage(host: PageHost): void {
       if (bad) throw new TypeError(`Pass on ${name} as its manifest allows: ${bad}.`);
       return copy as object;
     };
-    const last = (current: object) =>
-      final(current).then((answer) => {
+    // A before-event goes out once its handlers let it go ahead, as they left it.
+    const last = (current: object) => {
+      tellOutside(pkg, name, current);
+      return final(current).then((answer) => {
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
       });
+    };
     return listeners.chain(name, event as object, last, accept).then(
       (outcome) => {
         const value = jsonCopy(outcome.value);
@@ -1173,6 +1182,7 @@ export function startPage(host: PageHost): void {
         break;
       case 'outside':
         outsideReads = message.events;
+        outsidePackages = new Set(message.packages);
         watch();
         break;
     }

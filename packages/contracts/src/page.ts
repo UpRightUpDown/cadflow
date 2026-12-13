@@ -83,8 +83,11 @@ export type MainToPage =
   | { type: 'proceeded'; chain: number; value?: unknown; error?: { code: string; message: string } }
   /** An after-event that happened outside this page. */
   | { type: 'event'; name: EventName; event: object }
-  /** The events an outside program reads that only the page sees: it watches for them and answers `watched`. */
-  | { type: 'outside'; events: WatchedOutside[] }
+  /**
+   * The events an outside program reads that only the page sees: it watches for them and answers
+   * `watched`. `packages` are those whose own events it sends as `packageEvent`.
+   */
+  | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
   | { type: 'eval'; call: number; package: string; code: string };
 
@@ -145,6 +148,8 @@ export const pageMessage = z.discriminatedUnion('type', [
     z.object({ type: z.literal('watched'), name: z.literal('model.changed'), event: z.object({ elementId: z.string().max(100) }) }),
     z.object({ type: z.literal('watched'), name: z.literal('selection.changed'), event: z.object({ ids: z.array(z.string().max(200)).max(10_000) }) }),
   ]),
+  // A package's own event, for an outside program that reads it, from a package it was told of.
+  z.object({ type: z.literal('packageEvent'), package: packageId, name: z.string().max(100), event: z.record(z.string(), z.json()) }),
   // A chain is still running in the page: its handlers are working or waiting on the person.
   z.object({ type: z.literal('chainAlive'), chain: z.number().int() }),
   z.object({ type: z.literal('proceed'), chain: z.number().int(), event: z.record(z.string(), z.json()) }),

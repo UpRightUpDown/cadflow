@@ -90,11 +90,22 @@ if (!mac) Menu.setApplicationMenu(null);
 const commands = new Commands();
 // What happened, for outside control to read. Tabs watch the model and selection only while a program reads them.
 const outsideEvents = new OutsideEvents({
-  onWatch: (names) => {
-    packages.pages.watchOutside(names.filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name)));
+  onWatch: () => {
+    watchOutside();
     watchIdle();
   },
 });
+// Tabs send packages' own events only for the packages the person lets outside programs hear, so
+// they are told again when that changes.
+let toldOutside = '';
+const watchOutside = () => {
+  const names = outsideEvents.watching().filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name));
+  const ids = outsideEvents.packagesWatched() ? packages.outsideIds() : [];
+  const told = JSON.stringify([names, ids]);
+  if (told === toldOutside) return;
+  toldOutside = told;
+  packages.pages.watchOutside(names, ids);
+};
 commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
 // The person counts as idle after five minutes with no input anywhere on the computer.
 const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
@@ -116,6 +127,7 @@ const packages = new Packages({
   log: (level, source, message) => log.write(level, source, message),
   onChange: () => {
     watchIdle();
+    watchOutside();
     push();
   },
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
@@ -487,6 +499,7 @@ void app.whenReady().then(async () => {
       operations,
       userFolder: folder,
       programs,
+      functions: () => packages.outsideFunctions(),
       log: (level, message) => log.write(level, 'control', message),
     });
   } catch (error) {
