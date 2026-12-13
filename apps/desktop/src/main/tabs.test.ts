@@ -269,7 +269,7 @@ describe("a package's tab in a window of its own", () => {
     const saved = strip.saved();
     expect(saved.tabs).toEqual([
       { url: 'https://cad.onshape.com/', title: '' },
-      { url: parts, title: '', window: true },
+      { url: parts, title: '', window: true, shown: parts },
     ]);
     expect(saved.places).toEqual([{ page: parts, bounds: { x: 5, y: 5, width: 400, height: 300 } }]);
     const again = tabs();
@@ -420,6 +420,36 @@ describe('Tabs.show with more than one tab of a package', () => {
     strip.toStrip(tab.id);
     await strip.close(tab.id);
     expect((await strip.show(parts)).window).toBeUndefined();
+  });
+
+  it('forgets its window once moved back after a restart, even after it moved on', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    const saved = strip.saved();
+    const again = tabs();
+    again.restore(saved.tabs, saved.active, saved.places);
+    const [restored] = again.list();
+    again.toStrip(restored!.id);
+    // The tab loads its page only once on screen, then follows a link.
+    made.at(-1)!.url = report;
+    again.saved();
+    await again.close(restored!.id);
+    expect((await again.show(parts)).window).toBeUndefined();
+  });
+
+  it('takes its window place along when another command of its package shows it', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    strip.saved();
+    made.at(-1)!.url = report;
+    await strip.show(report);
+    strip.saved();
+    strip.toStrip(tab.id);
+    await strip.close(tab.id);
+    expect((await strip.show(parts)).window).toBeUndefined();
+    expect(strip.saved().places).toEqual([]);
   });
 
   it('finds a reopened tab that moved on to another page of its package', async () => {

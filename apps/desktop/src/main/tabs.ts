@@ -151,7 +151,13 @@ export class Tabs {
     const open = this.#find(url);
     const tab = open === undefined ? await this.open(url) : this.switch(open.id);
     const entry = this.#entries.get(tab.id)!;
+    // Shown now by another of its package's commands: its window's place goes with it.
+    const before = this.#placeOf(entry);
     entry.shown = url;
+    if (entry.window && this.#placeOf(entry) !== before) {
+      this.#places.set(this.#placeOf(entry), this.#places.get(before));
+      this.#places.delete(before);
+    }
     // Asked for from a package's window, or with the main window minimised, the tab still comes on screen.
     if (!entry.window) this.#options.raise(this.#window);
     return tab;
@@ -400,8 +406,8 @@ export class Tabs {
       url: this.#address(entry),
       title: this.#title(entry),
       ...(entry.window ? { window: true as const } : {}),
-      // The tab a package's command showed, if its page has moved on, so the command still finds it.
-      ...(entry.shown && entry.shown !== this.#address(entry) ? { shown: entry.shown } : {}),
+      // The tab a package's command showed, so the command still finds it once its page moves on.
+      ...(entry.shown ? { shown: entry.shown } : {}),
     }));
     const places = [...this.#places].map(([page, bounds]) => ({ page, ...(bounds ? { bounds } : {}) }));
     return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)), places };
@@ -455,13 +461,13 @@ export class Tabs {
     this.#options.onChange();
   }
 
-  // Takes a tab's window from it, so closing that window leaves the tab and its page alone.
   // Where a tab's window is remembered: the page its package's command showed, which stays the
   // same as the tab follows links within its package.
   #placeOf(entry: Entry): string {
     return pageOf(entry.shown ?? this.#address(entry));
   }
 
+  // Takes a tab's window from it, so closing that window leaves the tab and its page alone.
   #unwindow(entry: Entry): BrowserWindow | undefined {
     const window = entry.window;
     entry.window = undefined;

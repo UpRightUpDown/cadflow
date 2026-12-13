@@ -412,7 +412,8 @@ const manifestNeed = z
 
 const manifestTab = z
   .object({
-    id: ownId.describe("The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close"),
+    // Room for .close, within the 200 characters a tab's call may name.
+    id: ownId.max(194).describe("The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close"),
     title: z.string().min(1).max(80).describe('Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page'),
     page: z
       .string()

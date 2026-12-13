@@ -178,6 +178,11 @@ describe('the tabs a manifest declares', () => {
     expect(clash.error?.issues.map((issue) => issue.message)).toEqual(['acme.parts.close is already one of your commands, and the tab makes a command with that id']);
   });
 
+  it("keeps a tab's id short enough for its close command to be run from a tab", () => {
+    expect(problems([{ id: `acme.${'a'.repeat(189)}`, title: 'Parts', page: 'parts.html' }])).toEqual([]);
+    expect(problems([{ id: `acme.${'a'.repeat(190)}`, title: 'Parts', page: 'parts.html' }])).toHaveLength(1);
+  });
+
   it('takes only an HTML file inside the package folder', () => {
     expect(problems([{ id: 'acme.parts', title: 'Parts', page: '../parts.html' }])).toHaveLength(1);
     expect(problems([{ id: 'acme.parts', title: 'Parts', page: '/parts.html' }])).toHaveLength(1);

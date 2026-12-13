@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { Script } from 'node:vm';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
@@ -160,17 +160,20 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   const page = manifest.page === undefined ? null : readCode(path, shown, manifest.page, 'page');
   const host = manifest.host === undefined ? null : readCode(path, shown, manifest.host, 'host');
   const failed = [page, host].find((code) => typeof code === 'object' && code !== null);
-  const tabMissing = manifest.tabs.find((tab) => !isFile(join(path, tab.page)));
+  const tabMissing = manifest.tabs.find((tab) => !isFileInside(path, tab.page));
   const missing = tabMissing ? { file: `${shown}/manifest.json`, message: `${tabMissing.page} is not in the package folder.` } : null;
   const problem = failed ?? missing;
   if (problem) return { ...place, id: manifest.id, manifest: null, code: null, problems: [problem as Problem] };
   return { ...place, manifest, code: page as string | null, ...(manifest.host === undefined ? {} : { hostCode: host as string }), problems: [] };
 }
 
-// Any error is a no: a path through a file throws ENOTDIR on macOS and Linux, not ENOENT.
-function isFile(path: string): boolean {
+// A file in the folder, links followed, as cadflow serves it. Any error is a no: a path through a
+// file throws ENOTDIR on macOS and Linux, not ENOENT.
+function isFileInside(folder: string, file: string): boolean {
   try {
-    return statSync(path).isFile();
+    const real = realpathSync(join(folder, file));
+    const inside = relative(realpathSync(folder), real);
+    return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside) && statSync(real).isFile();
   } catch {
     return false;
   }

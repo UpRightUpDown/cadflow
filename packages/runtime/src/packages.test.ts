@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -1309,6 +1309,16 @@ describe('Packages with tabs of their own', () => {
 
   it('names a tab whose page is missing as a problem with the manifest', () => {
     const { packages } = setUp({ more: { tabs: tabbed } });
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
+  });
+
+  it('names a tab whose page links to a file outside the package folder as a problem with the manifest', () => {
+    const { packages, folder } = setUp({ more: { tabs: tabbed } });
+    // A folder link, which Windows makes without an administrator, as a junction.
+    mkdirSync(join(folder, 'outside'));
+    writeFileSync(join(folder, 'outside', 'parts.html'), '<title>Outside</title>');
+    symlinkSync(join(folder, 'outside'), join(folder, 'packages', 'tabs', 'tabs'), 'junction');
+    packages.load();
     expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
   });
 

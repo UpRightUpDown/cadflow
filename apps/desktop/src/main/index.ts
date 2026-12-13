@@ -452,11 +452,16 @@ function openWindow(): ShellWindow {
     closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
-  // A package's tab in the strip closes at once if its package no longer runs; one in a window of
-  // its own is left out, so no window opens only to close. They come last, so `active` still holds.
-  // Where windows stood is kept even when tabs are not, or the next save would forget it.
-  const tabs = settings.get('tabs.restore') === true && saved ? saved.tabs.filter((tab) => !tab.window || packages.runs(readPackageTabUrl(tab.url)?.id ?? '')) : [];
-  opened.tabs.restore(tabs, saved?.active ?? 0, saved?.places);
+  // A package's tab is left out if its package no longer runs, so nothing opens only to close, and
+  // `active` counts the strip tabs kept before the one that was on screen. Where windows stood is
+  // kept even when tabs are not, or the next save would forget it.
+  const kept = (tab: { url: string }) => {
+    const own = readPackageTabUrl(tab.url);
+    return own === null || packages.runs(own.id);
+  };
+  const tabs = settings.get('tabs.restore') === true && saved ? saved.tabs.filter(kept) : [];
+  const active = saved ? saved.tabs.filter((tab) => !tab.window).slice(0, saved.active).filter(kept).length : 0;
+  opened.tabs.restore(tabs, active, saved?.places);
   if (!tabs.some((tab) => !tab.window)) void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
