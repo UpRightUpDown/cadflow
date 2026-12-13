@@ -47,6 +47,14 @@ Onshape's own code writes `btTs` and reads it, so a release cannot drop it witho
 
 **Geometry by id.** The viewer's model view manager keeps the Part Studio on screen as `displayedPartStudio`, whose `bodyComponent.idToMetaData` holds every face, edge and vertex of its parts by id, with the same `geometries[0]` as the preselection list and the points each is drawn with in `meshIncrement.points`. A vertex's point and an edge's ends are only in those points; a circle is the circle through three of them far apart. On a cylinder, `flipComputedNormals` is set when the part is outside the face, as in a hole, and clear for a boss. The view draws a change a moment after the feature list shows it, so a read waits until `microversionIdAndConfiguration.microversion.theId` is the element's `microversionId` and `hasPendingBodiesToLoad()` is false.
 
+## Reading features and sketches
+
+- **A feature's parameters** are its node's `featureMsg.parameters`, read as a change sets them. A quantity's `value` can trail its `expression` after an edit, so the expression is what is read; the server's own values are in `computedDataMsg.computedParameters`.
+- **A sketch's message keeps where it was drawn**, not where Onshape solved it to: a rectangle cadflow drew 10 mm square and dimensioned 40 by 20 still reads 10 mm square there, and so does a sketch whose dimension a variable changed. Its entities, constraints and dimension expressions come from the message; where each entity is comes from the 3D view.
+- **Where the view draws a sketch** is the shown Part Studio's `sketchComponent`: `retrieveSketchEntityDeterministicId(featureId, name)` gives Onshape's id for an entity or one of its points, such as `line1.start`, and `idToMetaData[id].meshIncrement.points` the model metres it is drawn at, in single precision. A point's first three numbers are the point; a circle's are on the circle. An arc's ends and centre are points of their own. The view keeps a hidden sketch's entities, but none of one that is suppressed or below the rollback bar, which has no `planeMatrix` either.
+- **The sketch's plane** is its `computedDataMsg.planeMatrix`, whose columns are the plane's x, its y, its normal and its origin, in metres.
+- **Constraint kinds** are numbers on the wire, which the toolkit names from Onshape's own enum.
+
 ## Changing a Part Studio
 
 `onshape-changes.ts` is a second self-contained function, run in the page's world beside `onshapePage`, so that reading keeps working when a piece only changing needs is missing. It sends a plan that `part-studio-changes.ts` checked and built in Onshape's terms first.
