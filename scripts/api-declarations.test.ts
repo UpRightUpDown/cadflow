@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
+// Imported, not read from disk, so a change to the api file runs this file's tests.
+import declarations from '@cadflow/api/cadflow.d.ts?raw';
 import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
 import { root } from './run.ts';
 
@@ -117,14 +118,13 @@ describe('apiProblems', () => {
 
 describe('the api file', () => {
   it('has a doc comment on every item, and places and an example on every function', () => {
-    const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
-    expect(apiProblems(readDeclarations(source))).toEqual([]);
+    expect(apiProblems(readDeclarations(declarations))).toEqual([]);
   });
 });
 
 // Each test imports the runtime or the toolkit, which takes seconds on a cold or busy machine.
 describe('the cadflow object a package gets', { timeout: 20_000 }, () => {
-  const documented = () => apiFunctions(readDeclarations(readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8'))).map((f) => f.path).toSorted();
+  const documented = () => apiFunctions(readDeclarations(declarations)).map((f) => f.path).toSorted();
   const paths = (value: unknown, path: string): string[] =>
     typeof value === 'function' ? [path] : Object.entries(value as object).flatMap(([key, inner]) => paths(inner, `${path}.${key}`));
 
@@ -167,27 +167,17 @@ cadflow.log(JSON.stringify(paths(cadflow, 'cadflow')));`;
 describe('FunctionMap', { timeout: 20_000 }, () => {
   // functions.call types a toolkit function by its entry here; one left out answers Json unseen.
   it('has an entry for each toolkit function the api documents', async () => {
-    // Each part of the toolkit, such as onshapeView, answers unknown-function for a name not its own.
-    type Part = (options: { fail: string[] }, root: unknown) => { call(name: string, args: unknown): unknown };
-    const folder = join(root, 'packages/toolkit/src');
-    const modules = await Promise.all(
-      readdirSync(folder)
-        .filter((file) => /^onshape-[\w-]+(?<!\.test)\.ts$/.test(file))
-        .map((file) => import(`@cadflow/toolkit/${file.slice(0, -'.ts'.length)}`) as Promise<Record<string, unknown>>),
-    );
-    const toolkits = modules
-      .flatMap((module) => Object.entries(module))
-      .filter(([name, make]) => /^onshape[A-Z]/.test(name) && typeof make === 'function')
-      .map(([, make]) => (make as Part)({ fail: [] }, {}));
-    const source = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
-    // The page runtime makes onshape.commit itself, from the toolkit's onshape.pin.
-    const served = ['cadflow.onshape.commit'];
-    for (const { path } of apiFunctions(readDeclarations(source))) {
+    // The toolkit a tab runs, on an empty page: it answers unknown-function for a name not its own.
+    const { tabToolkit } = await import('@cadflow/runtime/page-runtime');
+    const make = (part: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => part({ fail }, {});
+    const { toolkit } = tabToolkit({ toolkit: make as never }, []);
+    const served: string[] = [];
+    for (const { path } of apiFunctions(readDeclarations(declarations))) {
       const name = path.slice('cadflow.'.length);
-      const answers = (await Promise.all(toolkits.map((toolkit) => toolkit.call(name, {})))) as { error?: { code: string } }[];
-      if (answers.some((answer) => answer.error?.code !== 'unknown-function') && !served.includes(path)) served.push(path);
+      const answer = (await toolkit.call(name, {})) as { error?: { code: string } };
+      if (answer.error?.code !== 'unknown-function') served.push(path);
     }
-    const map = /^export interface FunctionMap\b[^]*?^\}/m.exec(source)?.[0] ?? '';
+    const map = /^export interface FunctionMap\b[^]*?^\}/m.exec(declarations)?.[0] ?? '';
     const entries = [...map.matchAll(/^ {2}'(cadflow\.[\w.]+)':/gm)].map((match) => match[1]);
     expect(served.length).toBeGreaterThan(0);
     expect(entries.toSorted()).toEqual(served.toSorted());
