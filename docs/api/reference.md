@@ -475,13 +475,13 @@ cadflow.log(`${failing.length} of ${features.length} features failed.`);
 feature(id: string): Promise<FeatureDetails>;
 ```
 
-Answers one of Onshape's own features of the Part Studio on screen with its parameters, by the values a change sets them to.
+Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to.
 
 **Works in:** a Part Studio.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The Part Studio has no feature with this id, or it is a custom feature, from a Feature Studio, which cadflow does not read.
+- `invalid-args`: The Part Studio has no feature with this id.
 - `wrong-place`: The tab on screen is not a Part Studio.
 - `not-available`: Onshape's page has changed and cadflow cannot find the feature list.
 - `failed`: Onshape refused the call. The message says why.
@@ -661,7 +661,7 @@ for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? in
 featureTypes(): Promise<FeatureType[]>;
 ```
 
-Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's parameters and the kind of value each takes in a change.
+Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and the kind of value each takes in a change. Besides Onshape's own, it lists the custom features the Part Studio knows: those on your custom features toolbar, those in this document's Feature Studios, and those it already uses. A custom feature it does not know cannot be added: add it to your toolbar in Onshape first.
 
 **Works in:** a Part Studio.
 
@@ -750,7 +750,7 @@ With `elementId`, the step goes to that Part Studio, from any tab of the documen
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
 - `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
@@ -2383,6 +2383,7 @@ A feature with its parameters, as `partStudio.feature` reads it. Each parameter 
 
 | Field | Type | Meaning |
 |---|---|---|
+| `from` | `string \| null` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. `null` for one of Onshape's own. |
 | `parameters` | `Parameters` | Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a sketch. A parameter cadflow cannot read so that setting it back keeps it, such as a reference to another document or a list whose items' selections Onshape does not give, is left out. |
 
 ### Geometry
@@ -2437,6 +2438,7 @@ A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
 |---|---|---|
 | `type` | `string` | The type a change adds it by, such as `extrude`. |
 | `name` | `string` | The name Onshape shows, such as `Extrude`. |
+| `from` | `string \| null` | For a custom feature, the Feature Studio and version it is from, in Onshape's own form, such as `d<document>::v<version>::e<element>::m<microversion>`. `null` for one of Onshape's own. |
 | `parameters` | `FeatureTypeParameter[]` | Its parameters, in the order of its dialog. |
 
 ### Parameters
@@ -2449,11 +2451,12 @@ export type Parameters = { [id: string]: ParameterValue };
 
 ### NewFeature
 
-A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`. Parameters left out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from a later change in the same step.
+A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, or a custom feature's type that `partStudio.featureTypes` lists. Parameters left out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from a later change in the same step.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `type` | `string` | Onshape's name for the kind of feature, such as `extrude`. |
+| `type` | `string` | The kind of feature, such as `extrude`, or a custom feature's, such as `hexShaft`. |
+| `from` | `string` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. Needed only when the Part Studio knows the type from more than one. |
 | `name` | `string` | The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. |
 | `ref` | `string` | A name later changes in the same step use for this feature, and the answer's `refs` key. |
 | `parameters` | `Parameters` | The parameters to set. |

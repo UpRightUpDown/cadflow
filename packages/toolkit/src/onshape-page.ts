@@ -379,16 +379,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       run: () =>
         (use('featureList') as unknown[]).filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder')).map(listed),
     },
-    // Onshape's own features only: a custom feature's parameters are its Feature Studio's to describe.
     'partStudio.feature': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureList'],
       run: (args) => {
         const node = featureNode(args.id);
-        if (get(node, 'namespace')) throw new RangeError(`${String(args.id)} is a custom feature, from a Feature Studio, and cadflow reads only Onshape's own features.`);
         const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
         if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
-        return { ...listed(node), parameters: valuesOf(message.parameters as Msg[]) };
+        return { ...listed(node), from: String(get(node, 'namespace') ?? '') || null, parameters: valuesOf(message.parameters as Msg[]) };
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
@@ -502,7 +500,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return { inputs, values };
       },
     },
-    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
+    // The kinds of feature the Part Studio offers, Onshape's own and custom ones, with the parameters a
+    // change sets and the kind of value each takes.
     'partStudio.featureTypes': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureSpecs'],
@@ -524,11 +523,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
-          // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
           specs()!
             .map((s) => s.gbtSpec!)
-            .filter((g) => g && g.namespace === '')
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+            .filter(Boolean)
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace || null, parameters: g.parameters.map(parameter) })),
         );
       },
     },

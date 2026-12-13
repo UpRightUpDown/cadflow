@@ -48,7 +48,7 @@ Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`,
 
 ## Features and their parameters
 
-`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with.
+`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with. A custom feature from a Feature Studio adds the same way, by its type, once the Part Studio knows it: `featureTypes()` lists those too, each with the Feature Studio it is from. If it lists the same type from two Feature Studios, such as two versions, give that `from` as well.
 
 A parameter's value depends on its kind:
 
