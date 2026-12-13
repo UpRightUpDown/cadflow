@@ -71,7 +71,9 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
       if (!fn(doc, 'getXeDatabase')) throw shapeless();
       const database = doc.getXeDatabase!();
       const entities = fn(database, 'getXeEntities') ? (database as { getXeEntities: () => unknown }).getXeEntities() : null;
-      if (!fn(entities, 'getByHandle')) throw shapeless();
+      // Without the editor's word that the sheet has loaded, a sheet still loading would read as empty.
+      const app = typeof any.getXeApplication === 'function' ? (any.getXeApplication as () => unknown)() : undefined;
+      if (!fn(entities, 'getByHandle') || !fn(app, 'IsEntitiesLoaded')) throw shapeless();
       return entities;
     },
     drawingCommands: () => {
@@ -124,11 +126,13 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
     'drawing.entities': {
       needs: ['drawingEntities'],
       run: async () => {
-        const app = typeof any.getXeApplication === 'function' ? ((any.getXeApplication as () => unknown)() as Any) : null;
+        // Looked up again once loaded: the editor holds a new set of entities for a sheet it has loaded.
+        use('drawingEntities');
+        const app = (any.getXeApplication as () => { IsEntitiesLoaded: () => boolean })();
         // A sheet's entities come in a while after it shows.
-        if (fn(app, 'IsEntitiesLoaded')) await settle(() => (app as { IsEntitiesLoaded: () => boolean }).IsEntitiesLoaded(), 'The Drawing did not finish loading its sheet in time. Try again in a moment.', 15_000);
-        type Entity = { getHandle(): string; getClass(): string; getLayerObject?(): { m_Name?: unknown } | undefined; IsHidden?(): boolean };
+        await settle(() => app.IsEntitiesLoaded(), 'The Drawing did not finish loading its sheet in time. Try again in a moment.', 15_000);
         const entities = use<Any & { getByHandle: (handle: string) => unknown }>('drawingEntities');
+        type Entity = { getHandle(): string; getClass(): string; getLayerObject?(): { m_Name?: unknown } | undefined; IsHidden?(): boolean };
         return Object.values(entities)
           .filter((value): value is Entity => fn(value, 'getHandle', 'getClass') && entities.getByHandle((value as Entity).getHandle()) === value)
           .map((entity) => ({ handle: entity.getHandle(), type: String(entity.getClass()), layer: String(entity.getLayerObject?.()?.m_Name ?? ''), hidden: entity.IsHidden?.() === true }));
@@ -221,7 +225,6 @@ const values: Record<string, z.ZodType> = {
 };
 const answer = (value: z.ZodType) => z.union([z.object({ value }).strict(), z.object({ error: z.object({ code: z.string().max(60), message: z.string().max(1000) }).strict() }).strict()]);
 const drawingCommands = ['onshape.commands', 'onshape.run', 'onshape.closeDialog'];
-const pieceNames = ['drawingEditor', 'drawingCommandLine', 'drawingSelection', 'drawingEntities', 'drawingCommands', 'drawingCommandProcessor'];
 
 // How long a call may take to reach the editor and still send a command, and to answer at all:
 // the frame sends nothing after the first, so a call that has not answered by the second never will.
@@ -251,9 +254,6 @@ export function withDrawing(
   // Runs and closes go one at a time: two runs at once would both find no command open, and the
   // second's ^C^C would cancel the first.
   let acting: Promise<unknown> = Promise.resolve();
-  // What was open in the Drawing when a run or close was asked for, by the pin the page took then.
-  const asked = new Map<number, Promise<ToolkitAnswer>>();
-  let pins = 0;
   const now = (): Target => ({ element: page.element(), workspace: page.workspace() });
   const showing = (target: Target) => page.place() === 'drawing' && page.element() === target.element && page.workspace() === target.workspace;
   // Null when no editor answered, as one that has not loaded; `late` says what an answer too slow is.
@@ -285,12 +285,12 @@ export function withDrawing(
       const here = page.place();
       // The page pins a run or close when it is asked for, then waits its turn: in a Drawing the pin
       // names the Drawing and its workspace, and reads what is open in it.
-      const pin = (args as { pin?: { drawing?: string; workspace?: string | null; asked?: number } } | null)?.pin;
+      const pin = (args as { pin?: { drawing?: string; workspace?: string | null; asked?: Promise<ToolkitAnswer> } } | null)?.pin;
       const fromDrawing = typeof pin?.drawing === 'string';
       if (name === 'onshape.pin' && here === 'drawing') {
-        const token = ++pins;
-        asked.set(token, reach('drawing.command', {}));
-        return { value: { drawing: page.element(), workspace: page.workspace(), asked: token } };
+        // The pin holds what was open then, read now: it goes with the request, and with it once dropped.
+        const asked = reach('drawing.command', {});
+        return { value: { drawing: page.element(), workspace: page.workspace(), asked } };
       }
       if (name.startsWith('onshape.') && (here === 'drawing' || fromDrawing)) {
         if (!drawingCommands.includes(name)) return { error: { code: 'wrong-place', message: `${name} works in a Part Studio or an Assembly, and the tab on screen is a Drawing.` } };
@@ -299,8 +299,7 @@ export function withDrawing(
       if (name !== 'onshape.run' && name !== 'onshape.closeDialog') return reach(name, args);
       // A Part Studio's pin names no Drawing, so it matches none.
       const target: Target = pin === undefined ? now() : fromDrawing ? { element: pin.drawing!, workspace: pin.workspace ?? null } : { element: null, workspace: null };
-      const snapshot = pin?.asked === undefined ? undefined : asked.get(pin.asked);
-      if (pin?.asked !== undefined) asked.delete(pin.asked);
+      const snapshot = pin?.asked;
       const id = (args as { id?: unknown }).id;
       const values = (args as { values?: unknown }).values;
       // A call waiting its turn acts only on the Drawing it was asked for in, and only while it shows:
@@ -323,12 +322,12 @@ export function withDrawing(
       return queued;
     },
     async drawingTest(commit = true) {
-      // A self-test that took too long has learned nothing: it is tried again, as one not loaded.
+      // A self-test that took too long, or answered in a shape it should not, has learned nothing:
+      // it is tried again, as for an editor that has not loaded. Nothing is turned off for it.
       const found = await ask('drawing.selfTest', {}, now(), 'none');
-      // An editor that has not loaded yet is not a changed one: nothing is turned off for it.
-      if (found === null) return null;
-      const checks: ToolkitCheck[] = 'value' in found ? (found.value as ToolkitCheck[]) : pieceNames.map((piece) => ({ piece, ok: false, message: found.error.message }));
-      if (commit && 'value' in found) for (const check of checks) if (!check.ok) off[check.piece] = check.message ?? 'Not found.';
+      if (found === null || !('value' in found)) return null;
+      const checks = found.value as ToolkitCheck[];
+      if (commit) for (const check of checks) if (!check.ok) off[check.piece] = check.message ?? 'Not found.';
       return checks;
     },
   };

@@ -2035,6 +2035,8 @@ describe('changes for outside programs', () => {
       for (const reached of sent.slice(before)) unasked.add(reached.name);
     }
     expect(asked).toEqual(expect.arrayContaining(Object.keys(given)));
+    // A Drawing's reads stop at its own frame, which this tab lacks, so they never reach the toolkit here: they must not ask either.
+    expect(asked.filter((name) => name.startsWith('drawing.'))).toEqual([]);
     // A function added to the api lands here or asks: deciding which is part of adding it.
     expect([...unasked].toSorted()).toEqual([
       'document.info',

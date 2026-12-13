@@ -550,6 +550,8 @@ const leavesModel = new Set([
   'assembly.massProperties',
   'assembly.export',
   'onshape.commands',
+  'drawing.selection',
+  'drawing.entities',
 ]);
 // The view and the selection are the person's to look at, never the model.
 const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.') || name.startsWith('selection.');

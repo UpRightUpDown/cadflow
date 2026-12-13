@@ -74,7 +74,7 @@ describe('onshapeDrawing', () => {
 
   it("answers only in the editor of the Drawing on screen, not one the tab showed before", async () => {
     const before = editor();
-    before.root.location.search = '?documentId=d1&elementId=e0';
+    before.root.location.search = '?documentId=d1&workspaceId=w1&elementId=e0';
     expect(await ask(before.root, 'drawing.selection')).toBeNull();
     expect(await ask(editor().root, 'drawing.selection')).toEqual({ value: ['100000EA'] });
   });
@@ -185,7 +185,7 @@ describe('withDrawing', () => {
     const kit = drawingKit(pageKit('drawing'), inFrame(editor().root), []);
     expect(await kit.call('onshape.commands', {})).toMatchObject({ value: [{ id: 'OSCREATEHATCH', label: 'OSCREATEHATCH' }, {}, {}] });
     // The page pins a run or close when it is asked for: in a Drawing, the pin names the Drawing.
-    expect(kit.raw.call('onshape.pin', {})).toEqual({ value: { drawing: 'e1', workspace: 'w1', asked: 1 } });
+    expect(kit.raw.call('onshape.pin', {})).toEqual({ value: { drawing: 'e1', workspace: 'w1', asked: expect.any(Promise) } });
     expect(await kit.call('onshape.undo', {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await drawingKit(pageKit('partStudio'), inFrame(editor().root), []).call('onshape.commands', {})).toEqual({ value: 'page onshape.commands' });
   });
@@ -216,6 +216,38 @@ describe('withDrawing', () => {
     expect(await kit.call('drawing.entities', {})).toMatchObject({ error: { code: 'not-available' } });
     expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
     expect(await drawingKit(pageKit('drawing'), frame, []).call('drawing.entities', {})).toMatchObject({ value: [{}, {}, {}] });
+  });
+
+  it('reads the entities the editor holds once the sheet has loaded, not those it held before', async () => {
+    const { root } = editor();
+    const doc = root.getXeActiveDocument();
+    const app = root.getXeApplication();
+    // Until the sheet loads, the editor holds an empty set; then a new one with the sheet's entities.
+    const empty = { getByHandle: () => undefined };
+    let loaded = false;
+    setTimeout(() => (loaded = true), 200);
+    const loading = {
+      ...root,
+      getXeApplication: () => ({ ...app, IsEntitiesLoaded: () => loaded }),
+      getXeActiveDocument: () => ({ ...doc, getXeDatabase: () => (loaded ? doc.getXeDatabase() : { getXeEntities: () => empty }) }),
+    };
+    expect(await ask(loading, 'drawing.entities')).toMatchObject({ value: [{}, {}, {}] });
+  });
+
+  it("reads no sheet when the editor cannot say whether it has loaded, rather than answer it empty", async () => {
+    const { root } = editor();
+    const app = root.getXeApplication();
+    const frame = (code: string) => inFrame({ ...root, getXeApplication: () => ({ ...app, IsEntitiesLoaded: undefined }) })(code);
+    expect(await drawingKit(pageKit('drawing'), frame, []).call('drawing.entities', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('learns nothing from a self-test answered in a shape it does not expect, and turns nothing off', async () => {
+    let odd = true;
+    const frame = inFrame(editor().root);
+    const kit = drawingKit(pageKit('drawing'), async (code) => (odd ? { value: 'not checks' } : frame(code)), []);
+    expect(await kit.drawingTest(true)).toBeNull();
+    odd = false;
+    expect((await kit.drawingTest(true))!.every((c) => c.ok)).toBe(true);
   });
 
   it('turns off only the commands when the command line is missing, and still reads the sheet', async () => {

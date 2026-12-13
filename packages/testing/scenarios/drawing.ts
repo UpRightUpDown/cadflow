@@ -40,6 +40,16 @@ cadflow.commands.handle('acme.cancel', () => cadflow.onshape.closeDialog());
 const app = await launchOnshape({ files: { 'packages.json': '{ "on": ["acme"] }\n', 'packages/acme/manifest.json': JSON.stringify(manifest), 'packages/acme/page.js': page } });
 const { client, document } = app;
 const run = async (id: string) => (await client.call(commandsRun, { id })).result;
+// Waits for a log line, or fails saying what never came, so the run still ends and cleans up.
+const within = async (text: string, after: number, what: string) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} within two minutes.`)), 120_000)));
+  try {
+    return await Promise.race([logLine(client, text, after), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 const offered = async (id: string) => (await client.call(commandsList, {})).commands.find((c) => c.id === id)?.available;
 
 try {
@@ -48,12 +58,12 @@ try {
 
   const mark = await logMark(client);
   const partStudio = (await client.call(tabsOpen, { url: document })).tab.id;
-  await logLine(client, 'acme: Started in a tab', mark);
+  await within('acme: Started in a tab', mark, 'acme did not start in the Part Studio');
   assert.equal(await offered('acme.sheet'), false, 'A Drawing command must not be offered in a Part Studio.');
 
   const opened = await logMark(client);
   const tab = (await client.call(tabsOpen, { url: drawing })).tab.id;
-  await logLine(client, 'acme: Started in a tab', opened);
+  await within('acme: Started in a tab', opened, 'acme did not start in the Drawing');
   // The Drawing's editor loads in its frame after the tab shows; its pieces are tested once it has,
   // found or not. Each new log line is a moment to look again, for as long as the page itself waits.
   const giveUp = Date.now() + 120_000;
