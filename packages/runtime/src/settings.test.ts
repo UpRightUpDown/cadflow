@@ -361,12 +361,17 @@ describe('Settings', () => {
       expect(secrets.has('acme.key')).toBe(false);
     });
 
-    it("reads a secret only for the package it was given to", () => {
-      const { settings, secrets } = withSecret();
+    it("reads a secret only for the package it was given to, after a restart too", () => {
+      // What a removal whose clear failed leaves behind: acme.x's token, still in the store.
+      const secrets = store();
       secrets.write('acme.x.token', 'sk-x', 'acme.x');
-      settings.define([{ ...secret, id: 'acme.x.token', package: 'acme' }]);
-      expect(settings.secret('acme.x.token')).toBeNull();
-      expect(settings.list().find((s) => s.id === 'acme.x.token')).toMatchObject({ changed: false });
+      const other = withSecret(undefined, secrets).settings;
+      other.define([{ ...secret, id: 'acme.x.token', package: 'acme' }]);
+      expect(other.secret('acme.x.token')).toBeNull();
+      expect(other.list().find((s) => s.id === 'acme.x.token')).toMatchObject({ changed: false });
+      const owner = withSecret(undefined, secrets).settings;
+      owner.define([{ ...secret, id: 'acme.x.token', package: 'acme.x' }]);
+      expect(owner.secret('acme.x.token')).toBe('sk-x');
     });
 
     it('moves a renamed secret to its new id in the key store, once, and never into settings.json', () => {
