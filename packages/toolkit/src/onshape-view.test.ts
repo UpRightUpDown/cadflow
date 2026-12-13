@@ -140,7 +140,7 @@ function page(elementType = 0) {
     }
     for (const [id, d] of Object.entries(drawnBodies)) d.visibility = model[id as 'Ma' | 'Mb'] ? 1 : 0;
   };
-  return { assemblyShows, redrawAssembly, shownAssembly, model, root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string) => (elementId = id), viewer, draws };
+  return { assemblyShows, redrawAssembly, shownAssembly, model, root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), viewer, draws };
 }
 
 describe('onshapeView', () => {
@@ -219,6 +219,24 @@ describe('onshapeView', () => {
     Object.assign(p.model, { origin: false, Mb: false });
     view.call('view.endEffects', { owner: 'acme.look' });
     expect(p.assemblyShows()).toEqual(['C1', 'F1', 'Ma']);
+  });
+
+  it("turns off an Assembly's looks when putting one back fails, and keeps putting back a Part Studio's", () => {
+    const p = page(0);
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#ff0000' } });
+    p.showTab('e2', 1);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
+    p.shownAssembly.originGraphics.hide = () => {
+      throw new Error('Onshape changed.');
+    };
+    p.redrawAssembly();
+    p.frame();
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'C1', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
+    p.showTab('e1', 0);
+    p.rebuild();
+    p.frame();
+    expect(p.look().color).toEqual([255, 0, 0]);
   });
 
   it('refuses in an Assembly a look other than hidden, and an item the view does not draw', () => {
