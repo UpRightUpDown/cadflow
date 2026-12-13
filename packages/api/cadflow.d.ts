@@ -992,7 +992,7 @@ export interface EventMap extends PackageEvents {
   'model.changed': { elementId: string };
   /**
    * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
-   * new feature or an edit: Extrude, a sketch, a mate and the like. `feature` is its kind, such as
+   * new feature or an edit, such as Extrude or a sketch. `feature` is its kind, such as
    * `extrude`, `featureId` the feature's id as `partStudio.features` gives it, and `isNew` whether
    * it is a new feature. Your code may add to the dialog in Onshape's page, as any script on it can;
    * Onshape takes the dialog and what you added out of the page as it closes. If Onshape's page
