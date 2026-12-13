@@ -856,15 +856,24 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (missing) throw new RangeError(`The Assembly shows no instance ${missing} at its top. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
   };
   async function measureAssembly(args: Any): Promise<unknown> {
-    const entities = args.entities;
-    if (!Array.isArray(entities) || entities.length === 0 || entities.some((e) => typeof (e as Any)?.instance !== 'string' || typeof (e as Any)?.id !== 'string'))
-      throw new RangeError('Give assembly.measure a list of at least one { instance, id }, each a face, edge or point of an instance.');
+    // Each by its instance's id at the top, { instance, id }, or its path from the top, { path, id },
+    // as a picked Item has it.
+    const named = (text: unknown) => typeof text === 'string' && text !== '';
+    const entities = (Array.isArray(args.entities) ? (args.entities as Any[]) : []).map((e) => {
+      const { instance, path, id } = (e ?? {}) as Any;
+      if (named(id) && path === undefined && named(instance)) return { path: [instance as string], id: id as string };
+      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named)) return { path: path as string[], id: id as string };
+      return null;
+    });
+    if (entities.length === 0 || entities.includes(null))
+      throw new RangeError('Give assembly.measure a list of at least one face, edge or point of an instance, each as { instance, id }, { path, id } or an Item the selection gives.');
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     // Taken before the wait, so the message goes to this tab even if another shows by then.
     const connection = use('measure');
-    await knownInstances(elementId, (entities as { instance: string }[]).map((e) => e.instance));
-    const queries = (entities as { instance: string; id: string }[]).map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: [e.instance], deterministicIds: [e.id] }));
-    return measure(connection, elementId, queries, (entities as { instance: string; id: string }[]).map((e) => `${e.id} of ${e.instance}`).join(', '));
+    const given = entities as { path: string[]; id: string }[];
+    await knownInstances(elementId, given.map((e) => e.path[0]!));
+    const queries = given.map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: e.path, deterministicIds: [e.id] }));
+    return measure(connection, elementId, queries, given.map((e) => `${e.id} of ${e.path.join(' > ')}`).join(', '));
   }
 
   // Onshape gives each quantity as its value then the least and most it may be, and the inertia as

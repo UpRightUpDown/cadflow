@@ -252,6 +252,7 @@ function state(window: ShellWindow): ShellState {
     tour: tour.step,
     tourAnchor,
     topRow: packages.pages.topRow(),
+    progress: packages.pages.step(),
   };
 }
 
@@ -436,6 +437,18 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
+// Stops what is running in a tab: a step of changes stops before its next change and takes back
+// what it made, so it has no default key.
+commands.register({
+  id: 'app.stop',
+  title: 'Stop what is running',
+  available: () => packages.pages.step() !== null,
+  // The tab it was asked in, though its chain may run while the person switches tabs.
+  capture: () => packages.pages.activeId(),
+  run: (_args, tab) => {
+    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'Nothing is running in that tab.');
+  },
+});
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));

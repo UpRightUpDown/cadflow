@@ -33,6 +33,8 @@ export interface PagePackage {
   needs: Manifest['needs'];
   /** Its commands, with their titles, for what it puts in Onshape's toolbar and menu. */
   commands: { id: string; title: string }[];
+  /** The panels its page code draws. */
+  panels: Manifest['panels'];
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */
@@ -92,6 +94,8 @@ export type MainToPage =
   | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
   | { type: 'eval'; call: number; package: string; code: string; outside?: string[] }
+  /** Stops the step of changes running in this page before its next change. */
+  | { type: 'stopStep' }
   /**
    * Shows or changes what an outside program shows in the page, in cadflow's world for outside
    * programs. A progress note or label is known by the `id` the main process gave it. The page
@@ -194,8 +198,12 @@ export const pageMessage = z.discriminatedUnion('type', [
   // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
   // The document's name, when the tab can say it.
   z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
+  // The panels of a package open in this tab, after each one opens or closes.
+  z.object({ type: z.literal('panels'), package: packageId, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  // How far the step of changes running in this page has got, or null once it ends.
+  z.object({ type: z.literal('step'), step: z.object({ package: packageId, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

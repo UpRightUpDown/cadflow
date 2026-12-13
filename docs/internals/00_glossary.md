@@ -17,6 +17,7 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | Onshape command | One of Onshape's own toolbar and tool-search commands, which `cadflow.onshape` runs. It is not a cadflow command |
 | Function | A named call a package offers other packages, declared in its manifest |
 | Setting | A named value the person can change |
+| Panel | A package's own place on screen, beside the document or over a corner of the 3D view, declared in its manifest |
 | Toolkit | The functions a package uses to read the model, control the view, change the model and use the screen |
 | Outside control | The command line, socket and MCP server through which other programs drive cadflow |
 | Paired program | An outside program the person approved, with its own token and access level |
