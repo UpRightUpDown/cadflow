@@ -159,7 +159,7 @@ export class Hosts {
   /** Runs one of a package's commands in the app place in its host. */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
     const answer = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
-    if ('error' in answer) throw new OperationError('failed', answer.error.message);
+    if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', answer.error.message);
     return answer.value;
   }
 
@@ -215,7 +215,7 @@ export class Hosts {
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
-    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
+    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, secrets: spec.secrets, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
     this.#log('info', spec.id, 'Its host started.');
     this.#watch();
     this.#onChange();

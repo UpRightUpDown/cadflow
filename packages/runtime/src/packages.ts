@@ -15,12 +15,14 @@ import { OperationError } from './operations.ts';
 import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { within } from './host-runtime.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
+import { worldPolicy } from './world-policy.ts';
 import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog } from './package-log.ts';
-import { PackagePages, type Located } from './package-pages.ts';
+import { onBehalfOf, programsNow } from './on-behalf.ts';
+import { PackagePages, type Asker, type Located } from './package-pages.ts';
 import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
@@ -132,6 +134,9 @@ export class Packages {
   /** The hosts of the packages that have host code. */
   readonly hosts: Hosts;
   readonly #guarded: Guarded;
+  // Outside programs' calls running in each package's host. Host code is another process, so what
+  // it asks of a tab meanwhile is counted as theirs, as a tab counts its packages' changes.
+  readonly #hostWork = new Map<string, Set<readonly string[]>>();
   readonly #dir: string;
   readonly #file: JsoncFile;
   readonly #commands: Commands;
@@ -201,6 +206,8 @@ export class Packages {
     toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
     hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string };
+    /** Asks the person about a change outside programs asked for in a tab. Left out, every such change is refused. */
+    ask?: Asker;
     desktop?: Desktop;
   }) {
     this.#desktop = options.desktop ?? null;
@@ -223,10 +230,12 @@ export class Packages {
       packageLog: new PackageLog(),
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
+      ...(options.ask ? { ask: options.ask } : {}),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
-      serve: (pkg, request) => this.#serve(pkg, request),
+      serve: (pkg, request) => this.#serve(pkg, request, 'page'),
+      // Run for the programs whose call runs in its tab, it is theirs, as its package's code clicked it.
       runCommand: (pkg, command) =>
-        void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
+        void this.#commands.run(command, { source: programsNow().length > 0 ? 'outside' : 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
         }),
     });
@@ -242,7 +251,7 @@ export class Packages {
       onChange: options.onChange,
       callOut: (from, id, args) => this.#callOut(from, id, args),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
-      serve: (pkg, request) => this.#serve(pkg, request),
+      serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -669,9 +678,13 @@ export class Packages {
     const m = this.#find(id)?.entry.manifest;
     if (!m || !this.#active.has(id)) return failure('package-off', `${m?.name ?? id} is not running.`);
     switch (call.type) {
-      case 'setting':
-        if (!m.settings.some((s) => s.id === call.id)) return failure('setting-not-found', `${m.name} declares no setting ${call.id}.`);
+      case 'setting': {
+        const setting = m.settings.find((s) => s.id === call.id);
+        if (!setting) return failure('setting-not-found', `${m.name} declares no setting ${call.id}.`);
+        // A tab's page is no place for a secret, as page code is not: only host code reads one.
+        if (setting.type === 'secret') return failure('not-available', `${call.id} is a secret, which only cadflow.secrets.get reads, in host code.`);
         return { value: this.#settings.get(call.id) };
+      }
       case 'call':
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
@@ -772,7 +785,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, policy: worldPolicy(m.asks ?? { network: [], onshape: false }) }];
     });
   }
 
@@ -947,8 +960,13 @@ ${code}
     this.pages.sync();
   }
 
+  // A secret is read only with cadflow.secrets.get, in host code, so it goes to no tab or host with the rest.
   #settingsOf(m: Manifest): Record<string, SettingValue> {
-    return Object.fromEntries(m.settings.map((s) => [s.id, this.#settings.get(s.id)]));
+    return Object.fromEntries(m.settings.filter((s) => s.type !== 'secret').map((s) => [s.id, this.#settings.get(s.id)]));
+  }
+
+  #secretsOf(m: Manifest): string[] {
+    return m.settings.filter((s) => s.type === 'secret').map((s) => s.id);
   }
 
   // The packages whose hosts can run: those that run and have host code.
@@ -965,6 +983,7 @@ ${code}
           code: p.entry.hostCode,
           file: `${p.entry.where}/${m.host}`,
           settings: this.#settingsOf(m),
+          secrets: this.#secretsOf(m),
           functions: m.functions.filter((f) => f.host).map((f) => f.id),
           commands: m.commands.filter((c) => c.places.includes('app')).map((c) => c.id),
           grants: grantsOf(m, (setting) => this.#settings.get(setting), this.#guarded),
@@ -993,12 +1012,35 @@ ${code}
     if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
     const wrong = problemWith(declared.args ?? { type: 'object' }, args);
     if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
-    return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
+    return checkedAnswer(declared, m.name, await this.#forHost(owner.id, () => this.hosts.call(owner.id, id, args, caller)), hostErrors);
+  }
+
+  // Work in a package's host for the programs whose call is running, so what the host reaches in a
+  // tab meanwhile is theirs. Each call is counted apart, even for the same programs.
+  async #forHost<T>(owner: string, work: () => Promise<T>): Promise<T> {
+    const programs = programsNow();
+    if (programs.length === 0) return work();
+    const call = [...programs];
+    const working = this.#hostWork.get(owner) ?? new Set();
+    this.#hostWork.set(owner, working.add(call));
+    try {
+      return await work();
+    } finally {
+      working.delete(call);
+      if (working.size === 0 && this.#hostWork.get(owner) === working) this.#hostWork.delete(owner);
+    }
   }
 
   // A function host code called: a host function, or a page function in the tab on screen, of its
   // own package or one it needs.
+  // A host's messages arrive in whatever context started it, maybe a program's call, so whom a call
+  // is for comes only from the work counted for that host, and none is the person's own.
   async #callOut(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
+    const programs = [...new Set([...(this.#hostWork.get(from) ?? [])].flat())];
+    return onBehalfOf(programs, () => this.#callOutNow(from, id, args));
+  }
+
+  async #callOutNow(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
     if (id.startsWith('cadflow.')) return failure('not-available', `${id} works in page code, in a document tab, not in the host.`);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     const needs = this.#find(from)?.entry.manifest?.needs ?? [];
@@ -1046,15 +1088,30 @@ ${code}
   }
 
   /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */
-  async #serve(id: string, request: PackageRequest): Promise<FunctionAnswer> {
+  async #serve(id: string, request: PackageRequest, from: 'page' | 'host'): Promise<FunctionAnswer> {
+    const declared = (setting: string) => this.#find(id)?.entry.manifest?.settings.find((s) => s.id === setting);
     try {
       switch (request.name) {
         case 'settings.set': {
-          const declared = this.#find(id)?.entry.manifest?.settings.find((s) => s.id === request.id);
-          if (!declared) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
+          const setting = declared(request.id);
+          if (!setting) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
           // A folder setting gives the package's host that folder, so only the person chooses one.
-          if (declared.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'secret') return failure('not-allowed', `${request.id} is a secret: set it with cadflow.secrets.set.`);
           return { value: this.#settings.set(request.id, request.value).value };
+        }
+        case 'secrets.get':
+        case 'secrets.set': {
+          if (declared(request.id)?.type !== 'secret') return failure('setting-not-found', `${id} has no secret setting named ${request.id}.`);
+          if (request.name === 'secrets.set') {
+            // Anything typed in a tab, Onshape's code and every other package's can hear, so page code only clears one.
+            if (from === 'page' && request.value !== null) return failure('not-allowed', `Page code can only clear ${request.id}: the person sets a secret on the Settings screen, or your host code does.`);
+            this.#settings.set(request.id, request.value ?? '');
+            return { value: null };
+          }
+          // Page code runs beside Onshape's code and every other package's, and has no network to use a secret on.
+          if (from === 'page') return failure('not-available', 'cadflow.secrets.get works in host code, not in page code.');
+          return { value: this.#settings.secret(request.id) };
         }
         case 'tabs.open': {
           let url: URL;
@@ -1099,7 +1156,7 @@ ${code}
             ...(c.keys ? { keys: c.keys } : {}),
             // A command in the app place runs in the package's host, with or without a tab.
             ...(c.places.includes('app')
-              ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.hosts.run(p.id, c.id, args) }
+              ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)) }
               : {
                   available: () => this.pages.canRun(p.id, c.places),
                   capture: () => this.pages.activeId(),
@@ -1241,7 +1298,7 @@ ${code}
         // A tab opens from anywhere.
         ...(m ? tabCommandsOf(m) : []).map((c) => ({ id: c.id, title: c.title, places: ['app' as const], keys: on ? keysOf(c.id) : (c.keys ?? []) })),
       ],
-      settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
+      settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title, secret: s.type === 'secret' })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
       needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),

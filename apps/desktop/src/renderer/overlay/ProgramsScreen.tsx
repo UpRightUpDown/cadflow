@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import type { Access } from '@cadflow/contracts/operation';
-import { programsApprove, programsDecline, programsRevoke, type PairingInfo, type ProgramInfo } from '@cadflow/contracts/programs';
+import { programsApprove, programsDecline, programsRevoke, programsSetChanges, type ApprovalInfo, type Changes, type PairingInfo, type ProgramInfo } from '@cadflow/contracts/programs';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Notice } from '@cadflow/ui/components/notice';
-import { call, failureMessage } from '../bridge.ts';
+import { call, failureMessage, run } from '../bridge.ts';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
 const levels: Access[] = ['read', 'act', 'full'];
@@ -18,6 +18,12 @@ const what: Record<Access, string> = {
 };
 
 const title: Record<Access, string> = { read: 'Read', act: 'Act', full: 'Full' };
+
+const choices: { value: Changes; label: string; says: string }[] = [
+  { value: 'read', label: 'Read only', says: 'Looks at your models and changes nothing.' },
+  { value: 'ask', label: 'Ask first', says: 'Each change waits for you to allow it.' },
+  { value: 'allow', label: 'Allow', says: 'Changes your models without asking.' },
+];
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -64,6 +70,76 @@ function Asking({ waiting }: { waiting: PairingInfo }) {
   );
 }
 
+/** The change waiting for the person, whole: the bar above the page shows only its first line. */
+function Waiting({ approval }: { approval: ApprovalInfo }) {
+  const who = approval.programs.join(' and ');
+  return (
+    <section aria-label={`${who} asks to change ${approval.document?.name ?? 'this tab'}`} className="rounded-md border border-border bg-surface px-4 py-3">
+      <h3 className="text-sm font-semibold text-foreground">
+        {who} wants to change {approval.document?.name ?? 'this tab'}
+      </h3>
+      <ul className="mt-1.5 max-h-48 list-disc overflow-y-auto pl-5 text-xs text-foreground">
+        {approval.what.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>
+      {approval.more > 0 && <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">{approval.more} more waiting after this one.</p>}
+      <div className="mt-3 flex gap-2">
+        <Button onClick={() => run('outside.allow', { id: approval.id })}>Allow</Button>
+        <Button variant="outline" onClick={() => run('outside.refuse', { id: approval.id })}>
+          Refuse
+        </Button>
+        {approval.document && (
+          <Button variant="ghost" onClick={() => run('outside.allowAlways', { id: approval.id })}>
+            Always allow in {approval.document.name}
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** What a program at act access may do to models: its own choice, and each document where the person chose differently. */
+function ChangesChoice({ program }: { program: ProgramInfo }) {
+  // Its own, so a choice saved after one that failed clears only what this failure said.
+  const [error, setError] = useState<string | null>(null);
+  const set = (changes: Changes | null, document?: { id: string; name: string }) =>
+    void call(programsSetChanges, { id: program.id, changes, ...(document ? { document } : {}) }).then(
+      () => setError(null),
+      (failure: unknown) => setError(failureMessage(failure)),
+    );
+  const select = (id: string, value: Changes, onChange: (value: Changes) => void, label: string) => (
+    <NativeSelect id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value as Changes)}>
+      {choices.map((choice) => (
+        <option key={choice.value} value={choice.value}>
+          {choice.label}
+        </option>
+      ))}
+    </NativeSelect>
+  );
+  return (
+    <div className="mt-2 flex flex-col gap-1.5">
+      <div className="flex items-center gap-3">
+        <span className="w-40 shrink-0 text-xs text-muted-foreground">Changes to your models</span>
+        {select(`changes-${program.id}`, program.changes, (value) => set(value), `What ${program.name} may do to your models`)}
+        <span className="text-xs text-foreground">{choices.find((c) => c.value === program.changes)?.says}</span>
+      </div>
+      {program.documents.map((document) => (
+        <div key={document.id} className="flex items-center gap-3">
+          <span className="w-40 shrink-0 truncate text-xs text-muted-foreground">
+            In {document.name}
+          </span>
+          {select(`changes-${program.id}-${document.id}`, document.changes, (value) => set(value, document), `What ${program.name} may do in ${document.name}`)}
+          <Button size="sm" variant="ghost" onClick={() => set(null, document)}>
+            Forget
+          </Button>
+        </div>
+      ))}
+      {error && <Notice tone="error">{error}</Notice>}
+    </div>
+  );
+}
+
 function ProgramRow({ program }: { program: ProgramInfo }) {
   const [revoking, setRevoking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +155,7 @@ function ProgramRow({ program }: { program: ProgramInfo }) {
         <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
           Paired {when(program.paired)} · {program.lastActed ? `last acted ${when(program.lastActed)}` : 'has not acted yet'}
         </p>
+        {program.access === 'act' && <ChangesChoice program={program} />}
         {revoking && (
           <div role="group" aria-label={`Unpair ${program.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">Unpair {program.name}? Its token stops working now. To let it in again, pair it again.</p>
@@ -113,6 +190,7 @@ export function ProgramsScreen({ state }: { state: ShellState }) {
   const found = state.programs.filter((p) => matches(search, p.name, p.access));
   return (
     <Screen title="Programs" search={search} onSearch={setSearch} problems={[]}>
+      {state.approval && <Waiting approval={state.approval} />}
       {state.pairing && <Asking key={`${state.pairing.name}:${state.pairing.access}`} waiting={state.pairing} />}
       {state.programs.length === 0 && !state.pairing && (
         <Empty heading="No programs are paired" line="A program asks to pair, or you run cadflow pair, and it waits here for you to let it in." />

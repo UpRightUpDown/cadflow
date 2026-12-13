@@ -41,7 +41,7 @@ function host(code: string, pkg: Partial<HostPackage> = {}) {
   sloppy(listener, {
     type: 'start',
     // The main process finds the programs, as it does for a real host.
-    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
+    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, secrets: [], functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
   });
   return {
     posted,
@@ -116,6 +116,18 @@ describe('host code', () => {
     expect(await answer).toEqual({ value: [true, 3] });
   });
 
+  it('reads and sets its secret through cadflow, and refuses anything but text or null without asking', async () => {
+    const h = host(go("let code; try { await cadflow.secrets.set('acme.key', 5); } catch (e) { code = e.code; } return [code, await cadflow.secrets.get('acme.key'), await cadflow.secrets.set('acme.key', 'k2')];"));
+    const answer = h.call();
+    const get = await h.next((m) => m.type === 'service');
+    expect(get).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'secrets.get', id: 'acme.key' } });
+    h.send({ type: 'answer', call: (get as { call: number }).call, value: 'k1' });
+    const set = await h.next((m) => m.type === 'service' && m.request.name === 'secrets.set');
+    expect((set as { request: unknown }).request).toEqual({ name: 'secrets.set', id: 'acme.key', value: 'k2' });
+    h.send({ type: 'answer', call: (set as { call: number }).call, value: null });
+    expect(await answer).toEqual({ value: ['invalid-args', 'k1', null] });
+  });
+
   it('refuses a setting value that is not one, without asking cadflow', async () => {
     const h = host(go("try { await cadflow.settings.set('acme.on', { deep: 1 }); } catch (e) { return e.code; }"));
     expect(await h.call()).toEqual({ value: 'invalid-args' });
@@ -140,8 +152,6 @@ describe('host code', () => {
   it("says the toolkit and events work in page code, not the host", async () => {
     const h = host(go("try { await cadflow.view.fit(); } catch (e) { return e.code + ': ' + e.message; }"));
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
-    const commit = host(go("try { await cadflow.onshape.commit('extrude'); } catch (e) { return e.code + ': ' + e.message; }"));
-    expect(await commit.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
   });
 
   it("says commands.run works in a package's own tab, not the host", async () => {
@@ -232,6 +242,20 @@ describe('files', () => {
     expect(readFileSync(join(data, 'lists', 'parts.csv'), 'utf8')).toBe('bolt,2');
   });
 
+  it('writes and reads bytes as base64 when asked, and refuses text that is not base64', async () => {
+    const data = folder();
+    const mesh = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a, 0x73, 0x74, 0x6c]);
+    const h = host(go("try { if (args.write !== undefined) await cadflow.files.write('part.stl', args.write, { as: args.as }); return await cadflow.files.read('part.stl', args.as === undefined ? undefined : { as: args.as }); } catch (e) { return e.code; }"), {
+      grants: { data, folders: [], network: [], programs: [] },
+    });
+    expect(await h.call({ write: mesh.toString('base64'), as: 'base64' })).toEqual({ value: mesh.toString('base64') });
+    expect(readFileSync(join(data, 'part.stl'))).toEqual(mesh);
+    expect(await h.call({})).toEqual({ value: mesh.toString('utf8') });
+    expect(await h.call({ write: 'not base64!', as: 'base64' })).toEqual({ value: 'invalid-args' });
+    expect(await h.call({ write: 'x', as: 'hex' })).toEqual({ value: 'invalid-args' });
+    expect(readFileSync(join(data, 'part.stl'))).toEqual(mesh);
+  });
+
   it('reads in a chosen folder, but changes it only when the setting allows', async () => {
     const chosen = folder();
     writeFileSync(join(chosen, 'parts.csv'), 'nut,4');
@@ -295,6 +319,64 @@ describe('network', () => {
     expect(await h.call({ url: `http://127.0.0.1:${port}/parts` })).toEqual({ value: 'not-allowed' });
     expect(await h.call({ url: `http://localhost:${port}/away` })).toEqual({ value: 'not-allowed' });
     expect(await h.call({ url: 'file:///C:/Windows/win.ini' })).toEqual({ value: 'not-allowed' });
+  });
+
+  it('answers the body as base64 when asked, so bytes that are not text arrive whole', async () => {
+    const picture = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
+    server = createServer((_request, response) => response.writeHead(200, { 'content-type': 'image/png' }).end(picture));
+    const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+    const h = host(go("const r = await cadflow.net.fetch(args.url, args.as ? { as: args.as } : undefined); return [r.text, r.data];"), {
+      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+    });
+    const url = `http://localhost:${port}/part.png`;
+    expect(await h.call({ url, as: 'base64' })).toEqual({ value: [null, picture.toString('base64')] });
+    expect(await h.call({ url })).toEqual({ value: [picture.toString('utf8'), null] });
+  });
+
+  it('reaches any host when it asked for every site', async () => {
+    const port = await serve();
+    const h = host(go("try { return (await cadflow.net.fetch(args.url)).status; } catch (e) { return e.code; }"), {
+      grants: { data: null, folders: [], network: ['*'], programs: [] },
+    });
+    expect(await h.call({ url: `http://127.0.0.1:${port}/parts` })).toEqual({ value: 200 });
+    expect(await h.call({ url: 'file:///C:/Windows/win.ini' })).toEqual({ value: 'not-allowed' });
+  });
+
+  it('sends a text body as text, as before, and refuses an unknown as even with no body', async () => {
+    let type: string | undefined;
+    server = createServer((request, response) => {
+      type = request.headers['content-type'];
+      response.end('ok');
+    });
+    const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+    const h = host(go("try { return (await cadflow.net.fetch(args.url, args.init)).text; } catch (e) { return e.code; }"), {
+      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+    });
+    const url = `http://localhost:${port}/`;
+    expect(await h.call({ url, init: { method: 'POST', body: 'bolt,2' } })).toEqual({ value: 'ok' });
+    expect(type).toBe('text/plain;charset=UTF-8');
+    expect(await h.call({ url, init: { as: 'hex' } })).toEqual({ value: 'invalid-args' });
+  });
+
+  it('sends a body given as base64 as its bytes', async () => {
+    const mesh = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a]);
+    let received: Buffer | null = null;
+    server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        received = Buffer.concat(chunks);
+        response.end('ok');
+      });
+    });
+    const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+    const h = host(go("try { return (await cadflow.net.fetch(args.url, { method: 'POST', body: args.body, as: args.as })).data; } catch (e) { return e.code; }"), {
+      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+    });
+    const url = `http://localhost:${port}/upload`;
+    expect(await h.call({ url, body: mesh.toString('base64'), as: 'base64' })).toEqual({ value: Buffer.from('ok').toString('base64') });
+    expect(received).toEqual(mesh);
+    expect(await h.call({ url, body: 'not base64!', as: 'base64' })).toEqual({ value: 'invalid-args' });
   });
 });
 

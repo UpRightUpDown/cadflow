@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import plugin from './plugin.ts';
 
 // Runs the real oxlint with this plugin over the fixtures, so the rules are proven wired up, not
 // only their logic.
@@ -22,6 +24,13 @@ function lint(): string {
 }
 
 describe('oxlint-plugin-cadflow', () => {
+  it('switches every rule on for the repo', () => {
+    const config = JSON.parse(readFileSync(join(here, '..', '..', '..', '.oxlintrc.json'), 'utf8')) as {
+      rules: Record<string, unknown>;
+    };
+    expect(Object.keys(plugin.rules).filter((rule) => config.rules[`cadflow/${rule}`] !== 'error')).toEqual([]);
+  });
+
   const output = lint();
   const lines = (file: string) => output.split('\n').filter((line) => line.includes(file));
   // The lines of a file one rule reports, in order.
@@ -40,7 +49,7 @@ describe('oxlint-plugin-cadflow', () => {
 
   it('reports an Onshape name outside the toolkit', () => {
     const names = lines('names-onshape.ts').join('\n');
-    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'getActiveFeatureController']) {
+    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'btTs', 'getXeApplication']) {
       expect(names).toContain(`${name} is internal to Onshape`);
     }
   });

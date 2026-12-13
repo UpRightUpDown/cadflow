@@ -53,9 +53,24 @@ export interface PackageEntry {
  * of its own.
  */
 export function reachesOf(manifest: Manifest): { kind: string; text: string }[] {
-  const reaches = manifest.page ? [{ kind: 'pages', text: 'Your Onshape document tabs: its code runs inside them, where it can see and change the page.' }] : [];
-  if (!manifest.host) return reaches;
-  const asks = manifest.asks ?? { data: false, network: [], programs: [] };
+  // Any page code can get round its world's policy, through a frame or an inline handler that runs
+  // in Onshape's own world, so the review says what a hostile package could do (see world-policy.ts).
+  const reaches = manifest.page
+    ? [{ kind: 'pages', text: 'Your Onshape document tabs, as you: its code runs inside them, where it can do anything you can in Onshape and send what it reads to any site.' }]
+    : [];
+  const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [] };
+  // Page code reaches sites and Onshape without a host; * reaches Onshape too, since a page's policy cannot leave one site out.
+  const any = [`Any site on the internet${manifest.host ? ', this computer and your network' : ''}.`, ...(manifest.page ? ['Onshape included: its page code can change anything you can in Onshape.'] : [])].join(' ');
+  const sites = (): void => {
+    for (const host of asks.network) {
+      reaches.push(host === '*' ? { kind: 'network:*', text: any } : { kind: `network:${host}`, text: `The internet, at ${host} only.` });
+    }
+    if (asks.onshape) reaches.push({ kind: 'onshape', text: 'Everything you can do in Onshape, in every document you can open, as you.' });
+  };
+  if (!manifest.host) {
+    sites();
+    return reaches;
+  }
   reaches.push({ kind: 'host', text: 'A process of its own on your computer, apart from your tabs, which runs while it has work to do.' });
   if (asks.data) reaches.push({ kind: 'data', text: `Its own folder in your user folder, data/${manifest.id}, to keep files in.` });
   for (const s of manifest.settings) {
@@ -66,7 +81,7 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
         : { kind: `folder:${s.id}`, text: `The files in the folder you choose for ${s.title}, to read.` },
     );
   }
-  for (const host of asks.network) reaches.push({ kind: `network:${host}`, text: `The internet, at ${host} only.` });
+  sites();
   for (const program of asks.programs) reaches.push({ kind: `program:${program}`, text: `The program ${program} on your computer, which can do anything ${program} can.` });
   return reaches;
 }

@@ -45,7 +45,7 @@ What the page may do is narrower than a web page:
 
 Your page gets a small `cadflow`:
 
-- `cadflow.settings.get(id)` reads one of your package's settings.
+- `cadflow.settings.get(id)` reads one of your package's settings, other than a secret, which only host code reads.
 - `cadflow.functions.call(id, args)` calls a host function of your package, or of a package your manifest lists in `needs`. A function in page code runs in the Onshape document on screen, as when your host code calls it: while your own tab is the one on screen in the strip there is none, and the call fails with `not-available`. From a tab in a window of its own, it runs in the document on screen in cadflow's main window.
 - `cadflow.commands.run(id, args)` runs one of your package's own commands, such as one that opens another of your tabs, and answers what it answers.
 - `cadflow.notify(text)` shows a notice in cadflow's shell.

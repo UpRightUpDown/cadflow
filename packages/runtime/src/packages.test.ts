@@ -3,12 +3,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { MainToPage, PackageRequest } from '@cadflow/contracts/page';
+import type { MainToPage, PackageRequest, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
+import { onBehalfOf } from './on-behalf.ts';
+import type { Asker } from './package-pages.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
+import { memorySecrets } from './secrets-fake.ts';
 
 const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
 
@@ -26,7 +29,7 @@ const views = {
 };
 const other = { id: 'acme.other', name: 'Acme other', version: '1.0.0', developer: 'Acme', page: 'page.js', settings: [{ id: 'acme.other.secret', title: 'Secret', type: 'text', default: 's' }] };
 
-function setUp(files: { packagesJson?: string; more?: Record<string, object> } = {}) {
+function setUp(files: { packagesJson?: string; more?: Record<string, object>; ask?: Asker } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
   for (const [name, manifest] of [['views', views], ['other', other], ...Object.entries(files.more ?? {})] as const) {
     mkdirSync(join(folder, 'packages', name), { recursive: true });
@@ -37,7 +40,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
   writeFileSync(join(folder, 'packages', 'broken', 'manifest.json'), '{ "id": "acme.broken" }');
   if (files.packagesJson !== undefined) writeFileSync(join(folder, 'packages.json'), files.packagesJson);
   const commands = new Commands();
-  const settings = new Settings([], join(folder, 'settings.json'));
+  const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
   settings.load();
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
@@ -53,6 +56,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
     log: (_level, source, message) => logged.push(`${source}: ${message}`),
     onChange: () => changes++,
     toolkitFail: [],
+    ...(files.ask ? { ask: files.ask } : {}),
     desktop: {
       openTab: async (url) => desktop.opened.push(url) + 10,
       tabs: () => desktop.opened.map((_, index) => index + 11).filter((tab) => !desktop.closed.includes(tab)),
@@ -385,6 +389,10 @@ describe('Packages', () => {
     const failing = commands.run('acme.views.turn', { source: 'key' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'not-available', message: 'The view cannot be controlled.' });
     await expect(failing).rejects.toMatchObject({ code: 'failed', message: 'Acme views: The view cannot be controlled.' });
+    // A change the person refused keeps saying so, though what the command did before it stays done.
+    const refused = commands.run('acme.views.turn', { source: 'outside' });
+    packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
+    await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
   });
 
@@ -491,6 +499,14 @@ describe('Packages', () => {
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+    it("tells the tab which program's command set a chain off, and none for the person's", () => {
+      const { commands, tab } = listening(['command.running']);
+      void onBehalfOf(['p1'], () => commands.run('acme.views.turn', { source: 'outside' })).catch(() => {});
+      expect(tab.last('chain')).toMatchObject({ name: 'command.running', outside: ['p1'] });
+      void commands.run('acme.views.turn', { source: 'key' }).catch(() => {});
+      expect(tab.last('chain')).not.toHaveProperty('outside');
+    });
+
     it("runs a command through the chain in the tab on screen, with the arguments the chain passed on, and tells the tab it finished", async () => {
       const { commands, packages, tab } = listening(['command.running', 'command.finished']);
       const ran = commands.run('acme.views.turn', { source: 'key' });
@@ -505,6 +521,46 @@ describe('Packages', () => {
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: { view: 'front', by: 'globex' } });
       await expect(ran).resolves.toEqual({ value: { view: 'front', by: 'globex' } });
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
+    });
+
+    it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {
+      const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
+      const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+      const tab = page(packages, 1);
+      const other = page(packages, 2);
+      for (const id of [1, 2]) packages.pages.receive(id, { type: 'hello' });
+      const kept: PlacedPanel[] = [];
+      packages.pages.setPanelPlaces({ list: () => kept, set: (panel) => kept.push(panel) });
+      const place = { corner: 'top-right' as const, x: 12, y: 40 };
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.timer', place });
+      // Only a float panel the package itself declares.
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.side', place });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.views.timer', place });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'globex.other', panel: 'acme.panels.timer', place });
+      expect(kept).toEqual([{ panel: 'acme.panels.timer', place }]);
+      expect(other.last('panelPlaces')).toEqual({ type: 'panelPlaces', panels: kept });
+      tab.load(doc);
+      const after = tab.sent.slice(tab.sent.findLastIndex((m) => m.type === 'panelPlaces'));
+      expect(after[0]).toEqual({ type: 'panelPlaces', panels: kept });
+      expect(after.some((m) => m.type === 'packages')).toBe(true);
+      // A place that cannot be written is said, and no tab hears of it.
+      const told = other.sent.length;
+      packages.pages.setPanelPlaces({ list: () => kept, set: () => { throw new Error('EPERM: the file is read-only'); } });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.timer', place: { ...place, x: 30 } });
+      expect(packages.pages.notice).toMatchObject({ tone: 'warning', text: expect.stringContaining('could not keep where you put Timer') });
+      expect(other.sent.length).toBe(told);
+    });
+
+    it("copies a package's text only for a package the tab runs", () => {
+      const { packages } = listening([]);
+      // A second tab that was given no package's code: Acme views is on, but not running there.
+      page(packages, 2);
+      const copied: string[] = [];
+      packages.pages.setClipboard((text) => copied.push(text));
+      packages.pages.receive(1, { type: 'copy', package: 'acme.views', text: 'Debug info' });
+      packages.pages.receive(2, { type: 'copy', package: 'acme.views', text: 'Not given' });
+      packages.pages.receive(1, { type: 'copy', package: 'globex.other', text: 'Not installed' });
+      expect(copied).toEqual(['Debug info']);
     });
 
     it('runs a command straight away when no package in the tab on screen listens', async () => {
@@ -543,6 +599,29 @@ describe('Packages', () => {
         await vi.advanceTimersByTimeAsync(15_000);
         await expect(ran).resolves.toEqual({ value: 'went' });
         expect(packages.notice?.text).toBe('A package in this tab did not answer in time, so cadflow carried on without it.');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("tells the tab when it gives up on a program's call or chain, so the code left running is no longer the program's", async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+        void onBehalfOf(['p1'], () => commands.run('test.go', { source: 'outside' }));
+        const chain = tab.last('chain')!.chain;
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', chain });
+        void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.info', {})).catch(() => {});
+        const call = tab.last('call')!.call;
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', call });
+        // The person's own work was never the program's, so there is nothing to tell.
+        void commands.run('test.go', { source: 'key' });
+        void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(tab.sent.filter((m) => m.type === 'gaveUp')).toHaveLength(2);
       } finally {
         vi.useRealTimers();
       }
@@ -970,7 +1049,10 @@ describe('Packages with hosts', () => {
     page: 'page.js',
     host: 'host.js',
     asks: { data: true },
-    commands: [{ id: 'acme.parts.tally', title: 'Tally the parts', places: ['app'] }],
+    commands: [
+      { id: 'acme.parts.tally', title: 'Tally the parts', places: ['app'] },
+      { id: 'acme.parts.mark', title: 'Mark the part', places: ['app'] },
+    ],
     functions: [
       {
         id: 'acme.parts.read',
@@ -981,8 +1063,14 @@ describe('Packages with hosts', () => {
         errors: { 'no-file': 'There is no such file.' },
       },
       { id: 'acme.parts.stock', description: 'Asks acme.stock.', host: true },
+      { id: 'acme.parts.key', description: 'Reads a secret.', host: true },
+      { id: 'acme.parts.label', description: 'Labels the part in the tab.' },
+      { id: 'acme.parts.relabel', description: 'Labels the part again, from the host.', host: true },
     ],
-    settings: [{ id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' }],
+    settings: [
+      { id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' },
+      { id: 'acme.parts.token', title: 'Token', type: 'secret' },
+    ],
     needs: [{ id: 'acme.stock' }],
   };
   const partsHost = `
@@ -993,7 +1081,16 @@ describe('Packages with hosts', () => {
       return cadflow.files.read(folder() + '/' + args.file);
     });
     cadflow.functions.handle('acme.parts.stock', () => cadflow.functions.call('acme.stock.count'));
-    cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);`;
+    cadflow.functions.handle('acme.parts.key', async () => {
+      const before = await cadflow.secrets.get('acme.parts.token');
+      await cadflow.secrets.set('acme.parts.token', 'tk-' + before);
+      let seen = 'nothing';
+      try { cadflow.settings.get('acme.parts.token'); } catch (e) { seen = e.code; }
+      return { before, after: await cadflow.secrets.get('acme.parts.token'), seen };
+    });
+    cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);
+    cadflow.commands.handle('acme.parts.mark', () => cadflow.functions.call('acme.parts.label', {}));
+    cadflow.functions.handle('acme.parts.relabel', () => cadflow.functions.call('acme.parts.label', {}));`;
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
@@ -1009,7 +1106,7 @@ describe('Packages with hosts', () => {
     const chosen = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
     writeFileSync(join(chosen, 'bolts.csv'), 'bolt,4');
     const commands = new Commands();
-    const settings = new Settings([], join(folder, 'settings.json'));
+    const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
     settings.load();
     const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
     keymap.load();
@@ -1066,6 +1163,69 @@ describe('Packages with hosts', () => {
     expect(await ask(5, 'acme.stock', 'bolts.csv')).toMatchObject({ error: { code: 'not-needed' } });
     packages.pages.receive(1, { type: 'hostCall', call: 6, package: 'initech.reader', function: 'acme.parts.read', args: {} });
     expect(await tab.answer(6)).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("lets host code read and set its own secret, which host settings never carry", async () => {
+    const { packages, settings } = withHosts();
+    settings.set('acme.parts.token', 'one');
+    packages.allowOutside('acme.parts', true);
+    expect(await packages.callFunction('acme.parts.key', {})).toEqual({ result: { before: 'one', after: 'tk-one', seen: 'not-available' } });
+    expect(settings.secret('acme.parts.token')).toBe('tk-one');
+  });
+
+  it("says which program a host's call into a tab is for, and none once the program's call is over", async () => {
+    const { packages, commands } = withHosts();
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.setActive(() => 1);
+    const labels = () => tab.sent.filter((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label');
+    // The program's command starts the host, whose call into the tab is the program's.
+    const marked = onBehalfOf(['p1'], () => commands.run('acme.parts.mark', { source: 'outside' }));
+    const first = await vi.waitUntil(() => labels()[0]);
+    expect(first).toMatchObject({ outside: ['p1'] });
+    packages.pages.receive(1, { type: 'result', call: first.call, value: 'marked' });
+    expect(await marked).toEqual({ value: 'marked' });
+    // The person's own command, through the host the program started, is nobody else's.
+    void commands.run('acme.parts.mark', { source: 'key' }).catch(() => {});
+    expect(await vi.waitUntil(() => labels()[1])).not.toHaveProperty('outside');
+  });
+
+  it("counts a tab's host call for the program whose call runs in the tab, wherever the host's call goes next", async () => {
+    const { packages } = withHosts();
+    const first = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const second = page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    let active = 1;
+    packages.pages.setActive(() => active);
+    const labels = (tab: typeof first) => tab.sent.filter((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label');
+    // A program calls page code in the first tab, which calls the host; the program then switches tabs.
+    packages.allowOutside('acme.parts', true);
+    void onBehalfOf(['p1'], () => packages.callFunction('acme.parts.label', {})).catch(() => {});
+    expect(labels(first)[0]).toMatchObject({ outside: ['p1'] });
+    active = 2;
+    packages.pages.receive(1, { type: 'hostCall', call: 1, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
+    const relabel = await vi.waitUntil(() => labels(second)[0]);
+    expect(relabel).toMatchObject({ outside: ['p1'] });
+    packages.pages.receive(2, { type: 'result', call: relabel.call, value: null });
+    await vi.waitUntil(() => first.sent.find((m) => m.type === 'answer' && m.call === 1));
+    // Once that host call is over, one with no program's call running in its tab is the person's.
+    packages.pages.receive(2, { type: 'hostCall', call: 2, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
+    expect(await vi.waitUntil(() => labels(second)[1])).not.toHaveProperty('outside');
+  });
+
+  it("does not count a tab's host call for a program only showing something there", async () => {
+    const { packages } = withHosts();
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.setActive(() => 1);
+    packages.allowOutside('acme.parts', true);
+    // The program's question waits for the person while the person's own package works.
+    void onBehalfOf(['p1'], () => packages.pages.screen(1, 'ask', { question: 'Which?' })).catch(() => {});
+    expect(tab.last('screen')).toBeDefined();
+    packages.pages.receive(1, { type: 'hostCall', call: 1, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
+    const relabel = await vi.waitUntil(() => tab.sent.find((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label'));
+    expect(relabel).not.toHaveProperty('outside');
   });
 
   it("calls a host function of a package it needs from host code", async () => {
@@ -1131,7 +1291,10 @@ describe('Packages with tabs of their own', () => {
     version: '1.0.0',
     developer: 'Acme',
     page: 'page.js',
-    settings: [{ id: 'acme.tabs.title', title: 'Title', type: 'text', default: 'Parts' }],
+    settings: [
+      { id: 'acme.tabs.title', title: 'Title', type: 'text', default: 'Parts' },
+      { id: 'acme.tabs.token', title: 'Token', type: 'secret' },
+    ],
     tabs: [{ id: 'acme.tabs.parts', title: 'Parts browser', page: 'tabs/parts.html', keys: ['Alt+Shift+P'] }],
   };
   function withTab() {
@@ -1198,6 +1361,7 @@ describe('Packages with tabs of their own', () => {
     packages.turnOn('acme.tabs');
     expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toEqual({ value: 'Parts' });
     expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.other.secret' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.token' })).toMatchObject({ error: { code: 'not-available' } });
     expect(await packages.tabCall('acme.tabs', { type: 'call', function: 'acme.other.read', args: {} })).toMatchObject({ error: { code: 'not-needed' } });
     await packages.tabCall('acme.tabs', { type: 'log', level: 'info', text: 'opened' });
     expect(logged).toContain('acme.tabs: opened');
@@ -1301,6 +1465,143 @@ describe('outside control', () => {
   });
 });
 
+describe('changes outside programs ask for', () => {
+  const docId = '0123456789abcdef01234567';
+  const ready = (packages: Packages) => {
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.setActive(() => 1);
+    return tab;
+  };
+
+  it("says which programs a call is for as it reaches a tab, and nothing for the person's own", () => {
+    const { packages } = setUp();
+    const tab = ready(packages);
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
+    expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.setUnits', outside: ['p1'] });
+    void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
+    expect(tab.last('call')).not.toHaveProperty('outside');
+  });
+
+  it('asks the person about a change a tab holds, with its document, and tells the tab the answer', async () => {
+    const asked: unknown[] = [];
+    const { packages } = setUp({ ask: async (request) => (asked.push(request), { allowed: false, reason: 'No.' }) });
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'ask', ask: 7, programs: ['p1'], what: ['Undo'], name: 'Robot Arm' });
+    await vi.waitFor(() => expect(tab.last('answered')).toEqual({ type: 'answered', ask: 7, allowed: false, reason: 'No.' }));
+    expect(asked).toEqual([{ page: 1, document: docId, name: 'Robot Arm', programs: ['p1'], what: ['Undo'] }]);
+  });
+
+  it('refuses every change when nothing can ask the person', async () => {
+    const { packages } = setUp();
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Undo'] });
+    await vi.waitFor(() => expect(tab.last('answered')).toMatchObject({ ask: 1, allowed: false }));
+  });
+
+  it("lets a tab's calls wait as long as the person takes, then counts their time again", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: { allowed: boolean }) => void = () => {};
+      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
+      ready(packages);
+      const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
+      const failed = call.catch((error: unknown) => error);
+      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      await vi.advanceTimersByTimeAsync(120_000);
+      let settled = false;
+      void failed.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      answer({ allowed: true });
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await failed).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets a program's calls in other tabs wait while its change waits for the person, and no one else's", async () => {
+    vi.useFakeTimers();
+    try {
+      const { packages } = setUp({ ask: () => new Promise(() => {}) });
+      ready(packages);
+      page(packages, 2);
+      packages.pages.receive(2, { type: 'hello' });
+      // The program's call in tab 1 went through a host to tab 2, where its change waits.
+      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
+      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
+      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
+      const person = failure(packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
+      packages.pages.receive(2, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await other).toMatchObject({ code: 'failed' });
+      expect(await person).toMatchObject({ code: 'failed' });
+      let settled = false;
+      void program.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets another program's call in the tab run out its time, and gives a held call only the time it had left", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: { allowed: boolean }) => void = () => {};
+      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
+      ready(packages);
+      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
+      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
+      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.info', {})));
+      await vi.advanceTimersByTimeAsync(40_000);
+      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      await vi.advanceTimersByTimeAsync(21_000);
+      expect(await other).toMatchObject({ code: 'failed' });
+      answer({ allowed: true });
+      let settled = false;
+      void program.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await program).toMatchObject({ code: 'failed' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A package's page code can click its own toolbar entry while it works for a program.
+  it("counts a command a tab's package runs from its own entry for the program whose call runs in the tab", async () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const runs = () => tab.sent.filter((m): m is Extract<MainToPage, { type: 'run' }> => m.type === 'run' && m.command === 'acme.views.turn');
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+    expect(await vi.waitUntil(() => runs()[0])).toMatchObject({ outside: ['p1'] });
+    const call = tab.last('call')!;
+    packages.pages.receive(1, { type: 'result', call: call.call, value: null });
+    packages.pages.receive(1, { type: 'result', call: runs()[0]!.call, value: null });
+    // With no program's call running in the tab, it is the person's.
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+    expect(await vi.waitUntil(() => runs()[1])).not.toHaveProperty('outside');
+  });
+
+  it('ends what waits for the person when its tab closes or loads again', () => {
+    const signals: AbortSignal[] = [];
+    const { packages } = setUp({ ask: (_request, ended) => (signals.push(ended), new Promise(() => {})) });
+    ready(packages);
+    packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Undo'] });
+    packages.pages.receive(1, { type: 'hello' });
+    expect(signals[0]?.aborted).toBe(true);
+    packages.pages.receive(1, { type: 'ask', ask: 2, programs: ['p1'], what: ['Undo'] });
+    packages.pages.detach(1);
+    expect(signals[1]?.aborted).toBe(true);
+  });
+});
+
 describe("packages asking cadflow for its services", () => {
   const switches = {
     id: 'acme.switches',
@@ -1311,6 +1612,7 @@ describe("packages asking cadflow for its services", () => {
     settings: [
       { id: 'acme.switches.on', title: 'On', type: 'boolean', default: false },
       { id: 'acme.switches.where', title: 'Where', type: 'folder' },
+      { id: 'acme.switches.key', title: 'Key', type: 'secret' },
     ],
   };
   function running() {
@@ -1351,6 +1653,23 @@ describe("packages asking cadflow for its services", () => {
     expect(await ask(3, 'acme.switches', { name: 'settings.set', id: 'acme.switches.on', value: 'yes' })).toMatchObject({ error: { code: 'invalid-value' } });
     expect(settings.get('acme.switches.on')).toBe(false);
     expect(settings.get('acme.switches.where')).toBe('');
+  });
+
+  it("keeps a package's own secret from page code, which may only clear it, and sends it to no tab", async () => {
+    const { settings, tab, ask } = running();
+    // Anything typed in a tab, Onshape's code and every package's can hear.
+    expect(await ask(1, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.key', value: 'sk-0' })).toMatchObject({ type: 'answer', call: 1, error: { code: 'not-allowed' } });
+    expect(settings.secret('acme.switches.key')).toBeNull();
+    settings.set('acme.switches.key', 'sk-1');
+    expect(JSON.stringify(tab.sent)).not.toContain('sk-1');
+    expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.switches')?.settings).not.toHaveProperty('acme.switches.key');
+    expect(await ask(2, 'acme.switches', { name: 'secrets.get', id: 'acme.switches.key' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await ask(3, 'acme.views', { name: 'secrets.set', id: 'acme.switches.key', value: 'x' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await ask(4, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.on', value: 'x' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await ask(5, 'acme.switches', { name: 'settings.set', id: 'acme.switches.key', value: 'x' })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(settings.secret('acme.switches.key')).toBe('sk-1');
+    await ask(6, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.key', value: null });
+    expect(settings.secret('acme.switches.key')).toBeNull();
   });
 
   it('opens an http or https address in a new tab and answers its id, and refuses any other', async () => {
