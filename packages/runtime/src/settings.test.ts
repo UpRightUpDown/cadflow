@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { Settings, type SettingDefinition } from './settings.ts';
 import { memorySecrets } from './secrets-fake.ts';
 
@@ -270,6 +271,48 @@ describe('Settings', () => {
       }
     });
 
+    it("takes as the person's value just what a manifest takes as a default", () => {
+      const options = [{ value: 'iso', label: 'ISO' }, { value: 'din', label: 'DIN' }];
+      const cases: [object, unknown][] = [
+        [{ type: 'boolean' }, true],
+        [{ type: 'boolean' }, 'yes'],
+        [{ type: 'choice', options }, 'iso'],
+        [{ type: 'choice', options }, 'ansi'],
+        [{ type: 'choices', options }, ['din', 'iso']],
+        [{ type: 'choices', options }, ['iso', 'iso']],
+        [{ type: 'choices', options }, ['ansi']],
+        [{ type: 'number', min: 0, max: 5 }, 5],
+        [{ type: 'number', min: 0, max: 5 }, 5.01],
+        [{ type: 'number' }, Infinity],
+        [{ type: 'number' }, Number.NaN],
+        [{ type: 'text' }, 'x'.repeat(2000)],
+        [{ type: 'text' }, 'x'.repeat(2001)],
+        [{ type: 'key' }, ''],
+        [{ type: 'key' }, 'Alt+Shift+I'],
+        [{ type: 'colour' }, '#e0792f'],
+        [{ type: 'colour' }, '#E0792F'],
+        [{ type: 'list' }, Array.from({ length: 200 }, () => 'x'.repeat(500))],
+        [{ type: 'list' }, Array.from({ length: 201 }, () => 'x')],
+        [{ type: 'list' }, ['x'.repeat(501)]],
+        [{ type: 'list' }, ['']],
+      ];
+      const fine: Record<string, unknown> = { boolean: false, choice: 'iso', choices: [], number: 0, text: '', key: '', colour: '#000000', list: [] };
+      for (const [shape, value] of cases) {
+        const declared = { id: 'acme.s', title: 'S', ...shape };
+        const asDefault = manifest.safeParse({ ...acmeManifest, settings: [{ ...declared, default: value }] }).success;
+        const { settings } = settingsIn();
+        const setting = manifest.parse({ ...acmeManifest, settings: [{ ...declared, default: fine[(shape as { type: string }).type] }] }).settings[0]!;
+        settings.define([{ ...setting, group: 'Acme', package: 'acme' }]);
+        let asValue = true;
+        try {
+          settings.set('acme.s', value as never);
+        } catch {
+          asValue = false;
+        }
+        expect(asValue, `${JSON.stringify(shape)} ${JSON.stringify(value)?.slice(0, 40)}`).toBe(asDefault);
+      }
+    });
+
     it('answers keys as the Keys screen writes them, and several choices in the order of the options', () => {
       const settings = defined();
       settings.set('acme.insert', '  alt+shift+i ');
@@ -292,6 +335,8 @@ describe('Settings', () => {
     it('takes keys three presses long, however long their text', () => {
       const settings = defined();
       settings.set('acme.insert', 'Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown');
+      expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
+      settings.set('acme.insert', Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' '));
       expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
     });
 
