@@ -153,6 +153,7 @@ function pageKit(place: ReturnType<OnshapePage['place']>, shown = () => 'e1'): O
   return {
     ready: () => true,
     selfTest: () => [{ piece: 'documentModel', ok: true }],
+    calls: {},
     place: () => place,
     element: shown,
     workspace: () => 'w1',

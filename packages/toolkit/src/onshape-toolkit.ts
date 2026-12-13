@@ -3,7 +3,7 @@
 // the page's own world (apps/desktop/toolkit-build.ts), so nothing here may import from outside
 // the toolkit's page code.
 
-import { pageWorld, type Place, type ToolkitAnswer, type ToolkitCheck } from './onshape-base.ts';
+import { pageWorld, type CallFlags, type Place, type ToolkitAnswer, type ToolkitCheck } from './onshape-base.ts';
 import { changesKit } from './onshape-changes.ts';
 import { commandsKit } from './onshape-commands.ts';
 import { documentKit } from './onshape-document.ts';
@@ -27,6 +27,8 @@ export interface OnshapePage {
   element(): string | null;
   /** The id of the workspace open in the tab, or null before a document is open. */
   workspace(): string | null;
+  /** How the page runtime sends each function that has flags, by name. */
+  calls: Record<string, CallFlags>;
   /** Runs a toolkit function by name. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   watch: WatchPage;
@@ -60,6 +62,7 @@ export function onshapeToolkit(options: { fail: string[] }, root: unknown = glob
         }
         return world.call(name, args);
       },
+      calls: world.calls(),
     },
     screen,
   };

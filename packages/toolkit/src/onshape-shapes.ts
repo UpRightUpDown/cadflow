@@ -8,9 +8,6 @@
 
 import { call, fail, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-/** The functions the shapes kit runs. Each takes `owner`, the caller, from the page runtime. */
-export const shapeFunctions = ['view.addShapes', 'view.updateShapes', 'view.moveShapes', 'view.removeShapes'];
-
 /** Adds shapes to the toolkit, and answers how to end a caller's shapes, or every caller's with none named. */
 export function shapesKit(world: PageWorld): { endEffects(owner: string): void } {
   type Vector = [number, number, number];
@@ -688,6 +685,8 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       Object.entries(functions).map(([name, fn]): [string, ToolkitFunction] => [
         name,
         {
+          // Shapes are the caller's, and end when it stops or the tab leaves its place.
+          owner: 'effect',
           // Gone already is as good as removed, wherever it is asked for.
           ...(name === 'view.removeShapes' ? {} : { places }),
           needs: fn.needs,

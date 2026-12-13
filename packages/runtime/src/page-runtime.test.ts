@@ -22,6 +22,9 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   ...more,
 });
 
+// How the toolkit says each of its functions is sent, from the toolkit itself.
+const calls = onshapeToolkit({ fail: [] }, {}).toolkit.calls;
+
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
 function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen'], drawing?: PageHost['drawing']) {
@@ -32,7 +35,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
     toolkit: () => ({
-      toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit },
+      toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, calls, ...toolkit },
       screen: screenKit(),
     }),
     world: async (id, name, api, scripts, policy) => {
@@ -199,7 +202,7 @@ describe('startPage', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn),
-      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null }, screen: screenKit() }),
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, calls }, screen: screenKit() }),
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -239,7 +242,7 @@ describe('startPage', () => {
     startPage({
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
-      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null }, screen: screenKit() }),
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, calls }, screen: screenKit() }),
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
         const context = createContext({ __cadflowRaw: api });
@@ -1502,6 +1505,32 @@ describe('startPage', () => {
       ]);
     });
 
+    it('sends a switch from the workspace it was asked in, an import to that workspace without waiting its turn, and a look as its caller’s', async () => {
+      const sent: [string, unknown, boolean][] = [];
+      let stepping = false;
+      const page = tab({
+        element: () => 'e1',
+        workspace: () => 'w1',
+        call: (name: string, args: unknown) => {
+          sent.push([name, args, stepping]);
+          if (name !== 'partStudio.change') return { value: {} };
+          stepping = true;
+          return new Promise((resolve) => setTimeout(() => ((stepping = false), resolve({ value: { added: [], refs: {} } })), 50));
+        },
+      });
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); await new Promise((r) => setTimeout(r, 10)); const moved = cadflow.document.switchWorkspace('w2'); const file = { name: 'bracket.step', data: 'AA==' }; return [await cadflow.document.import(file), await cadflow.view.setGraphics({ edges: false }), await cadflow.view.setPartLook('JHD', { opacity: 0.5 }), await step, await moved];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(sent.filter(([name]) => name !== 'partStudio.change')).toEqual([
+        // The import goes while the step still runs.
+        ['document.import', { file: { name: 'bracket.step', data: 'AA==' }, workspaceId: 'w1' }, true],
+        ['view.setGraphics', { graphics: { edges: false }, owner: 'acme.a' }, true],
+        ['view.setPartLook', { part: 'JHD', look: { opacity: 0.5 }, owner: 'acme.a' }, true],
+        // The switch waits for the step, and goes from the workspace it was asked in.
+        ['document.switchWorkspace', { workspace: 'w2', from: 'w1' }, false],
+      ]);
+    });
+
     it('pins a run or close to the tab and dialog on screen when it was asked, even when it waits its turn', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';
@@ -1788,19 +1817,22 @@ describe('startPage', () => {
       }
     });
 
-    it("runs code in a package's world and answers what it returns, or where it failed", async () => {
+    it("runs code in a package's world and answers what it returns, or what it threw and where", async () => {
       const page = tab();
       await page.send(packages([pkg('acme.a', 'globalThis.made = 41;')]));
       await page.send({ type: 'eval', call: 1, package: 'acme.a', code: 'return { made: made + 1, view: cadflow.settings.get("acme.a.view"), info: await cadflow.document.info() };' });
       await page.send({ type: 'eval', call: 2, package: 'acme.a', code: 'const a = 1;\nthrow new Error("Not here.");' });
       await page.send({ type: 'eval', call: 3, package: 'acme.a', code: 'return () => 1;' });
       await page.send({ type: 'eval', call: 4, package: 'acme.b', code: 'return 1;' });
+      await page.send({ type: 'eval', call: 5, package: 'acme.a', code: 'throw Object.assign(new Error("No Part Studio."), { code: "wrong-place" });' });
       await page.settle();
-      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { made: 42, view: 'top', info: 'toolkit answer' } }, { type: 'result', call: 3 }]);
-      expect(page.of('error')).toEqual([
-        { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
-        { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
+      expect(page.of('result')).toEqual([
+        { type: 'result', call: 1, value: { result: { made: 42, view: 'top', info: 'toolkit answer' } } },
+        { type: 'result', call: 2, value: { error: { code: 'failed', message: 'Not here. (line 2 of the code)' } } },
+        { type: 'result', call: 3, value: {} },
+        { type: 'result', call: 5, value: { error: { code: 'wrong-place', message: 'No Part Studio. (line 1 of the code)' } } },
       ]);
+      expect(page.of('error')).toEqual([{ type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' }]);
     });
   });
 

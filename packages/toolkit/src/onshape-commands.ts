@@ -349,8 +349,10 @@ export function commandsKit(world: PageWorld): void {
         return tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) }));
       },
     },
-    'onshape.run': { places, needs: ['toolbar', 'featureSpecsLoaded', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'], run },
+    'onshape.run': { bound: 'pin', inTurn: true, places, needs: ['toolbar', 'featureSpecsLoaded', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'], run },
     'onshape.closeDialog': {
+      bound: 'pin',
+      inTurn: true,
       places,
       needs: ['dialogs', 'dialogConnection', 'commandBus', 'workspace'],
       run: async (args) => {
@@ -359,7 +361,7 @@ export function commandsKit(world: PageWorld): void {
       },
     },
     // Read as a run or close is asked for, before it waits its turn; only the page runtime asks.
-    'onshape.pin': { places, needs: ['dialogs', 'workspace'], run: (): Pin => ({ tab: tabNow(), dialog: tokenOf(openDialog()) }) },
+    'onshape.pin': { own: true, places, needs: ['dialogs', 'workspace'], run: (): Pin => ({ tab: tabNow(), dialog: tokenOf(openDialog()) }) },
   };
 
   world.add({ pieces, functions });

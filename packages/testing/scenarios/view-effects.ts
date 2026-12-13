@@ -41,8 +41,8 @@ try {
   await drawn('acme.measure');
   await app.screenshot('isolate');
   assert.ok(await panelOpen('acme.measure'), "Onshape's Isolate panel did not open.");
-  const refused = (await evaluate('globex.panel', `try { await cadflow.view.isolate(${items}); return 'isolated'; } catch (error) { return error.code; }`)) as string;
-  assert.equal(refused, 'busy');
+  const refused = await evaluate('globex.panel', `await cadflow.view.isolate(${items}); return 'isolated';`).catch((error: { code: string }) => error);
+  assert.equal((refused as { code?: string }).code, 'busy');
 
   // Turning Acme measure off ends its effects, so Globex panel may isolate now.
   const off = await logMark(client);

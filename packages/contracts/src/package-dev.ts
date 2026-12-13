@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { tabId, tabNotFound } from './operations.ts';
-import { packageNotFound } from './package.ts';
+import { callFailure, packageNotFound } from './package.ts';
 
 // What a developer, or their agent, uses to see a package at work.
 
@@ -13,15 +13,15 @@ const packageLogEntry = z.object({
   time: z.string(),
   package: z.string(),
   kind: packageLogKind.describe(
-    'started: its code started in a tab, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there',
+    'started: its code started in a tab or its host, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there',
   ),
-  name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package'),
+  name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package in a tab, or host for its host'),
   ms: z.number().nonnegative().optional().describe('How long it took, in milliseconds. A handler of a before-event counts only its own time, not the rest of the chain it waited on'),
   error: z
     .object({
       code: z.string().optional(),
       message: z.string(),
-      at: z.string().optional().describe("Where it was thrown, in your own source through the page code's source map, such as src/page.ts:12:5"),
+      at: z.string().optional().describe("Where it was thrown, in your own source through the source map of the page or host file, such as src/page.ts:12:5"),
       stack: z.array(z.string()).optional().describe('Each place in the stack, in your own source where the source map says'),
     })
     .optional()
@@ -58,13 +58,18 @@ export const packagesEval = defineOperation({
     code: z.string().min(1).max(100_000),
     tab: tabId.optional(),
   }),
-  result: z.object({ result: z.json().optional().describe('What the code returned, if anything') }),
+  result: z.object({
+    result: z.json().optional().describe('What the code returned, if anything'),
+    error: callFailure.optional().describe('What the code threw, if it threw: its code, such as a toolkit error\'s, or failed when it has none, and its message'),
+  }),
   errors: {
     ...packageNotFound,
     ...tabNotFound,
     'package-off': 'The package is off, or has not started in the tab.',
     'not-available': 'No tab is open, or the tab has no page yet or is not an Onshape document.',
     'invalid-args': 'The code does not parse. The message says where.',
-    failed: 'The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.',
+    failed: 'Its answer could not be turned into JSON, the package stopped first, or it did not finish within 60 seconds.',
   },
 });
+/** What code run by `packages.eval` gave: what it returned, or what it threw. */
+export type Evaluation = z.infer<typeof packagesEval.result>;

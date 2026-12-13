@@ -67,6 +67,28 @@ function shortened(value: z.core.util.JSONType): z.core.util.JSONType {
   return text.length <= longestValue ? value : `${text.slice(0, longestValue)}…`;
 }
 
+/** A place in a package's code file, in the developer's own source where its source map says. */
+export interface Located {
+  at: string;
+  file: string;
+  line: number;
+}
+
+/** An error as the package log keeps it, with its places in the developer's source. */
+export function loggedError(error: { code?: string; message: string }, places: readonly Located[]): NonNullable<PackageLogEntry['error']> {
+  return { ...(error.code ? { code: error.code } : {}), message: error.message, ...(places[0] ? { at: places[0].at, stack: places.map((place) => place.at) } : {}) };
+}
+
+/**
+ * Whether a failure in the package log also goes in cadflow's log, with one quiet notice naming the
+ * package: a command that failed, with whatever code, and a function that threw something other
+ * than an error its manifest lists. A call that got an error back is the package's to handle, and
+ * stays in its log.
+ */
+export function isFault(entry: PackageLogEntry): boolean {
+  return entry.error !== undefined && (entry.kind === 'command' || (entry.kind === 'function' && entry.error.code === 'failed'));
+}
+
 /** One line of cadflow's log for a failure in the package log: what failed, where, and what it was handling. */
 export function failureLine(entry: PackageLogEntry): string {
   // A handler's failure is named with its event by the line that says it was skipped.

@@ -1,12 +1,16 @@
 import { spawn } from 'node:child_process';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
-import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
+import { noticeOptions, packageRequest, type Frame } from '@cadflow/contracts/page';
+import { isJsonObject } from './chain.ts';
+import { notAnObject } from './functions.ts';
 import { OperationError } from './operations.ts';
+import { framesOf, guardHostCode, hostCodeProblem } from './package-code.ts';
+import { bytesOf, rootsOf, within, type Root } from './package-hosts.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
 // code in a vm context of its own, which holds JavaScript itself and `cadflow` and nothing else: no
@@ -32,32 +36,6 @@ interface HostPort {
   memory?: () => number;
 }
 
-/**
- * Host code as its host runs it: a function that runs the code as the body of a function, so its own
- * directives apply, guarded, with its first line still its first line.
- */
-export function guardHostCode(code: string): string {
-  return `(() => {try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowFailed(error)}})`;
-}
-
-// The word import, then anything a script may put before its "(": spaces, line breaks and
-// comments, including the <!-- and --> ones. Only a longer name, such as reimport, does not count:
-// a dot before it may be a spread, as in ...import(x).
-const dynamicImport = /(?<![\w$])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).*)*\(/;
-
-/**
- * Why host code cannot run, or null. Node answers an import() in a vm context with an error made
- * outside the context, which leads back to `process`, and a utility process cannot be given the
- * flag that would let cadflow answer it instead. The context makes no code from text, so an import()
- * can only be written in the code itself, where this finds it. A text that holds "import(" is
- * refused too, which costs little.
- */
-export function hostCodeProblem(code: string): { message: string; line: number } | null {
-  const found = dynamicImport.exec(code);
-  if (!found) return null;
-  return { message: 'Host code cannot use import(). Bundle what it needs into the one file.', line: code.slice(0, found.index).split('\n').length };
-}
-
 // Runs first in the context, in strict mode, so no function in it can be reached through a caller.
 // Its value is `install`, which takes `send` and the package and answers `deliver`, which takes a
 // message, and `begin`, which starts the host code.
@@ -71,6 +49,7 @@ const bootstrap = `'use strict';
   const S = String;
   const describe = (error) => { try { return S(error && typeof error === 'object' && 'message' in error ? error.message : error); } catch { return 'It failed.'; } };
   const codeOf = (error) => { try { return error && typeof error.code === 'string' ? error.code : 'failed'; } catch { return 'failed'; } };
+  const stackOf = (error) => { try { return S(error && error.stack || ''); } catch { return ''; } };
   const fail = (code, message) => { const error = new E(message); error.code = code; return error; };
   // UTF-8 text to bytes and back, as the web's TextEncoder and TextDecoder do. They are made here,
   // in the context, so no object from outside it reaches the package's code.
@@ -416,11 +395,11 @@ const bootstrap = `'use strict';
     globalThis.TextEncoder = TextEncoder;
     globalThis.TextDecoder = TextDecoder;
     let failed = false;
-    globalThis.__cadflowFailed = (error) => { failed = true; send({ op: 'failed', message: describe(error), stack: (() => { try { return S(error && error.stack || ''); } catch { return ''; } })() }); };
+    globalThis.__cadflowFailed = (error) => { failed = true; send({ op: 'failed', message: describe(error), stack: stackOf(error) }); };
     const answer = (call, run) => {
       P.resolve().then(run).then(
         (value) => { if (!send({ op: 'result', call, value })) send({ op: 'error', call, code: 'failed', message: 'Its answer cannot be written as JSON.' }); },
-        (error) => { send({ op: 'error', call, code: codeOf(error), message: describe(error) }); },
+        (error) => { send({ op: 'error', call, code: codeOf(error), message: describe(error), stack: stackOf(error) }); },
       );
     };
     const begin = (run) => {
@@ -463,7 +442,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('started') }),
   z.object({ op: z.literal('failed'), message: z.string(), stack: z.string() }),
   z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
-  z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string() }),
+  z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string(), stack: z.string().optional() }),
   z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
   z.object({ op: z.literal('notice'), text: z.string(), ...noticeOptions.shape }),
   z.object({ op: z.literal('service'), id, request: z.unknown() }),
@@ -533,19 +512,24 @@ export function startHost(port: HostPort): void {
     port.post(message(call));
   };
 
+  // The places in the host file that a stack from its code names. Only its start is read: the
+  // package's code wrote it, and the places that matter come first.
+  const framesIn = (stack: string): { frames?: Frame[] } => {
+    const frames = framesOf(stack.slice(0, 64 * 1024), pkg!.file, pkg!.code, 'host');
+    return frames.length > 0 ? { frames } : {};
+  };
+
   function handle(m: FromContext): void {
     const grants = pkg!.grants;
     switch (m.op) {
       case 'started':
         return port.post({ type: 'started' });
-      case 'failed': {
-        const line = lineIn(m.stack, pkg!.file);
-        return port.post({ type: 'failed', message: m.message, ...(line > 0 ? { line } : {}) });
-      }
+      case 'failed':
+        return port.post({ type: 'failed', message: m.message, ...framesIn(m.stack) });
       case 'result':
         return port.post({ type: 'result', call: m.call, ...(m.value === undefined ? {} : { value: m.value }) });
       case 'error':
-        return port.post({ type: 'error', call: m.call, code: m.code, message: m.message });
+        return port.post({ type: 'error', call: m.call, code: m.code, message: m.message, ...framesIn(m.stack ?? '') });
       case 'log':
         return port.post({ type: 'log', level: m.level, message: m.message });
       case 'notice':
@@ -575,7 +559,7 @@ export function startHost(port: HostPort): void {
         return;
       case 'call': {
         const args = m.args;
-        if (typeof args !== 'object' || args === null || Array.isArray(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', 'Give a function its arguments as an object.')));
+        if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', notAnObject)));
         return toMain(m.id, (call) => ({ type: 'call', call, function: m.function, args: args as never }));
       }
       // The main process shows the dialog and keeps the path: the host's own process may not reach it.
@@ -654,7 +638,7 @@ export function startHost(port: HostPort): void {
         if (pkg) return;
         pkg = message.package;
         const refused = hostCodeProblem(pkg.code);
-        if (refused) return port.post({ type: 'failed', message: refused.message, line: refused.line });
+        if (refused) return port.post({ type: 'failed', message: refused.message, frames: [{ line: refused.line, column: refused.column }] });
         roots = rootsOf(pkg.grants);
         // No code from text, so every import() is in the code hostCodeProblem read.
         const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });
@@ -689,41 +673,6 @@ export function startHost(port: HostPort): void {
     }
   });
 }
-
-/** The line of `file` that a stack names first, or NaN. */
-export function lineIn(stack: string, file: string): number {
-  return Number(new RegExp(`${file.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(stack)?.[1]);
-}
-
-/** A folder the host may reach: its real path, so a link inside it cannot lead out. */
-interface Root {
-  real: string;
-  write: boolean;
-}
-
-/** The folders a grant gives, by real path. Makes the data folder if it is not there yet. */
-export function rootsOf(grants: HostGrants): Root[] {
-  const roots: Root[] = [];
-  const add = (path: string, write: boolean) => {
-    try {
-      roots.push({ real: realpathSync.native(path), write });
-    } catch {
-      // A chosen folder that is gone gives nothing.
-    }
-  };
-  if (grants.data) {
-    mkdirSync(grants.data, { recursive: true });
-    add(grants.data, true);
-  }
-  for (const folder of grants.folders) add(folder.path, folder.write);
-  return roots;
-}
-
-/** Whether `path` is `root` or inside it. */
-export const within = (root: string, path: string) => {
-  const rel = relative(root, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-};
 
 /**
  * The real path of a file the host asked for, if one of its folders holds it and allows the access.
@@ -766,12 +715,6 @@ function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
   if (as === undefined || as === 'text') return 'utf8';
   if (as === 'base64') return 'base64';
   throw new OperationError('invalid-args', `Give ${name} as 'text' or 'base64'.`);
-}
-
-// Node skips what is not base64 and keeps going, which would send or write other bytes than meant.
-export function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
-  if (encoding === 'base64' && (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))) throw new OperationError('invalid-args', 'That is not base64.');
-  return Buffer.from(text, encoding);
 }
 
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
@@ -827,43 +770,6 @@ async function capped(response: Response): Promise<Buffer> {
     chunks.push(value);
   }
   return Buffer.concat(chunks);
-}
-
-/**
- * Where each program a grant names was found. The main process looks, since the host may not read
- * the PATH's folders; a program not found is left out, and the host says it is not installed.
- */
-export function programPathsOf(grants: HostGrants): Record<string, string> {
-  const roots = rootsOf(grants);
-  return Object.fromEntries(grants.programs.flatMap((name) => {
-    const path = findProgram(name, roots);
-    return path ? [[name, path]] : [];
-  }));
-}
-
-/**
- * Finds a program by name in the folders the PATH names, never the current folder, and never a
- * folder the host can write to, so the host cannot run a program of its own under a granted name.
- */
-function findProgram(name: string, roots: Root[]): string | null {
-  const windows = process.platform === 'win32';
-  // A batch file runs only through a shell, which would read its arguments as commands.
-  const names = windows && extname(name) === '' ? [`${name}.exe`, `${name}.com`] : [name];
-  for (const dir of (process.env.PATH ?? process.env.Path ?? '').split(delimiter)) {
-    if (!isAbsolute(dir)) continue;
-    for (const each of names) {
-      const path = join(dir, each);
-      try {
-        if (!statSync(path).isFile()) continue;
-        const real = realpathSync.native(path);
-        if (roots.some((root) => root.write && within(root.real, real))) continue;
-        return path;
-      } catch {
-        // Not here.
-      }
-    }
-  }
-  return null;
 }
 
 const programArgs = z.array(z.string().max(32_768)).max(200);

@@ -1,3 +1,6 @@
+import { resolve } from 'node:path';
+import { allows } from '@cadflow/contracts/operation';
+import type { JsonObject } from '@cadflow/contracts/page';
 import {
   appQuit,
   logsRead,
@@ -41,6 +44,7 @@ import {
   packagesAgree,
   packagesCheckUpdates,
   packagesChooseFolder,
+  packagesDev,
   packagesDecline,
   packagesInstall,
   packagesRemove,
@@ -61,6 +65,7 @@ import type { Settings } from '@cadflow/runtime/settings';
 import { addressFor, type SearchEngine } from './address.ts';
 import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
+import type { GitHubCli } from '@cadflow/runtime/github-cli';
 
 // The browser's operations. The shell's screens call these same ones over IPC.
 // Who asked a command to run: the shell's own buttons, or an outside program.
@@ -81,6 +86,7 @@ export function registerBrowserOperations(
     installs: PackageInstalls;
     programs: Programs;
     chooseFolder: (title?: string) => Promise<string | null>;
+    gh: Pick<GitHubCli, 'state'>;
   },
 ): void {
   const { shell, log, quit, commands, settings, keymap, packages, installs, programs } = browser;
@@ -111,7 +117,17 @@ export function registerBrowserOperations(
     tab: tabs().navigate(id, addressFor(to, settings.get('search.engine') as SearchEngine)),
   }));
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
-  operations.handle(windowScreenshot, () => windowPicture(shell()));
+  operations.handle(windowScreenshot, (_args, caller) => {
+    const keepCodePrivate = () => {
+      const github = browser.gh.state;
+      if (caller.via === 'outside' && github.cli === 'signed-out' && github.code) {
+        throw new OperationError('code-on-screen', 'A GitHub sign-in code is on screen, so the window stays private until the sign-in ends.');
+      }
+    };
+    keepCodePrivate();
+    // The picture is taken a moment later, and the code may have shown up meanwhile.
+    return windowPicture(shell()).finally(keepCodePrivate);
+  });
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
     // Outside control answers this before it closes, even while cadflow is already closing.
@@ -121,6 +137,9 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
+    // A command that does what an operation does needs that operation's access, however it is asked.
+    const needed = commands.access(id);
+    if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
@@ -142,7 +161,19 @@ export function registerBrowserOperations(
     if (stoppedBy) return { stoppedBy };
     return value === undefined ? {} : { package: value as PackageInfo };
   });
-  operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
+  // A developer's folder, loaded where it is: read again, turned on, or installed and turned on.
+  operations.handle(packagesDev, async ({ folder }, caller) => {
+    const path = resolve(folder);
+    const run = async (id: string, args: JsonObject) => (await commands.run(id, { args, source: sourceOf(caller) })).value as { package: PackageInfo };
+    const loaded = packages.list().find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
+    if (loaded) {
+      const { next } = await packages.log(loaded.id, { limit: 1, wait: false });
+      return { ...(await run(loaded.on ? 'packages.reload' : 'packages.turnOn', { id: loaded.id })), logAfter: next };
+    }
+    const waiting = await installs.install(path);
+    // Not installed until agreed, so its log starts with it.
+    return { ...(await run('packages.agree', { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })), logAfter: -1 };
+  });
   operations.handle(packagesDecline, ({ id }) => {
     installs.decline(id);
     return {};
@@ -151,12 +182,14 @@ export function registerBrowserOperations(
     await installs.remove(id, andSettings);
     return {};
   });
-  operations.handle(packagesSearch, async ({ words }) => ({ results: await installs.search(words) }));
+  // Private repositories show only to callers with full access, who can install them anyway; a
+  // program the person allowed to read sees public ones, as it did before cadflow could see private ones.
+  operations.handle(packagesSearch, async ({ words }, caller) => ({ results: await installs.search(words, { private: allows(caller.access, 'full') }) }));
   operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
-  operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
-  operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
-  operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
-  operations.handle(packagesMove, ({ id, index }) => ({ packages: packages.move(id, index) }));
+  // Each runs the command of its name, so the Packages screen and outside control reach the same one.
+  for (const definition of [packagesTurnOn, packagesTurnOff, packagesReload, packagesMove, packagesAgree]) {
+    operations.handle(definition, async (args, caller) => (await commands.run(definition.name, { args, source: sourceOf(caller) })).value as never);
+  }
   operations.handle(packagesAllowOutside, ({ id, allowed }, caller) => {
     // The person's own choice: a program may take it back, never give it to itself.
     if (caller.via === 'outside' && allowed) throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');
@@ -165,10 +198,7 @@ export function registerBrowserOperations(
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
   operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
   operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
-  operations.handle(packagesEval, async ({ id, code, tab }) => {
-    const result = await packages.evaluate(id, code, tabs().pageOf(tab));
-    return result === undefined ? {} : { result: result as never };
-  });
+  operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
   // What outside programs show in a tab. What a program showed goes when the person unpairs it.
   const outsideScreen = new OutsideScreen(packages.pages);
   programs.subscribe(() => outsideScreen.unpaired(new Set(programs.list().map((p) => p.id))));

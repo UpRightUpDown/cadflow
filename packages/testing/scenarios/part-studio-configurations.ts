@@ -16,7 +16,7 @@ const { document } = app;
 const { client } = app;
 type Input = { id: string; name: string; options?: { id: string; name: string }[] };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
+const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const inputs = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs: Input[] }).inputs;
 let input: string | null = null;
 let made: string[] = [];

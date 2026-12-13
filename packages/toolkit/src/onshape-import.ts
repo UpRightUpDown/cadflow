@@ -222,6 +222,7 @@ export function importKit(world: PageWorld): void {
 
   const functions: Record<string, ToolkitFunction> = {
     'document.import': {
+      bound: 'workspace',
       needs: ['documentTabs', 'uploadService', 'eventBus'],
       run: (args) => {
         const turn = queue.then(() => importFile(args));
