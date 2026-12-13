@@ -152,7 +152,7 @@ export class ShellWindow {
     );
   }
 
-  /** Whether a message came from a tab's page itself, not from a frame in it: what speaks for that tab. */
+  /** Whether a message came from the page of one of cadflow's tabs itself, in any window, not from a frame in it: what speaks for that tab. */
   isTabFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     const frame = event.senderFrame;
     return frame !== null && frame === event.sender.mainFrame && tabOf(event.sender.id) !== undefined;
