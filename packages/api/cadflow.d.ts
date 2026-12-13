@@ -153,9 +153,6 @@ export interface FetchBytes {
   data: string;
 }
 
-/** What `net.fetch` answers for `Options`: bytes for `as: 'base64'`, text without it, and either when `as` may be either. */
-export type FetchResult<Options extends FetchOptions | undefined> = Options extends { as: 'base64' } ? FetchBytes : 'as' extends keyof Options ? ('base64' extends Options['as'] ? FetchAnswer | FetchBytes : FetchAnswer) : FetchAnswer;
-
 /** What a request sends, beside its address. */
 export interface FetchOptions {
   /** Such as `POST`. Without it, `GET`. */
@@ -1932,8 +1929,12 @@ export interface Network {
    * @example
    * const answer = await cadflow.net.fetch('https://example.com/');
    * cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
+   * const picture = await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' });
+   * cadflow.log(`The picture is ${picture.data.length} characters of base64.`);
    */
-  fetch<Options extends FetchOptions | undefined = undefined>(url: string, ...options: [] | [options: Options]): Promise<FetchResult<Options>>;
+  fetch(url: string, options: FetchOptions & { as: 'base64' }): Promise<FetchBytes>;
+  fetch(url: string, options?: FetchOptions & { as?: 'text' }): Promise<FetchAnswer>;
+  fetch(url: string, options?: FetchOptions): Promise<FetchAnswer | FetchBytes>;
 }
 
 /** Programs, in host code. Your host code runs only the programs your manifest's `asks` names in `programs`. */
