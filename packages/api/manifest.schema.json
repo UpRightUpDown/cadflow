@@ -1305,7 +1305,7 @@
           },
           "page": {
             "type": "string",
-            "pattern": "^(?!.*\\.\\.)[\\w-][\\w./-]*\\.html$",
+            "pattern": "^(?!.*\\.\\.)(?!.*\\/\\.?\\/)[\\w-][\\w./-]*\\.html$",
             "description": "The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder"
           },
           "keys": {

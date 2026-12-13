@@ -32,7 +32,7 @@ describe('readSession', () => {
   it("keeps a package's tab in a window of its own, and forgets where a window off every screen stood", () => {
     const parts = 'cadflow-package://acme/tabs/parts.html';
     const saved = {
-      tabs: [{ url: parts, title: 'Parts', window: true }],
+      tabs: [{ url: parts, title: 'Parts', window: true, shown: 'cadflow-package://acme/tabs/start.html' }],
       active: 0,
       places: [
         { page: parts, bounds: { x: 1300, y: 80, width: 500, height: 600 } },

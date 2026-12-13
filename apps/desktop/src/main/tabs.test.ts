@@ -54,15 +54,17 @@ function packageWindow(bounds?: object) {
   return window as unknown as BrowserWindow;
 }
 let screenForWindow = false;
+let mainFocused = false;
 let main: EventEmitter;
 function tabs() {
   const window = Object.assign(new EventEmitter(), {
     contentView: { addChildView: () => {}, removeChildView: () => {} },
     getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
     isMinimized: () => minimised,
+    isFocused: () => mainFocused,
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, screenForWindow: () => screenForWindow });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
 }
 
 describe('Tabs.captureImage', () => {
@@ -205,6 +207,14 @@ describe("a package's tab in a window of its own", () => {
     expect(strip.count).toBe(0);
   });
 
+  it('keeps where its window stood when closed as a tab', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    await strip.close(tab.id);
+    expect(strip.saved().places).toEqual([{ page: parts, bounds: { x: 5, y: 5, width: 400, height: 300 } }]);
+  });
+
   it('opens in the strip again once moved back', async () => {
     const strip = tabs();
     const tab = await strip.show(parts);
@@ -267,6 +277,24 @@ describe('a tab in a window of its own, asked for by id', () => {
     screenForWindow = false;
     main.emit('focus');
     expect(strip.focusedId).toBe(page.id);
+  });
+
+  it('is not the tab keys act on once the person picks a tab in the strip, with a screen open for its window', async () => {
+    const strip = tabs();
+    const page = await strip.open('https://cad.onshape.com/');
+    const other = await strip.open('https://cad.onshape.com/');
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    windows.at(-1)!.emit('focus');
+    screenForWindow = true;
+    main.emit('focus');
+    strip.switch(page.id);
+    expect(strip.focusedId).toBe(tab.id);
+    mainFocused = true;
+    strip.switch(other.id);
+    mainFocused = false;
+    expect(strip.focusedId).toBe(other.id);
+    expect(screenForWindow).toBe(false);
   });
 
   it('is not the tab keys act on once the person comes back to the main window, even with its palette open', async () => {
@@ -353,5 +381,15 @@ describe('Tabs.show with more than one tab of a package', () => {
     strip.restore([{ url: `${parts}#details`, title: 'Parts' }], 0);
     expect((await strip.show(parts)).url).toBe(`${parts}#details`);
     expect(strip.count).toBe(1);
+  });
+
+  it('finds a restored tab that moved on to another page of its package', async () => {
+    const strip = tabs();
+    await strip.show(parts);
+    made.at(-1)!.url = report;
+    const again = tabs();
+    again.restore(strip.saved().tabs, 0);
+    expect((await again.show(parts)).url).toBe(report);
+    expect(again.count).toBe(1);
   });
 });

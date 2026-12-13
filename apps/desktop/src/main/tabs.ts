@@ -56,8 +56,10 @@ interface TabsOptions {
   closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
   /** A window for a package's tab of its own, at that place when it has one. */
   newWindow: (bounds?: Rectangle) => BrowserWindow;
-  /** Brings a package's window to the front. */
+  /** Brings a window to the front: a package's, or the main one. */
   raise: (window: BrowserWindow) => void;
+  /** The person picked a tab in the strip: a screen asked for from a package's window is now this window's. */
+  inStrip: () => void;
   /** Whether a screen such as the palette is open for a package's window, which brings this window forward without leaving that tab. */
   screenForWindow: () => boolean;
 }
@@ -148,7 +150,10 @@ export class Tabs {
   async show(url: string): Promise<Tab> {
     const open = this.#find(url);
     const tab = open === undefined ? await this.open(url) : this.switch(open.id);
-    this.#entries.get(tab.id)!.shown = url;
+    const entry = this.#entries.get(tab.id)!;
+    entry.shown = url;
+    // Asked for from a package's window, or with the main window minimised, the tab still comes on screen.
+    if (!entry.window) this.#options.raise(this.#window);
     return tab;
   }
 
@@ -178,11 +183,11 @@ export class Tabs {
    * Puts back the tabs of the last run, and the places of package windows. Only the tab on
    * screen loads now, and each tab that was in a window of its own, in its window.
    */
-  restore(tabs: readonly { url: string; title: string; window?: boolean }[], active: number, places: readonly { page: string; bounds?: Rectangle }[] = []): void {
+  restore(tabs: readonly { url: string; title: string; window?: boolean; shown?: string }[], active: number, places: readonly { page: string; bounds?: Rectangle }[] = []): void {
     for (const { page, bounds } of places) this.#places.set(page, bounds);
     const windowed: Entry[] = [];
-    for (const { url, title, window } of tabs) {
-      const entry: Entry = { id: this.#nextId++, view: null, url, title };
+    for (const { url, title, window, shown } of tabs) {
+      const entry: Entry = { id: this.#nextId++, view: null, url, title, ...(shown ? { shown } : {}) };
       this.#entries.set(entry.id, entry);
       if (window && isPackageTab(url)) windowed.push(entry);
       else this.#order.push(entry.id);
@@ -203,7 +208,14 @@ export class Tabs {
     if (entry.window) {
       this.#lastWindowed = id;
       this.#options.raise(entry.window);
-    } else this.#show(id);
+    } else {
+      // Picked in the strip, as opposed to by a program while a package's window is in front.
+      if (this.#window.isFocused()) {
+        this.#inWindow = false;
+        this.#options.inStrip();
+      }
+      this.#show(id);
+    }
     return this.#describe(id);
   }
 
@@ -265,6 +277,8 @@ export class Tabs {
     const live = this.#live(entry);
     if (remember) this.#remember(entry, index);
     if (entry.window) {
+      // destroy() skips the window's own close, which keeps where it stood.
+      this.#places.set(pageOf(this.#address(entry)), entry.window.getContentBounds());
       this.#entries.delete(id);
       live?.close();
       this.#unwindow(entry)!.destroy();
@@ -365,13 +379,15 @@ export class Tabs {
   }
 
   /** What to put back next run: tabs in windows of their own come last. */
-  saved(): { tabs: { url: string; title: string; window?: true }[]; active: number; places: { page: string; bounds?: Rectangle }[] } {
+  saved(): { tabs: { url: string; title: string; window?: true; shown?: string }[]; active: number; places: { page: string; bounds?: Rectangle }[] } {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window);
     for (const entry of windowed) this.#places.set(pageOf(this.#address(entry)), entry.window!.getContentBounds());
     const tabs = [...this.#order.map((id) => this.#entries.get(id)!), ...windowed].map((entry) => ({
       url: this.#address(entry),
       title: this.#title(entry),
       ...(entry.window ? { window: true as const } : {}),
+      // The tab a package's command showed, if its page has moved on, so the command still finds it.
+      ...(entry.shown && entry.shown !== this.#address(entry) ? { shown: entry.shown } : {}),
     }));
     const places = [...this.#places].map(([page, bounds]) => ({ page, ...(bounds ? { bounds } : {}) }));
     return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)), places };

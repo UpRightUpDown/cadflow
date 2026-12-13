@@ -284,6 +284,8 @@ function updateMenu(list: ShellState['commands'], installed: ShellState['package
 let lastSaved = '';
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
+// Its package windows stand off screen too, so each page keeps where its window stood at start.
+let placesAtStart = new Map<string, Rectangle | undefined>();
 // Quitting closes every window, a package's own first on macOS: the tabs are saved as they were
 // before, not as each window closing leaves them.
 let quitting = false;
@@ -296,7 +298,8 @@ function saveSession(window: ShellWindow): void {
   if (quitting) return;
   const { tabs, active, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
-  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places });
+  const kept = unseen ? places.map(({ page }) => ({ page, ...(placesAtStart.get(page) ? { bounds: placesAtStart.get(page) } : {}) })) : places;
+  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places: kept });
   if (text === lastSaved) return;
   lastSaved = text;
   try {
@@ -330,6 +333,7 @@ function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
   placeAtStart = saved?.window;
+  placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
     bounds: unseen ? undefined : saved?.window?.bounds,
     maximized: unseen ? undefined : saved?.window?.maximized,
@@ -576,6 +580,7 @@ function bringForward(): void {
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
+    shell!.takeOver();
     window.setSkipTaskbar(false);
     window.center();
   }

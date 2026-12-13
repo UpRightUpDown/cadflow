@@ -372,7 +372,7 @@ const manifestTab = z
     title: z.string().min(1).max(80).describe('Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page'),
     page: z
       .string()
-      .regex(/^(?!.*\.\.)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
+      .regex(/^(?!.*\.\.)(?!.*\/\.?\/)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
       .describe('The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder'),
     keys: suggestedKeys.describe('Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them'),
   })

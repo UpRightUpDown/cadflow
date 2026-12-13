@@ -80,6 +80,7 @@ Answers a setting's value now: the person's value, or the manifest's default. A 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `setting-not-found`: Your manifest declares no setting with that id.
+- `package-off`: From your own tab: your package stopped while the tab was open.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -2649,7 +2650,7 @@ The document open in the tab, and the tab of it on screen.
 | `workspaceId` | `string` | The workspace's id, as in the address after `/w/`. |
 | `elementId` | `string` | The id of the tab of the document on screen, as in the address after `/e/`. |
 | `elementName` | `string` | The name of that tab, such as `Part Studio 1`. |
-| `place` | `Place` | The kind of tab on screen. |
+| `place` | `Exclude<Place, 'tab'>` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
 ### Units
@@ -3284,7 +3285,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. |
 | `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen. |
 | `tab.closing` | `{ tab: number }` | Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. |
-| `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
+| `place.changed` | `{ place: Exclude<Place, 'tab'> \| 'none'; previous: Exclude<Place, 'tab'> \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
 | `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |

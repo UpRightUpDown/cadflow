@@ -148,6 +148,9 @@ describe('the tabs a manifest declares', () => {
     expect(problems([{ id: 'acme.parts', title: 'Parts', page: '../parts.html' }])).toHaveLength(1);
     expect(problems([{ id: 'acme.parts', title: 'Parts', page: '/parts.html' }])).toHaveLength(1);
     expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'parts.js' }])).toHaveLength(1);
+    // Two names for one page would let a restored tab open twice.
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs/./parts.html' }])).toHaveLength(1);
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs//parts.html' }])).toHaveLength(1);
   });
 });
 

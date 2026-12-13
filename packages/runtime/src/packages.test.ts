@@ -1125,6 +1125,13 @@ describe('Packages with tabs of their own', () => {
     expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
   });
 
+  it('names a tab whose page is a folder as a problem with the manifest', () => {
+    const { packages, folder } = setUp({ more: { tabs: tabbed } });
+    mkdirSync(join(folder, 'packages', 'tabs', 'tabs', 'parts.html'), { recursive: true });
+    packages.load();
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
+  });
+
   it('gives each tab a command to show it and one to close it, only while the package is on', async () => {
     const { commands, packages } = withTab();
     const open = new Set<string>();

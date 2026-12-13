@@ -13,7 +13,7 @@ type Rect = z.infer<typeof rect>;
 const session = z.object({
   window: z.object({ bounds: rect, maximized: z.boolean() }).optional(),
   // Tabs in windows of their own come last, so `active` counts only tabs in the strip.
-  tabs: z.array(z.object({ url: z.string(), title: z.string(), window: z.literal(true).optional() })),
+  tabs: z.array(z.object({ url: z.string(), title: z.string(), window: z.literal(true).optional(), shown: z.string().optional() })),
   active: z.number().int().min(0),
   // Each package page that opens in a window of its own, by its address without query or
   // fragment, and where that window was last.

@@ -54,10 +54,14 @@ export class ShellWindow {
   #normal: Rectangle;
   // The package window a screen was asked for from, which gets the focus back when the screen closes.
   #cameFrom: BrowserWindow | null = null;
+  // Off screen while an agent's run holds the window; a person can take it over.
+  #unseen: Rectangle | undefined;
+  #packageWindows = new Set<BrowserWindow>();
 
   constructor(options: ShellWindowOptions) {
     this.#hidden = options.hidden;
     this.#onChange = options.onChange;
+    this.#unseen = options.unseen;
     const dark = nativeTheme.shouldUseDarkColors;
     const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(preloads, 'shell.cjs') };
     this.window = new BrowserWindow({
@@ -129,11 +133,13 @@ export class ShellWindow {
       onPage: options.onPage,
       onPageClosed: options.onPageClosed,
       closing: options.closing,
-      newWindow: (bounds) => this.#packageWindow(bounds, options.unseen),
+      newWindow: (bounds) => this.#packageWindow(bounds, this.#unseen),
       screenForWindow: () => this.#screen !== null && this.#cameFrom !== null,
+      // Closing the screen then leaves the person in this window, where they chose a tab.
+      inStrip: () => (this.#cameFrom = null),
       // An unseen run's windows stay where they are, off screen and in the background.
       raise: (window) => {
-        if (options.unseen) return;
+        if (this.#unseen) return;
         if (window.isMinimized()) window.restore();
         window.focus();
       },
@@ -169,7 +175,19 @@ export class ShellWindow {
       if (bounds) window.setContentBounds(bounds);
       window.show();
     }
+    this.#packageWindows.add(window);
+    window.on('closed', () => this.#packageWindows.delete(window));
     return window;
+  }
+
+  /** A person took over this unseen run: its package windows come on screen with the main one. */
+  takeOver(): void {
+    this.#unseen = undefined;
+    for (const window of this.#packageWindows) {
+      window.setSkipTaskbar(false);
+      window.center();
+      window.show();
+    }
   }
 
   /** The window's size and place when it is neither maximised nor minimised, to restore next run. */

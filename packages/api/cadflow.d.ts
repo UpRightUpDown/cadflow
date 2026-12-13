@@ -174,7 +174,7 @@ export interface DocumentInfo {
   /** The name of that tab, such as `Part Studio 1`. */
   elementName: string;
   /** The kind of tab on screen. */
-  place: Place;
+  place: Exclude<Place, 'tab'>;
   /** Whether the person can change this document. */
   canEdit: boolean;
 }
@@ -1064,6 +1064,7 @@ export interface Settings {
    * only its own settings.
    * @places onshape, app, tab
    * @throws setting-not-found Your manifest declares no setting with that id.
+   * @throws package-off From your own tab: your package stopped while the tab was open.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const view = cadflow.settings.get('acme.view');
@@ -1112,7 +1113,7 @@ export interface EventMap extends PackageEvents {
   /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };
   /** After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. */
-  'place.changed': { place: Place | 'none'; previous: Place | 'none' };
+  'place.changed': { place: Exclude<Place, 'tab'> | 'none'; previous: Exclude<Place, 'tab'> | 'none' };
   /** After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. */
   'document.opened': { documentId: string; inThisTab: boolean };
   /** After: another tab left a document, by going elsewhere or closing. */
