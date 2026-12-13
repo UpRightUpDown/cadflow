@@ -21,9 +21,10 @@
     "lint": "oxlint",
     "typecheck": "node scripts/typecheck.ts",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run check:docs && npm run check:budget",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run check:docs && npm run check:budget && npm run check:unused",
     "check:changed": "node scripts/check-changed.ts",
     "check:budget": "node scripts/check-context-budget.ts",
+    "check:unused": "knip --no-progress",
     "docs": "node scripts/docs.ts",
     "check:docs": "node scripts/docs.ts --check"
   },
@@ -33,6 +34,7 @@
     "@electron/fuses": "^1.8.0",
     "@types/node": "^24.19.2",
     "jsonc-parser": "^3.3.1",
+    "knip": "^6.55.0",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
