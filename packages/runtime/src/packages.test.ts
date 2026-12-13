@@ -420,10 +420,13 @@ describe('Packages', () => {
 
     it("copies a package's text only for a package the tab runs", () => {
       const { packages } = listening([]);
+      // A second tab that was given no package's code: Acme views is on, but not running there.
+      page(packages, 2);
       const copied: string[] = [];
       packages.pages.setClipboard((text) => copied.push(text));
       packages.pages.receive(1, { type: 'copy', package: 'acme.views', text: 'Debug info' });
-      packages.pages.receive(1, { type: 'copy', package: 'globex.other', text: 'Not given' });
+      packages.pages.receive(2, { type: 'copy', package: 'acme.views', text: 'Not given' });
+      packages.pages.receive(1, { type: 'copy', package: 'globex.other', text: 'Not installed' });
       expect(copied).toEqual(['Debug info']);
     });
 
