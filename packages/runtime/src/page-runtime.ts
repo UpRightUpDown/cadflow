@@ -11,6 +11,7 @@ import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
+import { drawingFunctions, onshapeDrawings, withDrawings, type OnshapeDrawings } from '@cadflow/toolkit/onshape-drawings';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -22,12 +23,13 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeDrawings`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
   // The screen's first: it would also fit the shapes of the ones that only self-test and call.
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
   // Before the others: an OnshapeView would also fit their shapes.
   toolkit(make: typeof onshapeView, fail: string[]): OnshapeView;
+  toolkit(make: typeof onshapeDrawings, fail: string[]): OnshapeDrawings;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
@@ -279,6 +281,15 @@ const bootstrap = `(() => {
       setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+      draw: (shapes, options) => {
+        const drawn = (id) => Object.freeze({
+          id,
+          update: (changed, again) => toolkit('view.updateDrawing', { ...again, id, shapes: changed }).then(() => undefined),
+          move: (frame) => toolkit('view.moveDrawing', { id, frame }).then(() => undefined),
+          remove: () => toolkit('view.removeDrawing', { id }).then(() => undefined),
+        });
+        return toolkit('view.draw', { ...options, shapes }).then((answer) => drawn(answer.id));
+      },
     }),
     selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
     onshape: Object.freeze({
@@ -668,7 +679,7 @@ export function startPage(host: PageHost): void {
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     if (name === 'onshape.pin' || name === 'view.endEffects') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A view effect is its caller's, to end when the caller stops.
-    if (name === 'view.highlight' || name === 'view.isolate') {
+    if (name === 'view.highlight' || name === 'view.isolate' || drawingFunctions.includes(name)) {
       withEffects.add(pkg.id);
       return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     }
@@ -1092,12 +1103,15 @@ export function startPage(host: PageHost): void {
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
           const page = withExport(
-            withView(
+            withDrawings(
+              withView(
               withDocument(
                 withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
                 host.toolkit(onshapeDocument, message.toolkit.fail),
               ),
               host.toolkit(onshapeView, message.toolkit.fail),
+              ),
+              host.toolkit(onshapeDrawings, message.toolkit.fail),
             ),
             host.toolkit(onshapeExport, message.toolkit.fail),
           );
