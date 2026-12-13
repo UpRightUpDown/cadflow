@@ -281,6 +281,32 @@ describe('withDrawing', () => {
     expect(open.ran).toEqual(['^C^C']);
   });
 
+  it('refuses a close whose tab changed while it read what is open', async () => {
+    const a = editor();
+    a.start();
+    let shown = 'e1';
+    const frame = inFrame(a.root);
+    // What is open is read a while after the close is asked for.
+    const kit = drawingKit(pageKit('drawing', () => shown), (code) => (code.includes('"drawing.command"') ? new Promise((resolve) => setTimeout(() => resolve(frame(code)), 100)) : frame(code)), []);
+    const close = kit.raw.call('onshape.closeDialog', { pin: pinned(kit) });
+    await vi.advanceTimersByTimeAsync(10);
+    shown = 'e2';
+    expect(await settled(close)).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(a.ran).toEqual([]);
+  });
+
+  it('answers nothing from an editor still opening its document, so nothing is turned off', async () => {
+    const { root } = editor();
+    const loaded = root.getXeActiveDocument;
+    let opened = false;
+    const kit = drawingKit(pageKit('drawing'), (code) => inFrame({ ...root, getXeActiveDocument: () => (opened ? loaded() : null) })(code), []);
+    expect((await kit.drawingTest(true)).every((c) => !c.ok)).toBe(true);
+    expect(await kit.call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('has not loaded') } });
+    // Once it has, it works: nothing was turned off meanwhile.
+    opened = true;
+    expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
+  });
+
   it('turns nothing off while the editor has not loaded, and works once it has', async () => {
     let loaded = false;
     const frame = inFrame(editor().root);

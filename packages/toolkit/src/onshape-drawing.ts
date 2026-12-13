@@ -32,6 +32,8 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   // Only the editor of the Drawing on screen, which its frame's address names.
   const search = (any.location as { search?: unknown } | undefined)?.search;
   if (typeof search !== 'string' || new URLSearchParams(search).get('elementId') !== request.element) return null;
+  // An editor still opening its document has not loaded: it answers nothing, so nothing is turned off.
+  if (typeof any.getXeActiveDocument === 'function' && (any.getXeActiveDocument as () => unknown)() == null) return null;
 
   class Missing extends Error {}
   class Failed extends Error {}
@@ -264,7 +266,9 @@ export function withDrawing(
         if (page.place() !== 'drawing' || page.element() !== element) return { error: { code: 'wrong-place', message: `The tab on screen changed while ${name} waited its turn. Nothing was done.` } };
         if (name === 'onshape.run' || !snapshot) return ask(name, given, element);
         const state = await snapshot;
-        return 'error' in state ? state : ask(name, { asked: state.value }, element);
+        if ('error' in state) return state;
+        if (page.place() !== 'drawing' || page.element() !== element) return { error: { code: 'wrong-place', message: `The tab on screen changed while ${name} waited its turn. Nothing was done.` } };
+        return ask(name, { asked: state.value }, element);
       });
       acting = queued;
       return queued;

@@ -426,6 +426,46 @@ describe('startPage', () => {
     }
   });
 
+  it("commits the page's pieces while the Drawing shows, though another tab shows by the time its editor answers", async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'drawing' | 'partStudio' = 'drawing';
+      const committedIn: string[] = [];
+      // The editor takes its time to answer; the person opens a Part Studio meanwhile.
+      const frame = (code: string) => new Promise<unknown>((resolve) => setTimeout(() => resolve(code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : null), 100));
+      const selfTest = (commit?: boolean) => {
+        if (commit) committedIn.push(place);
+        return [{ piece: 'documentModel', ok: true }];
+      };
+      const page = tab({ place: () => place, selfTest }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(150);
+      place = 'partStudio';
+      await vi.advanceTimersByTimeAsync(200);
+      await sent;
+      expect(committedIn[0]).toBe('drawing');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses commit in a Drawing, whose commands make no Part Studio feature', async () => {
+    vi.useFakeTimers();
+    try {
+      const frame = async (code: string) => (code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : { value: [{ id: 'OSCREATEHATCH', label: 'OSCREATEHATCH' }] });
+      const page = tab({ place: () => 'drawing' }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.onshape.commit('OSCREATEHATCH'));")]));
+      await vi.advanceTimersByTimeAsync(600);
+      await sent;
+      const ran = page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+      await vi.advanceTimersByTimeAsync(10);
+      await ran;
+      expect(page.of('error')).toMatchObject([{ call: 1, code: 'wrong-place' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // As when Onshape renames the namespace the toolkit reads it through: Onshape works, cadflow never
   // finds the document, and Onshape moves the address to the tab on screen right after it loads.
   it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {

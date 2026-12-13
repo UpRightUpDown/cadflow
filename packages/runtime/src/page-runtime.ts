@@ -749,8 +749,10 @@ export function startPage(host: PageHost): void {
       if (!toolkit || place !== 'drawing' || tested.has('drawing')) return;
       if ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until) {
         tested.add('drawing');
+        // The page's pieces are committed now, while the Drawing still shows, not after the frame answers.
+        const page = toolkit.selfTest(true);
         const frame = await test(true);
-        host.send({ type: 'checks', checks: [...toolkit.selfTest(true), ...frame] });
+        host.send({ type: 'checks', checks: [...page, ...frame] });
         return;
       }
       clearTimeout(retest);
@@ -1019,6 +1021,8 @@ export function startPage(host: PageHost): void {
   async function commitCommand(pkg: ToolkitCaller, args: unknown): Promise<ToolkitAnswer> {
     const { id, values } = isJsonObject(args) ? args : {};
     if (typeof id !== 'string') return { error: { code: 'invalid-args', message: "Give commit the id of one of Onshape's commands, as onshape.commands() lists it." } };
+    // A Drawing's commands make no Part Studio feature.
+    if (toolkit?.place() === 'drawing') return { error: { code: 'wrong-place', message: 'onshape.commit works in a Part Studio, and the tab on screen is a Drawing.' } };
     // The feature goes to the tab on screen when it was asked for, or nowhere.
     const tab = toolkit?.element();
     const listed = await toolkitCall(pkg, 'onshape.commands', {});

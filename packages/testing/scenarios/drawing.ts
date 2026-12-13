@@ -5,7 +5,7 @@
 // cancels it.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { logsRead, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
@@ -54,9 +54,12 @@ try {
   const opened = await logMark(client);
   const tab = (await client.call(tabsOpen, { url: drawing })).tab.id;
   await logLine(client, 'acme: Started in a tab', opened);
-  // The Drawing's editor loads in its frame after the tab shows; its pieces are tested once it has.
-  await logLine(client, 'drawingEditor', opened);
-  const { place, checks } = await client.call(toolkitChecks, {});
+  // The Drawing's editor loads in its frame after the tab shows; its pieces are tested once it has,
+  // found or not. Each new log line is a moment to look again.
+  let { place, checks } = await client.call(toolkitChecks, {});
+  for (let after = opened; !checks.some((c) => c.piece.startsWith('drawing')); ({ place, checks } = await client.call(toolkitChecks, {}))) {
+    after = (await client.call(logsRead, { after, wait: true })).next;
+  }
   assert.equal(place, 'drawing');
   const pieces = checks.filter((c) => c.piece.startsWith('drawing'));
   assert.deepEqual(pieces.filter((c) => !c.ok), [], "Every piece of the Drawing's editor must be found.");
