@@ -401,10 +401,15 @@ describe("an Assembly's Bill of Materials", () => {
     ]);
   });
 
-  it("still reads the sources' ids when Onshape's tab list is not there", async () => {
+  it.each([
+    ['is not there', undefined],
+    ['throws', () => { throw new Error('gone'); }],
+    ['holds a tab without get', () => [{}]],
+  ])("still reads the sources' ids when Onshape's tab list %s", async (_, getElements) => {
     const { root } = bomPage();
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { getElements?: unknown };
-    delete model.getElements;
+    if (getElements) model.getElements = getElements;
+    else delete model.getElements;
     expect(await onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}, {}] });
   });
 

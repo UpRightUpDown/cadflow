@@ -214,8 +214,8 @@ export interface PartSource {
   elementId: string;
   /**
    * The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a
-   * version, a point in history, another workspace or another document, whose tabs
-   * `documents.contents` names, and for a tab this workspace no longer has.
+   * version, a point in history, another workspace or another document, and for a tab this
+   * workspace no longer has. `documents.contents` names a version's tabs.
    */
   tab: string | null;
   /** The part's id, or `''` for an Assembly. */

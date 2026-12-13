@@ -441,8 +441,13 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // them a source has its ids.
   const tabNames = () => {
     const model = use('documentModel') as Model & { getElements?: () => { get(key: string): unknown }[] };
-    const tabs = typeof model.getElements === 'function' ? model.getElements() : [];
-    const names = new Map(tabs.flatMap((tab) => (typeof tab.get('elementId') === 'string' && typeof tab.get('name') === 'string' ? [[tab.get('elementId') as string, tab.get('name') as string]] : [])));
+    const names = new Map<string, string>();
+    try {
+      for (const tab of model.getElements?.() ?? []) {
+        const [id, name] = [tab.get('elementId'), tab.get('name')];
+        if (typeof id === 'string' && typeof name === 'string') names.set(id, name);
+      }
+    } catch {}
     return { documentId: model.get('documentId'), workspaceId: model.get('workspaceId'), names };
   };
   // A row's part, from the address Onshape keeps its metadata at: its document, workspace or

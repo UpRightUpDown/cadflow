@@ -2861,7 +2861,7 @@ Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and
 | `documentId` | `string` | The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. |
 | `versionId` | `string` | The version's id, or `''` when it follows a tab of a workspace or is at a point in a workspace's history, or the address is not read. |
 | `elementId` | `string` | The tab's id. |
-| `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version, a point in history, another workspace or another document, whose tabs `documents.contents` names, and for a tab this workspace no longer has. |
+| `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version, a point in history, another workspace or another document, and for a tab this workspace no longer has. `documents.contents` names a version's tabs. |
 | `partId` | `string` | The part's id, or `''` for an Assembly. |
 
 ### Units
