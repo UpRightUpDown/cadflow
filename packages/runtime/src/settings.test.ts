@@ -282,9 +282,11 @@ describe('Settings', () => {
 
     it('writes the keys a setting waits on as it writes the keys themselves', () => {
       const { settings } = settingsIn();
-      settings.define([...kinds, { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when: { setting: 'acme.insert', is: 'mod+k' } }]);
+      const when = { setting: 'acme.insert', is: 'mod+k' };
+      settings.define([...kinds, { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when }, { ...common, id: 'acme.panelkey', title: 'Panel key', type: 'secret', when }]);
       settings.set('acme.insert', 'Mod+K');
       expect(settings.list().find((s) => s.id === 'acme.panel')?.when?.is).toBe(settings.get('acme.insert'));
+      expect(settings.list().find((s) => s.id === 'acme.panelkey')?.when?.is).toBe(settings.get('acme.insert'));
     });
 
     it('takes keys three presses long, however long their text', () => {
