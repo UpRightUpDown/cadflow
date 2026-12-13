@@ -215,7 +215,7 @@ export class Hosts {
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
-    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
+    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, secrets: spec.secrets, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
     this.#log('info', spec.id, 'Its host started.');
     this.#watch();
     this.#onChange();

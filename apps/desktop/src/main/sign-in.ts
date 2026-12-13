@@ -7,11 +7,9 @@ import { OperationError } from '@cadflow/runtime/operations';
 import type { Login, LoginStore, SignInTab } from '@cadflow/runtime/sign-back-in';
 import { typedSignIn } from '@cadflow/contracts/page';
 import { keepAwake } from './awake.ts';
+import { encrypts } from './secrets.ts';
 
 const file = z.object({ login: z.string().optional(), paused: z.boolean().optional() });
-
-// Where Linux has no secret store, safeStorage falls back to a fixed key, which hides nothing.
-const encrypts = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 
 /**
  * Keeps the Onshape login in the profile, encrypted with the system's key store. In the profile,

@@ -41,7 +41,7 @@ function host(code: string, pkg: Partial<HostPackage> = {}) {
   sloppy(listener, {
     type: 'start',
     // The main process finds the programs, as it does for a real host.
-    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
+    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, secrets: [], functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
   });
   return {
     posted,
@@ -114,6 +114,18 @@ describe('host code', () => {
     const open = await h.next((m) => m.type === 'service' && m.request.name === 'tabs.open');
     h.send({ type: 'answer', call: (open as { call: number }).call, value: 3 });
     expect(await answer).toEqual({ value: [true, 3] });
+  });
+
+  it('reads and sets its secret through cadflow, and refuses anything but text or null without asking', async () => {
+    const h = host(go("let code; try { await cadflow.secrets.set('acme.key', 5); } catch (e) { code = e.code; } return [code, await cadflow.secrets.get('acme.key'), await cadflow.secrets.set('acme.key', 'k2')];"));
+    const answer = h.call();
+    const get = await h.next((m) => m.type === 'service');
+    expect(get).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'secrets.get', id: 'acme.key' } });
+    h.send({ type: 'answer', call: (get as { call: number }).call, value: 'k1' });
+    const set = await h.next((m) => m.type === 'service' && m.request.name === 'secrets.set');
+    expect((set as { request: unknown }).request).toEqual({ name: 'secrets.set', id: 'acme.key', value: 'k2' });
+    h.send({ type: 'answer', call: (set as { call: number }).call, value: null });
+    expect(await answer).toEqual({ value: ['invalid-args', 'k1', null] });
   });
 
   it('refuses a setting value that is not one, without asking cadflow', async () => {

@@ -25,7 +25,10 @@ export interface HostPackage {
   code: string;
   /** The host code's file inside the user folder, for errors: packages/acme/host.js. */
   file: string;
+  /** The package's own settings, but for its secrets. */
   settings: Record<string, SettingValue>;
+  /** The ids of its secrets, without their values, so asking settings for one can say how to read it. */
+  secrets: string[];
   /** The host functions its manifest declares, by id. */
   functions: string[];
   /**

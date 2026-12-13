@@ -5,7 +5,7 @@
 // function there as text, so it must use nothing from outside its own body: no imports, no helpers
 // from this file. Everything it gives back is plain data.
 
-type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio';
+type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
 export interface ToolkitCheck {
   piece: string;
   ok: boolean;
@@ -50,7 +50,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // not there, or not in that shape, is never guessed at.
   const pieces: Record<string, { places: ToolkitPlace[]; find: () => unknown }> = {
     documentModel: {
-      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'],
       find: () => {
         const model = (any.btTs as Any | undefined)?.ui as Any | undefined;
         const found = ((model?.model as Any)?.document as Any)?.Model as Any | undefined;
@@ -61,7 +61,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     activeElement: {
-      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'],
       find: () => {
         const element = (use('documentModel') as { getActiveElement: () => unknown }).getActiveElement();
         if (element == null) throw new Missing('Not found.');
@@ -281,7 +281,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
 
   function place(): ToolkitPlace {
     try {
-      const type = get(use('activeElement'), 'elementType');
+      const element = use('activeElement');
+      const type = get(element, 'elementType');
+      // Every app tab is type 5; a Drawing is the one whose data is Onshape's drawing app's.
+      if (type === 5 && get(element, 'dataType') === 'onshape-app/drawing') return 'drawing';
       return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : type === 8 ? 'variableStudio' : 'onshape';
     } catch {
       try {
@@ -308,7 +311,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         type: get(tab, 'dataType') === 'onshape-app/drawing' ? 'drawing' : (tabKinds[Number(get(tab, 'elementType'))] ?? 'other'),
       }));
   };
-  const placeNames: Record<ToolkitPlace, string> = { none: 'not an Onshape document', onshape: 'an Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio' };
+  const placeNames: Record<ToolkitPlace, string> = { none: 'not an Onshape document', onshape: 'an Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio', drawing: 'a Drawing' };
   // Onshape's own names for the standard views, by the names a person uses.
   const views: Record<string, string> = { isometric: 'Isometric', dimetric: 'Dimetric', trimetric: 'Trimetric', top: 'XY', front: 'XZ', right: 'YZ' };
   const states = ['ok', 'info', 'warning', 'error'];
@@ -862,7 +865,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
 
   const functions: Record<string, { places: ToolkitPlace[]; needs: string[]; run: (args: Record<string, unknown>) => unknown }> = {
     'document.info': {
-      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'],
       needs: ['documentModel', 'activeElement'],
       run: () => {
         const document = use('documentModel');
@@ -880,7 +883,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     'document.tabs': {
-      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'],
       needs: ['documentModel'],
       run: () => tabsOf(use('documentModel')),
     },

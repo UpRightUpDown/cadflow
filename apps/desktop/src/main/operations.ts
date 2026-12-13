@@ -65,6 +65,8 @@ import type { ShellWindow } from './shell-window.ts';
 // Who asked a command to run: the shell's own buttons, or an outside program.
 const sourceOf = (caller: { via: string }) => (caller.via === 'shell' ? 'shell' : 'outside');
 
+const secretNeedsFull = "A secret is the person's to give a package or take away, so changing one needs full access.";
+
 export function registerBrowserOperations(
   operations: Operations,
   browser: {
@@ -191,10 +193,11 @@ export function registerBrowserOperations(
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }, caller) => {
-    // A folder setting gives a package's host the files in it.
-    if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'folder') {
-      throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
-    }
+    // A folder setting gives a package's host the files in it, and a secret is the person's to
+    // give a package or take away.
+    const type = caller.access === 'full' ? undefined : settings.list().find((s) => s.id === id)?.type;
+    if (type === 'folder') throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
+    if (type === 'secret') throw new OperationError('not-allowed', secretNeedsFull);
     return { setting: settings.set(id, value) };
   });
   operations.handle(settingsChooseFolder, async ({ id }) => {
@@ -210,7 +213,10 @@ export function registerBrowserOperations(
       throw new OperationError('invalid-value', `cadflow cannot give ${path} to a package: it holds your user folder or cadflow's profile, or lies inside cadflow's own packages.`);
     }
   });
-  operations.handle(settingsReset, ({ id }) => ({ setting: settings.reset(id) }));
+  operations.handle(settingsReset, ({ id }, caller) => {
+    if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'secret') throw new OperationError('not-allowed', secretNeedsFull);
+    return { setting: settings.reset(id) };
+  });
   operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
   // A key runs its command as the person, so a program binding one to their answers would answer for them.
   const bindable = (command: string, caller: { via: string }) => {

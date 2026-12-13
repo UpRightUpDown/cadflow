@@ -89,7 +89,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">
-              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}Its settings stay, in case you install it again.
+              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}Its settings stay, in case you install it again{item.settings.some((s) => s.secret) ? ', but its secrets are cleared' : ''}.
             </p>
             <Button size="sm" variant="outline" onClick={() => remove(false)}>
               Remove
