@@ -322,9 +322,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   }
 
   // Onshape answers every workspace at once, as a list; deleted ones it lists by another call.
-  async function workspacesOf(documentId: unknown): Promise<{ id: string; name: string }[]> {
+  async function workspacesOf(documentId: unknown, name: string): Promise<{ id: string; name: string }[]> {
     const answer = await served(() => call(use('workspaceList'), 'query', { documentId, offset: 0 }), "this document's workspaces");
-    if (!Array.isArray(answer)) throw fail('not-available', "Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.");
+    if (!Array.isArray(answer)) throw fail('not-available', `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.`);
     return answer.map((workspace: Any) => ({ id: String(workspace.id), name: String(workspace.name) }));
   }
 
@@ -332,10 +332,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
     const asked = use('documentModel') as Model;
     if (args.workspace === asked.get('workspaceId')) return { workspaceId: args.workspace };
-    const workspaces = await workspacesOf(asked.get('documentId'));
-    const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
+    const workspaces = await workspacesOf(asked.get('documentId'), 'document.switchWorkspace');
     const before = use('documentModel') as Model;
     if (before.get('documentId') !== asked.get('documentId')) throw fail('wrong-place', 'Another document opened in this tab while its workspaces were read, so nothing was opened.');
+    const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
     if (before.get('workspaceId') === workspace) return { workspaceId: workspace };
     const navigation = use('navigation');
     // What it answers is not waited on: the workspace it opens is checked below.
@@ -1007,7 +1007,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
-    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: () => workspacesOf((use('documentModel') as Model).get('documentId')) },
+    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: () => workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces') },
     'document.switchWorkspace': { needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
         const names = tabNames();

@@ -165,7 +165,8 @@ try {
   const old = { ...here, versionId: app.startVersion, tab: null };
   assert.deepEqual(sources, [here, here, old]);
   const rows = (await evaluate('return await cadflow.assembly.billOfMaterials();')) as { source: Source & { configuration: string } }[];
-  const listed = rows.map(({ source: { configuration, ...source } }) => JSON.stringify(source)).toSorted();
+  // JSON leaves the configuration out, so a row reads as an instance's source.
+  const listed = rows.map(({ source }) => JSON.stringify({ ...source, configuration: undefined })).toSorted();
   assert.deepEqual(listed, [JSON.stringify(here), JSON.stringify(old)].toSorted());
   console.log(`  ${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`);
 

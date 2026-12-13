@@ -240,7 +240,8 @@ describe('document.switchWorkspace', () => {
     expect(lists).toEqual([]);
   });
 
-  it('opens nothing when another document opened while the workspaces were read', async () => {
+  // A name of the first document, and one it does not have, are both refused for the move.
+  it.each(['Design', 'Nowhere'])('opens nothing when another document opened while the workspaces were read (%s)', async (name) => {
     const { root, visits } = page();
     const models = root.btTs.ui.model.document.Model as { getOpenDocumentModel(): unknown };
     const injector = root.btTs.injector as { DocumentPropertyService: { DocumentWorkspaceResource: { query(params: unknown): unknown } } };
@@ -250,15 +251,15 @@ describe('document.switchWorkspace', () => {
       models.getOpenDocumentModel = () => ({ get: (key: string) => ({ workspaceId: 'w9', documentId: 'd2', canEdit: true })[key], getActiveElement: () => null });
       return query(params);
     };
-    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: name })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(visits).toEqual([]);
   });
 
   it("is not available when Onshape's list of workspaces is not a list", async () => {
     const { root, visits } = page({ listed: { items: [] } });
-    const off = { error: { code: 'not-available', message: "Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine." } };
-    expect(await call(root, 'document.workspaces')).toEqual(off);
-    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual(off);
+    const off = (name: string) => ({ error: { code: 'not-available', message: `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.` } });
+    expect(await call(root, 'document.workspaces')).toEqual(off('document.workspaces'));
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual(off('document.switchWorkspace'));
     expect(visits).toEqual([]);
   });
 
