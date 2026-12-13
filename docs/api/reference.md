@@ -2456,7 +2456,7 @@ A feature to add at the end of the feature list, before the rollback bar. `type`
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | `string` | The kind of feature, such as `extrude`, or a custom feature's, such as `hexShaft`. |
-| `from` | `string` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. Needed only when the Part Studio knows the type from more than one. |
+| `from` | `string \| null` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. Needed only when the Part Studio knows the type from more than one. `null` is one of Onshape's own. |
 | `name` | `string` | The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. |
 | `ref` | `string` | A name later changes in the same step use for this feature, and the answer's `refs` key. |
 | `parameters` | `Parameters` | The parameters to set. |

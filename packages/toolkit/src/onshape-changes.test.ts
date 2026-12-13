@@ -170,12 +170,15 @@ const specs: Record<string, { parameters: Fields[] }> = {
 // Custom features, by the Feature Studio each is from: two versions of one shaft feature, and a cube.
 const shafts = 'd2a3::vV1::eFS::mM1';
 const newerShafts = 'd2a3::vV2::eFS::mM2';
+const otherStudioShafts = 'd2a3::vV0::eFS::mM0';
 const customSpecs: Record<string, Record<string, { parameters: Fields[] }>> = {
   [shafts]: {
     hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] },
     originCube: { parameters: [{ parameterId: 'createOriginCube', kind: 'bsedit.GBTMParameterBoolean', value: true }] },
   },
   [newerShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
+  // Known to another Part Studio of the document, whose specs Onshape's spec manager holds too.
+  [otherStudioShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
 };
 const specFor = (type: string, namespace = '') => {
   const found = namespace ? customSpecs[namespace]?.[type] : specs[type];
@@ -184,7 +187,11 @@ const specFor = (type: string, namespace = '') => {
 // What the Part Studio offers, as Onshape lists it: its own features, and each custom feature it knows.
 const specSet = [
   ...Object.keys(specs).map((featureType) => ({ gbtSpec: { featureType, namespace: '' } })),
-  ...Object.entries(customSpecs).flatMap(([namespace, types]) => Object.keys(types).map((featureType) => ({ gbtSpec: { featureType, namespace } }))),
+  ...Object.entries(customSpecs)
+    .filter(([namespace]) => namespace !== otherStudioShafts)
+    .flatMap(([namespace, types]) => Object.keys(types).map((featureType) => ({ gbtSpec: { featureType, namespace } }))),
+  // Onshape lists a feature from the toolbar again once the Part Studio uses it.
+  { gbtSpec: { featureType: 'originCube', namespace: shafts } },
 ];
 
 function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string } = {}) {
@@ -1013,6 +1020,8 @@ describe('onshapeChanges', () => {
     const answer = (await run([
       { add: { type: 'originCube', ref: 'cube', parameters: { createOriginCube: false } } },
       { add: { type: 'hexShaft', from: newerShafts, ref: 'shaft', parameters: { length: '3 in' } } },
+      // Onshape's own, with the from featureTypes gives it.
+      { add: { type: 'linearPattern', from: null } },
     ])) as { value: { refs: Record<string, string> } };
     const { refs } = answer.value;
     const made = (ref: string) => page.now().find((f) => f.featureId === refs[ref])!;
@@ -1033,6 +1042,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringMatching(new RegExp(`${shafts}.*${newerShafts}`)) } });
     expect(await run([{ add: { type: 'napscadHole' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type napscadHole') } });
     expect(await run([{ add: { type: 'extrude', from: shafts } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(`no feature of type extrude from ${shafts}`) } });
+    expect(await run([{ add: { type: 'hexShaft', from: otherStudioShafts } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(`no feature of type hexShaft from ${otherStudioShafts}`) } });
     expect(page.sent).toEqual([]);
   });
 

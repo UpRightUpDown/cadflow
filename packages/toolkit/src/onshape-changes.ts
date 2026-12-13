@@ -743,11 +743,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Feature Studios, and already in its list.
     const knownFrom = (type: string) => {
       const set = (specs as { partStudioElementIdToFeatureSpecSet?: Record<string, { specs?: { gbtSpec?: { featureType?: unknown; namespace?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet?.[elementId]?.specs;
-      return (Array.isArray(set) ? set : []).map((s) => s.gbtSpec).filter((g) => g?.featureType === type && typeof g.namespace === 'string' && g.namespace !== '').map((g) => String(g!.namespace));
+      const namespaces = (Array.isArray(set) ? set : []).map((s) => s.gbtSpec).filter((g) => g?.featureType === type && typeof g.namespace === 'string' && g.namespace !== '').map((g) => String(g!.namespace));
+      return [...new Set(namespaces)];
     };
     const specFor = (type: string, from?: string) => {
       const found = (namespace: string) => call(specs, 'getFeatureSpec', type, namespace) as Any | null;
-      let spec = found(from ?? '');
+      // Onshape's spec manager also holds other Part Studios' specs, which this one's server refuses.
+      let spec = from && !knownFrom(type).includes(from) ? null : found(from ?? '');
       if (!spec && from === undefined) {
         const places = knownFrom(type);
         if (places.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${places.length} Feature Studios: ${places.join(', ')}. Say which with from.`);

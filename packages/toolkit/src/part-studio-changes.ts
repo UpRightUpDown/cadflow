@@ -110,7 +110,7 @@ const constraint = z.union([
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
-  add: z.strictObject({ add: z.strictObject({ type: name, from: z.string().min(1).max(500).optional(), name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
+  add: z.strictObject({ add: z.strictObject({ type: name, from: z.string().min(1).max(500).nullable().optional(), name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
   sketch: z.strictObject({
     sketch: z.strictObject({ on: geometry, name: name.optional(), ref: id.optional(), entities: z.array(entity).max(500), constraints: z.array(constraint).max(1000).optional() }),
   }),

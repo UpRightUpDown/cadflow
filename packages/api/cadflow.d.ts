@@ -260,9 +260,9 @@ export interface NewFeature {
   type: string;
   /**
    * For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it.
-   * Needed only when the Part Studio knows the type from more than one.
+   * Needed only when the Part Studio knows the type from more than one. `null` is one of Onshape's own.
    */
-  from?: string;
+  from?: string | null;
   /** The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. */
   name?: string;
   /** A name later changes in the same step use for this feature, and the answer's `refs` key. */
