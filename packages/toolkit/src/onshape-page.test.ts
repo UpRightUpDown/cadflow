@@ -187,10 +187,12 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("lists Onshape's own kinds of feature and custom ones with where each is from, each parameter's kind, an array's items and a choice's options", async () => {
+  it("lists Onshape's own kinds of feature, then custom ones with where each is from, each parameter's kind, an array's items and a choice's options", async () => {
     const { root } = page();
     const spec = (kind: string, fields: Record<string, unknown>) => ({ getMessageName: () => `bsedit.GBTParameterSpec${kind}`, ...fields });
+    // Onshape lists a custom feature among its own; one can share a type with one of Onshape's.
     const specs = [
+      { gbtSpec: { featureType: 'fillet', featureTypeName: 'Soft fillet', namespace: 'd1::v2::e5::m4', parameters: [] } },
       {
         gbtSpec: {
           featureType: 'fillet',
@@ -220,6 +222,7 @@ describe('onshapePage', () => {
           ],
         },
         { type: 'linearPattern', name: 'Linear pattern', from: null, parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
+        { type: 'fillet', name: 'Soft fillet', from: 'd1::v2::e5::m4', parameters: [] },
         { type: 'gear', name: 'Gear', from: 'd1::v2::e3::m4', parameters: [{ id: 'teeth', name: 'Teeth', kind: 'quantity' }] },
       ],
     });

@@ -526,7 +526,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           specs()!
             .map((s) => s.gbtSpec!)
             .filter(Boolean)
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace || null, parameters: g.parameters.map(parameter) })),
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace || null, parameters: g.parameters.map(parameter) }))
+            // Onshape's own first, so the first of a type is the one a change adds when given no from.
+            .sort((a, b) => Number(a.from !== null) - Number(b.from !== null)),
         );
       },
     },

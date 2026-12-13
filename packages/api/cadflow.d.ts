@@ -1838,8 +1838,9 @@ export interface PartStudioTools {
    * Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and the
    * kind of value each takes in a change. Besides Onshape's own, it lists the custom features the
    * Part Studio knows: those on your custom features toolbar, those in this document's Feature
-   * Studios, and those it already uses. A custom feature it does not know cannot be added: add it to
-   * your toolbar in Onshape first.
+   * Studios, and those it already uses, after Onshape's own. So the first of a type is the one
+   * `change` adds when it is given no `from`. A custom feature it does not know cannot be added: add
+   * it to your toolbar in Onshape first.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find what the Part Studio offers.
