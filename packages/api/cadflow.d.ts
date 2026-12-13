@@ -3217,11 +3217,8 @@ export interface ViewTools {
    * const [part] = await cadflow.partStudio.parts();
    * await cadflow.view.highlight([part.id], { outline: true });
    * cadflow.log(`Outlined ${part.name}.`);
-   * const [first, second] = await cadflow.partStudio.parts();
-   * await cadflow.view.highlight([
-   *   { items: [first.id], color: '#e6a23c' },
-   *   { items: [second.id], color: '#9b6fe6', outline: true },
-   * ]);
+   * const parts = await cadflow.partStudio.parts();
+   * await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
    * await cadflow.view.highlight([]);
    */
   highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;
