@@ -204,6 +204,27 @@ describe('the GitHub CLI', () => {
     expect(gh.state).toEqual({ cli: 'signed-out', code: null });
   });
 
+  it('keeps the one-time code on screen until gh is done signing in, though a refresh finds a token meanwhile', async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    // gh already holds a token, as when cadflow offers to sign in before its first look at gh ends.
+    const run: Run = async (args, { onError } = {}) => {
+      if (args[1] === 'login') {
+        onError?.('! One-time code (4A98-51BF) copied to clipboard\n');
+        await finished;
+        return { code: 0, out: '' };
+      }
+      return { code: 0, out: args[0] === 'auth' ? 'gho_secret' : 'acme' };
+    };
+    const gh = cli(run);
+    const signing = gh.signIn();
+    await gh.refresh();
+    expect(gh.state).toEqual({ cli: 'signed-out', code: '4A98-51BF' });
+    finish();
+    await signing;
+    expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
+  });
+
   it('uses a new token gh gives after the person signs in outside cadflow', async () => {
     let now = 0;
     let token = 'gho_old';

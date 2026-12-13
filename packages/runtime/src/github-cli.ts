@@ -75,6 +75,8 @@ export class GitHubCli {
     this.#refused = refused || (token === this.#refused && user?.code !== 0) ? token : null;
     this.#token = { value: Promise.resolve(token), until: this.#now() + tokenKept };
     if (this.#refused) return this.#signedOut();
+    // A code on screen stays until gh's sign-in ends, which reads who signed in itself.
+    if (this.#state.cli === 'signed-out' && this.#state.code) return;
     this.#set({ cli: 'signed-in', login: (user?.code === 0 && user.out.trim()) || null });
   }
 
