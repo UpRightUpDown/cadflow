@@ -3,7 +3,7 @@ import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
-import { OperationError } from './operations.ts';
+import { failureOf, OperationError } from './operations.ts';
 
 /** A named action. Packages add theirs the same way. */
 interface CommandSpec {
@@ -135,9 +135,7 @@ export class Commands {
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {
-      // An error nobody documented may name files or internals, as outside control's own calls hide.
-      const known = error instanceof OperationError;
-      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } }, error);
+      this.#tell({ ...done, error: failureOf(error, id) }, error);
       throw error;
     }
   }

@@ -108,7 +108,8 @@ describe('package docs', () => {
     expect(text).toContain('### acme.views.count\n\nCounts the features.');
     expect(text).toContain('  /** Only the failing ones */\n  failing?: boolean;');
     expect(text).toContain('- `no-part-studio`: The tab on screen is not a Part Studio.');
-    expect(text).toContain('- `package-off`:');
+    // Every error cadflow gives a call, the ones only a page or host gives too.
+    for (const code of ['package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'not-available', 'off', 'failed']) expect(text).toContain(`- \`${code}\`:`);
     expect(text).toContain('### acme.views.turning\n\nBefore: Acme is about to turn the view. Its handlers run as a chain');
   });
 

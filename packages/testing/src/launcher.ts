@@ -18,7 +18,7 @@ interface LaunchedApp {
   userFolder: string;
   /** Runs a command, as its key or the palette would, and answers what it gave back: `app.runCommand('tabs.new')`. */
   runCommand(id: string, args?: Record<string, unknown>): Promise<unknown>;
-  /** Runs code in package `id`'s world in a tab, or the tab on screen, as `packages.eval` does, and answers what it returns. */
+  /** Runs code in package `id`'s world in a tab, or the tab on screen, as `packages.eval` does: answers what it returns, and throws what it throws, with its code. */
   evaluate(id: string, code: string, tab?: number): Promise<unknown>;
   /** Calls a function, a package's or the toolkit's, as `functions.call` does, and throws its own error with its code, as a failed call does. */
   call(id: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -91,7 +91,9 @@ export async function launchApp(
       return (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
     },
     async evaluate(id, code, tab) {
-      return (await client.call(packagesEval, { id, code, ...(tab === undefined ? {} : { tab }) })).result;
+      const answer = await client.call(packagesEval, { id, code, ...(tab === undefined ? {} : { tab }) });
+      if (answer.error) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
+      return answer.result;
     },
     async call(id, args = {}) {
       const answer = await client.call(functionsCall, { id, args: args as Record<string, never> });

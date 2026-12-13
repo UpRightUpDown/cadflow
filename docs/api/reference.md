@@ -294,16 +294,16 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `package-off`: The package is off, missing or broken, or has not started in this tab.
-- `not-needed`: Your manifest does not list the package in `needs`.
+- `package-off`: The package is off, missing or broken, or has not started in the tab on screen.
+- `not-needed`: The calling package's manifest does not list the package in `needs`.
 - `function-not-found`: The package, or cadflow, offers no function with that id.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
 - `no-handler`: The package runs, but its code has not handed cadflow the function.
-- `failed`: The function failed, or answered something its manifest does not allow.
-- `host-stopped`: The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
-- `host-off`: The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-- `not-available`: Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
-- `off`: Your package was turned off or stopped while its code still ran.
+- `failed`: The function failed, answered something its manifest does not allow, or did not finish in time.
+- `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
+- `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+- `not-available`: The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.
+- `off`: The calling package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -5099,18 +5099,18 @@ Answers: `{ result?: JSON; error?: { code: string; message: string } }`
 
 Errors:
 
-- `package-not-found`: No package in the user folder has that id.
-- `not-allowed`: The person has not let outside programs call this package's functions.
-- `tab-not-found`: No open tab has that id.
-- `not-on-screen`: The tab you named is not on screen: switch to it first.
+- `package-not-found`: No package in the packages folder offers the function.
+- `not-allowed`: The person has not let outside programs call the package's functions.
+- `package-off`: The package is off, missing or broken, or has not started in the tab on screen.
 - `function-not-found`: The package, or cadflow, offers no function with that id.
-- `package-off`: The package is off, or not running in the tab on screen.
-- `no-handler`: The package runs, but its code did not hand cadflow the function.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
-- `not-available`: No tab is open, the tab you named has no page yet, or the tab on screen is not an Onshape document.
-- `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
+- `no-handler`: The package runs, but its code has not handed cadflow the function.
+- `not-available`: No tab is open, the tab you named has no page yet, the tab is not an Onshape document or not ready, or the part of Onshape's page the function needs is off.
+- `failed`: The function failed, answered something its manifest does not allow, or did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+- `tab-not-found`: No open tab has that id.
+- `not-on-screen`: The tab you named is not on screen: switch to it first.
 
 ### keys.add
 
@@ -5298,7 +5298,7 @@ Arguments:
 - `code`: `string`.
 - `tab` (optional): `number`. The tab's id, from tabs.list.
 
-Answers: `{ result?: JSON }`
+Answers: `{ result?: JSON; error?: { code: string; message: string } }`
 
 Errors:
 
@@ -5307,7 +5307,7 @@ Errors:
 - `package-off`: The package is off, or has not started in the tab.
 - `not-available`: No tab is open, or the tab has no page yet or is not an Onshape document.
 - `invalid-args`: The code does not parse. The message says where.
-- `failed`: The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.
+- `failed`: Its answer could not be turned into JSON, the package stopped first, or it did not finish within 60 seconds.
 
 ### packages.install
 

@@ -1,3 +1,5 @@
+import type { JsonObject } from '@cadflow/contracts/page';
+
 // The handlers packages register for events in one tab, and the chain a before-event runs through.
 // The page runtime owns one; it holds no Onshape or Electron of its own.
 
@@ -37,6 +39,13 @@ export interface Listening {
 
 /** Whether an event has every value a filter asks for. */
 export const fits = (filter: Filter | null, event: object) => filter === null || Object.entries(filter).every(([key, value]) => (event as Filter)[key] === value);
+
+/** A plain object, from any world or realm: its prototype is an Object.prototype, or it has none. */
+export const isJsonObject = (value: unknown): value is JsonObject => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  return proto === null || Object.getPrototypeOf(proto) === null;
+};
 
 /** A value as it travels between processes, as JSON, or undefined when it cannot. */
 export function jsonCopy(value: unknown): unknown {

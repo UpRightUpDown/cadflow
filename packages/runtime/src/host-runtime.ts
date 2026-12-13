@@ -6,6 +6,8 @@ import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
+import { isJsonObject } from './chain.ts';
+import { notAnObject } from './functions.ts';
 import { OperationError } from './operations.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
@@ -571,7 +573,7 @@ export function startHost(port: HostPort): void {
         return;
       case 'call': {
         const args = m.args;
-        if (typeof args !== 'object' || args === null || Array.isArray(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', 'Give a function its arguments as an object.')));
+        if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', notAnObject)));
         return toMain(m.id, (call) => ({ type: 'call', call, function: m.function, args: args as never }));
       }
       // The main process shows the dialog and keeps the path: the host's own process may not reach it.

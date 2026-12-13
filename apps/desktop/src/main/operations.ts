@@ -165,10 +165,7 @@ export function registerBrowserOperations(
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
   operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
   operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
-  operations.handle(packagesEval, async ({ id, code, tab }) => {
-    const result = await packages.evaluate(id, code, tabs().pageOf(tab));
-    return result === undefined ? {} : { result: result as never };
-  });
+  operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
   // What outside programs show in a tab. What a program showed goes when the person unpairs it.
   const outsideScreen = new OutsideScreen(packages.pages);
   programs.subscribe(() => outsideScreen.unpaired(new Set(programs.list().map((p) => p.id))));
