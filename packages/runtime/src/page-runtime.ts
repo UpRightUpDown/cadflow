@@ -344,7 +344,9 @@ const bootstrap = `(() => {
       name: () => toolkit('document.name'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
+      tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
+      workspaces: () => toolkit('document.workspaces'),
     }),
     documents: Object.freeze({
       contents: (document, version) => toolkit('documents.contents', { document, version }),
@@ -508,6 +510,8 @@ const leavesModel = new Set([
   'document.name',
   'document.units',
   'document.featureStudios',
+  'document.tabs',
+  'document.workspaces',
   'document.switchWorkspace',
   'documents.find',
   'documents.versions',

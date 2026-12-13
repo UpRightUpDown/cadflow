@@ -177,6 +177,45 @@ export interface DocumentInfo {
   canEdit: boolean;
 }
 
+/** A tab of the open document. */
+export interface DocumentTab {
+  /** Its id, as in the address after `/e/`. */
+  elementId: string;
+  /** Its name, such as `Part Studio 1`. */
+  name: string;
+  /** What kind of tab it is. `other` is an imported file or another app's tab. */
+  type: 'partStudio' | 'assembly' | 'drawing' | 'variableStudio' | 'featureStudio' | 'other';
+}
+
+/** A workspace of the open document, as Onshape's Versions and history panel lists it. */
+export interface Workspace {
+  /** Its id, as in the address after `/w/`. */
+  id: string;
+  /** Its name, such as `Main`. */
+  name: string;
+}
+
+/**
+ * Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name
+ * when the tab is in this workspace. A part's id is unique only within its tab, so two sources are
+ * the same part only when all their ids match.
+ */
+export interface PartSource {
+  /** The document's id. */
+  documentId: string;
+  /** The version's id, or `''` when it follows a tab of this workspace. */
+  versionId: string;
+  /** The tab's id. */
+  elementId: string;
+  /**
+   * The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a
+   * version or another document, whose tabs `documents.contents` names.
+   */
+  tab: string | null;
+  /** The part's id, or `''` for an Assembly. */
+  partId: string;
+}
+
 /**
  * The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace
  * units dialog sets them.
@@ -830,8 +869,11 @@ export interface BillOfMaterialsRow {
   name: string;
   /** Its part number in this row's configuration, or `''` when it has none. */
   partNumber: string;
-  /** The part: its Part Studio's id, the part's id, and the configuration, `''` for the default one. */
-  source: { elementId: string; partId: string; configuration: string };
+  /**
+   * Where the part comes from, as an instance's `source` says, and its configuration as Onshape
+   * encodes it, such as `List_size=Large`, or `''` for the default one.
+   */
+  source: PartSource & { configuration: string };
 }
 
 /** A tab in a version of another document, by Onshape's ids, as in its address: `/documents/<documentId>/v/<versionId>/e/<elementId>`. */
@@ -1074,11 +1116,8 @@ export interface Instance {
   path: string[];
   /** The name shown in the instance list, such as `Part 1 <1>`. */
   name: string;
-  /**
-   * Where it comes from: the document and tab, the part's id, empty for an Assembly, and the
-   * version of the document, empty when it follows a tab of this workspace.
-   */
-  source: { documentId: string; elementId: string; partId: string; versionId: string };
+  /** Where it comes from. `assembly.configuration` reads the configuration it is in. */
+  source: PartSource;
   /**
    * Whether it comes from a version of a document that has a newer version, as Onshape's instance
    * list marks it. Onshape checks a moment after the Assembly opens, and false until then.
@@ -1522,6 +1561,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.units': { args: Record<string, never>; result: Units };
   /** The same as `cadflow.document.setUnits(units)`. */
   'cadflow.document.setUnits': { args: { units: Partial<Units> }; result: Units };
+  /** The same as `cadflow.document.tabs()`. */
+  'cadflow.document.tabs': { args: Record<string, never>; result: DocumentTab[] };
+  /** The same as `cadflow.document.workspaces()`. */
+  'cadflow.document.workspaces': { args: Record<string, never>; result: Workspace[] };
   /** The same as `cadflow.document.switchWorkspace(workspace)`. */
   'cadflow.document.switchWorkspace': { args: { workspace: string }; result: { workspaceId: string } };
   /** The same as `cadflow.document.addVariableStudio()`. */
@@ -1850,6 +1893,30 @@ export interface DocumentTools {
    */
   name(): Promise<string>;
   /**
+   * Answers the open workspace's tabs, in the order of the tab bar.
+   * @places onshape
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read its tabs.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const studios = (await cadflow.document.tabs()).filter((tab) => tab.type === 'partStudio');
+   * cadflow.log(`Part Studios: ${studios.map((tab) => tab.name).join(', ')}.`);
+   */
+  tabs(): Promise<DocumentTab[]>;
+  /**
+   * Answers the open document's workspaces, as Onshape's Versions and history panel lists them.
+   * @places onshape
+   * @throws not-allowed The person cannot read this document's workspaces.
+   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws rejected Onshape refused the call. The message says why.
+   * @throws failed Onshape did not answer in time.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const workspaces = await cadflow.document.workspaces();
+   * cadflow.log(`Workspaces: ${workspaces.map((workspace) => workspace.name).join(', ')}.`);
+   */
+  workspaces(): Promise<Workspace[]>;
+  /**
    * Answers the units of the open workspace: the ones its parts and features show, and an
    * expression without a unit takes.
    * @places onshape
@@ -1880,16 +1947,21 @@ export interface DocumentTools {
    */
   setUnits(units: Partial<Units>): Promise<Units>;
   /**
-   * Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and
-   * history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the
-   * workspace the document opens in next time.
+   * Opens another workspace of the open document in this tab, by its name or id, as Onshape's
+   * Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also
+   * makes it the workspace the document opens in next time.
    * @places onshape
-   * @throws invalid-args `workspace` is not a workspace id, 24 letters and digits as in the address after `/w/`.
-   * @throws failed The document has no such workspace that the person can open, so Onshape opened another, or Onshape did not open it in time. The message names the workspace that is open.
+   * @throws invalid-args `workspace` is not text.
+   * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is opened.
+   * @throws not-allowed The person cannot read this document's workspaces.
+   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws rejected Onshape refused to list the workspaces. The message says why.
+   * @throws failed Onshape opened another workspace, or did not open it in time. The message names the workspace that is open.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { workspaceId } = await cadflow.document.info();
+   * await cadflow.document.switchWorkspace('Main');
    * await cadflow.document.switchWorkspace(workspaceId);
    */
   switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
@@ -2603,8 +2675,9 @@ export interface AssemblyTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * // JIO is a face of the scratch document's Part 1, by the id selection.changed gives in its Part Studio.
+   * // Two instances are of one part only when their whole sources match: a part's id is unique only in its tab.
    * const [a, b] = (await cadflow.assembly.tree()).instances;
-   * if (a && b && a.source.partId === b.source.partId) {
+   * if (a && b && JSON.stringify(a.source) === JSON.stringify(b.source)) {
    *   const measured = await cadflow.assembly.measure([{ instance: a.id, id: 'JIO' }, { instance: b.id, id: 'JIO' }]);
    *   cadflow.log(measured.map((m) => `${m.type}: ${m.value}`).join(', '));
    * }
