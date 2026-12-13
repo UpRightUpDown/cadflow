@@ -520,12 +520,26 @@ describe('view.highlight in a colour', () => {
     view.call('view.highlight', { owner: 'initech', items: ['JJD'], color: lilac, outline: true });
     view.call('view.highlight', { owner: 'globex', items: ['JHC'] });
     expect(shown()).toEqual([`${lilac} JJD outline`, `${amber} JHD`, 'COMMENT JHC']);
-    view.call('view.highlight', { owner: 'acme', items: [] });
+    view.call('view.highlight', { owner: 'acme', items: [], color: amber });
     expect(shown()).toEqual([`${lilac} JJD outline`, 'COMMENT JHC']);
     expect(lent()).toHaveLength(1);
     view.call('view.endEffects', {});
     expect(shown()).toEqual([]);
     expect(lent()).toEqual([]);
+  });
+
+  it('keeps each colour of one package as a highlight of its own, until the package clears it or stops', () => {
+    const { view, shown } = effectsPage();
+    view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber });
+    view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac });
+    view.call('view.highlight', { owner: 'acme', items: ['JHC'] });
+    expect(shown()).toEqual([`${lilac} JJD`, `${amber} JHD`, 'COMMENT JHC']);
+    view.call('view.highlight', { owner: 'acme', items: ['JHC'], color: amber });
+    view.call('view.highlight', { owner: 'acme', items: [] });
+    expect(shown()).toEqual([`${lilac} JJD`, `${amber} JHC`]);
+    view.call('view.highlight', { owner: 'initech', items: ['JHD'] });
+    view.call('view.endEffects', { owner: 'acme' });
+    expect(shown()).toEqual(['COMMENT JHD']);
   });
 
   it('draws one colour named by two packages, in any case of its letters, once', () => {
@@ -542,8 +556,9 @@ describe('view.highlight in a colour', () => {
     colors.forEach((color, i) => expect(view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color })).toEqual({ value: { items: ['JHD'] } }));
     const before = shown();
     expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: '#ff00ff' })).toMatchObject({ error: { code: 'busy' } });
-    // A package changing its own colour while at the limit takes its old colour's place.
-    expect(view.call('view.highlight', { owner: 'p0', items: ['JHD'], color: '#ff00ff' })).toEqual({ value: { items: ['JHD'] } });
+    // Once a colour is cleared, another may take its place.
+    view.call('view.highlight', { owner: 'p0', items: [], color: '#ff0000' });
+    expect(view.call('view.highlight', { owner: 'p5', items: ['JHD'], color: '#ff00ff' })).toEqual({ value: { items: ['JHD'] } });
     expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: 'amber' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(shown()).toHaveLength(before.length);
   });

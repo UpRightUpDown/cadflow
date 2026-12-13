@@ -757,7 +757,10 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   const spareKinds = ['NO_CONNECTION_EDGES', 'FILTERED_ENTITIES', 'OPERATION_PERSISTENT', 'PROFILE_INSPECTOR', 'PROFILE_INSPECTOR_FOCUS'];
   const listNameOf = (kind: string) => (kind === commentKind ? 'cadflow-highlight' : `cadflow-highlight-${kind.toLowerCase()}`);
   type Highlighted = { items: Item[]; outline: boolean; color: string | null };
+  // By caller and colour: each colour of a caller's is a highlight of its own.
   const highlighted = new Map<string, Highlighted>();
+  const highlightKey = (owner: string, color: string | null) => `${owner}\n${color ?? ''}`;
+  const ownersHighlights = (owner: string) => [...highlighted.keys()].filter((key) => key.startsWith(`${owner}\n`));
   // The kinds cadflow draws in now: each with its list and the colour lent to it, null for the comment's own.
   const drawn = new Map<string, { list: List; color: string | null }>();
   // Onshape's own lists of a kind cadflow draws in, whose reset clears cadflow's entries too.
@@ -998,9 +1001,9 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // The effects of every caller, or with one named, also all it holds.
   function endEffects(owner: string): unknown {
     const all = owner === '';
-    if (all ? highlighted.size > 0 : highlighted.has(owner)) {
-      if (all) highlighted.clear();
-      else highlighted.delete(owner);
+    const mine = all ? [...highlighted.keys()] : ownersHighlights(owner);
+    if (mine.length > 0) {
+      for (const key of mine) highlighted.delete(key);
       try {
         drawHighlights(use('highlights') as Highlights);
       } catch {
@@ -1044,18 +1047,19 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         if (color !== null) use('highlightColors');
         // Every item is checked, and the colours counted, before anything changes.
         for (const item of given) selectionOf(item, kit);
+        const key = highlightKey(owner, color);
         const next = new Map(highlighted);
-        if (given.length > 0) next.set(owner, { items: given, outline: args.outline === true, color });
-        else next.delete(owner);
+        if (given.length > 0) next.set(key, { items: given, outline: args.outline === true, color });
+        else next.delete(key);
         kindsFor(next);
-        const previous = highlighted.get(owner);
-        if (given.length > 0) highlighted.set(owner, next.get(owner)!);
-        else highlighted.delete(owner);
+        const previous = highlighted.get(key);
+        if (given.length > 0) highlighted.set(key, next.get(key)!);
+        else highlighted.delete(key);
         try {
           drawHighlights(kit);
         } catch (error) {
-          if (previous) highlighted.set(owner, previous);
-          else highlighted.delete(owner);
+          if (previous) highlighted.set(key, previous);
+          else highlighted.delete(key);
           throw error;
         }
         return { items: given };
