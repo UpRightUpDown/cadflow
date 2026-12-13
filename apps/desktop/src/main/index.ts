@@ -208,7 +208,8 @@ const problems = () => [...settings.problems, ...keymap.problems, ...packages.pr
 function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
-    tabs: window.tabs.list(),
+    // The strip; a package's tab in a window of its own is out of it.
+    tabs: window.tabs.list().filter((tab) => !tab.window),
     hidden: window.hidden,
     screen: window.screen,
     search: window.search,
@@ -269,9 +270,9 @@ let lastSaved = '';
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
 function saveSession(window: ShellWindow): void {
-  const { tabs, active } = window.tabs.saved();
+  const { tabs, active, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
-  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active });
+  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places });
   if (text === lastSaved) return;
   lastSaved = text;
   try {
@@ -374,7 +375,12 @@ function openWindow(): ShellWindow {
     closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
-  if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
+  if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) {
+    // A package's tab in the strip closes at once if its package no longer runs; one in a window of
+    // its own is left out, so no window opens only to close. They come last, so `active` still holds.
+    const tabs = saved.tabs.filter((tab) => !tab.window || packages.runs(readPackageTabUrl(tab.url)?.id ?? ''));
+    opened.tabs.restore(tabs, saved.active, saved.places);
+  }
   else void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {

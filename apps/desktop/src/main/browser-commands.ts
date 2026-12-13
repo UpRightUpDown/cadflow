@@ -1,3 +1,4 @@
+import { packageTabScheme } from '@cadflow/contracts/package-tab';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
@@ -54,6 +55,20 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     available: () => tabs().count > 0,
     capture: asked,
     run: (args, id) => tabs().close(still(args.id ?? id)),
+  });
+  // A package's own tab can sit in a window of its own, such as on a second screen, and come back.
+  add({
+    id: 'tabs.toWindow',
+    title: 'Move tab to its own window',
+    available: () => page()?.url.startsWith(`${packageTabScheme}:`) ?? false,
+    capture: asked,
+    run: (args, id) => tabs().toWindow(still(args.id ?? id)),
+  });
+  add({
+    id: 'tabs.toStrip',
+    title: 'Move tab back to the strip',
+    available: () => tabs().list().some((tab) => tab.window),
+    run: (args) => tabs().toStrip(args.id === undefined ? undefined : still(args.id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });

@@ -9,18 +9,37 @@ describe('readSession', () => {
       window: { bounds: { x: 100, y: 80, width: 1200, height: 800 }, maximized: false },
       tabs: [{ url: 'https://example.com/', title: 'Example Domain' }],
       active: 0,
+      places: [],
     };
     expect(readSession(JSON.stringify(saved), screens)).toEqual(saved);
   });
 
   it('drops a window that would open off every screen, and keeps the tabs', () => {
     const saved = { window: { bounds: { x: 4000, y: 80, width: 1200, height: 800 }, maximized: false }, tabs: [], active: 0 };
-    expect(readSession(JSON.stringify(saved), screens)).toEqual({ tabs: [], active: 0 });
+    expect(readSession(JSON.stringify(saved), screens)).toEqual({ tabs: [], active: 0, places: [] });
   });
 
   it('drops tabs that are not web pages', () => {
     const saved = { tabs: [{ url: 'file:///C:/x', title: '' }, { url: 'https://a.example/', title: 'A' }], active: 1 };
     expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual([{ url: 'https://a.example/', title: 'A' }]);
+  });
+
+  it("keeps a package's own tab, which closes at start if its package no longer runs", () => {
+    const saved = { tabs: [{ url: 'cadflow-package://acme/tabs/parts.html', title: 'Parts' }], active: 0 };
+    expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual(saved.tabs);
+  });
+
+  it("keeps a package's tab in a window of its own, and drops a window place off every screen", () => {
+    const parts = 'cadflow-package://acme/tabs/parts.html';
+    const saved = {
+      tabs: [{ url: parts, title: 'Parts', window: true }],
+      active: 0,
+      places: [
+        { page: parts, bounds: { x: 1300, y: 80, width: 500, height: 600 } },
+        { page: 'cadflow-package://acme/tabs/report.html', bounds: { x: 5000, y: 80, width: 500, height: 600 } },
+      ],
+    };
+    expect(readSession(JSON.stringify(saved), screens)).toEqual({ ...saved, places: [saved.places[0]] });
   });
 
   it('keeps the same tab on screen when one before it is dropped', () => {

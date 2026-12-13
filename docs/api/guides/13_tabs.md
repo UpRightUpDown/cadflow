@@ -25,7 +25,7 @@ Name each tab in `tabs`, with the page it shows:
 }
 ```
 
-The tab's id is also a command. **Parts browser** shows in the palette, the person can give it a key on the **Keys** screen, and an outside program runs it with `cadflow run acme.browser`. Running it opens the tab, or brings it on screen if it is open already. The tab shows the title your page's `<title>` gives it.
+The tab's id is also a command. **Parts browser** shows in the palette, the person can give it a key on the **Keys** screen, and an outside program runs it with `cadflow call commands.run '{"id": "acme.browser"}'`. A tab can suggest keys for it in `keys`, as a command does. Running it opens the tab, or brings it on screen if it is open already. The tab shows the title your page's `<title>` gives it.
 
 A package with only tabs needs neither page code nor host code. A tab that reads files, the network or programs calls your host code for it.
 
@@ -46,6 +46,7 @@ Your page gets a small `cadflow`:
 
 - `cadflow.settings.get(id)` reads one of your package's settings.
 - `cadflow.functions.call(id, args)` calls a host function of your package, or of a package your manifest lists in `needs`. A function in page code runs in the Onshape tab on screen, so a tab cannot call it.
+- `cadflow.commands.run(id, args)` runs one of your package's own commands, such as one that opens another of your tabs, and answers what it answers.
 - `cadflow.notify(text)` shows a notice in cadflow's shell.
 - `cadflow.log(...parts)` writes a line to cadflow's log.
 
@@ -56,6 +57,10 @@ const parts = await cadflow.functions.call('acme.parts', {});
 cadflow.log(`acme listed ${parts.length} parts`);
 ```
 
+## In a window of its own
+
+The person can move your tab out of the strip to a window of its own, such as on a second screen, with **Move tab to its own window**, and back with **Move tab back to the strip**. The page carries on as it was. Your tab's command then brings its window forward, and opens it in that window, at the same place, until the person moves it back. Outside control lists it with the other tabs, marked `window`.
+
 ## When the tab closes
 
-The person closes your tab as any other. When your package is turned off, or stops because a package it requires stopped, its tabs close. A tab open when cadflow closes comes back next time, if your package still runs.
+The person closes your tab as any other, or its window. When your package is turned off, or stops because a package it requires stopped, its tabs close, in the strip or in windows of their own. A tab open when cadflow closes comes back next time, in its window if it had one, if your package still runs.

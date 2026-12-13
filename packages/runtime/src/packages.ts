@@ -622,6 +622,13 @@ export class Packages {
         return { value: this.#settings.get(call.id) };
       case 'call':
         return this.#callOut(id, call.function, call.args as JsonObject);
+      case 'command':
+        // Its own commands only, as its page code runs them from its screen pieces.
+        if (!m.commands.some((c) => c.id === call.id) && !m.tabs.some((t) => t.id === call.id)) return failure('command-not-found', `${m.name} declares no command ${call.id}.`);
+        return this.#commands.run(call.id, { args: call.args as JsonObject, source: 'shell' }).then(
+          ({ value, stoppedBy }) => (stoppedBy ? failure('stopped', `${call.id} was stopped by ${stoppedBy}.`) : { value }),
+          (error: unknown) => failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error)),
+        );
       case 'notify':
         this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
         return {};
@@ -980,7 +987,9 @@ ${code}
       }
       for (const t of m.tabs) {
         const url = packageTabUrl(p.id, t.page);
-        removes.push(this.#commands.register({ id: t.id, title: t.title, package: p.id, available: () => this.#active.has(p.id), run: () => this.openTab(url) }));
+        removes.push(
+          this.#commands.register({ id: t.id, title: t.title, package: p.id, ...(t.keys ? { keys: t.keys } : {}), available: () => this.#active.has(p.id), run: () => this.openTab(url) }),
+        );
       }
       p.removeCommands = removes;
     } catch (error) {
@@ -1089,7 +1098,7 @@ ${code}
       commands: [
         ...(m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
         // A tab opens from anywhere.
-        ...(m?.tabs ?? []).map((t) => ({ id: t.id, title: t.title, places: ['app' as const], keys: on ? keysOf(t.id) : [] })),
+        ...(m?.tabs ?? []).map((t) => ({ id: t.id, title: t.title, places: ['app' as const], keys: on ? keysOf(t.id) : (t.keys ?? []) })),
       ],
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),

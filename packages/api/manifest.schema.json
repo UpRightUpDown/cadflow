@@ -1242,6 +1242,17 @@
             "type": "string",
             "pattern": "^(?!.*\\.\\.)[\\w-][\\w./-]*\\.html$",
             "description": "The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder"
+          },
+          "keys": {
+            "description": "Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "Such as Alt+Shift+C, written as the Keys screen shows keys"
+            }
           }
         },
         "required": [

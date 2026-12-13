@@ -127,6 +127,13 @@ export class ShellWindow {
       onPage: options.onPage,
       onPageClosed: options.onPageClosed,
       closing: options.closing,
+      newWindow: (bounds) => this.#packageWindow(bounds, options.unseen),
+      // An unseen run's windows stay where they are, off screen and in the background.
+      raise: (window) => {
+        if (options.unseen) return;
+        if (window.isMinimized()) window.restore();
+        window.focus();
+      },
     });
     this.window.on('resize', () => this.#layoutOverlay());
     const retheme = () => {
@@ -134,6 +141,32 @@ export class ShellWindow {
     };
     nativeTheme.on('updated', retheme);
     this.window.on('closed', () => nativeTheme.off('updated', retheme));
+  }
+
+  // A window of its own for a package's tab, which fills it: the system's title bar, with the page's title.
+  #packageWindow(bounds: Rectangle | undefined, unseen: Rectangle | undefined): BrowserWindow {
+    const dark = nativeTheme.shouldUseDarkColors;
+    const window = new BrowserWindow({
+      width: 900,
+      height: 700,
+      minWidth: 320,
+      minHeight: 240,
+      title: 'cadflow',
+      icon,
+      show: false,
+      skipTaskbar: unseen !== undefined,
+      autoHideMenuBar: true,
+      backgroundColor: dark ? windowBackground.dark : windowBackground.light,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    if (unseen) {
+      window.setBounds({ ...window.getBounds(), x: unseen.x, y: unseen.y });
+      window.showInactive();
+    } else {
+      if (bounds) window.setContentBounds(bounds);
+      window.show();
+    }
+    return window;
   }
 
   /** The window's size and place when it is neither maximised nor minimised, to restore next run. */

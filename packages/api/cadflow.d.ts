@@ -2936,7 +2936,8 @@ export interface ScreenTools {
  * code runs in the package's host, a process of its own, with files, the network and programs as
  * far as its manifest asks. Each reaches cadflow only through this object, and a function that does
  * not work where it is called throws `not-available`. A package's own tab, which its manifest's
- * `tabs` declares, gets only `settings.get`, `functions.call`, `notify` and `log`.
+ * `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands,
+ * `notify` and `log`.
  */
 export interface Cadflow {
   /** Hand cadflow the code for the commands your manifest declares. */

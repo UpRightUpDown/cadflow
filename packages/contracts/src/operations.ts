@@ -12,6 +12,7 @@ export const tab = z.object({
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
   favicon: z.string().optional().describe("The address of the page's icon"),
+  window: z.literal(true).optional().describe("Set when a package's own tab is in a window of its own, out of the strip"),
 });
 export type Tab = z.infer<typeof tab>;
 

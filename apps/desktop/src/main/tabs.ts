@@ -1,4 +1,4 @@
-import { WebContentsView, type BrowserWindow, type WebContents } from 'electron';
+import { WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from 'electron';
 import type { Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { OperationError } from '@cadflow/runtime/operations';
@@ -9,6 +9,8 @@ import { OperationError } from '@cadflow/runtime/operations';
  */
 export const packageTabPartition = 'package-tabs';
 const isPackageTab = (url: string) => readPackageTabUrl(url) !== null;
+// The page an address names, without its query or fragment: a package tab's window place is kept by it.
+const pageOf = (url: string) => url.replace(/[?#].*$/, '');
 
 // tabs.open answers once the page has loaded, so a screenshot after it shows the page. A page that
 // keeps loading gets its answer after this long anyway.
@@ -30,6 +32,8 @@ interface Entry {
   packaged?: boolean;
   /** The address `show` opened it at, which still names it after its page moves on. */
   shown?: string;
+  /** The window of its own a package's tab has moved to, out of the strip. */
+  window?: BrowserWindow;
 }
 
 interface TabsOptions {
@@ -50,11 +54,16 @@ interface TabsOptions {
    * tab.closing runs first, and can stop it.
    */
   closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
+  /** A window for a package's tab of its own, at that place when it has one. */
+  newWindow: (bounds?: Rectangle) => BrowserWindow;
+  /** Brings a package's window to the front. */
+  raise: (window: BrowserWindow) => void;
 }
 
 /**
  * The window's tabs, in strip order: one sandboxed page each, filling the window below the shell,
- * with one on screen at a time. Every link a page opens in a new window opens here as a tab.
+ * with one on screen at a time. Every link a page opens in a new window opens here as a tab. A
+ * package's own tab can leave the strip for a window of its own; it stays a tab, listed last.
  */
 export class Tabs {
   readonly #window: BrowserWindow;
@@ -64,13 +73,19 @@ export class Tabs {
   #active: number | null = null;
   #nextId = 1;
   #closed: { url: string; title: string; index: number }[] = [];
+  // Where each package page's window was last, so it opens there again, until it moves back to the strip.
+  #places = new Map<string, Rectangle>();
+  #lastWindowed: number | null = null;
 
   constructor(window: BrowserWindow, options: TabsOptions) {
     this.#window = window;
     this.#options = options;
     window.on('resize', () => this.layout());
     window.on('closed', () => {
-      for (const entry of this.#entries.values()) this.#live(entry)?.close();
+      for (const entry of this.#entries.values()) {
+        this.#unwindow(entry)?.destroy();
+        this.#live(entry)?.close();
+      }
       this.#entries.clear();
     });
   }
@@ -103,7 +118,9 @@ export class Tabs {
   async open(url: string, options: { background?: boolean; wait?: boolean; at?: number } = {}): Promise<Tab> {
     const entry = this.#add(url, options);
     const loaded = this.#createView(entry);
-    this.#place(entry, options.background);
+    const place = isPackageTab(url) ? this.#places.get(pageOf(url)) : undefined;
+    if (place) this.#toWindow(entry, place);
+    else this.#place(entry, options.background);
     if (options.wait) {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([loaded, new Promise((resolve) => (timer = setTimeout(resolve, longestLoad)))]);
@@ -114,42 +131,79 @@ export class Tabs {
 
   /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
   async show(url: string): Promise<Tab> {
-    // The tab this address was shown in still counts while it shows a page of the same package.
     const at = readPackageTabUrl(url)?.id;
-    const open = this.#order.find((id) => {
-      const entry = this.#entries.get(id)!;
-      const address = this.#address(entry);
-      return address === url || (at !== undefined && entry.shown === url && readPackageTabUrl(address)?.id === at);
-    });
-    const tab = open === undefined ? await this.open(url) : this.switch(open);
+    const all = [...this.#entries.values()];
+    // The tab at this address; else the one it was shown in, while that shows a page of the same
+    // package; else one at the same page, such as a restored tab whose address had a fragment.
+    const open =
+      all.find((entry) => this.#address(entry) === url) ??
+      all.find((entry) => at !== undefined && entry.shown === url && readPackageTabUrl(this.#address(entry))?.id === at) ??
+      all.find((entry) => at !== undefined && pageOf(this.#address(entry)) === pageOf(url));
+    const tab = open === undefined ? await this.open(url) : this.switch(open.id);
     this.#entries.get(tab.id)!.shown = url;
     return tab;
   }
 
   /** Closes, without asking its page and past reopening, each tab whose address fails the test, as when a package stops. */
   closeWhere(test: (url: string) => boolean): void {
-    for (const id of this.#order.filter((each) => test(this.#address(this.#entries.get(each)!)))) this.#remove(id, false);
+    for (const entry of [...this.#entries.values()].filter((each) => test(this.#address(each)))) this.#remove(entry.id, false);
   }
 
-  /** Puts back the tabs of the last run. Only the one on screen loads now. */
-  restore(tabs: readonly { url: string; title: string }[], active: number): void {
-    for (const { url, title } of tabs) {
+  /**
+   * Puts back the tabs of the last run, and the places of package windows. Only the tab on
+   * screen loads now, and each tab that was in a window of its own, in its window.
+   */
+  restore(tabs: readonly { url: string; title: string; window?: boolean }[], active: number, places: readonly { page: string; bounds: Rectangle }[] = []): void {
+    for (const { page, bounds } of places) this.#places.set(page, bounds);
+    const windowed: Entry[] = [];
+    for (const { url, title, window } of tabs) {
       const entry: Entry = { id: this.#nextId++, view: null, url, title };
       this.#entries.set(entry.id, entry);
-      this.#order.push(entry.id);
+      if (window && isPackageTab(url)) windowed.push(entry);
+      else this.#order.push(entry.id);
     }
     const shown = this.#order[active] ?? this.#order[0];
     if (shown !== undefined) this.#show(shown);
+    for (const entry of windowed) this.#toWindow(entry, this.#places.get(pageOf(entry.url)));
   }
 
+  /** The tabs in the strip, then those in windows of their own. */
   list(): Tab[] {
-    return this.#order.map((id) => this.#describe(id));
+    const windowed = [...this.#entries.values()].filter((entry) => entry.window).map((entry) => entry.id);
+    return [...this.#order, ...windowed].map((id) => this.#describe(id));
   }
 
   switch(id: number): Tab {
-    this.#entry(id);
-    this.#show(id);
+    const entry = this.#entry(id);
+    if (entry.window) {
+      this.#lastWindowed = id;
+      this.#options.raise(entry.window);
+    } else this.#show(id);
     return this.#describe(id);
+  }
+
+  /** Moves a package's own tab out of the strip, to a window of its own where its page was last in one. */
+  toWindow(id?: number): Tab {
+    const entry = this.#target(id);
+    if (!isPackageTab(this.#address(entry))) throw new OperationError('not-available', "Only a package's own tab can have a window of its own.");
+    if (entry.window) this.#options.raise(entry.window);
+    else this.#toWindow(entry, this.#places.get(pageOf(this.#address(entry))));
+    return this.#describe(entry.id);
+  }
+
+  /** Moves a tab from its own window back into the strip, after the tab on screen; without an id, the window last in front. */
+  toStrip(id?: number): Tab {
+    const target = id ?? this.#lastWindowed ?? [...this.#entries.values()].find((entry) => entry.window)?.id;
+    const entry = target === undefined ? undefined : this.#entries.get(target);
+    if (!entry?.window) throw new OperationError('not-available', id === undefined ? 'No tab is in a window of its own.' : 'That tab is not in a window of its own.');
+    this.#places.delete(pageOf(this.#address(entry)));
+    const window = this.#unwindow(entry)!;
+    if (entry.view) window.contentView.removeChildView(entry.view);
+    window.destroy();
+    this.#order.splice(this.#active === null ? this.#order.length : this.#order.indexOf(this.#active) + 1, 0, entry.id);
+    if (entry.view) this.#addView(entry.view);
+    this.#show(entry.id);
+    return this.#describe(entry.id);
   }
 
   /** The tab after or before the one on screen, going round. */
@@ -174,6 +228,12 @@ export class Tabs {
   // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.
   #remove(id: number, remember: boolean): void {
     const entry = this.#entry(id);
+    if (entry.window) {
+      this.#entries.delete(id);
+      this.#live(entry)?.close();
+      this.#unwindow(entry)!.destroy();
+      return this.#options.onChange();
+    }
     const index = this.#order.indexOf(id);
     const live = this.#live(entry);
     if (remember) {
@@ -253,36 +313,90 @@ export class Tabs {
     if (target === null) throw new OperationError('no-tab', 'No tab is open.');
     const entry = this.#entry(target);
     const live = this.#live(entry);
-    if (target !== this.#active || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    if (this.#window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+    // A tab in a window of its own is on screen with its window.
+    const onScreen = () => target === this.#active || entry.window !== undefined;
+    const minimised = () => (entry.window ?? this.#window).isMinimized();
+    if (!onScreen() || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    if (minimised()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
     // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing. So does
     // one just opened, such as a reopened tab, until its first frame: that gets a moment to come.
     const end = Date.now() + firstFrameWait;
     for (;;) {
       const image = await live.capturePage().catch(() => null);
       // Another tab may have come on screen meanwhile; a picture of this one would be of a hidden page.
-      if (live.isDestroyed() || this.#active !== target) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-      if (this.#window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+      if (live.isDestroyed() || !onScreen()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+      if (minimised()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
       if (image && !image.isEmpty()) return image;
       if (Date.now() >= end) throw new OperationError('not-on-screen', notDrawn);
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
 
-  /** What to put back next run. */
-  saved(): { tabs: { url: string; title: string }[]; active: number } {
-    const tabs = this.#order.map((id) => {
-      const entry = this.#entries.get(id)!;
-      return { url: this.#live(entry)?.getURL() || entry.url, title: this.#title(entry) };
-    });
-    return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)) };
+  /** What to put back next run: tabs in windows of their own come last. */
+  saved(): { tabs: { url: string; title: string; window?: true }[]; active: number; places: { page: string; bounds: Rectangle }[] } {
+    const windowed = [...this.#entries.values()].filter((entry) => entry.window);
+    for (const entry of windowed) this.#places.set(pageOf(this.#address(entry)), entry.window!.getContentBounds());
+    const tabs = [...this.#order.map((id) => this.#entries.get(id)!), ...windowed].map((entry) => ({
+      url: this.#address(entry),
+      title: this.#title(entry),
+      ...(entry.window ? { window: true as const } : {}),
+    }));
+    const places = [...this.#places].map(([page, bounds]) => ({ page, bounds }));
+    return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)), places };
   }
 
   layout(): void {
     const { width, height } = this.#window.getContentBounds();
     const top = this.#options.top();
     const bounds = { x: 0, y: top, width, height: Math.max(0, height - top) };
-    for (const entry of this.#entries.values()) entry.view?.setBounds(bounds);
+    for (const entry of this.#entries.values()) if (!entry.window) entry.view?.setBounds(bounds);
+  }
+
+  #toWindow(entry: Entry, bounds: Rectangle | undefined): void {
+    if (!entry.view) void this.#createView(entry);
+    const view = entry.view!;
+    const index = this.#order.indexOf(entry.id);
+    if (index >= 0) this.#order.splice(index, 1);
+    this.#window.contentView.removeChildView(view);
+    const window = this.#options.newWindow(bounds);
+    entry.window = window;
+    window.contentView.addChildView(view);
+    view.setVisible(true);
+    const fit = () => {
+      const { width, height } = window.getContentBounds();
+      view.setBounds({ x: 0, y: 0, width, height });
+    };
+    fit();
+    window.on('resize', fit);
+    this.#retitle(entry);
+    window.on('focus', () => (this.#lastWindowed = entry.id));
+    // Closed by the person: its page closes with it, and the window's place is kept for next time.
+    window.on('close', () => this.#places.set(pageOf(this.#address(entry)), window.getContentBounds()));
+    window.on('closed', () => {
+      if (entry.window !== window) return;
+      entry.window = undefined;
+      this.#entries.delete(entry.id);
+      this.#live(entry)?.close();
+      this.#options.onChange();
+    });
+    this.#lastWindowed = entry.id;
+    if (this.#active === entry.id) {
+      this.#active = null;
+      const next = this.#order[index] ?? this.#order[index - 1];
+      if (next !== undefined) return this.#show(next);
+    }
+    this.#options.onChange();
+  }
+
+  // Takes a tab's window from it, so closing that window leaves the tab and its page alone.
+  #unwindow(entry: Entry): BrowserWindow | undefined {
+    const window = entry.window;
+    entry.window = undefined;
+    return window;
+  }
+
+  #retitle(entry: Entry): void {
+    entry.window?.setTitle(this.#title(entry) || 'cadflow');
   }
 
   #add(url: string, options: { after?: number; at?: number }): Entry {
@@ -366,7 +480,10 @@ export class Tabs {
   // Keeps the strip up to date with the page, and closes the tab when the page closes itself.
   #follow(entry: Entry, view: WebContentsView): void {
     const contents = view.webContents;
-    const changed = () => this.#options.onChange();
+    const changed = () => {
+      this.#retitle(entry);
+      this.#options.onChange();
+    };
     contents.on('page-title-updated', changed);
     contents.on('did-start-loading', changed);
     contents.on('did-stop-loading', changed);
@@ -442,6 +559,7 @@ export class Tabs {
       canGoBack: contents?.navigationHistory.canGoBack() ?? false,
       canGoForward: contents?.navigationHistory.canGoForward() ?? false,
       ...(entry.favicon ? { favicon: entry.favicon } : {}),
+      ...(entry.window ? { window: true as const } : {}),
     };
   }
 
@@ -449,7 +567,7 @@ export class Tabs {
     this.#active = id;
     const entry = this.#entry(id);
     if (!entry.view) void this.#createView(entry);
-    for (const [other, { view }] of this.#entries) view?.setVisible(other === id);
+    for (const [other, { view, window }] of this.#entries) if (!window) view?.setVisible(other === id);
     this.layout();
     this.#options.onChange();
   }

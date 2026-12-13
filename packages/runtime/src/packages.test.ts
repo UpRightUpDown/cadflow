@@ -1023,7 +1023,7 @@ describe('Packages with tabs of their own', () => {
     developer: 'Acme',
     page: 'page.js',
     settings: [{ id: 'acme.tabs.title', title: 'Title', type: 'text', default: 'Parts' }],
-    tabs: [{ id: 'acme.tabs.parts', title: 'Parts browser', page: 'tabs/parts.html' }],
+    tabs: [{ id: 'acme.tabs.parts', title: 'Parts browser', page: 'tabs/parts.html', keys: ['Alt+Shift+P'] }],
   };
   function withTab() {
     const set = setUp({ more: { tabs: tabbed } });
@@ -1050,7 +1050,7 @@ describe('Packages with tabs of their own', () => {
     await commands.run('acme.tabs.parts', { source: 'outside' });
     expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
     // Listed with its package's commands, so its page code can offer it, as on a top-row button.
-    expect(packages.list().find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts', title: 'Parts browser', places: ['app'], keys: [] });
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts', title: 'Parts browser', places: ['app'], keys: ['Alt+Shift+P'] });
     const tab = page(packages, 1);
     tab.load(doc);
     expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts', title: 'Parts browser' });
@@ -1079,6 +1079,16 @@ describe('Packages with tabs of their own', () => {
     expect(logged).toContain('acme.tabs: opened');
     packages.turnOff('acme.tabs');
     expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toMatchObject({ error: { code: 'package-off' } });
+  });
+
+  it("runs its package's own commands for a tab, and no other", async () => {
+    const { packages } = withTab();
+    const opened: string[] = [];
+    packages.openTab = async (url) => (opened.push(url), 'opened');
+    packages.turnOn('acme.tabs');
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts', args: {} })).toEqual({ value: 'opened' });
+    expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'tabs.new', args: {} })).toMatchObject({ error: { code: 'command-not-found' } });
   });
 });
 

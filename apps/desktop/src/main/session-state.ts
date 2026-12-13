@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 
 const rect = z.object({
   x: z.number().int(),
@@ -11,12 +12,16 @@ type Rect = z.infer<typeof rect>;
 
 const session = z.object({
   window: z.object({ bounds: rect, maximized: z.boolean() }).optional(),
-  tabs: z.array(z.object({ url: z.string(), title: z.string() })),
+  // Tabs in windows of their own come last, so `active` counts only tabs in the strip.
+  tabs: z.array(z.object({ url: z.string(), title: z.string(), window: z.literal(true).optional() })),
   active: z.number().int().min(0),
+  // Where each package page's window was last, by its address without query or fragment.
+  places: z.array(z.object({ page: z.string(), bounds: rect })).default([]),
 });
 type Session = z.infer<typeof session>;
 
-const web = (tab: { url: string }) => /^https?:\/\//.test(tab.url);
+// A web page, or a package's own tab, which closes at start if its package no longer runs.
+const web = (tab: { url: string }) => /^https?:\/\//.test(tab.url) || readPackageTabUrl(tab.url) !== null;
 
 // Some of the window's top edge is on a screen, so it can be grabbed and moved.
 function onScreen(bounds: Rect, screens: readonly Rect[]): boolean {
@@ -41,7 +46,9 @@ export function readSession(text: string | null, screens: readonly Rect[]): Sess
   // The tab on screen, counted among the tabs that are kept.
   const active = parsed.tabs.slice(0, parsed.active).filter(web).length;
   const window = parsed.window && onScreen(parsed.window.bounds, screens) ? parsed.window : undefined;
-  return { ...(window ? { window } : {}), tabs, active: Math.min(active, Math.max(0, tabs.length - 1)) };
+  // A package window whose screen has gone opens at a new place.
+  const places = parsed.places.filter((place) => onScreen(place.bounds, screens));
+  return { ...(window ? { window } : {}), tabs, active: Math.min(active, Math.max(0, tabs.filter((tab) => !tab.window).length - 1)), places };
 }
 
 export function readSessionFile(path: string, screens: readonly Rect[]): Session | null {

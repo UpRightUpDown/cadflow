@@ -33,13 +33,33 @@ vi.mock('electron', () => ({ WebContentsView: FakeView }));
 const { Tabs } = await import('./tabs.ts');
 
 let minimised = false;
+// The windows of their own that package tabs moved to, with the place each was asked for.
+const windows: (EventEmitter & { bounds?: object; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
+function packageWindow(bounds?: object) {
+  const window = Object.assign(new EventEmitter(), {
+    bounds,
+    views: [] as unknown[],
+    destroyed: false,
+    contentView: { addChildView: (view: unknown) => window.views.push(view), removeChildView: (view: unknown) => window.views.splice(window.views.indexOf(view), 1) },
+    getContentBounds: () => ({ x: 5, y: 5, width: 400, height: 300 }),
+    isMinimized: () => false,
+    isDestroyed: () => window.destroyed,
+    setTitle: () => {},
+    destroy: () => {
+      window.destroyed = true;
+      window.emit('closed');
+    },
+  });
+  windows.push(window);
+  return window as unknown as BrowserWindow;
+}
 function tabs() {
   const window = Object.assign(new EventEmitter(), {
     contentView: { addChildView: () => {}, removeChildView: () => {} },
     getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
     isMinimized: () => minimised,
   }) as unknown as BrowserWindow;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}) });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {} });
 }
 
 describe('Tabs.captureImage', () => {
@@ -126,6 +146,112 @@ describe("a package's tab", () => {
     const tab = await strip.open(parts);
     strip.navigate(tab.id, 'https://cad.onshape.com/');
     expect(made.at(-1)!.options.webPreferences.partition).toBeUndefined();
+    expect(strip.count).toBe(1);
+  });
+});
+
+describe("a package's tab in a window of its own", () => {
+  const parts = 'cadflow-package://acme/tabs/parts.html';
+
+  it('leaves the strip for a window of its own and comes back, keeping its page', async () => {
+    const strip = tabs();
+    await strip.open('https://cad.onshape.com/');
+    const tab = await strip.open(parts);
+    const page = made.at(-1)!;
+    strip.toWindow(tab.id);
+    expect(windows.at(-1)!.views).toEqual([page]);
+    expect(strip.count).toBe(1);
+    expect(strip.list().find((each) => each.id === tab.id)).toMatchObject({ window: true, active: false });
+    expect(strip.list().find((each) => each.active)?.url).toBe('https://cad.onshape.com/');
+    strip.toStrip(tab.id);
+    expect(windows.at(-1)!.destroyed).toBe(true);
+    expect(strip.list().find((each) => each.id === tab.id)).toMatchObject({ active: true });
+    expect(strip.list().find((each) => each.id === tab.id)?.window).toBeUndefined();
+    expect(made.at(-1)).toBe(page);
+  });
+
+  it('refuses a window for an Onshape tab', async () => {
+    const strip = tabs();
+    const tab = await strip.open('https://cad.onshape.com/');
+    expect(() => strip.toWindow(tab.id)).toThrow(expect.objectContaining({ code: 'not-available' }));
+  });
+
+  it('comes forward in its window when asked for again, rather than open a tab', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    const opened = windows.length;
+    expect((await strip.show(parts)).id).toBe(tab.id);
+    expect(windows.length).toBe(opened);
+    expect(strip.count).toBe(0);
+  });
+
+  it('closes with its window, and opens next time where its window was', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    windows.at(-1)!.emit('close');
+    windows.at(-1)!.destroy();
+    expect(strip.list()).toEqual([]);
+    await strip.show(parts);
+    expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
+    expect(strip.count).toBe(0);
+  });
+
+  it('opens in the strip again once moved back', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    strip.toStrip(tab.id);
+    await strip.close(tab.id);
+    await strip.show(parts);
+    expect(strip.count).toBe(1);
+  });
+
+  it('closes when its package stops', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    strip.closeWhere((url) => url.startsWith('cadflow-package://acme/'));
+    expect(windows.at(-1)!.destroyed).toBe(true);
+    expect(strip.list()).toEqual([]);
+  });
+
+  it('is saved as a window, with its place, and put back in one', async () => {
+    const strip = tabs();
+    await strip.open('https://cad.onshape.com/');
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    const saved = strip.saved();
+    expect(saved.tabs).toEqual([
+      { url: 'https://cad.onshape.com/', title: '' },
+      { url: parts, title: '', window: true },
+    ]);
+    expect(saved.places).toEqual([{ page: parts, bounds: { x: 5, y: 5, width: 400, height: 300 } }]);
+    const again = tabs();
+    again.restore(saved.tabs, saved.active, saved.places);
+    expect(again.count).toBe(1);
+    expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
+  });
+});
+
+describe('Tabs.show with more than one tab of a package', () => {
+  const parts = 'cadflow-package://acme/tabs/parts.html';
+  const report = 'cadflow-package://acme/tabs/report.html';
+
+  it('finds the tab at the exact address before one that moved on from it', async () => {
+    const strip = tabs();
+    const first = await strip.show(parts);
+    made.at(-1)!.url = report;
+    const second = await strip.open(parts);
+    expect((await strip.show(parts)).id).toBe(second.id);
+    expect(first.id).not.toBe(second.id);
+  });
+
+  it('finds a restored tab whose address has a fragment, rather than open it twice', async () => {
+    const strip = tabs();
+    strip.restore([{ url: `${parts}#details`, title: 'Parts' }], 0);
+    expect((await strip.show(parts)).url).toBe(`${parts}#details`);
     expect(strip.count).toBe(1);
   });
 });

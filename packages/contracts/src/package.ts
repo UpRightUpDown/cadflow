@@ -50,6 +50,13 @@ const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'U
 
 // The descriptions and examples below are the manifest's reference: npm run docs makes
 // docs/api/reference.md and packages/api/manifest.schema.json from them, and every field needs one.
+// Keys a package suggests for a command, or for the command that opens one of its tabs.
+const suggestedKeys = z
+  .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
+  .max(4)
+  .optional()
+  .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them');
+
 const manifestCommand = z
   .object({
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
@@ -59,11 +66,7 @@ const manifestCommand = z
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
-    keys: z
-      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
-      .max(4)
-      .optional()
-      .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them'),
+    keys: suggestedKeys,
   })
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
@@ -348,6 +351,7 @@ const manifestTab = z
       .string()
       .regex(/^(?!.*\.\.)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
       .describe('The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder'),
+    keys: suggestedKeys,
   })
   .strict()
   .meta({ description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs', examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }] });

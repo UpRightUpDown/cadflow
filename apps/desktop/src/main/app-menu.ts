@@ -53,7 +53,7 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
   },
   {
     label: 'Go',
-    entries: ['page.back', 'page.forward', 'address.focus', separator, 'tabs.next', 'tabs.previous', 'tabs.moveLeft', 'tabs.moveRight'],
+    entries: ['page.back', 'page.forward', 'address.focus', separator, 'tabs.next', 'tabs.previous', 'tabs.moveLeft', 'tabs.moveRight', separator, 'tabs.toWindow', 'tabs.toStrip'],
   },
   { label: 'Window', role: 'windowMenu', entries: [] },
   { label: 'Help', role: 'help', entries: ['tour.start', 'tour.next', 'tour.back', 'tour.end'] },
