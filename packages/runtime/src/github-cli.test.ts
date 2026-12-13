@@ -1,26 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { GitHubCli, runProgram, type Run } from './github-cli.ts';
 
-// A GitHub CLI that answers as gh does, signed in as `login` or not at all.
-function fakeGh(options: { login?: string; signsInAs?: string } = {}) {
-  const asked: string[][] = [];
+// A GitHub CLI that answers as gh does, signed in as `login` or not at all. `offline` leaves GitHub
+// unreachable, so only what gh keeps on this computer answers. `signIn` holds the login until it resolves.
+function fakeGh(options: { login?: string; signsInAs?: string; offline?: boolean; signIn?: Promise<void> } = {}) {
   let login = options.login;
-  const run: Run = async (args, onError) => {
-    asked.push(args);
+  const run: Run = async (args, { onError } = {}) => {
     const command = args.slice(0, 2).join(' ');
-    if (command === 'auth status') {
-      const hosts = login ? { 'github.com': [{ state: 'success', active: true, host: 'github.com', login }] } : {};
-      return { code: 0, out: JSON.stringify({ hosts }) };
-    }
     if (command === 'auth token') return login ? { code: 0, out: 'gho_secret\n' } : { code: 1, out: '' };
+    if (command === 'api user') return login && !options.offline ? { code: 0, out: `${login}\n` } : { code: 1, out: '' };
     if (command === 'auth login') {
       onError?.('\n! One-time code (4A98-51BF) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n');
+      await options.signIn;
       login = options.signsInAs;
       return { code: login ? 0 : 1, out: '' };
     }
     return { code: 1, out: '' };
   };
-  return { run, asked };
+  return { run };
 }
 
 const cli = (run: Run | null, opened: string[] = []) => new GitHubCli({ run, open: (url) => opened.push(url), onChange: () => {} });
@@ -30,6 +27,13 @@ describe('the GitHub CLI', () => {
     const gh = cli(fakeGh({ login: 'acme' }).run);
     await gh.refresh();
     expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
+    expect(await gh.token()).toBe('gho_secret');
+  });
+
+  it('says it is signed in, without a name, when GitHub cannot be reached', async () => {
+    const gh = cli(fakeGh({ login: 'acme', offline: true }).run);
+    await gh.refresh();
+    expect(gh.state).toEqual({ cli: 'signed-in', login: null });
     expect(await gh.token()).toBe('gho_secret');
   });
 
@@ -65,15 +69,34 @@ describe('the GitHub CLI', () => {
     expect(await gh.token()).toBe('gho_secret');
   });
 
-  it('says when signing in did not finish', async () => {
+  it('opens GitHub\'s page again when asked to sign in while the code waits', async () => {
+    const opened: string[] = [];
+    let finish = () => {};
+    const gh = cli(fakeGh({ signsInAs: 'acme', signIn: new Promise((resolve) => (finish = resolve)) }).run, opened);
+    const first = gh.signIn();
+    await new Promise((resolve) => setImmediate(resolve));
+    const again = gh.signIn();
+    expect(opened).toEqual(['https://github.com/login/device', 'https://github.com/login/device']);
+    finish();
+    await Promise.all([first, again]);
+    expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
+  });
+
+  it('says when signing in did not finish, as a failure the palette and Packages screen show', async () => {
     const gh = cli(fakeGh().run);
-    await expect(gh.signIn()).rejects.toMatchObject({ code: 'not-signed-in' });
+    await expect(gh.signIn()).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish') });
     expect(gh.state).toEqual({ cli: 'signed-out', code: null });
+    await expect(cli(null).signIn()).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('cli.github.com') });
   });
 
   it('runs a program and finds out when it is not there', async () => {
     expect(await runProgram(['cadflow-no-such-program'])(['--version'])).toBeNull();
-    const node = await runProgram([process.execPath])(['-e', 'process.stdout.write("out"); process.stderr.write("err")'], (text) => expect(text).toBe('err'));
+    const node = await runProgram([process.execPath])(['-e', 'process.stdout.write("out"); process.stderr.write("err")'], { onError: (text) => expect(text).toBe('err') });
     expect(node).toEqual({ code: 0, out: 'out' });
+  });
+
+  it('stops a program that hangs, as gh does on a locked keyring', async () => {
+    const hung = await runProgram([process.execPath], { short: 200, long: 200 })(['-e', 'setTimeout(() => {}, 60_000)']);
+    expect(hung?.code).not.toBe(0);
   });
 });

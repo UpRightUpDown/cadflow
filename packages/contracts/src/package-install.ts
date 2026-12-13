@@ -8,7 +8,7 @@ export const githubSignIn = z
   .discriminatedUnion('cli', [
     z.object({ cli: z.literal('missing') }),
     z.object({ cli: z.literal('signed-out'), code: z.string().nullable().describe('The one-time code to enter on GitHub, while signing in') }),
-    z.object({ cli: z.literal('signed-in'), login: z.string() }),
+    z.object({ cli: z.literal('signed-in'), login: z.string().nullable().describe('The GitHub account, or null when GitHub could not be asked') }),
   ])
   .describe("The person's GitHub sign-in, borrowed from the GitHub CLI, which lets cadflow get and update packages from private repositories");
 export type GitHubSignIn = z.infer<typeof githubSignIn>;

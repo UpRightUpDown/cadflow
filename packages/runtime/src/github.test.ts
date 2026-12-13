@@ -96,7 +96,7 @@ describe('GitHub releases', () => {
 
   it('says how to reach a private repository when the person is not signed in to GitHub', async () => {
     const origin = await serve(() => undefined);
-    const hint = 'sign in to GitHub on the Packages screen';
+    const hint = 'sign in to GitHub through the GitHub CLI';
     await expect(new GitHub({ testServer: origin }).repositoryId('acme/hidden')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining(hint) });
     await expect(new GitHub({ testServer: origin, token: async () => 'gho_x' }).repositoryId('acme/hidden')).rejects.toMatchObject({ message: expect.not.stringContaining(hint) });
   });
@@ -163,6 +163,14 @@ describe('GitHub releases', () => {
     expect(seen['/repos/acme/private']).toBe('Bearer gho_secret');
     expect(seen['/repositories/1/releases/assets/2']).toBe('Bearer gho_secret');
     expect(seen.file).toBeUndefined();
+  });
+
+  it('still reaches public repositories when the GitHub CLI holds a token GitHub no longer takes', async () => {
+    const github = new GitHub({
+      testServer: await serve((_url, headers) => (headers.authorization ? { status: 401, body: '{"message":"Bad credentials"}' } : { body: JSON.stringify({ items: [] }) })),
+      token: async () => 'gho_revoked',
+    });
+    expect(await github.search('notes')).toEqual([]);
   });
 
   it('sends no token when the person is not signed in to GitHub', async () => {

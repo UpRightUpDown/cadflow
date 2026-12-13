@@ -156,7 +156,7 @@ export class GitHub {
 
   // GitHub answers 404 for a private repository it is not shown the person's token for.
   async #privateHint(): Promise<string> {
-    return (await this.#token()) ? '' : ' To get a private package, sign in to GitHub on the Packages screen.';
+    return (await this.#token()) ? '' : ' To get a private package, sign in to GitHub through the GitHub CLI.';
   }
 
   #allowed(url: URL): boolean {
@@ -167,7 +167,7 @@ export class GitHub {
   // Follows redirects by hand, so every hop is checked before anything is sent to it.
   async #get(address: string, options: { api?: boolean; file?: boolean; etag?: string | undefined; long?: boolean }): Promise<Response> {
     let url = URL.parse(address);
-    const token = await this.#token();
+    let token = await this.#token();
     for (let hop = 0; hop < 6; hop++) {
       if (!url || !this.#allowed(url)) throw new OperationError('github-failed', `cadflow downloads packages only from GitHub over HTTPS, and was sent to ${url?.origin ?? address}.`);
       const headers: Record<string, string> = { 'user-agent': 'cadflow' };
@@ -182,6 +182,12 @@ export class GitHub {
       } catch (error) {
         throw new OperationError('github-failed', `cadflow could not reach GitHub: ${error instanceof Error ? error.message : String(error)}.`);
       }
+      // A token GitHub no longer takes, revoked or expired, fails even a public read, so the hop is
+      // asked again without it: public packages keep working whatever the GitHub CLI holds.
+      if (response.status === 401 && headers.authorization) {
+        token = null;
+        continue;
+      }
       const location = response.headers.get('location');
       if (response.status < 300 || response.status >= 400 || response.status === 304 || !location) return response;
       url = URL.parse(location, url.href);
@@ -194,7 +200,7 @@ export class GitHub {
     if ((response.status === 403 || response.status === 429) && response.headers.get('x-ratelimit-remaining') === '0') {
       const reset = Number(response.headers.get('x-ratelimit-reset'));
       const when = reset > 0 ? ` Try again after ${new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : '';
-      throw new OperationError('github-failed', `GitHub's limit on requests without an account is used up for now.${when}`);
+      throw new OperationError('github-failed', `GitHub's limit on requests is used up for now.${when}`);
     }
     throw new OperationError('github-failed', `GitHub answered ${response.status}.`);
   }

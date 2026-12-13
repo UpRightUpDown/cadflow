@@ -126,12 +126,24 @@ function PrivatePackages({ github }: { github: GitHubSignIn }) {
     <div aria-label="Private packages" className="text-xs text-muted-foreground">
       {github.cli === 'signed-in' && (
         <p>
-          Private repositories you can read show too: the GitHub CLI is signed in as <span className="text-foreground">{github.login}</span>.
+          Private repositories you can read show too: the GitHub CLI is signed in
+          {github.login && (
+            <>
+              {' '}
+              as <span className="text-foreground">{github.login}</span>
+            </>
+          )}
+          .
         </p>
       )}
       {github.cli === 'signed-out' && github.code !== null && (
-        <p>
-          Enter <span className="font-semibold tracking-wide text-foreground select-all">{github.code}</span> on the GitHub page that opened.
+        <p className="flex items-center gap-2">
+          <span>
+            Enter <span className="font-semibold tracking-wide text-foreground select-all">{github.code}</span> on GitHub's sign-in page.
+          </span>
+          <Button size="sm" variant="ghost" onClick={signIn}>
+            Open the page again
+          </Button>
         </p>
       )}
       {github.cli === 'signed-out' && github.code === null && (
