@@ -75,9 +75,10 @@ describe('menuTemplate', () => {
     expect(find(menuTemplate([command('app.quit')], () => {}), 'Title of app.quit')).toBeDefined();
   });
 
-  it("has a place for every one of cadflow's commands", () => {
+  it("has a place for every one of cadflow's commands that needs nothing given", () => {
     const ids: string[] = [];
-    registerBrowserCommands({ register: (spec: { id: string }) => ids.push(spec.id) } as unknown as Commands, {} as Browser);
+    // A command that must be given a package's id has nothing to run from a menu, as in the palette.
+    registerBrowserCommands({ register: (spec: { id: string; takes?: string }) => spec.takes || ids.push(spec.id) } as unknown as Commands, {} as Browser);
     const ran: string[] = [];
     for (const item of items(menuTemplate(ids.map((id) => command(id)), (id) => ran.push(id)))) (item.click as ((...args: unknown[]) => void) | undefined)?.({}, undefined, {});
     expect(ran.toSorted()).toEqual(ids.toSorted());

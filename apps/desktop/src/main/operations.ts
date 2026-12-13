@@ -1,4 +1,6 @@
+import { resolve } from 'node:path';
 import { allows } from '@cadflow/contracts/operation';
+import type { JsonObject } from '@cadflow/contracts/page';
 import {
   appQuit,
   logsRead,
@@ -42,6 +44,7 @@ import {
   packagesAgree,
   packagesCheckUpdates,
   packagesChooseFolder,
+  packagesDev,
   packagesDecline,
   packagesInstall,
   packagesRemove,
@@ -145,6 +148,19 @@ export function registerBrowserOperations(
     // What the package that stopped it answered is its own, not a package to review.
     if (stoppedBy) return { stoppedBy };
     return value === undefined ? {} : { package: value as PackageInfo };
+  });
+  // A developer's folder, loaded where it is: read again, turned on, or installed and turned on.
+  operations.handle(packagesDev, async ({ folder }, caller) => {
+    const path = resolve(folder);
+    const run = async (id: string, args: JsonObject) => (await commands.run(id, { args, source: sourceOf(caller) })).value as { package: PackageInfo };
+    const loaded = packages.list().find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
+    if (loaded) {
+      const { next } = await packages.log(loaded.id, { limit: 1, wait: false });
+      return { ...(await run(loaded.on ? 'packages.reload' : 'packages.turnOn', { id: loaded.id })), logAfter: next };
+    }
+    const waiting = await installs.install(path);
+    // Not installed until agreed, so its log starts with it.
+    return { ...(await run('packages.agree', { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })), logAfter: -1 };
   });
   operations.handle(packagesDecline, ({ id }) => {
     installs.decline(id);

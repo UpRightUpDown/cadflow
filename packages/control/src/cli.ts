@@ -4,9 +4,9 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { eventsRead, outsideEventName, packageEventName, type OutsideEvent } from '@cadflow/contracts/events';
 import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
-import { packagesList, packagesReload, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
+import { type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
+import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { askToPair, ControlClient, ControlError } from './client.ts';
@@ -243,24 +243,10 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await (await connect()).call(packagesInstall, { from: local ? resolve(sub) : sub });
       print(answer, review(answer.package));
     } else if (command === 'dev' && sub) {
-      // Dev mode is a folder loaded in place: installed and turned on at once, since the
-      // developer asking is the person, or started again if it is loaded already.
       const path = resolve(sub);
       const connected = await connect();
-      const loaded = (await connected.call(packagesList, {})).packages.find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
-      // Where the log stands before the package starts, so --follow also prints what its start logged.
-      const mark = async (pkg: string) => (values.follow ? (await connected.call(packagesLog, { id: pkg, limit: 1 })).next : 0);
-      let item: PackageInfo;
-      let after: number;
-      if (loaded) {
-        after = await mark(loaded.id);
-        item = loaded.on ? (await connected.call(packagesReload, { id: loaded.id })).package : (await connected.call(packagesTurnOn, { id: loaded.id })).package;
-      } else {
-        const waiting = (await connected.call(packagesInstall, { from: path })).package;
-        // Not installed until agreed, so it has no log to mark yet: follow it from its first entry.
-        after = -1;
-        item = (await connected.call(packagesAgree, { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })).package;
-      }
+      const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
+      let after = logAfter;
       print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
       // As logs --follow: the server waits for the next entries, so nothing here sleeps.
       while (values.follow) {

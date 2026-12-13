@@ -14,7 +14,8 @@ const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.op
  * It opens from a key, so it appears at once.
  */
 export function Palette({ state }: { state: ShellState }) {
-  const available = state.commands.filter((command) => command.available && command.id !== 'palette.open' && command.id !== 'screen.close');
+  // The palette cannot give a command what it must be given, such as which package to turn off.
+  const available = state.commands.filter((command) => command.available && !command.takes && command.id !== 'palette.open' && command.id !== 'screen.close');
   const [query, setQuery] = useState(state.search);
   // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
   const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);

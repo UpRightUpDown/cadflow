@@ -148,11 +148,11 @@ export const commandsList = defineOperation({
 export const commandsRun = defineOperation({
   name: 'commands.run',
   description:
-    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. A package's command runs in the tab on screen.",
+    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, skip the chain, so no package can stop them, and need the access of the operation of the same name. A package's command runs in the tab on screen.",
   access: 'act',
   args: z.object({
     id: z.string(),
-    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. Of cadflow's own, only tabs.close takes one: the tab's id as id"),
+    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. What one of cadflow's own must be given is its takes in commands.list. tabs.close may take a tab's id as id, and closes the tab on screen without one"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),

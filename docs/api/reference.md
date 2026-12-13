@@ -5188,16 +5188,16 @@ List every command, with its keys and whether it can run now. Access: read.
 
 Arguments: none.
 
-Answers: `{ commands: { id: string; title: string; keys: string[]; available: boolean; package?: string }[] }`
+Answers: `{ commands: { id: string; title: string; keys: string[]; available: boolean; package?: string; takes?: string }[] }`
 
 ### commands.run
 
-Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. A package's command runs in the tab on screen. Access: act.
+Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, skip the chain, so no package can stop them, and need the access of the operation of the same name. A package's command runs in the tab on screen. Access: act.
 
 Arguments:
 
 - `id`: `string`.
-- `args` (optional): `{ [key: string]: JSON }`. Arguments for the command, which a package's command gets as an object. Of cadflow's own, only tabs.close takes one: the tab's id as id.
+- `args` (optional): `{ [key: string]: JSON }`. Arguments for the command, which a package's command gets as an object. What one of cadflow's own must be given is its takes in commands.list. tabs.close may take a tab's id as id, and closes the tab on screen without one.
 
 Answers: `{ result?: JSON; stoppedBy?: string }`
 
@@ -5437,7 +5437,7 @@ Answers: `{ packages: ({ id: string; name: string; version: string; developer: s
 
 ### packages.move
 
-Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart. Access: act.
+Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart. It runs the command of the same name. Access: act.
 
 Arguments:
 
@@ -5454,7 +5454,7 @@ Errors:
 
 ### packages.reload
 
-Read a package again from its folder and restart its code in every tab, as after a rebuild. Access: full.
+Read a package again from its folder and restart its code in every tab, as after a rebuild. It runs the command of the same name. Access: full.
 
 Arguments:
 
@@ -5468,7 +5468,7 @@ Errors:
 
 ### packages.turnOff
 
-Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. Access: act.
+Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. It runs the command of the same name. Access: act.
 
 Arguments:
 
@@ -5483,7 +5483,7 @@ Errors:
 
 ### packages.turnOn
 
-Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. Access: full.
+Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. It runs the command of the same name. Access: full.
 
 Arguments:
 
@@ -5516,7 +5516,7 @@ Errors:
 
 ### packages.agree
 
-Install a package that waits for review and turn it on, or apply an update that waits because it asks for more. Installing and turning on are one step: if the package cannot be turned on, nothing is installed and it still waits. The install or update finishes whole or changes nothing. Access: full.
+Install a package that waits for review and turn it on, or apply an update that waits because it asks for more. Installing and turning on are one step: if the package cannot be turned on, nothing is installed and it still waits. The install or update finishes whole or changes nothing. It runs the command of the same name. Access: full.
 
 Arguments:
 
@@ -5578,6 +5578,31 @@ Answers: `{}`
 Errors:
 
 - `nothing-waiting`: No install or update of that package waits for review.
+
+### packages.dev
+
+Load a package from a folder on this computer where it is, and run it: a developer's one call after each build, as `cadflow dev` makes. A package loaded from that folder is read again and restarted in every tab, or turned on if it is off. Otherwise it is installed from the folder and turned on at once, with no review, since the program asking holds full access. It runs the packages.reload, packages.turnOn or packages.agree command. Access: full.
+
+Arguments:
+
+- `folder`: `string`. The package folder's full path.
+
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string }; logAfter: number }`
+
+Errors:
+
+- `bad-address`: The address names no GitHub repository and no folder on this computer.
+- `no-release`: GitHub has no release of the repository, or the repository is private.
+- `no-archive`: The latest release has no cadflow-package.json, or it does not name an archive attached to the release.
+- `hash-mismatch`: The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.
+- `too-large`: The archive is larger than cadflow takes.
+- `github-failed`: GitHub could not be reached, refused the request, or sent something cadflow could not read. The message says which.
+- `invalid`: The archive or folder holds no package cadflow can use. The message names the file and line.
+- `installed`: A package with that id, or one that starts the same way, is already installed. Remove it first.
+- `waiting`: A package with that id already waits for review. Install it or cancel it first.
+- `package-not-found`: No package in the user folder has that id.
+- `needs`: It cannot be turned on: a package it requires is missing or cannot be used. The message names it.
+- `not-saved`: The packages folder or packages.json could not be written. Nothing changed.
 
 ### packages.install
 

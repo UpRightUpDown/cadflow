@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { packagesTurnOff } from '@cadflow/contracts/package';
-import { packagesChooseFolder } from '@cadflow/contracts/package-install';
+import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-install';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
@@ -8,12 +8,15 @@ import { registerBrowserOperations } from './operations.ts';
 
 const outside = { access: 'full', via: 'outside' } as const;
 
-function setUp() {
+function setUp(more: Record<string, unknown> = {}) {
   const commands = new Commands();
   const operations = new Operations();
-  registerBrowserOperations(operations, { commands, packages: { pages: {} }, programs: { subscribe: () => () => {} } } as unknown as Parameters<typeof registerBrowserOperations>[1]);
+  registerBrowserOperations(operations, { commands, packages: { pages: {} }, programs: { subscribe: () => () => {} }, ...more } as unknown as Parameters<typeof registerBrowserOperations>[1]);
   return { commands, operations };
 }
+
+const working = process.platform === 'win32' ? 'C:\\work\\views' : '/work/views';
+const views = { id: 'acme.views', name: 'Acme views', version: '1.0.0', developer: 'Acme', description: '', folder: working, on: false, state: 'off', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working } };
 
 describe('registerBrowserOperations', () => {
   it("answers a command's own error as failed, with its message, not as a bug in cadflow", async () => {
@@ -46,7 +49,6 @@ describe('registerBrowserOperations', () => {
     const { commands, operations } = setUp();
     const heard: unknown[] = [];
     commands.onFinished((event) => heard.push(event));
-    const views = { id: 'acme.views', name: 'Acme views', version: '1.0.0', developer: 'Acme', description: '', folder: 'C:/packages/acme.views', on: false, state: 'off', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: 'C:/packages/acme.views' } };
     commands.register({ id: 'packages.turnOff', title: 'Turn a package off', run: (args) => ({ package: { ...views, id: args.id } }) });
     expect(await operations.call(packagesTurnOff.name, { id: 'acme.views' }, { access: 'act', via: 'shell' })).toMatchObject({ package: { id: 'acme.views' } });
     expect(heard).toEqual([{ command: 'packages.turnOff', source: 'shell' }]);
@@ -56,5 +58,38 @@ describe('registerBrowserOperations', () => {
     const { commands, operations } = setUp();
     commands.register({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, run: () => {} });
     await expect(operations.call(commandsRun.name, { id: 'outside.allow' }, outside)).rejects.toMatchObject({ code: 'not-allowed' });
+  });
+
+  describe('packages.dev', () => {
+    // A developer's folder, loaded or not, and the commands dev runs, which say what they were given.
+    function developing(loaded: (typeof views)[] = []) {
+      const ran: string[] = [];
+      const app = setUp({
+        packages: { pages: {}, list: () => loaded, log: async () => ({ entries: [], next: 41 }) },
+        installs: { install: async (from: string) => (ran.push(`install ${from}`), { ...views, review: 'r1' }) },
+      });
+      for (const id of ['packages.reload', 'packages.turnOn', 'packages.agree']) {
+        app.commands.register({ id, title: id, run: (args) => (ran.push(`${id} ${JSON.stringify(args)}`), { package: { ...views, on: true, state: 'on' } }) });
+      }
+      return { ...app, ran };
+    }
+
+    it('reads a package loaded from the folder again when it is on, and says where its log stood', async () => {
+      const { operations, ran } = developing([{ ...views, on: true, state: 'on' }]);
+      expect(await operations.call(packagesDev.name, { folder: working }, outside)).toMatchObject({ package: { id: 'acme.views', on: true }, logAfter: 41 });
+      expect(ran).toEqual(['packages.reload {"id":"acme.views"}']);
+    });
+
+    it('turns on a package loaded from the folder that is off', async () => {
+      const { operations, ran } = developing([views]);
+      await operations.call(packagesDev.name, { folder: working }, outside);
+      expect(ran).toEqual(['packages.turnOn {"id":"acme.views"}']);
+    });
+
+    it('installs and turns on a folder not loaded yet, whose log starts with it', async () => {
+      const { operations, ran } = developing();
+      expect(await operations.call(packagesDev.name, { folder: working }, outside)).toMatchObject({ package: { id: 'acme.views' }, logAfter: -1 });
+      expect(ran).toEqual([`install ${working}`, 'packages.agree {"id":"acme.views","review":"r1"}']);
+    });
   });
 });
