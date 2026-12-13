@@ -50,6 +50,36 @@ export interface Camera {
   height: number | null;
 }
 
+/** What `view.picture` draws. Left out, the picture is the view as the person sees it. */
+export interface PictureOptions {
+  /**
+   * Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture
+   * looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the
+   * view's own camera.
+   */
+  camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
+  /**
+   * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out,
+   * everything the view shows.
+   */
+  items?: ViewItem[];
+  /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */
+  fit?: boolean;
+}
+
+/** A picture of the 3D view. */
+export interface Picture {
+  /** The file type of `data`. */
+  format: 'png';
+  /** The picture as a PNG file, in base64. Where nothing is drawn it is see-through. */
+  data: string;
+  /** Its width in pixels, the view's own. */
+  width: number;
+  /** Its height in pixels, the view's own. */
+  height: number;
+}
+
 /** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
 export interface SectionPlane {
   /** A point on the plane, in millimetres. */
@@ -533,6 +563,26 @@ export interface Folder {
   holds: string[];
 }
 
+/**
+ * What a step in parts gives its function. Each `change` sends one part of the step and answers
+ * what that part added. A ref an earlier part gave works in a later one.
+ */
+export interface Step<C> {
+  /**
+   * Sends one part of the step: the changes, in order, through the `model.changing` chain as any
+   * step's are. Send the next part only once this one answered.
+   * @places onshape
+   * @throws busy The last part has not answered yet.
+   * @throws failed The step has ended.
+   * @example
+   * await cadflow.partStudio.change(async (step) => {
+   *   const { added } = await step.change([{ addVariable: { name: 'gap', expression: '2 mm' } }]);
+   *   cadflow.log(`The first part added ${added.join(', ')}.`);
+   * });
+   */
+  change(changes: C[]): Promise<ChangeResult>;
+}
+
 /** Where a step of `partStudio.change` or `assembly.change` goes. */
 export interface StepOptions {
   /**
@@ -696,6 +746,11 @@ export interface ExportedFile {
  *   `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a
  *   version of another document, by the ids in its address, as Onshape's Insert dialog inserts from
  *   other documents, or a component of Onshape's standard content, inserted whole.
+ * - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does:
+ *   `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so
+ *   a longer bolt or another motor stays mated. With `all`, every instance of the same part in the
+ *   same configuration is replaced too. A mate on a face or edge the new part does not have is left
+ *   failing, so the step is taken back.
  * - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a
  *   fastened mate between two origins brings them together, whatever their `at`. To keep a gap,
  *   mate onto a connector placed there, or give the mate an offset with `edit`.
@@ -752,9 +807,15 @@ export interface ExportedFile {
  * parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest,
  * such as material, keep the component's defaults. A name Onshape does not offer at any level is
  * refused before anything is made, with the names it does offer.
+ *
+ * A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so
+ * forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard
+ * content. When it answers that this account has asked too much, cadflow waits as long as Onshape
+ * asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
  */
 export type AssemblyChange =
   | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
+  | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: string } }; all?: boolean }
   | { suppress: string }
   | { unsuppress: string }
   | { group: { holds: string[]; name?: string; ref?: string } }
@@ -905,6 +966,7 @@ export interface Commands {
    * manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
+   * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.commands.handle('acme.count', async () => {
@@ -1210,6 +1272,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.highlight': { args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } };
   /** The same as `cadflow.view.isolate(items, options)`. */
   'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } };
+  /** The same as `cadflow.view.picture(options)`. */
+  'cadflow.view.picture': { args: PictureOptions; result: Picture };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -1894,15 +1958,23 @@ export interface PartStudioTools {
    * screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went
    * to another meanwhile. Onshape's address and the window's title follow it for that moment; packages
    * get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
+   *
+   * Given a function in place of the changes, the step comes in parts, so your code can read the
+   * model between them: the function sends each part with `step.change`, and every part stays one
+   * step that one Ctrl+Z takes back. If Onshape refuses a part or the function throws, cadflow takes
+   * back every part, and the call fails, with your error's code and message when the function threw.
+   * Each part goes through `model.changing` on its own, and the step holds the tab while it runs, so
+   * each next part must come within a minute of the last one's answer. The answer is what every part
+   * added.
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
-   * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A feature or sketch is open for editing in Onshape, Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+   * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([
@@ -1913,7 +1985,7 @@ export interface PartStudioTools {
    * cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
    * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
    */
-  change(changes: Change[], options?: StepOptions): Promise<ChangeResult>;
+  change(changes: Change[] | ((step: Step<Change>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
   /**
    * Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's Export dialog
    * does, in the configuration it shows. By default it answers the file in base64, so your code can
@@ -2061,16 +2133,17 @@ export interface AssemblyTools {
    * each change goes through Onshape's page as its own tools send it, the step goes through the
    * `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
    * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
-   * `elementId`, the step goes to that Assembly from any tab of the document, as `partStudio.change` does.
+   * `elementId`, the step goes to that Assembly from any tab of the document, and given a function
+   * the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
-   * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, or Onshape has not yet checked an instance's versions. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+   * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([
@@ -2082,7 +2155,7 @@ export interface AssemblyTools {
    * cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
    * await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
    */
-  change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
+  change(changes: AssemblyChange[] | ((step: Step<AssemblyChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
   /**
    * Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An
    * Assembly is exported whole, leaving out hidden instances, as Onshape's dialog does.
@@ -2347,6 +2420,22 @@ export interface ViewTools {
    * await cadflow.view.isolate([]);
    */
   isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
+  /**
+   * Takes a picture of the model as the view draws it, from a camera of its own and with only some
+   * parts or instances, and leaves the view as it is: the person never sees the picture's camera or
+   * the parts it leaves out. It shows the view's render mode, section, looks and highlights, and
+   * leaves out Onshape's view cube. Nothing is sent to Onshape.
+   * @places partStudio, assembly
+   * @throws invalid-args A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find how its view draws a picture.
+   * @throws failed The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
+   * cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
+   */
+  picture(options?: PictureOptions): Promise<Picture>;
 }
 
 /** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and selecting never changes the model. */
@@ -2644,16 +2733,30 @@ export interface Components {
   readonly Switch: Component<SwitchProps>;
 }
 
-/** A corner of the 3D view, for a floating panel. */
-export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+/**
+ * Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view
+ * as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your
+ * manifest and drawn with `screen.panel`.
+ */
+export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
 
 /**
- * Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a
- * panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs
- * when the person closes it. `point` is a label pinned to a point in the model, which follows the
- * view as it turns, and `pointer` a label by the pointer over the view.
+ * A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its
+ * close button, work on it too.
  */
-export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+export interface Panel {
+  /**
+   * Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it
+   * while another answer of `screen.panel` for the same id shows it fails with `invalid-args`.
+   */
+  readonly show: () => void;
+  /** Takes it away, without calling `onClose`. Closing it twice does nothing. */
+  readonly close: () => void;
+  /** Calls your function again and draws what it answers, while it shows. */
+  readonly render: () => void;
+  /** Whether it shows now. */
+  readonly shown: boolean;
+}
 
 /** Something `screen.show` put on screen. */
 export interface Shown {
@@ -2788,24 +2891,42 @@ export interface ScreenTools {
   /** A Lucide icon by its name, such as `ruler` or `panel-right`, 16 pixels by default. An unknown name draws an empty space. */
   readonly Icon: Component<{ name: string; size?: number }>;
   /**
-   * Shows `node` in a place on screen and answers a handle to draw it again, move it or close it.
-   * Panels beside the document stack in one column, and the document makes room for it. What you
-   * show goes when your package is turned off, and when its tab loads again.
+   * Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or
+   * close it. What you show goes when your package is turned off, and when its tab loads again.
    * @places onshape
-   * @throws invalid-args The place is not one of these, a panel has no title, or a point is not three numbers.
+   * @throws invalid-args The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const { React, ui } = cadflow.screen;
-   * const h = React.createElement;
-   * const panel = cadflow.screen.show({ place: 'side', title: 'Acme' }, h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')));
    * const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
    * label.move([10, 0, 0]);
-   * panel.render(h('p', null, 'Done.'));
+   * label.render('Moved');
    * label.close();
-   * panel.close();
    */
   show(where: Where, node: ScreenNode): Shown;
+  /**
+   * Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its
+   * title and close button; a `side` panel stacks in the column beside the document, which makes
+   * room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as
+   * acme.panel.show, calls `draw` and shows what it answers; its close command and close button take
+   * it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
+   * @places onshape
+   * @throws invalid-args Your manifest declares no panel with that id, or `draw` or `onClose` is not a function.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // manifest.json: "panels": [{ "id": "acme.panel", "title": "Acme", "place": "side" }]
+   * const { React, ui } = cadflow.screen;
+   * const h = React.createElement;
+   * let done = false;
+   * const panel = cadflow.screen.panel('acme.panel', () => h('div', { className: 'flex flex-col gap-2' }, h('p', null, done ? 'Done.' : 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')), {
+   *   onClose: () => cadflow.log('Acme closed.'),
+   * });
+   * panel.show();
+   * done = true;
+   * panel.render();
+   */
+  panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
   /**
    * Shows a progress note at the bottom of the 3D view, with a Cancel button when you give
    * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your

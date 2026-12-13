@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import * as eventsModule from '@cadflow/contracts/events';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
 import * as operationsModule from '@cadflow/contracts/operations';
+import * as outsideScreenModule from '@cadflow/contracts/outside-screen';
 import * as packageModule from '@cadflow/contracts/package';
 import * as packageDevModule from '@cadflow/contracts/package-dev';
 import * as packageInstallModule from '@cadflow/contracts/package-install';
@@ -56,7 +57,7 @@ const isOperation = (value: unknown): value is OperationDefinition =>
 
 /** Every operation outside control serves. */
 function operationList(): OperationDefinition[] {
-  return [operationsModule, eventsModule, shellModule, packageModule, packageInstallModule, packageDevModule, programsModule].flatMap((module) => Object.values(module).filter(isOperation));
+  return [operationsModule, eventsModule, outsideScreenModule, shellModule, packageModule, packageInstallModule, packageDevModule, programsModule].flatMap((module) => Object.values(module).filter(isOperation));
 }
 
 /** A JSON Schema as a short TypeScript-like type, such as `{ id: string; on?: boolean }`. */
@@ -219,7 +220,7 @@ function renderOperations(operations: OperationDefinition[]): string {
   const out = [
     '## Outside control operations',
     '',
-    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`.',
+    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.',
     '',
   ];
   for (const operation of operations) {
