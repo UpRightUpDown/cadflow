@@ -3,16 +3,12 @@ import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { sameValue } from './setting-value.ts';
-import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
-import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
-import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
+import type { ToolkitAnswer, ToolkitCheck } from '@cadflow/toolkit/onshape-base';
 import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
-import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
-import { onshapeImport, withImport, type OnshapeImport } from '@cadflow/toolkit/onshape-import';
-import { onshapePage, type OnshapePage, type ToolkitAnswer, type ToolkitCheck, type Watch } from '@cadflow/toolkit/onshape-page';
+import type { Watch } from '@cadflow/toolkit/onshape-page';
 import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
-import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
-import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
+import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -24,17 +20,8 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport`, `onshapeImport` or `onshapeScreen`, in the page's own world and answers it. */
-  // The screen's first: it would also fit the shapes of the ones that only self-test and call.
-  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
-  toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
-  // Before the others: an OnshapeView would also fit their shapes.
-  toolkit(make: typeof onshapeView, fail: string[]): OnshapeView;
-  toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
-  toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
-  toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
-  toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
-  toolkit(make: typeof onshapeImport, fail: string[]): OnshapeImport;
+  /** Starts the toolkit, `onshapeToolkit`, in the page's own world, treating the pieces `fail` names as missing. */
+  toolkit(fail: string[]): { toolkit: OnshapePage; screen: OnshapeScreen };
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -1594,25 +1581,11 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDrawing(
-            withImport(
-              withExport(
-                withView(
-                  withDocument(
-                    withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-                    host.toolkit(onshapeDocument, message.toolkit.fail),
-                  ),
-                  host.toolkit(onshapeView, message.toolkit.fail),
-                ),
-                host.toolkit(onshapeExport, message.toolkit.fail),
-              ),
-              host.toolkit(onshapeImport, message.toolkit.fail),
-            ),
-            host.drawing ? (code) => host.drawing!(code) : undefined,
-            message.toolkit.fail,
-          );
+          const made = host.toolkit(message.toolkit.fail);
+          const page = withDrawing(made.toolkit, host.drawing ? (code) => host.drawing!(code) : undefined, message.toolkit.fail);
           drawingTest = page.drawingTest;
-          ({ toolkit, screen: screenKit } = withScreen(page, host.toolkit(onshapeScreen, message.toolkit.fail)));
+          toolkit = page;
+          screenKit = made.screen;
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();

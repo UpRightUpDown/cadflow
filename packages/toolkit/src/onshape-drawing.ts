@@ -6,7 +6,8 @@
 // what the self-test turned off comes back in with each request.
 
 import { z } from 'zod';
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import type { ToolkitAnswer, ToolkitCheck } from './onshape-base.ts';
+import type { OnshapePage } from './onshape-toolkit.ts';
 
 export interface DrawingRequest {
   name: string;

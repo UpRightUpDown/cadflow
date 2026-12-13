@@ -1,7 +1,7 @@
 // What crosses between the page runtime and a package's world for its interface.
 // The world's side is cadflow's screen library, built in apps/desktop/src/package-screen.
 
-import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
+import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 
 /** A point in the model, in millimetres. */
 export type Point = [number, number, number];
