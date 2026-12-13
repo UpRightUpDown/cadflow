@@ -49,7 +49,7 @@ try {
       await step.change([{ mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'nowhere' }] } }]);
     });`)) as { code?: string; message?: string };
   console.log(`  refused: ${JSON.stringify(refused)}`);
-  assert.equal(refused.code, 'invalid-args', JSON.stringify(refused));
+  assert.equal(refused.code, 'not-found', JSON.stringify(refused));
   await poll('the refused step taken back', async () => ((await counts()) === before ? true : null), 15_000);
   await app.screenshot('step-in-parts-refused');
 } finally {
