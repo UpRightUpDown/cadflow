@@ -992,14 +992,16 @@ export interface EventMap extends PackageEvents {
   'model.changed': { elementId: string };
   /**
    * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
-   * new feature or an edit, such as Extrude or a sketch. `feature` is its kind, such as
-   * `extrude`, `featureId` the feature's id as `partStudio.features` gives it, and `isNew` whether
-   * it is a new feature. Your code may add to the dialog in Onshape's page, as any script on it can;
+   * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is
+   * its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or
+   * `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the
+   * rows it shows as it opens, such as `depth`, which change as the person works. Your code may
+   * add to the dialog in Onshape's page, as any script on it can;
    * Onshape takes the dialog and what you added out of the page as it closes. If Onshape's page
    * changes so cadflow cannot tell a dialog opened, this event stops coming, and the person is
    * told once that part of cadflow is off.
    */
-  'dialog.opened': { feature: string; featureId: string; isNew: boolean };
+  'dialog.opened': { feature: string; featureId: string; isNew: boolean; parameters: string[] };
 }
 
 /** The name of one of cadflow's events. */

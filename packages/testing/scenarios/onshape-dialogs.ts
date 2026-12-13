@@ -1,8 +1,9 @@
 // A package adds to one of Onshape's dialogs and restyles it, on the scratch document. Acme measure
 // hears dialog.opened as Onshape's Extrude dialog opens, puts a row of its own after Depth, and
 // colours the dialog's labels with screen.css. Onshape redraws the rows when the end type changes
-// and the row stays; the dialog closes and the row goes with it; turning Acme measure off takes its
-// stylesheet away. The dialog is closed without its feature, so the document does not change.
+// and the row stays; the dialog closes and the row goes with it. An Assembly's mate dialog is heard
+// the same way. Turning Acme measure off takes its stylesheet away. Every dialog is closed without
+// its feature, so the document does not change.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
@@ -11,7 +12,7 @@ import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({ packages: ['acme.measure', 'globex.panel'], files: { 'packages.json': '{ "on": ["acme.measure", "globex.panel"] }\n' } });
-const { client, document } = app;
+const { client, document, assembly } = app;
 const evaluate = async (code: string, id = 'acme.measure') => (await client.call(packagesEval, { id, code })).result;
 const drawn = () => evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
 
@@ -20,8 +21,8 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
-  // The package's own code: a row after Depth in every Extrude dialog, and a stylesheet.
-  await evaluate(`
+  // The package's own code, which runs in each tab: a row after Depth in every Extrude dialog, and a stylesheet.
+  const listen = () => evaluate(`
     globalThis.heard = [];
     cadflow.events.on('dialog.opened', (event) => {
       globalThis.heard.push(event);
@@ -35,15 +36,17 @@ try {
     });
     cadflow.screen.css('#feature-dialog .os-param-label { color: #d97706 !important; }');
     return null;`);
+  await listen();
 
   const opened = (await evaluate("return await cadflow.onshape.run('extrude');")) as { dialog: boolean };
   assert.equal(opened.dialog, true, 'Extrude opened no dialog.');
   await drawn();
-  const heard = (await evaluate('return globalThis.heard;')) as { feature: string; featureId: string; isNew: boolean }[];
+  const heard = (await evaluate('return globalThis.heard;')) as { feature: string; featureId: string; isNew: boolean; parameters: string[] }[];
   assert.equal(heard.length, 1, `Heard ${heard.length} dialogs open, not one.`);
   assert.equal(heard[0]!.feature, 'extrude');
   assert.equal(heard[0]!.isNew, true);
   assert.match(heard[0]!.featureId, /^F/);
+  assert.ok(heard[0]!.parameters.includes('depth'), `Extrude's rows were not told: ${heard[0]!.parameters.join(', ')}`);
   const looks = (await evaluate(`
     const row = document.querySelector('#feature-dialog [data-acme="supplier"]');
     const label = document.querySelector('#feature-dialog [data-parameter-id="depth"] .os-param-label');
@@ -67,6 +70,18 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   assert.equal(await evaluate("return document.querySelectorAll('[data-acme=\"supplier\"]').length;"), 0, 'The row outlived its dialog.');
   assert.equal(await evaluate('return globalThis.heard.length;'), 2, 'The second Extrude dialog was not heard.');
+
+  // An Assembly's mate dialog is heard the same way.
+  const opening = await logMark(client);
+  await client.call(tabsOpen, { url: assembly });
+  await logLine(client, 'toolkit: The self-test found everything', opening);
+  await listen();
+  await evaluate("return await cadflow.onshape.run('mate:FASTENED');");
+  await drawn();
+  const mate = (await evaluate('return globalThis.heard;')) as { feature: string; isNew: boolean; parameters: string[] }[];
+  assert.equal(mate[0]?.feature, 'mate', `The mate dialog was not heard: ${JSON.stringify(mate)}`);
+  assert.ok(mate[0].parameters.includes('mateType'), `The mate dialog's rows were not told: ${mate[0].parameters.join(', ')}`);
+  await evaluate('await cadflow.onshape.closeDialog(); return null;');
 
   // Turning the package off takes its stylesheet away; the tab loads again without it.
   const off = await logMark(client);

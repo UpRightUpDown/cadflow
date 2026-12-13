@@ -658,10 +658,11 @@ describe('onshapePage', () => {
       expect(changes.get('change:microversionId')?.size).toBe(0);
     });
 
-    it('tells of each feature dialog that opens, once, even when the same feature opens again', async () => {
+    it('tells of each feature dialog once its rows show, with their parameters, even when the same feature opens again', async () => {
       const { root } = page();
       // The dialog Onshape shows, and the feature its active feature controller edits.
-      let dialog: object | null = null;
+      // Onshape shows a dialog empty, then draws its rows a moment later.
+      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[] } | null = null;
       let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean } | null = null;
       const pageChanged = new Set<() => void>();
       const dom = root as unknown as Record<string, unknown>;
@@ -676,9 +677,12 @@ describe('onshapePage', () => {
         }
       };
       (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
-      const open = (type: string, id: string, isNew: boolean) => {
-        dialog = {};
+      const open = (type: string, id: string, isNew: boolean, rows: string[]) => {
+        const shown = { rows: [] as string[], querySelectorAll: () => shown.rows.map((row) => ({ getAttribute: () => row })) };
+        dialog = shown;
         feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew };
+        for (const fn of pageChanged) fn();
+        shown.rows = rows;
         for (const fn of pageChanged) fn();
       };
       const close = () => {
@@ -688,22 +692,22 @@ describe('onshapePage', () => {
       };
       const seen: unknown[] = [];
       const stop = onshapePage({ fail: [] }, root).watch('dialog', (data) => seen.push(data));
-      open('extrude', 'F9', true);
+      open('extrude', 'F9', true, ['depth', 'symmetric']);
       // Onshape redraws the open dialog's rows as the person works: the same dialog, not a new one.
       for (const fn of pageChanged) fn();
       close();
-      open('linearPattern', 'F3', false);
+      open('linearPattern', 'F3', false, ['distance']);
       close();
-      open('linearPattern', 'F3', false);
+      open('linearPattern', 'F3', false, ['distance']);
       await later();
       stop?.();
       close();
-      open('extrude', 'F10', true);
+      open('extrude', 'F10', true, ['depth']);
       await later();
       expect(seen).toEqual([
-        { feature: 'extrude', featureId: 'F9', isNew: true },
-        { feature: 'linearPattern', featureId: 'F3', isNew: false },
-        { feature: 'linearPattern', featureId: 'F3', isNew: false },
+        { feature: 'extrude', featureId: 'F9', isNew: true, parameters: ['depth', 'symmetric'] },
+        { feature: 'linearPattern', featureId: 'F3', isNew: false, parameters: ['distance'] },
+        { feature: 'linearPattern', featureId: 'F3', isNew: false, parameters: ['distance'] },
       ]);
       expect(pageChanged.size).toBe(0);
       expect(onshapePage({ fail: ['featureDialogs'] }, root).watch('dialog', () => {})).toBeNull();

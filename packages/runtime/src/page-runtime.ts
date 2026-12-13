@@ -494,8 +494,8 @@ export function startPage(host: PageHost): void {
       return listeners.emit('model.changed', event);
     }
     if (kind === 'dialog') {
-      const { feature, featureId, isNew } = data as { feature: string; featureId: string; isNew: boolean };
-      return listeners.emit('dialog.opened', { feature, featureId, isNew });
+      const { feature, featureId, isNew, parameters } = data as { feature: string; featureId: string; isNew: boolean; parameters: string[] };
+      return listeners.emit('dialog.opened', { feature, featureId, isNew, parameters: [...parameters] });
     }
     // At most once a frame, and only when what is under the pointer changed.
     pointerOver = (data as { over: string | null }).over;

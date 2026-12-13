@@ -915,22 +915,26 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         if (kind === 'dialog') {
           type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown };
           const controller = use('featureDialogs') as { getActiveFeatureController: () => { featureModel?: Feature } | null };
-          const doc = any.document as unknown as { querySelector: (selector: string) => unknown; documentElement: unknown };
-          // Onshape makes the dialog anew each time one opens and takes it out as it closes; it
-          // redraws the rows inside as the person works, which is the same dialog.
-          let shown = doc.querySelector('#feature-dialog');
+          type Dialog = { querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }> };
+          const doc = any.document as unknown as { querySelector: (selector: string) => Dialog | null; documentElement: unknown };
+          // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
+          // moment later, and takes it out as it closes. It redraws the rows as the person works,
+          // which is the same dialog. A dialog is told once, when its rows first show.
+          // shortcut: a dialog with no parameters is never told; none has been met.
+          let told = doc.querySelector('#feature-dialog');
           const observer = new (any.MutationObserver as unknown as new (fn: () => void) => { observe: (target: unknown, options: object) => void; disconnect: () => void })(() => {
             const now = doc.querySelector('#feature-dialog');
-            if (now === shown) return;
-            shown = now;
-            if (!now) return;
+            if (!now || now === told) return;
+            const parameters = [...now.querySelectorAll('.os-parameter-list-item[data-parameter-id]')].map((row) => row.getAttribute('data-parameter-id')).filter((id) => typeof id === 'string');
+            if (parameters.length === 0) return;
+            told = now;
             try {
               const feature = controller.getActiveFeatureController()?.featureModel;
               const type = feature?.getFeatureType();
               const featureId = feature?.getFeatureId();
               if (typeof type !== 'string' || typeof featureId !== 'string') return;
               last = undefined;
-              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true });
+              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true, parameters });
             } catch {
               // A dialog of another kind, or one Onshape changed: it is not told.
             }
