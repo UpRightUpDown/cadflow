@@ -343,7 +343,7 @@ const assemblySpecs = [
   { featureType: 'widthMate', featureTypeName: 'Width', parameters: [queries('tabMateConnectorsQuery'), queries('widthMateConnectorsQuery')] },
 ].map((gbtSpec) => ({ gbtSpec }));
 
-function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number; rateLimited?: boolean } = {}) {
+function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; onSend?: (name: string) => void; listLag?: number; rateLimited?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {}, folders: {}, parametric: {} };
   const entries: { description: string; after: State }[] = [];
@@ -419,6 +419,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   const server = (message: Message): unknown => {
     const name = message.getMessageName();
     sent.push(name);
+    options.onSend?.(name);
     if (waitingPromises.person && typeof message.editDescription === 'string') overlapping.push(name);
     if (name === options.viewGoneAfter) setTimeout(() => (viewGone = true), 0);
     if (options.refuse?.includes(name)) {
@@ -1362,6 +1363,19 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'FASTENED' } }], changing)).toMatchObject({ error: { code: 'failed' } });
   });
 
+  it('adds no mate once another edit is sent while Onshape answers what the mate would be', async () => {
+    let person = () => {};
+    const page = assembly({ onSend: (name) => name === 'ui.assembly.GBTUiCreateInferencedMate' && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(50, 'Undo : 1 steps');
+    const before = page.writes().length;
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
+    expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
+    expect(page.writes().slice(before)).toEqual(['ui.assembly.GBTUiCreateInferencedMate']);
+  });
+
   it('claims no undo for a step that made nothing', async () => {
     let person = () => {};
     const page = assembly({ onRead: (count) => count === 2 && person() });
@@ -1849,6 +1863,16 @@ describe('onshapeChanges in an Assembly', () => {
     expect(held('mateOffsetEnabled').value).toBe(false);
     expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'x', angle: 90 } } }])).toMatchObject({ value: expect.any(Object) });
     expect([held('mateOffsetEnabled').value, held('mateOffsetDistanceZ').value, held('rotation').value]).toEqual([true, 0, 90]);
+  });
+
+  it('keeps what an edit leaves out under an offset box the edit leaves off', async () => {
+    const page = assembly();
+    const made = await step(page, pair);
+    const refs = 'value' in made ? made.value.refs : {};
+    const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
+    await step(page, [{ edit: refs.pair!, parameters: { rotation: '30 deg' } }]);
+    expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 0] } }])).toMatchObject({ value: expect.any(Object) });
+    expect([held('mateOffsetEnabled').value, held('rotation').value]).toEqual([false, 30]);
   });
 
   it('makes a folder of mates, moves mates into and out of it, renames and unpacks it, and checks a mate inside it as one at the top', async () => {

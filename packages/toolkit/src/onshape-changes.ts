@@ -678,7 +678,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
    */
   interface Started {
     description: string;
-    send(this: Started): Promise<void>;
+    /** `still` throws once the step can no longer go on: a change that waits on Onshape between writes calls it before the next. */
+    send(this: Started, still: () => void): Promise<void>;
   }
   interface Prepared {
     start(): Started | null | Promise<Started | null>;
@@ -1749,13 +1750,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (s.offset || s.rotation) {
       const box = mate ? 'mateOffsetEnabled' : 'transform';
       const offered = (axis: 'X' | 'Y' | 'Z') => !mate || offers[`offset${axis}`]!.includes(type!);
-      // What sits under a box that is off does nothing and reads as nothing, so what this edit
-      // leaves out starts from zero when the box comes on.
-      if (now(box)?.value !== true) {
+      const shifting = () => (['X', 'Y', 'Z'] as const).some((axis) => offered(axis) && amountOf(now(along(axis))) !== 0);
+      const turning = () => (!mate || offers.rotation!.includes(type!)) && amountOf(now('rotation')) !== 0;
+      // What sits under a box that is off does nothing and reads as nothing. Only what this edit
+      // gives turns the box on, and then what it leaves out starts from zero; otherwise it is kept.
+      const on = now(box)?.value === true;
+      const asked = Boolean((s.offset && shifting()) || (s.rotation && turning()));
+      if (!on && asked) {
         if (!s.offset) (['X', 'Y', 'Z'] as const).forEach((axis) => offered(axis) && amountOf(now(along(axis))) !== 0 && quantity(along(axis), '0 mm'));
         if (!s.rotation && amountOf(now('rotation')) !== 0) quantity('rotation', '0 deg');
       }
-      const moved = (['X', 'Y', 'Z'] as const).some((axis) => offered(axis) && amountOf(now(along(axis))) !== 0) || ((!mate || offers.rotation!.includes(type!)) && amountOf(now('rotation')) !== 0);
+      const moved = (on || asked) && (shifting() || turning());
       if (Boolean(now(box)?.value) !== moved) set(box, { value: moved });
     }
     // Refused when the edit leaves a mate turned about the z axis it turns freely about and it was
@@ -2256,13 +2261,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           commit.editDescription = label(commit.constructEditMessage('Insert feature', what));
           return {
             description: String(commit.editDescription),
-            async send() {
+            async send(still) {
               before = new Set([...assembly().tree.keys()].filter(isParametric));
               const add = make('ui.assembly.GBTUiAssemblyAddNode', { elementId, node });
               add.editDescription = add.constructEditMessage('Insert feature', what);
               post(add);
               try {
-                for (const c of connectors) await send(make('ui.assembly.GBTUiCreateMateConnector', { elementId, inferenceQuery: c.query(), parameterId: c.parameterId, editDescription: 'Create mate connector' }));
+                for (const c of connectors) {
+                  still();
+                  await send(make('ui.assembly.GBTUiCreateMateConnector', { elementId, inferenceQuery: c.query(), parameterId: c.parameterId, editDescription: 'Create mate connector' }));
+                }
+                still();
                 await send(commit);
               } catch (error) {
                 await send(make('ui.GBTUiCancel', { elementId, featureNodeId: f.nodeId })).catch(() => {});
@@ -2291,11 +2300,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           commit.editDescription = label(commit.constructEditMessage('Insert feature', typeTitle(type)));
           return {
             description: String(commit.editDescription),
-            async send() {
+            async send(still) {
               const asked = make('ui.assembly.GBTUiCreateInferencedMate', { elementId, flipPrimary: false, secondAxisAlignment: 0, mateType: mateNumbers[type], addToModel: false, queries: sides.map((side) => side()) });
               asked.editDescription = asked.constructEditMessage('Insert feature', typeTitle(type));
               const node = ((await send(asked)) as { newMate?: Msg } | null)?.newMate;
               if (typeof node?.featureId !== 'string' || !Array.isArray(node.parameters)) throw fail('rejected', 'Onshape answered, but made no mate.');
+              // Nothing is written yet, and the tab may have changed while Onshape answered.
+              still();
               node.parameters = replaced(node.parameters as Msg[], applySettings('mate', node.parameters as Msg[], settings, what, {}));
               commit.featureNodeId = node.nodeId;
               const add = make('ui.assembly.GBTUiAssemblyAddNode', { elementId, node });
@@ -3061,6 +3072,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const failingBefore = failingNow();
     const sure = !unsure.has(elementId);
     const foreign = () => others !== othersAtStart;
+    // Reading what a change needs can take a while: another edit sent meanwhile stops the step
+    // before this one goes or is passed over, as what it read may already be gone.
+    const still = () => {
+      if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
+      if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
+    };
     // Whether the model shows a change; a look that fails is not yet a showing.
     const shown = async (pending: Prepared) => {
       try {
@@ -3083,13 +3100,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             throw error;
           }
           // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
-          if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
-          // Reading what a change needs can take a while: another edit sent meanwhile stops the step
-          // before this one goes or is passed over, as what it read may already be gone.
-          if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
+          still();
           if (!started) continue;
           versionBefore = modelVersion();
-          await started.send();
+          await started.send(still);
         } catch (error) {
           // Onshape can refuse a change and still put it in its undo list, as it does a mate value it
           // cannot apply, and sends the list before its answer: that entry is taken back with the step.
