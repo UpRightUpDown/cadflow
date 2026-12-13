@@ -133,7 +133,7 @@ export class Tabs {
   }
 
   /** `at` puts the tab at that place. */
-  async open(url: string, options: { background?: boolean; wait?: boolean; at?: number } = {}): Promise<Tab> {
+  async open(url: string, options: { background?: boolean; wait?: boolean; at?: number; shown?: string } = {}): Promise<Tab> {
     const entry = this.#add(url, options);
     const loaded = this.#createView(entry);
     if (isPackageTab(url) && this.#places.has(pageOf(url))) this.#toWindow(entry, this.#places.get(pageOf(url)));
@@ -310,10 +310,8 @@ export class Tabs {
   async reopen(): Promise<Tab> {
     const closed = this.#closed.pop();
     if (!closed) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
-    const tab = await this.open(closed.url, { at: closed.index });
     // The tab a package's command showed stays its, so the command still finds it.
-    if (closed.shown) this.#entries.get(tab.id)!.shown = closed.shown;
-    return tab;
+    return this.open(closed.url, { at: closed.index, ...(closed.shown ? { shown: closed.shown } : {}) });
   }
 
   navigate(id: number | undefined, url: string): Tab {
@@ -468,8 +466,8 @@ export class Tabs {
     entry.window?.setTitle(this.#title(entry) || 'cadflow');
   }
 
-  #add(url: string, options: { after?: number; at?: number }): Entry {
-    const entry: Entry = { id: this.#nextId++, view: null, url, title: '' };
+  #add(url: string, options: { after?: number; at?: number; shown?: string }): Entry {
+    const entry: Entry = { id: this.#nextId++, view: null, url, title: '', ...(options.shown ? { shown: options.shown } : {}) };
     this.#entries.set(entry.id, entry);
     const after = options.after === undefined ? -1 : this.#order.indexOf(options.after);
     const at = options.at ?? (after >= 0 ? after + 1 : this.#order.length);

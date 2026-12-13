@@ -167,7 +167,6 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   return { ...place, manifest, code: page as string | null, ...(manifest.host === undefined ? {} : { hostCode: host as string }), problems: [] };
 }
 
-// Reads one of a package's code files, or the problem with it.
 // Any error is a no: a path through a file throws ENOTDIR on macOS and Linux, not ENOENT.
 function isFile(path: string): boolean {
   try {
@@ -177,6 +176,7 @@ function isFile(path: string): boolean {
   }
 }
 
+// Reads one of a package's code files, or the problem with it.
 function readCode(path: string, shown: string, file: string, kind: 'page' | 'host'): string | Problem {
   let code: string;
   try {
