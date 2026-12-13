@@ -768,7 +768,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     plan: PlannedChange[],
     elementId: string,
     by: string,
-    known: Map<string, { featureId: string; type: string; from?: string }>,
+    known: Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder' }>,
     inserts: Map<PlannedChange, Insertable>,
     kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
   ): Prepared[] {
@@ -814,11 +814,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (from) throw new RangeError(`This Part Studio knows no feature of type ${type} from ${from}. partStudio.featureTypes lists the features it knows and where each is from.`);
       throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet, or a custom feature partStudio.featureTypes lists. A custom feature it does not list goes on your custom features toolbar in Onshape first.`);
     };
-    const isFolder = (given: string) => known.get(given)?.type === 'folder' || layout().names.has(given);
+    const isFolder = (given: string) => known.get(given)?.kind === 'folder' || layout().names.has(given);
     const target = (given: string) => {
       if (isFolder(given)) throw new RangeError(`${given} is a folder. Name a feature, or unpack the folder.`);
       const ref = known.get(given);
-      if (ref?.type === 'input') throw new RangeError(`${given} is a configuration input, not a feature.`);
+      if (ref?.kind === 'input') throw new RangeError(`${given} is a configuration input, not a feature.`);
       if (ref) return ref;
       const node = nodeOf(given);
       if (!node || node.get('isDefaultFeature')) throw new RangeError(`${given} is not a feature in this Part Studio, nor a ref an earlier change in this step gave.`);
@@ -828,7 +828,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // once Onshape makes it.
     const folder = (given: string): (() => string) => {
       const ref = known.get(given);
-      if (ref?.type === 'folder') return () => ref.featureId;
+      if (ref?.kind === 'folder') return () => ref.featureId;
       if (ref || !layout().names.has(given)) throw new RangeError(`${given} is not a folder in this Part Studio, nor a ref an earlier change in this step gave to one.`);
       return () => given;
     };
@@ -898,6 +898,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const matches = () => wanted.every((w) => holds(w) === holds(current().find((p) => p.parameterId === w.parameterId)!));
       return {
         start() {
+          // A feature made before its type had a parameter can lack it, and a quick edit changes only
+          // what the feature has.
+          const absent = Object.keys(parameters).find((id) => !current().some((p) => String(p.parameterId) === id));
+          if (absent !== undefined) throw new RangeError(`${nameOf(featureId)} was made before its type had the parameter ${absent}, so cadflow cannot set it. Set it in Onshape's dialog for the feature.`);
           wanted = current()
             .filter((p) => Object.hasOwn(parameters, String(p.parameterId)))
             .map((p) => {
@@ -935,7 +939,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const input = (given: string, list = false): string => {
       const ref = known.get(given);
       // An input this step adds is a list.
-      if (ref?.type === 'input') return ref.featureId;
+      if (ref?.kind === 'input') return ref.featureId;
       const found = inputNow(given);
       if (ref || !found) throw new RangeError(`${given} is not a configuration input of this Part Studio, nor a ref an earlier change in this step gave to one. Read the inputs with partStudio.configuration().`);
       if (list && !Array.isArray(found.gbtConfigurationParameter.options)) throw new RangeError(`${found.getDisplayName()} is not a list input, so it has no options.`);
@@ -967,8 +971,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const { name, options, ref } = change.addInput;
         // A list input's id, as Onshape's own panel makes one.
         const id = `List_${randomId(14)}`;
-        known.set(id, { featureId: id, type: 'input' });
-        if (ref) known.set(ref, { featureId: id, type: 'input' });
+        known.set(id, { featureId: id, type: '', kind: 'input' });
+        if (ref) known.set(ref, { featureId: id, type: '', kind: 'input' });
         // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
         // for, the first is added, Default deleted, which makes the first the default, and the rest
         // added after it, so the options stand in the order asked.
@@ -1055,7 +1059,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // a new one is named by its name.
       for (const [id, option] of asked) {
         const added = plannedOptions.get(id) ?? [];
-        const options = known.get(id)?.type === 'input' ? [] : optionsNow(id);
+        const options = known.get(id)?.kind === 'input' ? [] : optionsNow(id);
         if (added.includes(option) || options.some((o) => o.option === option || o.optionName === option)) continue;
         const name = inputNow(id)?.getDisplayName() ?? id;
         throw new RangeError(`${name} has no option ${option}. Its options are ${[...options.map((o) => o.optionName), ...added].join(', ')}.`);
@@ -1462,7 +1466,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const { name, holds: held, ref } = change.folder;
         // Checked now; what it holds is found again when it is sent, after the changes before it.
         const located = held.map(locate);
-        const made = { featureId: '', type: 'folder' };
+        const made = { featureId: '', type: '', kind: 'folder' as const };
         if (ref) known.set(ref, made);
         const members = () => located.map((at) => at());
         return {
@@ -2856,7 +2860,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
     }
-    const known = new Map<string, { featureId: string; type: string; from?: string }>();
+    // What each id and ref of the step names. A configuration input or a folder is kept as its kind,
+    // apart from a feature's type, which a custom feature can choose freely.
+    const known = new Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder' }>();
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
     // Every change is checked and built before the first is sent.
@@ -2916,7 +2922,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (kind === 'assembly') return { added: [...added], refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
       // Only added features are known by more than their id: by their ref, if they have one.
       const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
-      return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
+      return { added: [...new Set([...known.values()].filter((value) => value.kind !== 'input').map((value) => value.featureId))], refs };
     };
     const stopped = (done: number, of: number) => fail('cancelled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
     // A step in parts asks the package's function for its next part with what the last one added,

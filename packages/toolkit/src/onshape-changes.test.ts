@@ -185,7 +185,12 @@ const customSpecs: Record<string, Record<string, { parameters: Fields[] }>> = {
   [newerShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
   // Known to another Part Studio of the document, whose specs Onshape's spec manager holds too.
   [otherStudioShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
-  [ownTools]: { boltHole: { parameters: [{ parameterId: 'diameter', kind: 'bsedit.GBTMParameterQuantity', expression: '5 mm' }] } },
+  [ownTools]: {
+    boltHole: { parameters: [{ parameterId: 'diameter', kind: 'bsedit.GBTMParameterQuantity', expression: '5 mm' }] },
+    // Custom types that share a name with what a step keeps of a configuration input or a folder.
+    input: { parameters: [{ parameterId: 'size', kind: 'bsedit.GBTMParameterQuantity', expression: '1 mm' }] },
+    folder: { parameters: [{ parameterId: 'size', kind: 'bsedit.GBTMParameterQuantity', expression: '1 mm' }] },
+  },
 };
 const specFor = (type: string, namespace = '') => {
   const found = namespace ? customSpecs[namespace]?.[type] : specs[type];
@@ -1056,6 +1061,20 @@ describe('onshapeChanges', () => {
     ])) as { value: { refs: Record<string, string> } };
     expect(await run([{ edit: custom.value.refs.v!, parameters: { size: '3 in' } }])).toHaveProperty('value');
     expect(page.now().find((f) => f.featureId === custom.value.refs.v)!.parameters[0]!.expression).toBe('3 in');
+    // A custom type may be called input or folder, and is still a feature.
+    const named = (await run([
+      { add: { type: 'input', from: 'My features', ref: 'i' } },
+      { add: { type: 'folder', from: 'My features', ref: 'f' } },
+      { edit: 'i', parameters: { size: '2 mm' } },
+      { edit: 'f', parameters: { size: '3 mm' } },
+    ])) as { value: { added: string[]; refs: Record<string, string> } };
+    expect(named.value.added).toEqual([named.value.refs.i, named.value.refs.f]);
+    expect([named.value.refs.i, named.value.refs.f].map((id) => page.now().find((f) => f.featureId === id)!.parameters[0]!.expression)).toEqual(['2 mm', '3 mm']);
+    // A feature made before its type had a parameter is refused that parameter, not left as it was.
+    made('shaft').parameters.splice(0);
+    const sent = page.sent.length;
+    expect(await run([{ edit: refs.shaft, parameters: { length: '5 in' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('was made before its type had the parameter length') } });
+    expect(page.sent).toHaveLength(sent);
   });
 
   it('refuses a custom feature the Part Studio does not know, or knows from more than one Feature Studio, before sending anything', async () => {
