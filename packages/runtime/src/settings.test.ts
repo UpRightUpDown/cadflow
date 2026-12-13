@@ -332,6 +332,43 @@ describe('Settings', () => {
       expect(settings.problems).toEqual([]);
     });
 
+    it('seals the newer token when settings.json changes while it is sealed', () => {
+      const secrets = store();
+      const { write } = secrets;
+      let saved = false;
+      const { settings, path } = withSecret('{ "acme.oldkey": "sk-A" }', secrets);
+      // As an editor saving in between: the file changes after the first token is sealed.
+      secrets.write = (id, value, owner) => {
+        write(id, value, owner);
+        if (!saved) writeFileSync(path, '{ "acme.oldkey": "sk-B" }');
+        saved = true;
+      };
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
+      expect(settings.secret('acme.token')).toBe('sk-B');
+      expect(readFileSync(path, 'utf8')).not.toContain('sk-');
+    });
+
+    it('moves a renamed secret whole, even where the store cannot take one out', () => {
+      const { settings, secrets } = withSecret();
+      settings.set('acme.key', 'sk-old');
+      const { write } = secrets;
+      secrets.write = (id, value, owner) => {
+        if (value === null) throw new Error('Cannot remove.');
+        write(id, value, owner);
+      };
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.key' }]);
+      expect(settings.secret('acme.token')).toBe('sk-old');
+      expect(secrets.has('acme.key')).toBe(false);
+    });
+
+    it("reads a secret only for the package it was given to", () => {
+      const { settings, secrets } = withSecret();
+      secrets.write('acme.x.token', 'sk-x', 'acme.x');
+      settings.define([{ ...secret, id: 'acme.x.token', package: 'acme' }]);
+      expect(settings.secret('acme.x.token')).toBeNull();
+      expect(settings.list().find((s) => s.id === 'acme.x.token')).toMatchObject({ changed: false });
+    });
+
     it('moves a renamed secret to its new id in the key store, once, and never into settings.json', () => {
       const { settings, path, secrets } = withSecret();
       settings.set('acme.key', 'sk-old');

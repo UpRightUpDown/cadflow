@@ -405,6 +405,24 @@ describe('removing packages', () => {
     }
   });
 
+  it('removes nothing when its secrets cannot be cleared, so removing it again clears them', async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const { packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.token', 'tk-1');
+    const { write } = secrets;
+    secrets.write = () => {
+      throw new Error('The key store is locked.');
+    };
+    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('was not removed') });
+    expect(packages.entry('acme.notes')).toBeDefined();
+    secrets.write = write;
+    await installs.remove('acme.notes', false);
+    expect(packages.entry('acme.notes')).toBeUndefined();
+    expect([...secrets.kept.keys()]).toEqual([]);
+  });
+
   it('clears a secret its folder no longer declares', async () => {
     const { packages, settings, secrets, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));

@@ -14,5 +14,12 @@ export function memorySecrets(works = true): SecretStore & { kept: Map<string, {
       if (value === null) kept.delete(id);
       else kept.set(id, { value, owner });
     },
+    move(from, to) {
+      if (!works) throw new Error('This system has no key store.');
+      const entry = kept.get(from);
+      if (!entry) return;
+      kept.delete(from);
+      kept.set(to, entry);
+    },
   };
 }

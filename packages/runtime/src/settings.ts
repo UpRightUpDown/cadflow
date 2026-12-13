@@ -52,6 +52,8 @@ export interface SecretStore {
    * with a null value. Throws, keeping nothing, when it cannot.
    */
   write(id: string, value: string | null, owner: string | null): void;
+  /** Gives a kept value a new id, in one save, so the old id and the new never both hold it. */
+  move(from: string, to: string): void;
 }
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
@@ -210,10 +212,7 @@ export class Settings {
       // Only its own: another package's id can start with this one's.
       if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.ownedBy(d.package ?? null).includes(d.was) || this.#secrets.has(d.id)) continue;
       try {
-        const kept = this.#secrets.read(d.was);
-        if (kept === null) continue;
-        this.#secrets.write(d.id, kept, d.package ?? null);
-        this.#secrets.write(d.was, null, d.package ?? null);
+        this.#secrets.move(d.was, d.id);
       } catch {
         // Left for the next time the package is read.
       }
@@ -224,6 +223,9 @@ export class Settings {
       const node = this.#file.parse(text).root?.children?.find((property) => property.children?.[0]?.value === id)?.children?.[1];
       return node ? getNodeValue(node) : undefined;
     };
+    // An editor's save in between has this worked out again: what this attempt sealed is no reason
+    // to leave the newer token unsealed.
+    const sealedHere = new Set<string>();
     try {
       const text = this.#file.update((current) =>
         moves.flatMap((d) => {
@@ -232,7 +234,10 @@ export class Settings {
           if (d.type === 'secret') {
             if (!this.#secrets || !fits(d, old)) return [];
             try {
-              if (old !== '' && !this.#secrets.has(d.id)) this.#secrets.write(d.id, old as string, d.package ?? null);
+              if (old !== '' && (!this.#secrets.has(d.id) || sealedHere.has(d.id))) {
+                this.#secrets.write(d.id, old as string, d.package ?? null);
+                sealedHere.add(d.id);
+              }
             } catch {
               return [];
             }
@@ -296,16 +301,25 @@ export class Settings {
 
   /**
    * Clears every secret kept for this package, declared still or not: a removed package's
-   * definitions are gone by then, and a folder's manifest may have dropped one.
+   * definitions are gone by then, and a folder's manifest may have dropped one. Answers whether
+   * there were any.
    */
-  forgetSecretsOf(pkg: string): void {
-    for (const id of this.#secrets?.ownedBy(pkg) ?? []) this.#seal(id, null);
+  forgetSecretsOf(pkg: string): boolean {
+    const ids = this.#secrets?.ownedBy(pkg) ?? [];
+    for (const id of ids) this.#seal(id, null);
+    return ids.length > 0;
   }
 
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */
   secret(id: string): string | null {
     if (this.#definitions.get(id)?.type !== 'secret') throw new OperationError('setting-not-found', `There is no secret setting named ${id}.`);
-    return this.#secrets?.read(id) ?? null;
+    return this.#keeps(id) ? (this.#secrets?.read(id) ?? null) : null;
+  }
+
+  // A secret is kept for its setting only when the package that declares it is the one it was given
+  // to: another package's id can start with that one's and declare it, such as after a removal.
+  #keeps(id: string): boolean {
+    return this.#secrets?.ownedBy(this.#definitions.get(id)?.package ?? null).includes(id) ?? false;
   }
 
   #seal(id: string, value: string | null): void {
@@ -360,7 +374,7 @@ export class Settings {
   #info(definition: SettingDefinition): SettingInfo {
     if (definition.type === 'secret') {
       const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
-      return { ...shown, default: '', value: '', changed: this.#secrets?.has(definition.id) ?? false };
+      return { ...shown, default: '', value: '', changed: this.#keeps(definition.id) };
     }
     const value = this.get(definition.id);
     const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };

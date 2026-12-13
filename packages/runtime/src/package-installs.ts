@@ -220,15 +220,24 @@ export class PackageInstalls {
       // Its settings: those it declares, those any version of it declared, and those kept from an
       // earlier removal, each starting with its own id, as every id it declares must.
       const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
-      // packages.json first, in one save: off, forgotten, and the ids of its settings kept. If that
-      // fails, nothing has moved; if the folder then cannot move, the package goes back on. Tabs and
+      const name = entry?.manifest?.name ?? id;
+      // Its secrets go first, even when its settings stay: they were given to this package, and one
+      // installed later from anywhere can take its id. If they cannot, nothing else moves, so
+      // removing it again clears them.
+      let cleared: boolean;
+      try {
+        cleared = this.#settings.forgetSecretsOf(id);
+      } catch (error) {
+        throw new OperationError('not-saved', `${name} was not removed, since its secrets could not be cleared: ${(error as Error).message} Removing it again tries again.`);
+      }
+      // packages.json next, in one save: off, forgotten, and the ids of its settings kept. If that
+      // fails, nothing else has moved; if the folder then cannot move, the package goes back on. Tabs and
       // packages hear of it only once it stands, so a removal that is undone changes nothing.
       try {
         this.#packages.hold(() => {
           const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
           if (!ours) return;
           const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
-          const name = entry.manifest?.name ?? id;
           try {
             mkdirSync(this.#staging, { recursive: true });
             this.#move(entry.path, aside, `${name} could not be removed`);
@@ -240,7 +249,7 @@ export class PackageInstalls {
             } catch (back) {
               throw new OperationError('not-saved', `${why} It is off, and could not be turned back on: ${(back as Error).message}`);
             }
-            throw new OperationError('not-saved', `${why} Nothing changed${settings ? ', and its settings stay' : ''}.`);
+            throw new OperationError('not-saved', `${why} ${cleared ? 'Only its secrets are cleared' : 'Nothing changed'}${settings ? ', and its settings stay' : ''}.`);
           }
           this.#clear(aside);
         });
@@ -249,13 +258,6 @@ export class PackageInstalls {
       }
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       this.#refused.delete(id);
-      // Its secrets go even when its settings stay: they were given to this package, and one
-      // installed later from anywhere can take its id.
-      try {
-        this.#settings.forgetSecretsOf(id);
-      } catch (error) {
-        throw new OperationError('not-saved', `${entry?.manifest?.name ?? id} is removed, but its secrets could not be cleared: ${(error as Error).message} They stay encrypted on this computer until it is installed and removed again.`);
-      }
       if (settings) {
         try {
           this.#settings.forget(owned);
