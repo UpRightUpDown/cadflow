@@ -594,7 +594,8 @@ export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axis
  *   Onshape's id of it, as `selection.changed` gives it. It follows the face or edge when the part
  *   changes, as a bolt mated to a hole's rim moves with the hole.
  * - `{ instance, partConnector }`: a mate connector of the part's own, by the id of its feature in
- *   the part's Part Studio.
+ *   the part's Part Studio, which `partStudio.features()` there gives with its name. An Assembly
+ *   holds a part's connectors by id only, so cadflow cannot find one by name from there.
  * - `{ assemblyOrigin }`: the Assembly's own origin, with the connector's z along its x, y or z axis.
  * - `{ connector }`: a mate connector made in the Assembly, by its id or ref.
  */
@@ -806,10 +807,12 @@ export interface ExportedFile {
  * - `connector` makes a mate connector where `on` names: an instance's origin, by the instance's id
  *   or ref, or anywhere `Connector` names, another connector too, turned and moved by the settings
  *   of `ConnectorSettings`.
- * - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, or
- *   sets its `parameters` by Onshape's ids for them, such as `mateOffsetDistanceZ: '10 mm'`. A
- *   number in `parameters` is a number with its unit (mm, cm, m, in, ft, deg or rad), not an
- *   expression with variables. A mate's settings can change its `type` too.
+ * - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, such
+ *   as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type`
+ *   too. A relation is edited by its `parameters`, Onshape's ids for them, such as
+ *   a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad),
+ *   not an expression with variables. A mate or mate connector given `parameters` is refused, since
+ *   its settings reach all it has.
  * - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance.
  * - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it.
  *   With `into` it puts an instance or mate last in a folder, and with `after` right after another
@@ -932,8 +935,8 @@ export interface Mate {
   id: string;
   /** The name shown in the mate list, such as `Fastened 1`. */
   name: string;
-  /** Its kind, such as `fastened`, `pinSlot` or `tangent`. */
-  type: string;
+  /** Its kind. */
+  type: MateType | 'tangent' | 'width';
   /** Whether it solved, with a warning, failed or is suppressed. */
   state: FeatureState;
   /** Onshape's message about it, if it has one. */
@@ -2290,7 +2293,7 @@ export interface AssemblyTools {
    *   { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } },
    *   { mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'base' }], ref: 'joint' } },
    * ]);
-   * await cadflow.assembly.change([{ edit: refs.joint, parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } }]);
+   * await cadflow.assembly.change([{ edit: refs.joint, settings: { offset: [0, 0, 25] } }]);
    * cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
    * await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
    */

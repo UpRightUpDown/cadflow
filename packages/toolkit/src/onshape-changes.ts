@@ -1712,6 +1712,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     geometryMate: ['flip', 'propagate'],
     mateConnector: ['offset', 'rotation', 'flip', 'reorient', 'align', 'between'],
   };
+  // The kinds of feature `edit` sets by settings only.
+  const settingsKinds = ['mate', 'geometryMate', 'mateConnector', 'widthMate'];
   const featureWords: Record<string, string> = { mate: 'a mate', geometryMate: 'a tangent mate', mateConnector: 'a mate connector', widthMate: 'a width mate', mateRelation: 'a mate relation', mateGroup: 'a group' };
   // Refuses settings a feature does not have, as Onshape's dialog offers them: `type` is the kind
   // of mate the mate is or becomes.
@@ -2243,9 +2245,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const type = String(node.featureType);
       const spec = specFor(type);
       const parameters = node.parameters as Msg[];
+      const word = featureWords[type] ?? `a ${type}`;
+      const what = `${word[0]!.toUpperCase()}${word.slice(1)}`;
       return Object.entries(values).map(([id, value]) => {
         const current = parameters.find((p) => p.parameterId === id);
-        if (!current) throw new RangeError(`A ${type} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
+        if (!current) throw new RangeError(`${what} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
         const copy = current.clone();
         copy.nodeId = current.nodeId;
         fill(copy, type, specsOf(spec), value);
@@ -2253,7 +2257,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // here is a number with its unit, set in all three.
         if (copy.getMessageName() === 'bsedit.GBTMParameterQuantity') {
           const literal = /^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(String(copy.expression));
-          if (!literal) throw new RangeError(`A ${type}'s ${id} takes a number with its unit, such as '10 mm' or '30 deg'.`);
+          if (!literal) throw new RangeError(`${what}'s ${id} takes a number with its unit, such as '10 mm' or '30 deg'.`);
           Object.assign(copy, { value: Number(literal[1]), units: units[literal[2]!] });
         }
         return copy;
@@ -2655,8 +2659,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = feature(change.edit);
         const settings = 'settings' in change ? change.settings : undefined;
         const queries = settings ? settingQueries(settings) : {};
-        const wantedOf = (node: Msg, parameters = node.parameters as Msg[]) =>
-          settings ? applySettings(String(node.featureType), parameters, settings, String(featureOf(id()).name_), queries) : filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
+        const wantedOf = (node: Msg, parameters = node.parameters as Msg[]) => {
+          if (settings) return applySettings(String(node.featureType), parameters, settings, String(featureOf(id()).name_), queries);
+          // Settings reach everything a mate or mate connector has, in plain words.
+          if (settingsKinds.includes(String(node.featureType))) throw new RangeError(`${String(featureOf(id()).name_)} is ${featureWords[String(node.featureType)]}: give its settings, such as { settings: { offset: [0, 0, 10] } }, not Onshape's parameters.`);
+          return filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
+        };
         // Checked now against the feature as it is, when it is already there, as earlier edits in
         // the step leave it.
         if (!known.has(change.edit)) {

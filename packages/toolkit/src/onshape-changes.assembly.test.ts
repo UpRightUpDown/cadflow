@@ -929,7 +929,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         featureSpecs: {
           FeatureSpecManager: {
             instance: {
-              getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null),
+              getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' || type === 'mateRelation' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null),
               assemblyFeatureSpecSet: { specs: assemblySpecs },
             },
           },
@@ -1106,7 +1106,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.lists.undoStrings).toEqual(before);
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { z: 0 } });
     // A mate edited earlier in the step is checked as the edit leaves it.
-    expect(await step(page, [{ edit: refs.slide!, parameters: { mateType: 'REVOLUTE' } }, { drive: refs.slide!, to: { angle: 30 } }], changing)).toEqual({ value: { added: [], refs: {} } });
+    expect(await step(page, [{ edit: refs.slide!, settings: { type: 'revolute' } }, { drive: refs.slide!, to: { angle: 30 } }], changing)).toEqual({ value: { added: [], refs: {} } });
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 30 } });
   });
 
@@ -1512,7 +1512,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
     // The mate already is fastened, so the edit would be passed over.
-    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'FASTENED' } }], changing)).toMatchObject({ error: { code: 'failed' } });
+    expect(await step(page, [{ edit: refs.pair!, settings: { type: 'fastened' } }], changing)).toMatchObject({ error: { code: 'failed' } });
   });
 
   it('adds no mate once another edit is sent while Onshape answers what the mate would be', async () => {
@@ -1535,7 +1535,7 @@ describe('onshapeChanges in an Assembly', () => {
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(5300, 'Undo : 1 steps');
-    const answer = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
+    const answer = await step(page, [{ edit: refs.pair!, settings: { type: 'revolute' } }], changing);
     expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
   });
 
@@ -1563,7 +1563,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
     const before = page.writes().length;
-    const answer = step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
+    const answer = step(page, [{ edit: refs.pair!, settings: { type: 'revolute' } }], changing);
     expect(await answer).toMatchObject({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
     expect(page.writes().slice(before)).toEqual([]);
   });
@@ -1583,9 +1583,9 @@ describe('onshapeChanges in an Assembly', () => {
     const changing = onshapeChanges({ fail: [] }, page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
-    await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing);
+    await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 10] } }], changing);
     const before = page.writes().length;
-    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing)).toMatchObject({ value: {} });
+    expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 10] } }], changing)).toMatchObject({ value: {} });
     expect(page.writes()).toHaveLength(before);
   });
 
@@ -1594,9 +1594,10 @@ describe('onshapeChanges in an Assembly', () => {
     const changing = onshapeChanges({ fail: [] }, page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
-    Object.assign(page.state().features[refs.pair!]!.parameters[2]!, { expression: '#gap', value: 10, units: 'millimeter' });
+    await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 10] } }], changing);
+    Object.assign(page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === 'mateOffsetDistanceZ')!, { expression: '#gap', value: 10, units: 'millimeter' });
     const before = page.writes().length;
-    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing)).toMatchObject({ value: {} });
+    expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 10] } }], changing)).toMatchObject({ value: {} });
     expect(page.writes().slice(before)).toEqual(['ui.GBTUiQuickEditFeature']);
   });
 
@@ -1605,7 +1606,7 @@ describe('onshapeChanges in an Assembly', () => {
     const changing = onshapeChanges({ fail: [] }, page.root);
     const made = await step(page, [...pair, { fix: 'a' }], changing);
     const refs = 'value' in made ? made.value.refs : {};
-    const refused = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
+    const refused = await step(page, [{ edit: refs.pair!, settings: { type: 'revolute' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
     expect(refused).toMatchObject({ error: { code: 'rejected' } });
     expect(page.state().features[refs.pair!]!.parameters[0]!.value).toBe('FASTENED');
   });
@@ -1704,20 +1705,22 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Assembly 2 <1> at 0,0,0']);
   });
 
-  it('edits and renames a mate, checks parameters first, and deletes what it made', async () => {
+  it("edits and renames a mate by its settings, refuses its parameters, checks a relation's parameters first, and deletes what it made", async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
-    const made = await step(page, pair, changing);
+    const made = await step(page, [...pair, { mate: { type: 'cylindrical', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'spin' } }, { relation: { type: 'screw', mates: ['spin'], perTurn: '1.5 mm', ref: 's' } }], changing);
     const refs = 'value' in made ? made.value.refs : {};
-    const typo = await step(page, [{ edit: refs.pair!, parameters: { mateTipe: 'REVOLUTE' } }], changing);
-    expect(typo).toEqual({ error: { code: 'invalid-args', message: expect.stringMatching(/^A mate has no parameter mateTipe\. Its parameters are mateType, mateConnectorsQuery, mateOffsetEnabled, /) } });
-    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'WELDED' } }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining("mate's mateType takes one of SLIDER") } });
-    await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE', mateOffsetDistanceZ: '10 mm' } }, { rename: refs.pair!, name: 'Hinge' }], changing);
+    const sent = page.writes().length;
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "Pair is a mate: give its settings, such as { settings: { offset: [0, 0, 10] } }, not Onshape's parameters." } });
+    const typo = await step(page, [{ edit: refs.s!, parameters: { relationLenght: '2 mm' } }], changing);
+    expect(typo).toEqual({ error: { code: 'invalid-args', message: expect.stringMatching(/^A mate relation has no parameter relationLenght\. Its parameters are /) } });
+    expect(await step(page, [{ edit: refs.s!, parameters: { relationLength: '#gap * 2' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "A mate relation's relationLength takes a number with its unit, such as '10 mm' or '30 deg'." } });
+    expect(page.writes()).toHaveLength(sent);
+    await step(page, [{ edit: refs.pair!, settings: { type: 'revolute', offset: [0, 0, 10] } }, { rename: refs.pair!, name: 'Hinge' }], changing);
     const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
-    expect([held('mateType').value, held('mateOffsetEnabled').value, held('mateOffsetDistanceZ').value, held('mateOffsetDistanceZ').expression, held('mateOffsetDistanceZ').units]).toEqual(['REVOLUTE', false, 10, '10.0 mm', 'millimeter']);
-    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '#gap * 2' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "A mate's mateOffsetDistanceZ takes a number with its unit, such as '10 mm' or '30 deg'." } });
+    expect([held('mateType').value, held('mateOffsetEnabled').value, held('mateOffsetDistanceZ').value, held('mateOffsetDistanceZ').units]).toEqual(['REVOLUTE', true, 10, 'millimeter']);
     expect(page.tree()).toContain('Hinge');
-    await step(page, [{ delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
+    await step(page, [{ delete: refs.s! }, { delete: refs.spin! }, { delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
     expect(page.tree()).toEqual([]);
     expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('nothing is not an instance, mate or mate connector') } });
   });
@@ -2011,7 +2014,8 @@ describe('onshapeChanges in an Assembly', () => {
     const made = await step(page, pair);
     const refs = 'value' in made ? made.value.refs : {};
     const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
-    await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '25 mm' } }]);
+    // A value Onshape keeps under the box while it is off, as one left by hand.
+    Object.assign(held('mateOffsetDistanceZ'), { expression: '25 mm', value: 25, units: 'millimeter' });
     expect(held('mateOffsetEnabled').value).toBe(false);
     expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'x', angle: 90 } } }])).toMatchObject({ value: expect.any(Object) });
     expect([held('mateOffsetEnabled').value, held('mateOffsetDistanceZ').value, held('rotation').value]).toEqual([true, 0, 90]);
@@ -2022,7 +2026,7 @@ describe('onshapeChanges in an Assembly', () => {
     const made = await step(page, pair);
     const refs = 'value' in made ? made.value.refs : {};
     const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
-    await step(page, [{ edit: refs.pair!, parameters: { rotation: '30 deg' } }]);
+    Object.assign(held('rotation'), { expression: '30 deg', value: 30, units: 'degree' });
     expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 0] } }])).toMatchObject({ value: expect.any(Object) });
     expect([held('mateOffsetEnabled').value, held('rotation').value]).toEqual([false, 30]);
   });
