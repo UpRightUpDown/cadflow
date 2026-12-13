@@ -78,7 +78,7 @@ A package's step of changes to the model goes through `model.changing` in its ow
 
 A tab can fail to finish a chain: it loads again, closes, or its page freezes. The main process then runs what the event was about anyway, once, so a broken package never stops the person from working. Each handler gets five seconds of its own time; the page runtime skips one that takes longer or throws, and the main process names its package once.
 
-Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Frames, media, links and new tabs follow the page's own policy, not the world's, so any page code can open Onshape's pages in a frame and read them as the person, and send what it reads to any site. What it cannot do without `onshape` is send Onshape requests that need Onshape's own headers, which every change does. Being off by default, and the review saying all this before a person turns one on, is the guard.
+Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. The world's policy does not govern frames, media, links or new tabs, and an inline handler a package sets on the page runs in Onshape's own world under Onshape's policy. So any page code can do anything the person can in Onshape and send what it reads to any site. The world policy and the asks hold for code that keeps to them, not for code that sets out to get round them. Being off by default, and the review saying all this before a person turns one on, is the guard.
 
 ## Packages' interfaces
 

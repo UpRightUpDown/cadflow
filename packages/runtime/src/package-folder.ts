@@ -53,10 +53,10 @@ export interface PackageEntry {
  * of its own.
  */
 export function reachesOf(manifest: Manifest): { kind: string; text: string }[] {
-  // Any page code can open Onshape's pages in a frame and read them, and send what it reads out
-  // through a frame or a new tab: no world policy governs those (see world-policy.ts).
+  // Any page code can get round its world's policy, through a frame or an inline handler that runs
+  // in Onshape's own world, so the review says what a hostile package could do (see world-policy.ts).
   const reaches = manifest.page
-    ? [{ kind: 'pages', text: 'Your Onshape document tabs, as you: its code runs inside them, where it can see and change the page, read anything you can open in Onshape, and send what it reads to any site.' }]
+    ? [{ kind: 'pages', text: 'Your Onshape document tabs, as you: its code runs inside them, where it can do anything you can in Onshape and send what it reads to any site.' }]
     : [];
   const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [] };
   // Page code reaches sites and Onshape without a host; * reaches Onshape too, since a page's policy cannot leave one site out.

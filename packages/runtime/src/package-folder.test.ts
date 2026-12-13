@@ -150,7 +150,7 @@ describe('reachesOf', () => {
     expect(reachesOf(listed).map((reach) => reach.kind)).toEqual(['pages', 'network:api.acme.example']);
     const all = manifest.parse({ ...base, page: 'page.js', asks: { network: ['*'], onshape: true } });
     expect(reachesOf(all).map((reach) => reach.kind)).toEqual(['pages', 'network:*', 'onshape']);
-    expect(reachesOf(all).map((reach) => reach.text)).toEqual([expect.stringContaining('read anything you can open in Onshape'), expect.stringContaining('Onshape included'), expect.stringContaining('in every document')]);
+    expect(reachesOf(all).map((reach) => reach.text)).toEqual([expect.stringContaining('do anything you can in Onshape'), expect.stringContaining('Onshape included'), expect.stringContaining('in every document')]);
     const hostOnly = manifest.parse({ ...base, host: 'host.js', asks: { network: ['*'] } });
     expect(reachesOf(hostOnly).at(-1)?.text).toBe('Any site on the internet, this computer and your network.');
   });

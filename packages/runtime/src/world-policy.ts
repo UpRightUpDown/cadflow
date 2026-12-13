@@ -4,8 +4,8 @@ import type { Manifest } from '@cadflow/contracts/package';
  * The content security policy of a package's world in a tab: where its page code may fetch, open
  * WebSockets and load pictures. Pictures from data: and blob: addresses carry nothing out. Each site
  * is reached by https and wss only, as the page is https; 'self' is Onshape's own site, where requests
- * carry the person's session. Frames, media, links and new tabs follow the page's own policy, not
- * this one, so it names none of them.
+ * carry the person's session. It does not govern frames, media, links, new tabs or inline handlers
+ * set on the page, so it names none of them, and it binds only code that keeps to it.
  */
 export function worldPolicy(asks: Pick<NonNullable<Manifest['asks']>, 'network' | 'onshape'>): string {
   const any = asks.network.includes('*');
