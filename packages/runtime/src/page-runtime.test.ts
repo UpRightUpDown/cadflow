@@ -449,6 +449,29 @@ describe('startPage', () => {
     }
   });
 
+  it("commits nothing when another tab shows by the time the Drawing's editor first answers, after the wait ran out", async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'drawing' | 'partStudio' = 'drawing';
+      const committedIn: string[] = [];
+      // The editor answers its first look only after the wait has run out, and finds a piece missing.
+      const frame = (code: string) => new Promise<unknown>((resolve) => setTimeout(() => resolve(code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: false }] } : null), 61_000));
+      const selfTest = (commit?: boolean) => {
+        if (commit) committedIn.push(place);
+        return [{ piece: 'documentModel', ok: false }];
+      };
+      const page = tab({ place: () => place, selfTest }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(1000);
+      place = 'partStudio';
+      await vi.advanceTimersByTimeAsync(61_000);
+      await sent;
+      expect(committedIn).not.toContain('partStudio');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses commit in a Drawing, whose commands make no Part Studio feature', async () => {
     vi.useFakeTimers();
     try {

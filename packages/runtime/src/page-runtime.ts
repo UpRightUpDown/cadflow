@@ -744,9 +744,17 @@ export function startPage(host: PageHost): void {
   function testDrawing(test: (commit?: boolean) => Promise<ToolkitCheck[]>, until: number): void {
     if (drawingTesting) return;
     drawingTesting = true;
+    const element = toolkit?.element();
     void test(false).then(async (found) => {
       drawingTesting = false;
       if (!toolkit || place !== 'drawing' || tested.has('drawing')) return;
+      // The tab on screen now, not as last seen: the person may have opened another while the editor
+      // answered, so look again rather than commit for it.
+      if (toolkit.place() !== 'drawing' || toolkit.element() !== element) {
+        clearTimeout(retest);
+        retest = setTimeout(check, readyEvery);
+        return;
+      }
       if ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until) {
         tested.add('drawing');
         // The page's pieces are committed now, while the Drawing still shows, not after the frame answers.
