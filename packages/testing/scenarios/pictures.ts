@@ -43,7 +43,7 @@ function boltPicture(): Buffer {
 
 const picture = boltPicture();
 const catalogue = createServer((_request, response) => response.writeHead(200, { 'content-type': 'image/png' }).end(picture));
-const port = await new Promise<number>((resolve) => catalogue.listen(0, () => resolve((catalogue.address() as { port: number }).port)));
+const port = await new Promise<number>((resolve) => catalogue.listen(0, '127.0.0.1', () => resolve((catalogue.address() as { port: number }).port)));
 
 const app = await launchOnshape({
   packages: ['acme.catalogue'],

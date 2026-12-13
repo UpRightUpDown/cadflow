@@ -304,6 +304,22 @@ describe('network', () => {
     expect(await h.call({ url: 'file:///C:/Windows/win.ini' })).toEqual({ value: 'not-allowed' });
   });
 
+  it('sends a text body as text, as before, and refuses an unknown bodyAs even with no body', async () => {
+    let type: string | undefined;
+    server = createServer((request, response) => {
+      type = request.headers['content-type'];
+      response.end('ok');
+    });
+    const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+    const h = host(go("try { return (await cadflow.net.fetch(args.url, args.init)).text; } catch (e) { return e.code; }"), {
+      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+    });
+    const url = `http://localhost:${port}/`;
+    expect(await h.call({ url, init: { method: 'POST', body: 'bolt,2' } })).toEqual({ value: 'ok' });
+    expect(type).toBe('text/plain;charset=UTF-8');
+    expect(await h.call({ url, init: { bodyAs: 'hex' } })).toEqual({ value: 'invalid-args' });
+  });
+
   it('sends a body given as base64 as its bytes', async () => {
     const mesh = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a]);
     let received: Buffer | null = null;

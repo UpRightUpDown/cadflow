@@ -53,12 +53,17 @@ export interface PackageEntry {
  * of its own.
  */
 export function reachesOf(manifest: Manifest): { kind: string; text: string }[] {
-  const reaches = manifest.page ? [{ kind: 'pages', text: 'Your Onshape document tabs: its code runs inside them, where it can see and change the page.' }] : [];
+  // Any page code can open Onshape's pages in a frame and read them, and send what it reads out
+  // through a frame or a new tab: no world policy governs those (see world-policy.ts).
+  const reaches = manifest.page
+    ? [{ kind: 'pages', text: 'Your Onshape document tabs, as you: its code runs inside them, where it can see and change the page, read anything you can open in Onshape, and send what it reads to any site.' }]
+    : [];
   const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [] };
   // Page code reaches sites and Onshape without a host; * reaches Onshape too, since a page's policy cannot leave one site out.
+  const any = [`Any site on the internet${manifest.host ? ', this computer and your network' : ''}.`, ...(manifest.page ? ['Onshape included: its page code can change anything you can in Onshape.'] : [])].join(' ');
   const sites = (): void => {
     for (const host of asks.network) {
-      reaches.push(host === '*' ? { kind: 'network:*', text: 'Any site on the internet, Onshape included: its page code can act as you in every Onshape document you can open.' } : { kind: `network:${host}`, text: `The internet, at ${host} only.` });
+      reaches.push(host === '*' ? { kind: 'network:*', text: any } : { kind: `network:${host}`, text: `The internet, at ${host} only.` });
     }
     if (asks.onshape) reaches.push({ kind: 'onshape', text: 'Everything you can do in Onshape, in every document you can open, as you.' });
   };

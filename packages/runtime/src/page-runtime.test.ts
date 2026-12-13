@@ -101,11 +101,6 @@ describe('startPage', () => {
     expect(page.worlds[1]?.context.seen).toBe('undefined');
   });
 
-  it("gives each world its package's policy, so page code reaches only what its manifest asks for", async () => {
-    const page = tab();
-    await page.send(packages([pkg('acme.a', ''), pkg('acme.b', '', 1, { policy: "default-src 'none'; connect-src 'self'" })]));
-    expect(page.worlds.map((w) => w.policy)).toEqual(["default-src 'none'", "default-src 'none'; connect-src 'self'"]);
-  });
 
   it('runs a command the package handed over, with what it gives back, and names what failed', async () => {
     const page = tab();

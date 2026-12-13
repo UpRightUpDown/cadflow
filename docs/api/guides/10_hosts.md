@@ -31,7 +31,7 @@ Name the host code in `host`, and what it may reach in `asks`:
 
 - `data` gives your host a folder of its own, `data/acme` in the user folder. It stays when your package updates.
 - A `folder` setting lets the person choose a folder on the **Settings** screen. Your host may read the files in it, and change them when the setting has `"write": true`.
-- `network` names each site your code may reach, exactly: `example.com` does not let it reach `www.example.com`. Host code sends requests there with `cadflow.net.fetch`. Page code reaches it by https with the web's own `fetch`, WebSockets, pictures, video and frames; the site must allow requests from Onshape's pages, as for any page on the web. `*` is any site, Onshape's own included.
+- `network` names each site your code may reach, exactly: `example.com` does not let it reach `www.example.com`. Host code sends requests there with `cadflow.net.fetch`. Page code fetches from it, opens WebSockets to it and shows its pictures, by https, with the web's own tools; the site must allow requests from Onshape's pages, as for any page on the web. `*` is any site, Onshape's own included.
 - `onshape` lets your page code send Onshape's site requests of its own, such as `fetch('/api/users/sessioninfo')`, which carry the person's session. It reaches every document they can open, and the review says so. It needs page code, not a host.
 - `programs` names each program your code may run, by name.
 
@@ -79,7 +79,7 @@ A picture, or any other answer that is not text, comes through as base64 when ho
 cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { answerAs: 'base64' })).text);
 ```
 
-Page code then shows it as a `data:` address, the only kind of picture it can show:
+Page code then shows it as a `data:` address:
 
 ```ts
 const picture = await cadflow.functions.call('acme.picture');

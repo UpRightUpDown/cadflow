@@ -472,7 +472,9 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
   const answerAs = encodingOf(m.answerAs, 'answerAs');
-  const sent = m.body === undefined ? undefined : bytesOf(m.body, encodingOf(m.bodyAs, 'bodyAs'));
+  // A text body stays a string, so fetch still marks it text/plain when no header says otherwise.
+  const bodyAs = encodingOf(m.bodyAs, 'bodyAs');
+  const sent = m.body === undefined || bodyAs === 'utf8' ? m.body : bytesOf(m.body, bodyAs);
   let url: URL;
   try {
     url = new URL(m.url);
