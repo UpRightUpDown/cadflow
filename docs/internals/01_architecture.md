@@ -37,7 +37,7 @@ The toolkit never guesses. If it is not sure it understands Onshape's page, it d
 
 Left out on purpose: a package template or scaffold, editor plugins, a log screen or console, telemetry or a server of cadflow's own, and going back to an earlier version of a package.
 
-No package code runs in Onshape's own world, the one the toolkit uses: there it could reach Onshape's objects and the toolkit's own. A package that needs more of Onshape gets it as a toolkit primitive, or asks for `onshape`, which lets its page code send Onshape's site requests of its own, as the person, in every document they can open. Packages are code the person installs and agrees to, so they get what they ask for as long as the review says it plainly. No package loads code from outside its folder, because that code could change after the person agreed to it.
+cadflow starts no package in Onshape's own world, the one the toolkit uses, where code can reach Onshape's objects and the toolkit's own. A package that needs more of Onshape gets it as a toolkit primitive, or asks for `onshape`, which lets its page code send Onshape's site requests of its own, as the person, in every document they can open. Packages are code the person installs and agrees to, so they get what they ask for as long as the review says it plainly. No package loads code from outside its folder, because that code could change after the person agreed to it.
 
 ## Processes
 

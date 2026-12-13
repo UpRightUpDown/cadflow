@@ -2,7 +2,7 @@
 // this run serves a part's picture, and example.com. Its host fetches the picture as base64 and its
 // page code shows it in a panel as a data: address. Its page code reaches example.com and not
 // example.org, and the host is refused the picture at an address the manifest does not name. Acme
-// account asks for onshape, so its page code alone reaches Onshape's site as the person.
+// account asks for onshape, so only its world may fetch Onshape's site.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { deflateSync, crc32 } from 'node:zlib';
@@ -79,7 +79,7 @@ try {
   assert.equal(await reaches('acme.catalogue', 'https://example.org/'), false);
   console.log('  page code reached example.com, which its manifest names, and not example.org');
 
-  // Only a package that asks for onshape sends Onshape's site requests of its own, as the person.
+  // Only a world whose package asks for onshape may fetch Onshape's site.
   const sessionInfo = async (id: string) =>
     (await client.call(packagesEval, { id, code: "try { return (await fetch('/api/users/sessioninfo')).status; } catch { return 'refused'; }" })).result;
   assert.equal(await sessionInfo('acme.account'), 200);
