@@ -32,7 +32,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
-  const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
+  const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
   const host: PageHost = {
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
@@ -42,10 +42,10 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
       if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
       return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
-    world: async (id, name, api, scripts) => {
+    world: async (id, name, api, scripts, policy) => {
       if (worldsWait) await worldsWait();
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
-      worlds.push({ id, name, context });
+      worlds.push({ id, name, policy, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
     run: async (id, { code, url }) => {
@@ -83,6 +83,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   events: [],
   needs: [],
   commands: [],
+  policy: "default-src 'none'",
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -98,6 +99,12 @@ describe('startPage', () => {
     expect(page.of('started').map((m) => m.package)).toEqual(['acme.a', 'acme.b']);
     expect(new Set(page.worlds.map((w) => w.id)).size).toBe(2);
     expect(page.worlds[1]?.context.seen).toBe('undefined');
+  });
+
+  it("gives each world its package's policy, so page code reaches only what its manifest asks for", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', ''), pkg('acme.b', '', 1, { policy: "default-src 'none'; connect-src 'self'" })]));
+    expect(page.worlds.map((w) => w.policy)).toEqual(["default-src 'none'", "default-src 'none'; connect-src 'self'"]);
   });
 
   it('runs a command the package handed over, with what it gives back, and names what failed', async () => {

@@ -36,10 +36,10 @@ describe('a manifest with host code', () => {
     expect(manifest.parse(hosted).settings.at(-1)).toMatchObject({ type: 'folder', write: false });
   });
 
-  it('refuses asks, host functions and app commands without host code', () => {
+  it('refuses data, programs, host functions and app commands without host code', () => {
     const { host: _host, ...pageOnly } = hosted;
     expect(problems(pageOnly)).toEqual([
-      'asks: Only host code can use what asks names. Add host',
+      'asks: Only host code can use data and programs. Add host',
       'commands.1.places: A command in the app place runs in host code. Add host',
       'functions.1.host: A host function runs in host code. Add host',
     ]);
@@ -48,6 +48,19 @@ describe('a manifest with host code', () => {
   it('keeps the app place on its own, since a command runs either in the host or in a tab', () => {
     const mixed = { ...hosted, commands: [{ id: 'acme.tally', title: 'Tally', places: ['app', 'partStudio'] }] };
     expect(problems(mixed)).toEqual(['commands.0.places: app runs in the host, so it cannot share a command with a place in a tab']);
+  });
+
+  it('lets page code alone ask for sites, any site and Onshape', () => {
+    const { host: _host, functions: _functions, commands: _commands, ...pageOnly } = hosted;
+    expect(problems({ ...pageOnly, asks: { network: ['api.acme.example'] } })).toEqual([]);
+    expect(problems({ ...pageOnly, asks: { network: ['*'], onshape: true } })).toEqual([]);
+  });
+
+  it("refuses Onshape's own sites by name, and Onshape without page code", () => {
+    expect(problems({ ...hosted, asks: { network: ['cad.onshape.com'] } })).toEqual(['asks.network.0: Ask for onshape instead of naming its sites']);
+    expect(problems({ ...hosted, asks: { network: ['acme.onshape.com'] } })).toEqual(['asks.network.0: Ask for onshape instead of naming its sites']);
+    const { page: _page, functions: _functions, commands: _commands, ...hostOnly } = hosted;
+    expect(problems({ ...hostOnly, asks: { onshape: true } })).toEqual(['asks.onshape: Only page code reaches Onshape as the person. Add page']);
   });
 
   it('takes network hosts and programs only by name, never an address or a path', () => {

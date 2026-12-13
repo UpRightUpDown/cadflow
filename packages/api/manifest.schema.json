@@ -50,7 +50,7 @@
       "pattern": "^(?!.*\\.\\.)[\\w./-]+\\.js$"
     },
     "asks": {
-      "description": "What your host code may reach: its own data folder, hosts on the network, and programs",
+      "description": "What your code may reach: its own data folder, sites on the network, Onshape as the person, and programs",
       "type": "object",
       "properties": {
         "data": {
@@ -60,15 +60,20 @@
         },
         "network": {
           "default": [],
-          "description": "The hosts your host code may send requests to, such as api.acme.example. Each is exactly that host, by http or https",
+          "description": "The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets, shows pictures and video, and frames pages from each by https. Each is exactly that host; * is any site, Onshape included",
           "maxItems": 20,
           "type": "array",
           "items": {
             "type": "string",
             "maxLength": 253,
-            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
-            "description": "A host name, such as api.acme.example"
+            "pattern": "^(\\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$",
+            "description": "A host name, such as api.acme.example, or * for any site"
           }
+        },
+        "onshape": {
+          "default": false,
+          "description": "Whether your page code may send Onshape's site requests of its own, as the person, in every document they can open",
+          "type": "boolean"
         },
         "programs": {
           "default": [],

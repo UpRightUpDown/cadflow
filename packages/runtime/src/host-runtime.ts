@@ -482,7 +482,7 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
   let method = m.method.toUpperCase();
   let body = sent;
   for (let hop = 0; hop <= mostRedirects; hop++) {
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !pkg.grants.network.includes(url.hostname)) {
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !(pkg.grants.network.includes('*') || pkg.grants.network.includes(url.hostname))) {
       throw refuse(`${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`);
     }
     const response = await fetch(url, { method, headers: headers.data, ...(body === undefined ? {} : { body }), redirect: 'manual', signal: AbortSignal.timeout(requestLimit) });

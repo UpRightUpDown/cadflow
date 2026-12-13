@@ -3444,7 +3444,7 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `description` | `string` | no | What it does, in a sentence or two, for the Packages screen. Without it: `""`. |
 | `page` | `string` | no | The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on. |
 | `host` | `string` | no | The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while. |
-| `asks` | `{ data?: boolean; network?: string[]; programs?: string[] }` | no | What your host code may reach: its own data folder, hosts on the network, and programs. |
+| `asks` | `{ data?: boolean; network?: string[]; onshape?: boolean; programs?: string[] }` | no | What your code may reach: its own data folder, sites on the network, Onshape as the person, and programs. |
 | `commands` | `object[]` | no | The commands it adds. Each entry is described below. Without it: `[]`. |
 | `settings` | `object[]` | no | The settings it adds, in the order the Settings screen shows them. Each entry is described below. Without it: `[]`. |
 | `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |

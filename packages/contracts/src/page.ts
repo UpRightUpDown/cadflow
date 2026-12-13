@@ -33,6 +33,8 @@ export interface PagePackage {
   needs: Manifest['needs'];
   /** Its commands, with their titles, for what it puts in Onshape's toolbar and menu. */
   commands: { id: string; title: string }[];
+  /** Its world's content security policy, made from what its manifest asks for. */
+  policy: string;
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */

@@ -295,6 +295,15 @@ describe('network', () => {
     expect(await h.call({ url })).toEqual({ value: picture.toString('utf8') });
   });
 
+  it('reaches any host when it asked for every site', async () => {
+    const port = await serve();
+    const h = host(go("try { return (await cadflow.net.fetch(args.url)).status; } catch (e) { return e.code; }"), {
+      grants: { data: null, folders: [], network: ['*'], programs: [] },
+    });
+    expect(await h.call({ url: `http://127.0.0.1:${port}/parts` })).toEqual({ value: 200 });
+    expect(await h.call({ url: 'file:///C:/Windows/win.ini' })).toEqual({ value: 'not-allowed' });
+  });
+
   it('sends a body given as base64 as its bytes', async () => {
     const mesh = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a]);
     let received: Buffer | null = null;

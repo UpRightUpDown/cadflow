@@ -145,6 +145,14 @@ describe('reachesOf', () => {
     ]);
   });
 
+  it('names sites page code asks for without a host, any site, and Onshape', () => {
+    const listed = manifest.parse({ ...base, page: 'page.js', asks: { network: ['api.acme.example'] } });
+    expect(reachesOf(listed).map((reach) => reach.kind)).toEqual(['pages', 'network:api.acme.example']);
+    const all = manifest.parse({ ...base, page: 'page.js', asks: { network: ['*'], onshape: true } });
+    expect(reachesOf(all).map((reach) => reach.kind)).toEqual(['pages', 'network:*', 'onshape']);
+    expect(reachesOf(all).map((reach) => reach.text)).toEqual([expect.anything(), expect.stringContaining('Any site on the internet'), expect.stringContaining('in every document')]);
+  });
+
   it('asks for no folder when there is no host to read it', () => {
     const m = manifest.parse({ ...base, page: 'page.js', settings: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }] });
     expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['pages']);
