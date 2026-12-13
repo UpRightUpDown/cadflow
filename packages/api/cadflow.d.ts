@@ -50,6 +50,36 @@ export interface Camera {
   height: number | null;
 }
 
+/** What `view.picture` draws. Left out, the picture is the view as the person sees it. */
+export interface PictureOptions {
+  /**
+   * Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture
+   * looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the
+   * view's own camera.
+   */
+  camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
+  /**
+   * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out,
+   * everything the view shows.
+   */
+  items?: ViewItem[];
+  /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */
+  fit?: boolean;
+}
+
+/** A picture of the 3D view. */
+export interface Picture {
+  /** The file type of `data`. */
+  format: 'png';
+  /** The picture as a PNG file, in base64. Where nothing is drawn it is see-through. */
+  data: string;
+  /** Its width in pixels, the view's own. */
+  width: number;
+  /** Its height in pixels, the view's own. */
+  height: number;
+}
+
 /** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
 export interface SectionPlane {
   /** A point on the plane, in millimetres. */
@@ -1234,6 +1264,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.highlight': { args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } };
   /** The same as `cadflow.view.isolate(items, options)`. */
   'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } };
+  /** The same as `cadflow.view.picture(options)`. */
+  'cadflow.view.picture': { args: PictureOptions; result: Picture };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -2380,6 +2412,22 @@ export interface ViewTools {
    * await cadflow.view.isolate([]);
    */
   isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
+  /**
+   * Takes a picture of the model as the view draws it, from a camera of its own and with only some
+   * parts or instances, and leaves the view as it is: the person never sees the picture's camera or
+   * the parts it leaves out. It shows the view's render mode, section, looks and highlights, and
+   * leaves out Onshape's view cube. Nothing is sent to Onshape.
+   * @places partStudio, assembly
+   * @throws invalid-args A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find how its view draws a picture.
+   * @throws failed The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
+   * cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
+   */
+  picture(options?: PictureOptions): Promise<Picture>;
 }
 
 /** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and selecting never changes the model. */

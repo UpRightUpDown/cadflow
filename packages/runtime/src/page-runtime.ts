@@ -395,6 +395,7 @@ const bootstrap = `(() => {
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
       namedViews: () => toolkit('view.namedViews'),
+      picture: (options) => toolkit('view.picture', options ?? {}),
       renderMode: () => toolkit('view.renderMode'),
       section: () => toolkit('view.section'),
       setCamera: (camera) => toolkit('view.setCamera', { camera }),

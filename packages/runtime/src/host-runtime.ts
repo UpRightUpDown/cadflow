@@ -223,6 +223,7 @@ const bootstrap = `'use strict';
         highlight: pageOnlyAsync('view.highlight'),
         isolate: pageOnlyAsync('view.isolate'),
         namedViews: pageOnlyAsync('view.namedViews'),
+        picture: pageOnlyAsync('view.picture'),
         renderMode: pageOnlyAsync('view.renderMode'),
         section: pageOnlyAsync('view.section'),
         setCamera: pageOnlyAsync('view.setCamera'),
