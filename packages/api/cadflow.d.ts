@@ -634,7 +634,9 @@ export interface ConnectorSettings {
 
 /** The least and most a mate may move along or about one axis, in millimetres or degrees. `null` or left out is no limit that way. */
 export interface MateLimit {
+  /** The least, or `null` for none. */
   min?: number | null;
+  /** The most, or `null` for none. */
   max?: number | null;
 }
 
@@ -978,13 +980,29 @@ export interface AssemblyTree {
 }
 
 /**
+ * A face or edge of an instance as `assembly.mate` and `assembly.connector` read it back. Onshape
+ * answers no id for it, so only the instance is known.
+ */
+export interface EntityRead {
+  /** The instance's id. */
+  instance: string;
+}
+
+/**
+ * Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it
+ * back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as
+ * Onshape answers no id for the face, edge or vertex.
+ */
+export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint };
+
+/**
  * What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes
  * them. A side Onshape holds in a way cadflow does not name is null.
  */
 export type MateDetails =
-  | ({ id: string; name: string; type: MateType; between: [Connector | null, Connector | null] } & Required<Pick<MateSettings, 'flip' | 'reorient' | 'offset'>> & { rotation: Rotation | null; limits: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null })
-  | ({ id: string; name: string; type: 'tangent'; between: [InstanceEntity | null, InstanceEntity | null] } & Required<TangentSettings>)
-  | { id: string; name: string; type: 'width'; tab: [Connector | null, Connector | null]; width: [Connector | null, Connector | null] };
+  | ({ id: string; name: string; type: MateType; between: [ConnectorRead | null, ConnectorRead | null] } & Required<Pick<MateSettings, 'flip' | 'reorient' | 'offset'>> & { rotation: Rotation | null; limits: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null })
+  | ({ id: string; name: string; type: 'tangent'; between: [EntityRead | null, EntityRead | null] } & Required<TangentSettings>)
+  | { id: string; name: string; type: 'width'; tab: [ConnectorRead | null, ConnectorRead | null]; width: [ConnectorRead | null, ConnectorRead | null] };
 
 /** What `assembly.connector` answers: where a mate connector made in the Assembly sits, and its settings. */
 export interface ConnectorDetails {
@@ -993,7 +1011,7 @@ export interface ConnectorDetails {
   /** Its name. */
   name: string;
   /** Where it sits, or null where Onshape holds it in a way cadflow does not name. */
-  on: ConnectorPlace | null;
+  on: Exclude<ConnectorRead, { connector: string }> | null;
   /** How far it is moved along its own axes, in millimetres. */
   offset: Point;
   /** How it is turned, or null when it is not. */
@@ -1003,9 +1021,9 @@ export interface ConnectorDetails {
   /** Where its x axis points. */
   reorient: '+x' | '+y' | '-x' | '-y';
   /** The faces or edges its axes are lined up with, or null when they are not. */
-  align: { primary?: InstanceEntity; secondary?: InstanceEntity } | null;
+  align: { primary?: EntityRead; secondary?: EntityRead } | null;
   /** The face it sits halfway to, or null. */
-  between: InstanceEntity | null;
+  between: EntityRead | null;
 }
 
 /** A pattern, mirror or replicate in an Assembly. */
