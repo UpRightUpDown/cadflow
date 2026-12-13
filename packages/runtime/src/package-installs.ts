@@ -228,7 +228,7 @@ export class PackageInstalls {
       try {
         cleared = this.#settings.forgetSecretsOf(id);
       } catch (error) {
-        throw new OperationError('not-saved', `${name} was not removed, since its secrets could not be cleared: ${(error as Error).message} Removing it again tries again.`);
+        throw new OperationError('not-saved', `${name} was not removed, since its secrets could not be checked or cleared: ${(error as Error).message} Removing it again tries again.`);
       }
       // packages.json next, in one save: off, forgotten, and the ids of its settings kept. If that
       // fails, nothing but its secrets has moved; if the folder then cannot move, the package goes

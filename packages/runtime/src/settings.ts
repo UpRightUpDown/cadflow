@@ -311,7 +311,7 @@ export class Settings {
   /**
    * Clears every secret kept for this package, declared still or not: a removed package's
    * definitions are gone by then, and a folder's manifest may have dropped one. Answers whether
-   * there were any.
+   * there were any. Throws not-saved, clearing none, when they cannot be cleared.
    */
   forgetSecretsOf(pkg: string): boolean {
     if (!this.#secrets) return false;
