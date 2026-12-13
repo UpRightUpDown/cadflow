@@ -157,6 +157,7 @@ function pageKit(place: ReturnType<OnshapePage['place']>, shown = () => 'e1'): O
     place: () => place,
     element: shown,
     workspace: () => 'w1',
+    lost: () => {},
     call: (name) => ({ value: `page ${name}` }),
     watch: () => null,
   };

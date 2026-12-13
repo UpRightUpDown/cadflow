@@ -6,6 +6,7 @@
 import { pageWorld, type CallFlags, type Place, type ToolkitAnswer, type ToolkitCheck } from './onshape-base.ts';
 import { changesKit } from './onshape-changes.ts';
 import { commandsKit } from './onshape-commands.ts';
+import { dialogsKit } from './onshape-dialogs.ts';
 import { documentKit } from './onshape-document.ts';
 import { exportKit } from './onshape-export.ts';
 import { importKit } from './onshape-import.ts';
@@ -31,19 +32,22 @@ export interface OnshapePage {
   /** Runs a toolkit function by name. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   watch: WatchPage;
+  /** Calls `fn` with each piece a kit turns off after the self-test, as Onshape changes under it. */
+  lost(fn: (check: ToolkitCheck) => void): void;
 }
 
 /** The toolkit and the screen packages' interfaces use, from one base in the page's own world. */
 export function onshapeToolkit(options: { fail: string[] }, root: unknown = globalThis): { toolkit: OnshapePage; screen: OnshapeScreen } {
   const world = pageWorld(options, root);
-  const { watch } = pageKit(world);
+  const dialogs = dialogsKit(world);
+  const { watch } = pageKit(world, dialogs);
   changesKit(world);
   commandsKit(world);
   documentKit(world);
   viewKit(world);
   exportKit(world);
   importKit(world);
-  const screen = screenKit(world);
+  const screen = screenKit(world, dialogs);
   return {
     toolkit: {
       ready: world.ready,
@@ -52,6 +56,7 @@ export function onshapeToolkit(options: { fail: string[] }, root: unknown = glob
       element: world.element,
       workspace: world.workspace,
       watch,
+      lost: world.lost,
       call: world.call,
       calls: world.calls(),
     },

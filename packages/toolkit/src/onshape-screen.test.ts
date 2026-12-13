@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { drawnNow, Missing, pageWorld, type ToolkitFunction } from './onshape-base.ts';
+import { dialogsKit } from './onshape-dialogs.ts';
 import { screenKit } from './onshape-screen.ts';
 
 // The screen on the toolkit's base, with `readers` standing in for the page's own geometry reads.
 const onshapeScreen = (options: { fail: string[] }, root: unknown, readers: Record<string, ToolkitFunction> = {}) => {
   const world = pageWorld(options, root);
   world.add({ functions: readers });
-  return { ...screenKit(world), selfTest: world.selfTest, call: world.call };
+  return { ...screenKit(world, dialogsKit(world)), selfTest: world.selfTest, call: world.call };
 };
 
 // A document area as Onshape keeps one: its width set inline.

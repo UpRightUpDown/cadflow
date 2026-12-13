@@ -17,7 +17,18 @@ export type PlaceSpec =
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
   | { place: 'prompt' }
-  | { place: 'message' };
+  | { place: 'message' }
+  /** A package's row in a feature dialog that `dialogRow` was told of. */
+  | { place: 'dialog'; row: string; dialog: string };
+
+/** A feature dialog a package's row goes in: `dialog` names it for `place`. */
+export interface DialogShown {
+  dialog: string;
+  feature: string;
+  featureId: string;
+  isNew: boolean;
+  parameters: string[];
+}
 
 /** What the package holding input is told. Coordinates are the page's, in CSS pixels. */
 export type ScreenInput =
@@ -70,6 +81,13 @@ export interface ScreenRaw {
   menu(items: unknown): ToolkitAnswer;
   /** Puts the package's stylesheet in Onshape's page, in place of its last; empty text takes it away. */
   css(text: unknown): ToolkitAnswer;
+  /**
+   * Asks for a row in each feature dialog of `options.feature` that opens, after the row of
+   * `options.after`, and answers its key; `open` runs for each such dialog, and places the row there.
+   */
+  dialogRow(options: unknown, open: (dialog: DialogShown) => void): ToolkitAnswer;
+  /** Takes away a row `dialogRow` asked for, from the dialogs open too. */
+  dialogRowRemove(key: string): void;
   /** A component threw: the package's interface turns off in this tab. */
   failed(message: string, stack: string): void;
 }

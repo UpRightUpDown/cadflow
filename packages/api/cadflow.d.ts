@@ -1608,20 +1608,15 @@ export interface EventMap extends PackageEvents {
   'model.changed': { elementId: string };
   /**
    * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
-   * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is
-   * its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or
-   * `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the
-   * rows it shows as it opens, such as `depth`, which change as the person works. A dialog with
-   * no rows is not told. Your code may add to the dialog in Onshape's page, as any script on it
+   * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. A dialog with no
+   * rows is not told. To add a row of your own to it, use `screen.dialogRow`, which cadflow places
+   * and checks. Your code may also change the dialog in Onshape's page itself, as any script on it
    * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
-   * `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes
-   * the dialog and what you added out of the page as it closes. These names are Onshape's, which
-   * it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops
-   * coming and the person is told once that part of cadflow is off, but if Onshape renames the
-   * dialog, its rows or what the controller says of the feature, the event stops coming and
-   * nothing says so.
+   * `data-parameter-id`, names Onshape may change without notice. cadflow checks each dialog that
+   * opens: if one is not as it expects, the event stops coming and the person is told once that
+   * part of cadflow is off.
    */
-  'dialog.opened': { feature: string; featureId: string; isNew: boolean; parameters: string[] };
+  'dialog.opened': OpenDialog;
 }
 
 /** The name of one of cadflow's events. */
@@ -3575,8 +3570,8 @@ export interface ElementPointerEvent {
   readonly preventDefault: () => void;
 }
 
-/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
-export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every
@@ -3888,6 +3883,29 @@ export interface TopRowItem {
   title?: string;
 }
 
+/** One of Onshape's feature dialogs, as `dialog.opened` and `screen.dialogRow` tell of it. */
+export interface OpenDialog {
+  /** Its feature's kind, such as `extrude` or `mate`. */
+  feature: string;
+  /**
+   * The feature's id, as `partStudio.features` or `assembly.tree` gives it. A new feature keeps
+   * this id once the person accepts it, so it is how you find what you kept for the feature.
+   */
+  featureId: string;
+  /** Whether the dialog makes a new feature, not edits one. */
+  isNew: boolean;
+  /** The ids of the rows it shows as it opens, such as `depth`, which change as the person works. */
+  parameters: string[];
+}
+
+/** A row `screen.dialogRow` puts in Onshape's dialogs. */
+export interface DialogRow {
+  /** Calls your function again for each dialog it shows in, and draws what it answers. */
+  readonly render: () => void;
+  /** Takes it out of the dialogs it shows in, and out of the dialogs that open later. Removing it twice does nothing. */
+  readonly remove: () => void;
+}
+
 /** An entry in Onshape's toolbar or right-click menu: one of your commands, which a click runs, named by its title. */
 export interface OnshapeEntry {
   /** One of your commands. */
@@ -4079,19 +4097,59 @@ export interface ScreenTools {
   /**
    * Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle
    * Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your
-   * package is turned off. The CSS names Onshape's page as it is today, which cadflow does not
-   * check and Onshape changes without notice: a rule that no longer matches does nothing, and one
-   * that matches something else restyles that instead. Keep each rule narrow, and never hide what
-   * the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+   * package is turned off. At most 100,000 characters.
+   *
+   * Name a feature dialog's parts with cadflow's names, which cadflow puts as Onshape names them and
+   * checks on each dialog that opens: `:--dialog` for any feature dialog, `:--dialog(extrude)` for
+   * one kind, `:--dialog-title` for its title, `:--row` and `:--row(depth)` for its rows, and
+   * `:--label` for their labels. If a dialog is not as cadflow expects, a stylesheet that uses
+   * these names comes out of the page and the person is told once that part of cadflow is off.
+   * Anything else your CSS names is Onshape's own, which cadflow does not check and Onshape changes
+   * without notice: a rule that no longer matches does nothing, and one that matches something else
+   * restyles that instead. Keep each rule narrow, and never hide what the person needs to work,
+   * such as a dialog's buttons.
    * @places onshape
-   * @throws invalid-args The CSS is not text, or longer than 100,000 characters.
+   * @throws invalid-args The CSS is not text, is longer than 100,000 characters, or uses a name that is not one of cadflow's.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+   * cadflow.screen.css(':--dialog(extrude) :--dialog-title { font-style: italic; } :--dialog(extrude) :--row(depth) :--label { font-weight: 600; }');
    * cadflow.screen.css('');
    */
   css(text: string): void;
+  /**
+   * Puts a row of yours in each of Onshape's feature dialogs of the kind `feature` that opens, such
+   * as `extrude`, or of any kind in a list, or in every feature dialog without it. The row goes
+   * after the row of the parameter `after`, or after the dialog's last row when it has no such row,
+   * below rows of other packages put there before. `draw` gets the dialog and answers what the row
+   * shows, drawn with cadflow's components in Onshape's light or dark theme; it runs as each
+   * dialog's rows show. A row also shows in a dialog open as you ask for it.
+   *
+   * Onshape keeps nothing of yours in its feature: keep what the person chooses in the row
+   * yourself, by the feature's id, and show it again when the dialog opens for that feature. The row
+   * goes with its dialog, when you call `remove`, and when your package is turned off. At most eight
+   * rows. cadflow checks each dialog that opens: if one is not as it expects, rows stop showing and
+   * the person is told once that part of cadflow is off.
+   * @places partStudio, assembly
+   * @throws invalid-args `feature` is not a feature's kind or a list of 1 to 50 of them, `after` is not a parameter's id, `draw` is not a function, or your package has eight rows already.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { React, ui } = cadflow.screen;
+   * const h = React.createElement;
+   * const suppliers = new Map();
+   * const row = cadflow.screen.dialogRow({ feature: 'extrude', after: 'depth' }, (dialog) =>
+   *   h('label', { className: 'flex items-center justify-between gap-2 text-xs' }, 'Supplier',
+   *     h(ui.NativeSelect, {
+   *       value: suppliers.get(dialog.featureId) ?? 'Misumi',
+   *       onChange: (event) => {
+   *         suppliers.set(dialog.featureId, event.target.value);
+   *         row.render();
+   *       },
+   *     }, h('option', { value: 'Misumi' }, 'Misumi'), h('option', { value: 'McMaster' }, 'McMaster'))),
+   * );
+   */
+  dialogRow(options: { feature?: string | string[]; after?: string }, draw: (dialog: OpenDialog) => ScreenNode): DialogRow;
 }
 
 /** The system's clipboard, for a copy button. cadflow writes to it and never reads it. */

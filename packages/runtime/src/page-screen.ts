@@ -1,11 +1,16 @@
 import { panelCommands } from '@cadflow/contracts/package';
 import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@cadflow/contracts/page';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
+import { checkedNames, type DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
-import type { Corner, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
+import type { Corner, DialogShown, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
 
-/** Where a host element sits: the column beside the document, a corner of the view, its top or bottom bar, on a point in the model, or by the pointer. */
-export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer';
+/**
+ * Where a host element sits: the column beside the document, a corner of the view, its top or bottom
+ * bar, on a point in the model, or by the pointer. A `dialog` host waits there until the toolkit moves
+ * it into one of Onshape's dialogs.
+ */
+export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer' | 'dialog';
 export type Theme = 'light' | 'dark';
 
 /** One input event as the page's window saw it. `onHost` says it is aimed at a package's own interface. */
@@ -61,6 +66,17 @@ interface Host {
   /** For a panel: its id, and what its close button does. */
   panel?: string;
   close?: () => void;
+  /** For a row in a dialog: the dialog it is in. Its `close` takes it away as the dialog goes. */
+  dialog?: string;
+}
+
+/** A row a package asked for in Onshape's feature dialogs, and the code that places it in one. */
+interface DialogRow {
+  pkg: string;
+  /** The features whose dialogs it goes in; null for every one. */
+  features: Set<string> | null;
+  after: string | null;
+  open: (dialog: DialogShown) => void;
 }
 
 interface Entries {
@@ -87,6 +103,8 @@ const ok: ToolkitAnswer = { value: undefined };
 const isText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 const iconName = /^[a-z0-9-]{1,60}$/;
 const maxCss = 100_000;
+const maxRows = 8;
+const parameterId = /^[A-Za-z0-9_]{1,100}$/;
 const notPanel = (pkg: PagePackage, id: unknown) => fail('invalid-args', `${String(id)} is not one of ${pkg.id}'s panels. Declare it in the manifest's panels.`);
 
 /**
@@ -104,6 +122,10 @@ export class PageScreen {
   readonly #topRows = new Set<string>();
   // Each package's stylesheet, kept to put in once the toolkit is ready.
   readonly #styles = new Map<string, string>();
+  // The rows packages asked for in Onshape's feature dialogs, by key, and the watch that places them.
+  readonly #rows = new Map<string, DialogRow>();
+  #nextRow = 1;
+  #dialogs: (() => void) | null = null;
   // Where the person left floating panels, by panel id.
   #placed = new Map<string, PanelPlace>();
   #holder: Holder | null = null;
@@ -152,6 +174,7 @@ export class PageScreen {
         if (stopped) return stopped;
         if (spec?.place === 'panel' && !pkg.panels.some((p) => p.id === spec.id)) return notPanel(pkg, spec.id);
         if (spec?.place === 'panel' && [...this.#hosts.values()].some((host) => host.panel === spec.id)) return fail('invalid-args', `${spec.id} is already open.`);
+        if (spec?.place === 'dialog') return this.#placeRow(pkg, spec, close);
         return { value: this.#place(pkg, spec, typeof close === 'function' ? close : undefined) };
       },
       panel: (id, show) => {
@@ -217,10 +240,37 @@ export class PageScreen {
         const stopped = gone();
         if (stopped) return stopped;
         if (typeof text !== 'string' || text.length > maxCss) return fail('invalid-args', `Give css the text of a stylesheet, at most ${maxCss} characters.`);
+        const named = checkedNames(text);
+        if ('error' in named) return named;
         if (text === '') this.#styles.delete(pkg.id);
         else this.#styles.set(pkg.id, text);
         this.#kit()?.css(pkg.id, text);
         return ok;
+      },
+      dialogRow: (options, open) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        const given = (typeof options === 'object' && options !== null ? options : {}) as { feature?: unknown; after?: unknown };
+        const features = given.feature === undefined ? null : Array.isArray(given.feature) ? given.feature : [given.feature];
+        if (features !== null && (features.length === 0 || features.length > 50 || !features.every((f) => typeof f === 'string' && parameterId.test(f)))) {
+          return fail('invalid-args', "feature is a feature's type, such as extrude, or a list of up to 50 of them.");
+        }
+        if (given.after !== undefined && !(typeof given.after === 'string' && parameterId.test(given.after))) return fail('invalid-args', "after is a row's parameter id, such as depth.");
+        if (typeof open !== 'function') return fail('invalid-args', 'Give dialogRow a function that answers what to draw.');
+        if ([...this.#rows.values()].filter((row) => row.pkg === pkg.id).length >= maxRows) return fail('invalid-args', `A package asks for at most ${maxRows} dialog rows; remove one first.`);
+        const key = `row-${this.#nextRow++}`;
+        const row: DialogRow = { pkg: pkg.id, features: features && new Set(features as string[]), after: (given.after as string | undefined) ?? null, open };
+        this.#rows.set(key, row);
+        this.#watchDialogs();
+        // A dialog open now gets the row too, once the package has its key.
+        const now = this.#kit()?.dialog();
+        if (now) queueMicrotask(() => this.#rows.get(key) === row && this.#kit()?.dialog()?.dialog === now.dialog && this.#openRow(row, now));
+        return { value: key };
+      },
+      dialogRowRemove: (key) => {
+        if (this.#rows.get(key)?.pkg !== pkg.id) return;
+        this.#rows.delete(key);
+        this.#watchDialogs();
       },
       failed: (message, stack) => {
         if (!alive() || this.#off.has(pkg.id)) return;
@@ -287,6 +337,8 @@ export class PageScreen {
     }
     if (this.#topRows.delete(pkg)) this.#send({ type: 'topRow', package: pkg, item: null });
     if (this.#styles.delete(pkg)) this.#kit()?.css(pkg, '');
+    for (const [key, row] of this.#rows) if (row.pkg === pkg) this.#rows.delete(key);
+    this.#watchDialogs();
   }
 
   /** Ends a package's hold on the keyboard and pointer as Esc does: its question answers nothing, its pick is cancelled. */
@@ -308,6 +360,59 @@ export class PageScreen {
     this.#watch();
     for (const where of ['toolbar', 'menu'] as const) for (const pkg of this.#ui[where].keys()) this.#apply(where, pkg);
     for (const [pkg, text] of this.#styles) this.#kit()?.css(pkg, text);
+    this.#dialogs?.();
+    this.#dialogs = null;
+    this.#watchDialogs();
+  }
+
+  // Dialogs are watched while a package wants a row in them.
+  #watchDialogs(): void {
+    if (this.#rows.size === 0) {
+      this.#dialogs?.();
+      this.#dialogs = null;
+    } else this.#dialogs ??= this.#kit()?.dialogs((event) => this.#dialogEvent(event)) ?? null;
+  }
+
+  #dialogEvent(event: DialogEvent): void {
+    if (event.type === 'closed') {
+      for (const [id, host] of this.#hosts) if (host.dialog === event.dialog) this.#closeRow(id);
+      return;
+    }
+    for (const row of this.#rows.values()) if (row.features?.has(event.open.feature) ?? true) this.#openRow(row, event);
+  }
+
+  #openRow(row: DialogRow, event: Extract<DialogEvent, { type: 'opened' }>): void {
+    if (this.#off.has(row.pkg)) return;
+    try {
+      row.open({ dialog: event.dialog, ...event.open, parameters: [...event.open.parameters] });
+    } catch (error) {
+      // The package's world is gone, or its interface failed as it drew: the dialog carries on without the row.
+      this.#send({ type: 'log', package: row.pkg, level: 'error', message: `A row in the ${event.open.feature} dialog could not be drawn: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
+    }
+  }
+
+  // The dialog went, or the package took its row away: its world unmounts it, and the host goes.
+  #closeRow(id: string): void {
+    try {
+      this.#hosts.get(id)?.close?.();
+    } catch {
+      // Its world is gone; the host still goes.
+    }
+    this.#remove(id);
+  }
+
+  #placeRow(pkg: PagePackage, spec: { row: unknown; dialog: unknown }, close: unknown): ToolkitAnswer {
+    const row = typeof spec.row === 'string' ? this.#rows.get(spec.row) : undefined;
+    if (row?.pkg !== pkg.id || typeof spec.dialog !== 'string') return fail('invalid-args', 'That row is not one this package asked for.');
+    const kit = this.#kit();
+    const id = this.#dom!.host('dialog');
+    if (!kit?.dialogPlace(spec.dialog, id, row.after)) {
+      this.#dom!.remove(id);
+      return fail('gone', 'The dialog closed before its row could be shown.');
+    }
+    this.#hosts.set(id, { pkg: pkg.id, slot: 'dialog', dialog: spec.dialog, ...(typeof close === 'function' ? { close: close as () => void } : {}) });
+    this.#dom!.theme(this.#theme);
+    return { value: id };
   }
 
   #apply(where: 'toolbar' | 'menu', pkg: string): void {

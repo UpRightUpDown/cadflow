@@ -8,6 +8,8 @@ import { sideWidth } from '@cadflow/runtime/page-screen';
 const attribute = 'data-cadflow-screen';
 // Under Onshape's dialogs, which sit at 1002, so a feature dialog is never covered.
 const layer = '1001';
+// A row in one of Onshape's dialogs, spaced as Onshape spaces its own.
+const dialogRow: Partial<CSSStyleDeclaration> = { display: 'block', padding: '4px 8px' };
 
 function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLElement {
   Object.assign(element.style, style);
@@ -34,8 +36,10 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     slots.message = stack({ bottom: '0', left: '50%', transform: 'translateX(-50%)', alignItems: 'center', flexDirection: 'column-reverse', padding: '16px' });
     slots.point = make({ inset: '0' });
     slots.pointer = make({ inset: '0' });
+    // A row for one of Onshape's dialogs waits here, unseen, until the toolkit moves it into the dialog.
+    slots.dialog = make({ display: 'none' });
     slots.view.append(slots.point, slots.pointer, slots['top-left'], slots['top-right'], slots['bottom-left'], slots['bottom-right'], slots.prompt, slots.message);
-    root.append(slots.side, slots.view);
+    root.append(slots.side, slots.view, slots.dialog);
     document.documentElement.append(root);
   }
 
@@ -122,7 +126,12 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     host(slot) {
       ensure();
       const id = `${nonce}-${next++}`;
-      const element = box(document.createElement('div'), { pointerEvents: 'auto', ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}), ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}) });
+      const element = box(document.createElement('div'), {
+        pointerEvents: 'auto',
+        ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}),
+        ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}),
+        ...(slot === 'dialog' ? dialogRow : {}),
+      });
       element.setAttribute(attribute, id);
       element.setAttribute('data-theme', theme);
       slots[slot].append(element);
