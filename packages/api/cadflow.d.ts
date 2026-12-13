@@ -240,11 +240,30 @@ export type FeatureReference = { feature: string };
  * - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges
  *   `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep
  *   their defaults; an empty list has no items.
+ * - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's,
+ *   takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or
+ *   name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs
+ *   to check each value before anything is sent; one it cannot read takes its inputs by id, and
+ *   so does a feature an earlier change in the same part of a step adds, which is not there yet.
+ *   Inputs left out keep their values. An input passed through from this Part Studio's
+ *   configuration takes the value and follows it no more. cadflow sets only a reference that
+ *   points at a Part Studio already, as Onshape's dialog makes one.
  */
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 
 /** A value an array's item holds in one of its parameters: any value but another list of items. */
-export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: string };
+export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: ConfigurationValue };
+
+/**
+ * The value a configuration input is set to, by the input's type:
+ * - `list`: an option, by its id or its name.
+ * - `checkbox`: `true` or `false`.
+ * - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a
+ *   number in the input's own units.
+ * - `integer` and `real`: a number, or an expression with no units.
+ * - `text`: its text.
+ */
+export type ConfigurationValue = string | number | boolean;
 
 /** A parameter of a kind of feature, as `partStudio.featureTypes` lists it. */
 export interface FeatureTypeParameter {
@@ -253,7 +272,7 @@ export interface FeatureTypeParameter {
   /** The name Onshape's dialog shows. */
   name: string;
   /** The kind of value it takes. cadflow cannot set an `other` one. */
-  kind: 'boolean' | 'choice' | 'quantity' | 'text' | 'geometry' | 'features' | 'lookup' | 'list' | 'other';
+  kind: 'boolean' | 'choice' | 'quantity' | 'text' | 'geometry' | 'features' | 'lookup' | 'list' | 'partStudio' | 'other';
   /** A choice's options, by the id that sets it and the name Onshape shows. */
   options?: { id: string; name: string }[];
   /** A list's parameters, which each of its items has. */
@@ -337,27 +356,39 @@ export interface Variable {
 
 /**
  * A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox,
- * a quantity or text. A list gives its options and its default. cadflow reads and sets only lists.
+ * a number or text, with its default as `Configuration` gives values.
  */
 export interface ConfigurationInput {
   /** Its id, which configurations name it by. */
   id: string;
   /** The name shown in the configuration panel, such as `Size`. */
   name: string;
-  /** What kind of input it is. */
-  type: 'list' | 'checkbox' | 'quantity' | 'text';
+  /**
+   * What kind of input it is, in the words a new input takes: a number is an `integer`, a `real`
+   * number, a `length` or an `angle`.
+   */
+  type: 'list' | 'checkbox' | 'text' | 'integer' | 'real' | 'length' | 'angle';
   /** A list's options, by the id that sets it and the name shown. */
   options?: { id: string; name: string }[];
-  /** The id of a list's default option. */
-  default?: string;
+  /** A number's units, as Onshape names them, such as `inch`, or `''` for an integer or a real number. */
+  units?: Units['length'] | Units['angle'] | '';
+  /** The smallest value a number takes, in its units. */
+  min?: number;
+  /** The largest value a number takes, in its units. */
+  max?: number;
+  /** Its default: a list's option id, a checkbox's `true` or `false`, a number's expression or a text's text. */
+  default: string | boolean;
 }
 
-/** A configuration: the inputs, and the option each list is set to, by the input's id. */
+/**
+ * A configuration: the inputs, and the value each is set to, by the input's id: a list's option id,
+ * a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text.
+ */
 export interface Configuration {
   /** The inputs, in the order of the configuration panel. */
   inputs: ConfigurationInput[];
-  /** The id of the option each list input is set to, by the input's id. */
-  values: { [input: string]: string };
+  /** The value each input is set to, by the input's id. */
+  values: { [input: string]: string | boolean };
 }
 
 /**
@@ -542,10 +573,19 @@ export interface NewFolder {
  *   way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part
  *   Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
  *
- * A Part Studio's configuration: `addInput` adds a list input with its options, the first its
- * default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete
- * one; `configuration` shows the Part Studio in an option of each input named. Onshape makes an
- * option's id from its name, such as `Extra_large`.
+ * A Part Studio's configuration: `addInput` adds an input, as `NewInput` says; `addOption` adds an
+ * option to a list input; `renameInput` and `deleteInput` rename and delete one; `configuration`
+ * shows the Part Studio with each input named set to a `ConfigurationValue`. Onshape makes an
+ * option's id from its name, such as `Extra_large`. An input or option an earlier change in the
+ * step adds or renames is named by its new name too, as an option has no ref.
+ *
+ * `passThrough` makes a feature's reference to another Part Studio, such as a Derived feature's,
+ * follow an input of this Part Studio's configuration: the input of the same name in the Part
+ * Studio it points at takes this input's value, as Onshape's Input propagation dialog sets it.
+ * Onshape matches two lists only when every option of this one is an option of that one, and says
+ * why when it cannot. Setting the reference's value with `edit` makes it follow no more. Onshape
+ * matches nothing for a reference `insert` made, which it builds whole rather than as its dialog
+ * does, so `passThrough` takes a reference made in Onshape's dialog.
  *
  * A tab of this document is named by the name it shows or its id. `useVariableStudio` makes the Part
  * Studio use every variable of a Variable Studio, as the variable table's Insert Variable Studio does.
@@ -572,13 +612,35 @@ export type Change =
   | { addVariable: NewVariable }
   | { setVariable: string; expression: string }
   | { deleteVariable: string }
-  | { addInput: { name: string; options: string[]; ref?: string } }
+  | { addInput: NewInput }
   | { addOption: string; name: string }
   | { renameInput: string; name: string }
   | { deleteInput: string }
-  | { configuration: { [input: string]: string } }
+  | { configuration: { [input: string]: ConfigurationValue } }
+  | { passThrough: string; to: string }
   | { useVariableStudio: string }
-  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: string }; name?: string; ref?: string } };
+  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: ConfigurationValue }; name?: string; ref?: string } };
+
+/**
+ * A configuration input to add, by its name, with a `ref` a later change can name it by:
+ * - a list, with its `options` by name, the first its default;
+ * - a `checkbox`, with its `default`, `false` if left out;
+ * - `text`, with its `default`, empty if left out;
+ * - a `length` or `angle`, with its `default`, `min` and `max` in its `units`, millimetres or
+ *   degrees if left out;
+ * - an `integer` or a `real` number, with its `default`, `min` and `max`.
+ *
+ * An input that is not a list takes its id from its name, as Onshape's dialog does, such as
+ * `Shaft_length`.
+ */
+export type NewInput = { name: string; ref?: string } & (
+  | { options: string[] }
+  | { type: 'checkbox'; default?: boolean }
+  | { type: 'text'; default?: string }
+  | { type: 'length'; default: number; min: number; max: number; units?: Units['length'] }
+  | { type: 'angle'; default: number; min: number; max: number; units?: Units['angle'] }
+  | { type: 'integer' | 'real'; default: number; min: number; max: number }
+);
 
 /** A part in the Part Studio on screen. */
 export interface Part {
@@ -938,6 +1000,13 @@ export interface ImportResult {
 }
 
 /**
+ * What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of
+ * this document, a tab in a version of another document, or standard content; the part, for a Part
+ * Studio; and its `configuration`, a `ConfigurationValue` for each input.
+ */
+export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
+
+/**
  * One change to the Assembly. An instance, mate, mate connector, relation, pattern or folder is
  * named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for
  * it, as `assembly.tree` gives it, or the name Onshape shows, such as `Bolt <1>`, when exactly one
@@ -984,9 +1053,8 @@ export interface ImportResult {
  *   origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide
  *   something from this view alone, use `view.setPartLook`.
  *   Delete a mate and the connectors on an instance before the instance.
- * - `configure` sets the configuration an instance uses: the option for each list input named, as
- *   `assembly.configuration` gives them. Inputs left out keep their options. cadflow
- *   sets only lists, so an instance whose source has another kind of input is refused.
+ * - `configure` sets the configuration an instance uses: a `ConfigurationValue` for each input
+ *   named, as `assembly.configuration` gives them. Inputs left out keep their values.
  * - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror.
  * - `group` makes the instances it holds move as one, as Onshape's Group does.
  * - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an
@@ -1013,15 +1081,15 @@ export interface ImportResult {
  * A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
  *
- * A part from a configured Part Studio is inserted in the `configuration` asked for; inputs left out
- * take their defaults. cadflow inserts only
- * from a Part Studio whose inputs are all lists. From another document, Onshape names neither the
- * inputs nor the options, so give their ids: Onshape offers a configured Part Studio's parts only
- * for a configuration, and passes over an input id it does not have.
+ * A part from a configured Part Studio is inserted in the `configuration` asked for: a
+ * `ConfigurationValue` for each input; inputs left out take their defaults. From another document,
+ * a configuration takes one more call to Onshape, to read its inputs, and a configured Part Studio
+ * inserted with none is refused: Onshape offers its parts only for a configuration.
  *
  * Standard content takes its `configuration` by the dialog's names or Onshape's ids for its
  * parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest,
- * such as material, keep the component's defaults. A name Onshape does not offer at any level is
+ * such as material, keep the component's defaults. Its lengths are lists too, so a number names
+ * the option written as that number, such as `{ Length: 3 }`. A name Onshape does not offer at any level is
  * refused before anything is made, with the names it does offer.
  *
  * A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so
@@ -1030,8 +1098,8 @@ export interface ImportResult {
  * asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
  */
 export type AssemblyChange =
-  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
-  | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: string } }; all?: boolean }
+  | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } }
+  | { replace: string; with: InsertSource; all?: boolean }
   | { suppress: string }
   | { unsuppress: string }
   | { group: { holds: string[]; name?: string; ref?: string } }
@@ -1056,7 +1124,7 @@ export type AssemblyChange =
   | { hide: string }
   | { show: string }
   | { delete: string }
-  | { configure: string; values: { [input: string]: string } }
+  | { configure: string; values: { [input: string]: ConfigurationValue } }
   | { update: string }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
@@ -2003,9 +2071,8 @@ export interface DocumentsTools {
   versions(document: string): Promise<DocumentVersion[]>;
   /**
    * Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's
-   * parts. A configured Part Studio's parts are those of its default configuration. When one of its
-   * configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is
-   * null. Each configured Part Studio takes two more calls to Onshape.
+   * parts. A configured Part Studio's parts are those of its default configuration. Each configured
+   * Part Studio takes two more calls to Onshape.
    * @places onshape
    * @throws invalid-args `document` or `version` is not an id, 24 letters and digits.
    * @throws not-allowed The person cannot open that document or version, or it does not exist.
@@ -2018,7 +2085,7 @@ export interface DocumentsTools {
    * const [first] = await cadflow.documents.find();
    * if (first.latestVersion) {
    *   const tabs = await cadflow.documents.contents(first.id, first.latestVersion.id);
-   *   for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? (tab.parts ?? []).length : 0} parts`);
+   *   for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? tab.parts.length : 0} parts`);
    * }
    */
   contents(document: string, version: string): Promise<VersionTab[]>;
@@ -2056,8 +2123,8 @@ export interface VersionPartStudio {
   name: string;
   /** What kind of tab it is. */
   type: 'partStudio';
-  /** Its parts, by id and name, or null when cadflow cannot read them. */
-  parts: { id: string; name: string }[] | null;
+  /** Its parts, by id and name. */
+  parts: { id: string; name: string }[];
 }
 
 /** An Assembly in a version of a document. */
@@ -2306,8 +2373,8 @@ export interface PartStudioTools {
    */
   variables(): Promise<Variable[]>;
   /**
-   * Answers the configuration inputs of the Part Studio on screen, and the option each list is set
-   * to in the configuration it shows. A Part Studio with no inputs answers none.
+   * Answers the configuration inputs of the Part Studio on screen, and the value each is set to in
+   * the configuration it shows. A Part Studio with no inputs answers none.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find its configurations.
@@ -2470,8 +2537,8 @@ export interface AssemblyTools {
   tree(): Promise<AssemblyTree>;
   /**
    * Answers the configuration an instance at the top of the Assembly on screen uses: the
-   * configuration inputs of the tab it comes from, and the option each list is set to. Name the
-   * instance as `AssemblyChange` does, such as `Bolt <1>`.
+   * configuration inputs of the tab it comes from, and the value each is set to. Name the instance
+   * as `AssemblyChange` does, such as `Bolt <1>`.
    * @places assembly
    * @throws not-found The Assembly has no instance at its top by that name or id, or several by that name.
    * @throws invalid-args What `instance` names is not an instance.

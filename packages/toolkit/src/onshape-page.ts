@@ -965,8 +965,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           .filter(({ mode }) => mode === 'ASSIGNED')
           .map(({ mode: _mode, ...variable }) => variable),
     },
-    // Each input as Onshape's configuration panel lists it. Only a list's options and value are
-    // given: those are what an instance's configuration is set with.
+    // Each input as Onshape's configuration panel lists it, and the value the Part Studio shows it
+    // in: a list's option id, a checkbox's true or false, a quantity's expression and a text's text.
     'partStudio.configuration': {
       places: ['partStudio'],
       needs: ['activeElement', 'configurations'],
@@ -975,21 +975,41 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const elementId = String(get(use('activeElement'), 'elementId'));
         const found = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
         if (!Array.isArray(found)) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
-        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; options?: { option: string; optionName: string }[] };
+        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; quantityType?: number; options?: { option: string; optionName: string }[]; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
         const types: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
+        // Onshape's units, as an expression writes them.
+        const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
         const inputs = found.map((wrapper) => {
           const input = (wrapper as { gbtConfigurationParameter: Input }).gbtConfigurationParameter;
           const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
-          const type = types[kind] ?? kind.toLowerCase();
-          return {
-            id: input.parameterId,
-            name: input.parameterName,
-            type,
-            ...(type === 'list' ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) } : {}),
-          };
+          const type = types[kind];
+          const range = input.rangeAndDefault ?? {};
+          const units = String(range.units ?? '');
+          // A kind cadflow does not know, or a number without its range, would be read wrong.
+          if (!type || (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite))) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+          const about =
+            type === 'list'
+              ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) }
+              : type === 'quantity'
+                ? { units, min: Number(range.minValue), max: Number(range.maxValue), default: units ? `${Number(range.defaultValue)} ${unitWords[units] ?? units}` : String(Number(range.defaultValue)) }
+                : type === 'checkbox'
+                  ? { default: input.defaultValue === true }
+                  : { default: String(input.defaultValue ?? '') };
+          // A number input by its kind, in the words a new input takes.
+          const shownType = type === 'quantity' ? ({ 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' } as Record<number, string>)[input.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length') : type;
+          return { id: input.parameterId, name: input.parameterName, type: shownType, ...about };
         });
+        // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
+        // leaves out an input at its default. A value in another form would be read wrong.
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};
-        const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id] === 'string' ? set[i.id] : i.default]));
+        const values = Object.fromEntries(
+          inputs.map((i) => {
+            const shown = Object.hasOwn(set, i.id) ? set[i.id] : undefined;
+            if (shown === undefined) return [i.id, i.default];
+            if (typeof shown !== 'string' || (i.type === 'checkbox' && shown !== 'true' && shown !== 'false')) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+            return [i.id, i.type === 'checkbox' ? shown === 'true' : shown];
+          }),
+        );
         return { inputs, values };
       },
     },
@@ -1000,7 +1020,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureSpecs'],
       run: () => {
         type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
-        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list' };
+        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list', ReferencePartStudio: 'partStudio' };
         const parameter = (p: Spec): Record<string, unknown> => {
           const kind = kinds[p.getMessageName().replace('bsedit.GBTParameterSpec', '')] ?? 'other';
           return {

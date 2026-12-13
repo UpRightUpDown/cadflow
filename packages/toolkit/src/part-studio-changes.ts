@@ -18,7 +18,7 @@ type PlannedGeometry = { ids: string[] } | { sketchRegions: string } | { feature
  * geometry or features, a lookup table's choices such as a hole's size, or an array's items, each
  * with its own parameters.
  */
-export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] } | { lookup: Record<string, string> } | { items: Record<string, PlannedValue>[] };
+export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] } | { lookup: Record<string, ConfigurationValue> } | { items: Record<string, PlannedValue>[] };
 type PlannedEntity =
   | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
   | { circle: string; x: number; y: number; radius: number; construction: boolean }
@@ -52,7 +52,7 @@ export interface OtherDocumentTab {
   elementId: string;
 }
 export type PlannedChange =
-  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: Record<string, string>; name?: string; ref?: string } }
+  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: Record<string, ConfigurationValue>; name?: string; ref?: string } }
   | { add: { type: string; from?: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
   | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; tools: PlannedTool[]; constraints: PlannedConstraint[] } }
   | { edit: string; parameters: Record<string, PlannedValue> }
@@ -66,11 +66,12 @@ export type PlannedChange =
   | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number; hidden?: boolean }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string }
-  | { addInput: { name: string; options: string[]; ref?: string } }
+  | { addInput: PlannedInput }
   | { addOption: string; name: string }
   | { renameInput: string; name: string }
   | { deleteInput: string }
-  | { configuration: Record<string, string> }
+  | { configuration: Record<string, ConfigurationValue> }
+  | { passThrough: string; to: string }
   | { useVariableStudio: string };
 /**
  * A material of the package's own, in kilograms per cubic metre, one copied from another part, or
@@ -91,12 +92,30 @@ const expression = z.string().min(1).max(500);
 const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');
 const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
 const key = z.string().min(1).max(200);
+/**
+ * The value a configuration input is set to: a list's option by its id or name, a checkbox's true or
+ * false, a text's text, or a quantity's expression such as `'12.5 in'`, or a number in the input's
+ * own units.
+ */
+export type ConfigurationValue = string | number | boolean;
+
+/** A configuration input to add: a list with its options, a checkbox, text, or a number with its range. */
+type PlannedInput = { name: string; ref?: string } & (
+  | { options: string[] }
+  | { type: 'checkbox'; default: boolean }
+  | { type: 'text'; default: string }
+  | { type: 'length' | 'angle' | 'integer' | 'real'; default: number; min: number; max: number; units: string }
+);
+const numberKinds = ['length', 'angle', 'integer', 'real'] as const;
+const unitsOf = { length: ['millimeter', 'centimeter', 'meter', 'inch', 'foot', 'yard'], angle: ['degree', 'radian'] } as const;
+export const configurationValue = z.union([z.string().max(200), z.number().finite(), z.boolean()]);
+export const configuration = z.record(key, configurationValue).refine((values) => Object.keys(values).length <= 100, 'at most 100 inputs');
 // A value with no items in it: what an array's item holds in each of its parameters.
 const plain = z.union([
   z.boolean(),
   z.string().max(2000),
   z.array(z.union([geometry, z.strictObject({ feature: id })])).max(500),
-  z.record(key, z.string().max(200)).refine((choices) => Object.keys(choices).length <= 50, 'at most 50 choices'),
+  z.record(key, configurationValue).refine((choices) => Object.keys(choices).length <= 100, 'at most 100 choices'),
 ]);
 const fewer = (most: number) => (record: object) => Object.keys(record).length <= most;
 const value = z.union([plain, z.array(z.record(key, plain).refine(fewer(200), 'at most 200 parameters in an item')).max(500)]);
@@ -155,13 +174,25 @@ const kinds = {
   addVariable: z.strictObject({ addVariable: z.strictObject({ name: variableName, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
   setVariable: z.strictObject({ setVariable: variableName, expression }),
   deleteVariable: z.strictObject({ deleteVariable: variableName }),
-  addInput: z.strictObject({ addInput: z.strictObject({ name, options: z.array(name).min(1).max(100), ref: id.optional() }) }),
+  addInput: z.strictObject({
+    addInput: z.strictObject({
+      name,
+      options: z.array(name).min(1).max(100).optional(),
+      type: z.enum(['list', 'checkbox', 'text', ...numberKinds]).optional(),
+      default: z.union([z.string().max(200), z.number().finite(), z.boolean()]).optional(),
+      min: z.number().finite().optional(),
+      max: z.number().finite().optional(),
+      units: z.enum([...unitsOf.length, ...unitsOf.angle]).optional(),
+      ref: id.optional(),
+    }),
+  }),
   addOption: z.strictObject({ addOption: id, name }),
   renameInput: z.strictObject({ renameInput: id, name }),
   deleteInput: z.strictObject({ deleteInput: id }),
-  configuration: z.strictObject({ configuration: z.record(id, id).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
+  configuration: z.strictObject({ configuration: z.record(id, configurationValue).refine((values) => Object.keys(values).length > 0, 'name at least one input and its value') }),
+  passThrough: z.strictObject({ passThrough: id, to: id }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
-  insert: z.strictObject({ insert: z.strictObject({ from: insertFrom, part: name, configuration: z.record(id, name).optional(), name: name.optional(), ref: id.optional() }) }),
+  insert: z.strictObject({ insert: z.strictObject({ from: insertFrom, part: name, configuration: configuration.optional(), name: name.optional(), ref: id.optional() }) }),
 };
 /** The keys that name a kind of change, one of which each change has. */
 export const partStudioKinds = Object.keys(kinds);
@@ -221,6 +252,41 @@ function planValue(v: z.infer<typeof value>): PlannedValue {
 
 export function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
   return Object.fromEntries(Object.entries(given ?? {}).map(([k, v]) => [k, planValue(v)]));
+}
+
+function planInput(given: z.infer<typeof kinds.addInput>['addInput']): PlannedInput {
+  const { name: input, options, type = options ? 'list' : undefined, ref } = given;
+  const base = { name: input, ...(ref ? { ref } : {}) };
+  const only = (kind: string, allowed: string[]) => {
+    const extra = (['options', 'default', 'min', 'max', 'units'] as const).find((key) => given[key] !== undefined && !allowed.includes(key));
+    if (extra) throw about(`${extra} is not for a ${kind} input.`);
+  };
+  if (type === undefined) throw about(`give the input ${input} its options for a list, or a type: checkbox, text, length, angle, integer or real.`);
+  if (type === 'list') {
+    if (!options) throw about(`a list input takes its options, such as options: ['Small', 'Large'].`);
+    only('list', ['options']);
+    const doubled = options.find((option, i) => options.indexOf(option) !== i);
+    if (doubled !== undefined) throw about(`the input ${input} has two options named ${doubled}.`);
+    return { ...base, options };
+  }
+  if (type === 'checkbox') {
+    only('checkbox', ['default']);
+    if (given.default !== undefined && typeof given.default !== 'boolean') throw about('a checkbox input defaults to true or false.');
+    return { ...base, type, default: given.default === true };
+  }
+  if (type === 'text') {
+    only('text', ['default']);
+    if (given.default !== undefined && typeof given.default !== 'string') throw about('a text input defaults to text.');
+    return { ...base, type, default: given.default ?? '' };
+  }
+  only(type, ['default', 'min', 'max', ...(type === 'length' || type === 'angle' ? ['units'] : [])]);
+  const { default: start, min, max } = given;
+  if (typeof start !== 'number' || min === undefined || max === undefined) throw about(`a ${type} input takes a default, a min and a max, as numbers${type === 'length' || type === 'angle' ? ' in its units' : ''}.`);
+  if (!(min <= start && start <= max)) throw about(`the default of ${input} is between its min and max.`);
+  if (type === 'integer' && ![start, min, max].every(Number.isInteger)) throw about(`an integer input's default, min and max are whole numbers.`);
+  const units = type === 'length' || type === 'angle' ? (given.units ?? unitsOf[type][0]) : '';
+  if (units && !(unitsOf[type as 'length' | 'angle'] as readonly string[]).includes(units)) throw about(`a ${type} input's units are ${unitsOf[type as 'length' | 'angle'].join(', ')}.`);
+  return { ...base, type, default: start, min, max, units };
 }
 
 function line(lineId: string, from: [number, number], to: [number, number], construction: boolean): PlannedEntity {
@@ -385,12 +451,7 @@ function planOne(change: unknown): PlannedChange {
     return { add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: { text: type.toUpperCase() }, name: { text: variable }, [`${type}Value`]: { text } } } };
   }
   if ('setVariable' in c) return { variable: c.setVariable, expression: c.expression };
-  if ('addInput' in c) {
-    const { name: input, options, ref } = c.addInput;
-    const doubled = options.find((option, i) => options.indexOf(option) !== i);
-    if (doubled !== undefined) throw about(`the input ${input} has two options named ${doubled}.`);
-    return { addInput: { name: input, options, ...(ref ? { ref } : {}) } };
-  }
+  if ('addInput' in c) return { addInput: planInput(c.addInput) };
   // The rest are planned as they were written.
   return c;
 }

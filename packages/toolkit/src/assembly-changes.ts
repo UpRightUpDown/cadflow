@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertFrom, parameters, parseChange, planParameters, planStep, Unplannable, type OtherDocumentTab, type PlannedValue } from './part-studio-changes.ts';
+import { configuration, configurationValue, insertFrom, parameters, parseChange, planParameters, planStep, Unplannable, type ConfigurationValue, type OtherDocumentTab, type PlannedValue } from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -66,9 +66,11 @@ export interface StandardContent {
   type: string;
   component: string;
 }
+// What an insert or a replacement brings in: a tab and part, in a configuration.
+type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: Record<string, ConfigurationValue> };
 export type PlannedAssemblyChange =
-  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
-  | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: Record<string, string> }; all?: boolean }
+  | { insert: InsertSource & { ref?: string; at: Point; onto?: PlannedConnector } }
+  | { replace: string; with: InsertSource; all?: boolean }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
@@ -91,7 +93,7 @@ export type PlannedAssemblyChange =
   | { fix: string; fixed: boolean }
   | { hide: string; hidden: boolean }
   | { delete: string }
-  | { configure: string; values: Record<string, string> }
+  | { configure: string; values: Record<string, ConfigurationValue> }
   | { update: string }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
@@ -146,11 +148,10 @@ const from = z.union([insertFrom, z.strictObject({ standard: name, category: nam
 });
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
+const source = { from, part: name.optional(), configuration: configuration.optional() };
 const kinds = {
-  insert: z.strictObject({
-    insert: z.strictObject({ from, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
-  }),
-  replace: z.strictObject({ replace: id, with: z.strictObject({ from, part: name.optional(), configuration: z.record(id, name).optional() }), all: z.boolean().optional() }),
+  insert: z.strictObject({ insert: z.strictObject({ ...source, ref: id.optional(), at: point.optional(), onto: connector.optional() }) }),
+  replace: z.strictObject({ replace: id, with: z.strictObject(source), all: z.boolean().optional() }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   group: z.strictObject({ group: z.strictObject({ holds: z.array(id).min(2).max(100), name: name.optional(), ref: id.optional() }) }),
@@ -205,7 +206,7 @@ const kinds = {
   delete: z.strictObject({ delete: id }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
-  configure: z.strictObject({ configure: id, values: z.record(id, name).refine((v) => Object.keys(v).length > 0, 'give at least one input and the option to set it to.') }),
+  configure: z.strictObject({ configure: id, values: z.record(id, configurationValue).refine((v) => Object.keys(v).length > 0, 'give at least one input and the value to set it to.') }),
   update: z.strictObject({ update: id }),
 };
 /** The keys that name a kind of change, one of which each change has. */

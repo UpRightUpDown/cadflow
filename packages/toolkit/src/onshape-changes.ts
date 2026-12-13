@@ -159,6 +159,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'ui.configuration.GBTUiDeleteConfigurationParameters',
       'ui.configuration.GBTUiChangeCurrentConfiguration',
     ],
+    references: ['ui.GBTUiBeginEdit', 'ui.GBTUiSpecifyFeature'],
+    passThrough: [
+      'ui.configuration.GBTUiGetConfigurationInputReferences',
+      'ui.configuration.GBTUiConfigurePassThroughParameters',
+      'ui.configuration.GBTUiConfigurePassThroughParameter',
+    ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
     featureVisibility: ['ui.assembly.GBTUiSetFeatureOccurrenceVisibility', 'assembly.GBTFeatureReference'],
@@ -282,6 +288,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return resource;
     },
     featureFolders: () => classesFor('featureFolders'),
+    // A Part Studio reference's inputs, set as a Derived feature's dialog sets them, and passed
+    // through as Onshape's Input propagation dialog does.
+    references: () => classesFor('references'),
+    passThrough: () => classesFor('passThrough'),
     sketchShapes: () => classesFor('sketchShapes'),
     sketchSlots: () => classesFor('sketchSlots'),
     sketchText: () => classesFor('sketchText'),
@@ -422,6 +432,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const parser = exported('static parseInsertableRestResponse(', (value) => has(value, 'parseInsertableRestResponse'));
       if (!Reader || !parser) throw new Missing("Onshape's reader of standard content was not found.");
       return (standardContent = { service, Reader: Reader as new (bytes: Uint8Array) => { readMessage(): unknown }, parser });
+    },
+    // The Insert dialog's service that reads what a version of another document offers, with each
+    // Part Studio's inputs, which Onshape's socket does not name.
+    otherInputs: () => {
+      const found = (btTs()?.injector as Any | undefined)?.DocumentInsertableService;
+      if (found == null) throw new Missing('Not found.');
+      if (!has(found, 'getInsertables', 'restResponseToWebsocketResponse')) throw shapeless();
+      return found;
     },
     undoList: () => {
       const list = ((use('documentController') as Any).commandToolbarController as Any | undefined)?.commandToolbarModel as Any | undefined;
@@ -825,7 +843,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A lookup table's choices are a plain object, kept in whatever order Onshape sends them.
     const value = typeof parameter.value === 'object' && parameter.value !== null ? Object.entries(parameter.value).toSorted() : parameter.value;
     const items = Array.isArray(parameter.items) ? (parameter.items as Msg[]).map((item) => (item.parameters as Msg[]).map((p) => [p.parameterId, holds(p)])) : undefined;
-    return JSON.stringify([value, parameter.expression, queries, parameter.featureIds, items]);
+    // A Part Studio reference's inputs: each a value, a quantity's by its expression, or passed
+    // through from an input of this Part Studio, by its kind too, as text passed through is held as
+    // a quantity's expression the same text could be.
+    const configuration = Array.isArray(parameter.configuration) ? (parameter.configuration as Msg[]).map((c) => [c.parameterId, c.getMessageName(), c.getMessageName() === 'bsedit.GBTMParameterQuantity' ? c.expression : c.value, c.configurationParameterId]) : undefined;
+    return JSON.stringify([value, parameter.expression, queries, parameter.featureIds, items, configuration]);
   }
 
   /**
@@ -871,8 +893,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Sets a parameter to a value, by the kind of parameter Onshape's spec gives it. Geometry is a
   // Part Studio's: an Assembly's references are made by its own changes, never set by value.
   // `specs` are the specs of the parameters beside it, a feature's or an array item's. A feature
-  // list names features, which `features` finds by id or ref.
-  const fill = (parameter: Msg, type: string, specs: ParameterSpec[], value: PlannedValue, geometry?: (given: unknown[]) => Msg[], features?: (given: unknown[]) => string[]) => {
+  // list names features, which `features` finds by id or ref. `own` gives the kind of one of this Part
+  // Studio's configuration inputs, for a reference's input passed through from it.
+  const fill = (parameter: Msg, type: string, specs: ParameterSpec[], value: PlannedValue, geometry?: (given: unknown[]) => Msg[], features?: (given: unknown[]) => string[], own?: (inputId: string) => string | undefined) => {
     const id = String(parameter.parameterId);
     const kind = parameter.getMessageName();
     const wrong = (what: string) => new RangeError(`${type}'s ${id} takes ${what}.`);
@@ -901,6 +924,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!('lookup' in value)) throw wrong("its choices by name, such as { holeType: 'Tapped', size: '#8' }");
       // The choices given over the ones it holds, as its dialog's dropdowns set them one by one;
       // Onshape checks them as it builds.
+      const notText = Object.entries(value.lookup).find(([, choice]) => typeof choice !== 'string');
+      if (notText) throw new RangeError(`${type}'s ${id} takes its choices by name: ${notText[0]} is not one.`);
       parameter.value = { ...(parameter.value as Record<string, string> | null), ...value.lookup };
     } else if (kind === 'bsedit.GBTMParameterArray' && geometry) {
       const itemSpecs = specs.find((p) => p.parameterId === id)?.parameters ?? [];
@@ -913,12 +938,52 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           const found = (item.parameters as Msg[]).find((p) => p.parameterId === inner);
           if (!found) throw new RangeError(`An item of ${type}'s ${id} has no parameter ${inner}. Its parameters are ${itemSpecs.map((p) => p.parameterId).join(', ')}.`);
           try {
-            fill(found, type, itemSpecs, innerValue, geometry, features);
+            fill(found, type, itemSpecs, innerValue, geometry, features, own);
           } catch (error) {
             throw error instanceof RangeError ? new RangeError(`Item ${i + 1} of ${id}: ${error.message}`) : error;
           }
         }
         return item;
+      });
+    } else if (kind.startsWith('bsedit.GBTMParameterReference') && Array.isArray(parameter.configuration)) {
+      // A Part Studio reference, such as a Derived feature's: the option of each input of the Part
+      // Studio it points at, as its dialog sets them. An input passed through from this Part Studio's
+      // own configuration takes the option and follows it no more, as the dialog does.
+      if (!('lookup' in value)) throw wrong("the option of each input of the Part Studio it points at, by its inputs' ids, such as { List_abc: 'Large' }");
+      if (!parameter.namespace) throw new RangeError(`${type}'s ${id} points at no Part Studio yet: cadflow sets the configuration of a Part Studio reference that Onshape's dialog made.`);
+      const entries = parameter.configuration as Msg[];
+      const known = entries.map((entry) => String(entry.parameterId));
+      const unknown = Object.keys(value.lookup).find((input) => !known.includes(input));
+      if (unknown !== undefined) throw new RangeError(`${type}'s ${id} has no input ${unknown}. Its inputs are ${known.join(', ') || 'none'}.`);
+      parameter.configuration = entries.map((entry) => {
+        if (!Object.hasOwn(value.lookup, String(entry.parameterId))) return entry;
+        const given = value.lookup[String(entry.parameterId)]!;
+        // An input passed through keeps the value it would hold among its values.
+        const held = entry.getMessageName() === 'bsedit.GBTMParameterConfigured' ? ((entry.values as Msg[] | undefined)?.[0]?.value as Msg | undefined) : entry;
+        // Text passed through is held as a quantity's expression naming this Part Studio's input, as
+        // a count is: that input's own kind tells them apart.
+        const passed = held?.getMessageName() === 'bsedit.GBTMParameterQuantity' && /^#\w+$/.test(String(held.expression)) ? own?.(String(held.expression).slice(1)) : undefined;
+        const kind = passed?.endsWith('String') ? 'bsedit.GBTMParameterString' : held?.getMessageName();
+        const input = `${String(entry.parameterId)} of ${type}'s ${id}`;
+        const base = { nodeId: entry.nodeId, parameterId: entry.parameterId };
+        if (kind === 'bsedit.GBTMParameterEnum') {
+          if (typeof given !== 'string') throw new RangeError(`${input} is a list input: give it an option's id.`);
+          return make(kind, { ...base, enumName: held!.enumName, value: given, namespace: held!.namespace });
+        }
+        if (kind === 'bsedit.GBTMParameterBoolean') {
+          if (typeof given !== 'boolean') throw new RangeError(`${input} is a checkbox input: give it true or false.`);
+          return make(kind, { ...base, value: given });
+        }
+        if (kind === 'bsedit.GBTMParameterString') {
+          if (typeof given !== 'string') throw new RangeError(`${input} is a text input: give it text.`);
+          return make(kind, { ...base, value: given });
+        }
+        if (kind === 'bsedit.GBTMParameterQuantity') {
+          const units = String(held!.units ?? '');
+          if (typeof given === 'boolean' || given === '') throw new RangeError(`${input} is a number input: give it an expression${units ? ' with its units' : ''}, or a number${units ? ` in ${units}` : ''}.`);
+          return make(kind, { ...base, units, isInteger: held!.isInteger, expression: typeof given === 'number' ? expressionOf(given, units) : given });
+        }
+        throw new RangeError(`${input} is a kind of input cadflow does not know (${String(kind)}).`);
       });
     } else {
       throw new RangeError(`cadflow cannot set ${type}'s ${id} yet: it is a ${kind.replace(/^.*GBTMParameter/, '').toLowerCase()} parameter.`);
@@ -1002,7 +1067,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     plan: PlannedChange[],
     elementId: string,
     by: string,
-    known: Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder' }>,
+    known: Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder'; ref?: true }>,
     inserts: Map<PlannedChange, Insertable>,
     materials: Map<PlannedChange, LibraryMaterial>,
     kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
@@ -1107,12 +1172,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       (given as ({ ids: string[] } | { sketchRegions: string })[]).map((g) =>
         'ids' in g ? make('bsedit.GBTMIndividualQuery', { deterministicIds: g.ids }) : make('bsedit.GBTMIndividualSketchRegionQuery', { featureId: target(g.sketchRegions).featureId }),
       );
+    const ownKind = (inputId: string) =>
+      ((call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => { gbtConfigurationParameter: Msg }[] } | undefined)?.getConfigurationParameters?.() ?? [])
+        .map((w) => w.gbtConfigurationParameter)
+        .find((p) => p.parameterId === inputId)
+        ?.getMessageName();
     const featuresNamed = (given: unknown[]): string[] => (given as { feature: string }[]).map((g) => target(g.feature).featureId);
     const fillAll = (parameters: Msg[], type: string, spec: Any, values: Record<string, PlannedValue>) => {
       for (const [id, value] of Object.entries(values)) {
         const parameter = parameters.find((p) => p.parameterId === id);
         if (!parameter) throw new RangeError(`${type} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
-        fill(parameter, type, specsOf(spec), value, geometry, featuresNamed);
+        fill(parameter, type, specsOf(spec), value, geometry, featuresNamed, ownKind);
       }
     };
 
@@ -1136,38 +1206,76 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const custom = namespace ? (call(specs, 'getFeatureSpec', type, namespace) as Any | null) : null;
       if (namespace && !has(custom, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio does not know the Feature Studio ${featureId} is from, so cadflow cannot check its parameters.`);
       const spec = custom ?? specFor(type, '');
-      // Checked now against a default feature of the type; sent against the feature as it is.
-      fillAll((call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[], type, spec, parameters);
+      const existing = nodeOf(featureId);
       const current = () => (node(featureId).get('featureMsg') as Msg).parameters as Msg[];
+      const defaults = (call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[];
       // A feature made before its type had a parameter can lack it, and a quick edit changes only
       // what the feature has, so that is refused before the step sends anything. One the step adds
       // is not there yet, and is made with every parameter its type has.
-      if (nodeOf(featureId)) {
-        const absent = Object.keys(parameters).find((id) => !current().some((p) => String(p.parameterId) === id));
-        if (absent !== undefined) throw new RangeError(`${nameOf(featureId)} was made before its type had the parameter ${absent}, so cadflow cannot set it. Set it in Onshape's dialog for the feature.`);
+      for (const id of Object.keys(parameters)) {
+        if (!defaults.some((p) => p.parameterId === id)) throw new RangeError(`${type} has no parameter ${id}. Its parameters are ${defaults.map((p) => p.parameterId).join(', ')}.`);
+        if (existing && !current().some((p) => String(p.parameterId) === id)) throw new RangeError(`${nameOf(featureId)} was made before its type had the parameter ${id}, so cadflow cannot set it. Set it in Onshape's dialog for the feature.`);
       }
+      // Checked now against the feature as it is, or a default feature of the type for one this step
+      // adds, and sent against the feature as it is: a Part Studio reference's inputs are its own.
+      fillAll(existing ? current().map((p) => p.clone()) : defaults, type, spec, parameters);
       let wanted: Msg[] = [];
       const matches = () => wanted.every((w) => holds(w) === holds(current().find((p) => p.parameterId === w.parameterId)!));
+      // A Part Studio reference's edit counts once the feature list shows it, as the next change reads
+      // the reference's inputs there.
+      const references = existing !== undefined && current().some((p) => Object.hasOwn(parameters, String(p.parameterId)) && Array.isArray(p.configuration));
+      if (references) use('references');
       return {
+        ...(references ? { showsFirst: true as const } : {}),
         start() {
           wanted = current()
             .filter((p) => Object.hasOwn(parameters, String(p.parameterId)))
             .map((p) => {
               const copy = p.clone();
               copy.nodeId = p.nodeId;
-              fill(copy, type, specsOf(spec), parameters[String(p.parameterId)]!, geometry, featuresNamed);
+              fill(copy, type, specsOf(spec), parameters[String(p.parameterId)]!, geometry, featuresNamed, ownKind);
               return copy;
             });
           if (matches()) return null;
           return {
             description: label(`Edit : ${nameOf(featureId)}`),
             async send() {
-              const edits = wanted.map((w) => {
-                const edit = make('diff.GBTTreeEditChange', { newNode: w });
-                (edit.oldNode as Msg).nodeId = w.nodeId;
+              const change = (newNode: Msg) => {
+                const edit = make('diff.GBTTreeEditChange', { newNode });
+                (edit.oldNode as Msg).nodeId = newNode.nodeId;
                 return edit;
+              };
+              const reference = (w: Msg) => Array.isArray(w.configuration);
+              if (!wanted.some(reference)) {
+                await send(make('ui.GBTUiQuickEditFeature', { elementId, featureChange: make('diff.GBTTreeEditList', { edits: wanted.map(change) }), editDescription: this.description }));
+                return;
+              }
+              // The feature list's copy of a Part Studio reference has lost which parts it takes, so,
+              // as its dialog does, only the inputs that change are sent, in the feature's open edit.
+              const edits = wanted.flatMap((w) => {
+                if (!reference(w)) return [change(w)];
+                const before = (current().find((p) => p.parameterId === w.parameterId)!.configuration as Msg[]).map((c) => [c.nodeId, holds(c)]);
+                return (w.configuration as Msg[]).filter((c) => !before.some(([nodeId, held]) => nodeId === c.nodeId && held === holds(c))).map(change);
               });
-              await send(make('ui.GBTUiQuickEditFeature', { elementId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: this.description }));
+              const featureNodeId = node(featureId).get('nodeId');
+              let opening = true;
+              try {
+                await send(make('ui.GBTUiBeginEdit', { elementId, nodeId: featureNodeId, rollbackState: 1 }));
+                opening = false;
+                // The edit is made in this tab, as the step is: one that left the screen is not committed.
+                const stillHere = () => {
+                  if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
+                };
+                stillHere();
+                await send(make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: 'Change configuration : Part Studio' }));
+                stillHere();
+                await send(make('ui.GBTUiCommit', { elementId, featureNodeId, editDescription: this.description }));
+              } catch (error) {
+                // Without its commit the feature's edit stays open on the server, even one whose
+                // opening Onshape did not answer in time: close it. An opening it refused opened none.
+                if (!(opening && (error as { code?: unknown }).code === 'rejected')) await send(make('ui.GBTUiCancel', { elementId, featureNodeId })).catch(() => {});
+                throw error;
+              }
             },
           };
         },
@@ -1186,9 +1294,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // An input by the ref an earlier change in the step gave the input it added, its id, or its name.
     const input = (given: string, list = false): string => {
       const ref = known.get(given);
-      // An input this step adds is a list.
-      if (ref?.kind === 'input') return ref.featureId;
+      if (ref?.kind === 'input') {
+        const now = inputNow(ref.featureId);
+        if (list && (notLists.has(ref.featureId) || (now && !Array.isArray(now.gbtConfigurationParameter.options)))) throw new RangeError(`${given} is not a list input, so it has no options.`);
+        return ref.featureId;
+      }
       if (ref) throw new RangeError(`${given} is a ref to a feature or folder, not to a configuration input.`);
+      // A name the step's earlier changes give an input, which Onshape does not show yet.
+      const planned = inputNow(given) ? undefined : plannedNames.get(given);
+      if (planned !== undefined) {
+        const now = inputNow(planned);
+        if (list && (notLists.has(planned) || (now && !Array.isArray(now.gbtConfigurationParameter.options)))) throw new RangeError(`${given} is not a list input, so it has no options.`);
+        return planned;
+      }
       const id = oneNamed(given, inputs().map((i) => ({ id: i.getParameterId(), name: i.getDisplayName() })), ['configuration input', 'configuration inputs'], 'This Part Studio');
       if (list && !Array.isArray(inputNow(id)!.gbtConfigurationParameter.options)) throw new RangeError(`${inputNow(id)!.getDisplayName()} is not a list input, so it has no options.`);
       return id;
@@ -1199,6 +1317,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // The option names each input gains from the step's earlier changes, by the input's id, so a
     // later change can name them before Onshape has made them.
     const plannedOptions = new Map<string, string[]>();
+    // The names the step's earlier changes give inputs, to the inputs' ids.
+    const plannedNames = new Map<string, string>();
+    // The inputs the step's earlier changes add that are not lists, by their specs, which check the
+    // values a later change gives them before anything is sent.
+    const notLists = new Map<string, Msg>();
     const addsTo = (id: string, names: string[]) => plannedOptions.set(id, [...(plannedOptions.get(id) ?? []), ...names]);
     const configuring = (change: Extract<PlannedChange, { addInput: unknown } | { addOption: string } | { renameInput: string } | { deleteInput: string } | { configuration: unknown }>): Prepared[] => {
       const service = use('configurations');
@@ -1218,12 +1341,49 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           landed: () => missing().length === 0,
         };
       };
-      if ('addInput' in change) {
+      if ('addInput' in change && !('options' in change.addInput)) {
+        const asked = change.addInput;
+        const { name, ref } = asked;
+        // As Onshape's own dialog names an input that is not a list: by its name, made an id.
+        const taken = new Set(inputs().map((i) => i.getParameterId()));
+        const stem = name.replace(/\W+/g, '_').replace(/^(?=\d)/, '_') || 'Input';
+        let id = stem;
+        for (let n = 2; taken.has(id) || known.has(id); n++) id = `${stem}_${n}`;
+        known.set(id, { featureId: id, type: '', kind: 'input' });
+        if (ref) known.set(ref, { featureId: id, type: '', kind: 'input', ref: true });
+        plannedNames.set(name, id);
+        const quantityTypes = { integer: 1, real: 2, length: 3, angle: 4 } as const;
+        const parameter =
+          asked.type === 'checkbox'
+            ? make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: id, parameterName: name, defaultValue: asked.default })
+            : asked.type === 'text'
+              ? make('bsedit.GBTMConfigurationParameterString', { parameterId: id, parameterName: name, defaultValue: asked.default })
+              : make('bsedit.GBTMConfigurationParameterQuantity', {
+                  parameterId: id,
+                  parameterName: name,
+                  quantityType: quantityTypes[asked.type],
+                  rangeAndDefault: make('bsedit.GBTQuantityRange', { units: asked.units, minValue: asked.min, maxValue: asked.max, defaultValue: asked.default }),
+                });
+        notLists.set(id, parameter);
+        return [
+          {
+            showsFirst: true,
+            start() {
+              const message = make('ui.configuration.GBTUiAddConfigurationParameter', { elementId, parameter });
+              message.editDescription = label(`Add configuration parameter : ${name}`);
+              return sends(message);
+            },
+            landed: () => inputNow(id) !== undefined,
+          },
+        ];
+      }
+      if ('addInput' in change && 'options' in change.addInput) {
         const { name, options, ref } = change.addInput;
         // A list input's id, as Onshape's own panel makes one.
         const id = `List_${randomId(14)}`;
         known.set(id, { featureId: id, type: '', kind: 'input' });
-        if (ref) known.set(ref, { featureId: id, type: '', kind: 'input' });
+        if (ref) known.set(ref, { featureId: id, type: '', kind: 'input', ref: true });
+        plannedNames.set(name, id);
         // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
         // for, the first is added, Default deleted, which makes the first the default, and the rest
         // added after it, so the options stand in the order asked.
@@ -1261,6 +1421,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       if ('renameInput' in change) {
         const id = input(change.renameInput);
+        plannedNames.set(change.name, id);
         const named = () => (inputNow(id) ?? (() => { throw gone(id); })()).getDisplayName() === change.name;
         return [
           {
@@ -1291,31 +1452,59 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
         ];
       }
-      // The configuration the Part Studio shows: an option by its id, or by its name.
-      const asked = Object.entries(change.configuration).map(([given, option]) => [input(given, true), option] as const);
+      if (!('configuration' in change)) throw new RangeError('cadflow does not know that change.');
+      // The configuration the Part Studio shows: a list's option by its id or name, a checkbox's
+      // true or false, a quantity's expression and a text's text.
+      type Wrapper = { getParameterId(): string; gbtConfigurationParameter: Msg };
+      const specsNow = () => (call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => Wrapper[] } | undefined)?.getConfigurationParameters?.()?.map((w) => w.gbtConfigurationParameter) ?? [];
+      const asked = Object.entries(change.configuration).map(([given, value]) => [input(given), value] as const);
+      const twice = asked.find(([id], i) => asked.findIndex(([other]) => other === id) !== i);
+      if (twice) throw new RangeError(`${inputNow(twice[0])?.getDisplayName() ?? twice[0]} is given twice, by its id and its name.`);
+      // Each value is checked against the input as it is when the change is sent, since an earlier
+      // change in the step can add the input or its options.
       const wanted = () =>
-        asked.map(([id, option]) => {
-          if (!inputNow(id)) throw gone(id);
-          return [id, optionOf(id, option)] as const;
+        asked.map(([id, value]) => {
+          const found = described(specsNow()).find((i) => i.id === id);
+          if (!found) throw gone(id);
+          return [id, found.set(value)] as const;
         });
+      // The plain configuration gives each value as text.
       const shown = () => {
         const set = (call(service, 'getElementConfigurationPlainObject', elementId) ?? {}) as Record<string, unknown>;
-        return wanted().every(([id, option]) => (set[id] ?? inputNow(id)?.gbtConfigurationParameter.defaultValue) === option);
+        const inputs = described(specsNow());
+        return wanted().every(([id, value]) => {
+          const found = inputs.find((i) => i.id === id);
+          // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
+          // leaves out an input at its default.
+          const held = Object.hasOwn(set, id) ? set[id] : undefined;
+          return found ? found.same(found.type === 'checkbox' && typeof held === 'string' ? held === 'true' : ((held as Given | undefined) ?? found.fallback), value) : false;
+        });
       };
-      // Each option is checked now, before anything is sent, against the input's options and the
-      // ones the step's earlier changes add to it. Onshape makes an option's id when it adds it, so
-      // a new one is named by its name.
-      for (const [id, option] of asked) optionOf(id, option, plannedOptions.get(id));
+      // Each value is checked now, before anything is sent, against the input and the options the
+      // step's earlier changes add to it. Onshape makes an option's id when it adds it, so a new one
+      // is named by its name. An input the step adds is checked against the spec it is added with.
+      for (const [id, value] of asked) {
+        const planned = notLists.get(id);
+        if (planned) {
+          described([planned])[0]!.set(value);
+          continue;
+        }
+        // An input an earlier part of the step added is there now, with its own kind.
+        const found = described(specsNow()).find((i) => i.id === id);
+        if (found ? found.type === 'list' : known.get(id)?.kind === 'input') optionOf(id, String(value), plannedOptions.get(id));
+        else found?.set(value);
+      }
       return [
         {
           showsFirst: true,
           start() {
             if (shown()) return null;
             const message = make('ui.configuration.GBTUiChangeCurrentConfiguration', { elementId, usage: 0, messageId: `cadflow${Date.now()}${Math.floor(Math.random() * 1e6)}` });
-            for (const [id, option] of wanted()) {
+            for (const [id, value] of wanted()) {
               const current = call(service, 'getCurrentConfigurationParameter', id) as { buildGbtParameterWithValue(value: string): Msg } | null;
               if (!current) throw gone(id);
-              (message.parameterIdToValue as Record<string, Msg>)[id] = current.buildGbtParameterWithValue(option);
+              // Onshape's panel sets each kind from its text: a checkbox from 'true' or 'false'.
+              (message.parameterIdToValue as Record<string, Msg>)[id] = current.buildGbtParameterWithValue(String(value));
             }
             message.editDescription = label('Change current configuration');
             return sends(message);
@@ -1326,6 +1515,56 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     // A Variable Studio of this document whose variables the Part Studio uses, as its variable
     // table's Insert Variable Studio adds it: it shows as a table of its own, by the studio's name.
+    // An input of this Part Studio passed through to the input of the same name in the Part Studio a
+    // feature's reference points at, as Onshape's Input propagation dialog does. Onshape matches the
+    // two, and says why when it cannot.
+    const passing = (inputId: string, featureId: string): Prepared => {
+      const references = () => ((node(featureId).get('featureMsg') as Msg).parameters as Msg[]).filter((p) => Array.isArray(p.configuration));
+      // A list or a checkbox passed through names the input; Onshape passes a quantity or text
+      // through as an expression of it.
+      const passed = () => references().some((p) => (p.configuration as Msg[]).some((c) => c.configurationParameterId === inputId || (c.getMessageName() === 'bsedit.GBTMParameterQuantity' && c.expression === `#${inputId}`)));
+      type Match = { status?: unknown; referenceConfigurationParameterId?: unknown; toolTipMessages?: unknown };
+      type Reference = { configurableNodeId?: unknown; referenceParameterNodeId?: unknown; parameterIdToConfiguration?: Map<string, Match> };
+      return {
+        async start() {
+          const input = inputNow(inputId);
+          if (!input) throw fail('rejected', `${inputId} is no longer a configuration input of this Part Studio.`);
+          if (references().length === 0) throw fail('rejected', `${nameOf(featureId)} has no Part Studio reference to pass ${input.getDisplayName()} through to.`);
+          if (passed()) return null;
+          const answer = (await send(make('ui.configuration.GBTUiGetConfigurationInputReferences', { elementId }))) as { references?: Reference[] } | null;
+          const nodeId = node(featureId).get('nodeId');
+          const found = (answer?.references ?? []).filter((r) => r.configurableNodeId === nodeId).map((r) => ({ reference: r, match: r.parameterIdToConfiguration?.get(inputId) }));
+          const matched = found.filter(({ match }) => match?.status === 1 && typeof match.referenceConfigurationParameterId === 'string');
+          if (matched.length === 0) {
+            const why = found.flatMap(({ match }) => (Array.isArray(match?.toolTipMessages) ? match.toolTipMessages.map(String) : []));
+            const none = found.some(({ match }) => match) ? 'Onshape gives no reason.' : 'the Part Studio it points at has no input of that name.';
+            throw fail('rejected', `Onshape cannot pass ${input.getDisplayName()} through to ${nameOf(featureId)}: ${why.join(' ') || none}`);
+          }
+          const message = make('ui.configuration.GBTUiConfigurePassThroughParameters', {
+            elementId,
+            passThroughParametersToConfigure: matched.map(({ reference, match }) =>
+              make('ui.configuration.GBTUiConfigurePassThroughParameter', {
+                configurationParameterId: inputId,
+                referenceParameterNodeId: reference.referenceParameterNodeId,
+                referenceConfigurationParameterId: match!.referenceConfigurationParameterId,
+              }),
+            ),
+          });
+          message.editDescription = label('Configure multiple parameters');
+          return {
+            // Onshape names the undo entry in its own words.
+            description: 'Input propagation: configured multiple feature parameters',
+            async send() {
+              const done = (await send(message)) as { parametersConfigured?: unknown } | null;
+              if (!Array.isArray(done?.parametersConfigured) || done.parametersConfigured.length === 0) throw fail('rejected', `Onshape passed nothing through to ${nameOf(featureId)}: its reference may have changed.`);
+            },
+          };
+        },
+        landed: passed,
+        // The next change reads the reference's inputs in the feature list.
+        showsFirst: true,
+      };
+    };
     const usingStudio = (given: string): Prepared => {
       use('variableStudios');
       const studiosNow = () => (call(documentModel(), 'getElements') as Node[]).filter((tab) => tab.get('elementType') === 8);
@@ -1578,9 +1817,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (!from) throw fail('rejected', "Onshape's Derived feature has changed, and cadflow cannot fill it in.");
         const namespace = String(call(offer, 'getImplicitImportNamespace'));
         from.namespace = namespace;
-        // Each option names the list it is from, which another document's tab does not tell, so it is
-        // named as Onshape names a list input's own: its id and _conf.
-        from.configuration = configuration.map(({ parameterId, value, enumName }) => make('bsedit.GBTMParameterEnum', { parameterId, value, enumName: enumName || `${String(parameterId)}_conf`, namespace }));
+        // A list's option names the list it is from and where, as the dialog's do; a list with no name
+        // is named as Onshape names a list input's own: its id and _conf.
+        from.configuration = configuration.map((given) => {
+          if (given.getMessageName() !== 'bsedit.GBTMParameterEnum') return given;
+          const { parameterId, value, enumName } = given;
+          return make('bsedit.GBTMParameterEnum', { parameterId, value, enumName: enumName || `${String(parameterId)}_conf`, namespace });
+        });
         (from.partQuery as Msg).queries = [call(offer, 'buildMatchingQuery')];
         return adding(feature, 'importDerived', change.insert.name, change.insert.ref);
       }
@@ -1786,6 +2029,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       if ('addInput' in change || 'addOption' in change || 'renameInput' in change || 'deleteInput' in change || 'configuration' in change) return configuring(change);
       if ('useVariableStudio' in change) return [usingStudio(change.useVariableStudio)];
+      if ('passThrough' in change) return [passing(input(change.passThrough), target(change.to).featureId)];
       const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
       const deleted = deleting(featureId);
       return variables.delete(featureId) ? { ...deleted, variableOf: featureId } : deleted;
@@ -2284,44 +2528,145 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const viewCurrent = () => viewShowsAfter('');
 
   // Configuration inputs, as Onshape's specs of them describe each: a list with its options, a
-  // checkbox, a quantity or text.
-  type Spec = Msg & { parameterId: string; parameterName: string; enumName?: string; defaultValue?: unknown; options?: { option: string; optionName: string }[] };
+  // checkbox, a quantity with its units and range, or text. `set` checks a value given for one and
+  // answers it as cadflow reads it back: a list's option id, a quantity's expression; `choose` makes
+  // the parameter that sets it.
+  type Spec = Msg & { parameterId: string; parameterName: string; enumName?: string; defaultValue?: unknown; options?: { option: string; optionName: string }[]; quantityType?: number; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
+  type Given = string | number | boolean;
   const inputTypes: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
+  const quantityWords: Record<number, string> = { 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' };
+  // Onshape's units, as an expression writes them.
+  const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
+  const expressionOf = (n: number, units: string) => (units ? `${n} ${unitWords[units] ?? units}` : String(n));
+  // A plain number with its units, in another of the same kind's, or null for an expression cadflow
+  // cannot work out, which Onshape checks.
+  const unitSizes: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048, yd: 0.9144, deg: Math.PI / 180, rad: 1 };
+  const valueIn = (expression: string, units: string): number | null => {
+    const found = /^\s*(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(expression);
+    if (!found) return null;
+    const n = Number(found[1]);
+    const from = found[2]!.toLowerCase();
+    const to = unitWords[units] ?? units;
+    if (from === to) return n;
+    if (!from || !to) return null;
+    const [a, b] = [unitSizes[from], unitSizes[to]];
+    return a && b && (from === 'deg' || from === 'rad') === (to === 'deg' || to === 'rad') ? (n * a) / b : null;
+  };
   const described = (specs: unknown) =>
     (Array.isArray(specs) ? (specs as Spec[]) : []).map((spec) => {
       const kind = spec.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
       const type = inputTypes[kind] ?? kind.toLowerCase();
+      const id = spec.parameterId;
+      const name = spec.parameterName;
       const options = (spec.options ?? []).map((o) => ({ id: o.option, name: o.optionName }));
-      return { id: spec.parameterId, name: spec.parameterName, type, ...(type === 'list' ? { options, default: String(spec.defaultValue) } : {}), spec };
+      const range = spec.rangeAndDefault ?? {};
+      const units = String(range.units ?? '');
+      // A number without its range or default would be checked or filled in wrong.
+      if (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)) throw fail('not-available', `Onshape gave ${name} without its range and default, so cadflow cannot check a value for it or read it.`);
+      const fallback: Given = type === 'list' ? String(spec.defaultValue) : type === 'checkbox' ? spec.defaultValue === true : type === 'quantity' ? expressionOf(Number(range.defaultValue ?? 0), units) : String(spec.defaultValue ?? '');
+      const wrong = (what: string) => new RangeError(`${name} is a ${type === 'quantity' ? 'number' : type} input: give it ${what}.`);
+      const set = (given: Given): Given => {
+        if (type === 'list') {
+          return oneNamed(String(given), options, ['option', 'options'], name);
+        }
+        if (type === 'checkbox') {
+          if (typeof given !== 'boolean') throw wrong('true or false');
+          return given;
+        }
+        if (type === 'quantity') {
+          if (typeof given !== 'number' && (typeof given !== 'string' || given.trim() === '')) throw wrong(units ? `an expression with its units, such as '${expressionOf(Number(range.defaultValue ?? 1), units)}', or a number in ${units}` : 'a number');
+          const expression = typeof given === 'number' ? expressionOf(given, units) : given;
+          // Onshape keeps a value out of range without showing it, so one cadflow can work out is checked here.
+          const n = typeof given === 'number' ? given : valueIn(expression, units);
+          const [min, max] = [Number(range.minValue), Number(range.maxValue)];
+          // An expression in other units may round past a bound by a hair; one in the input's own is exact.
+          const slack = typeof given === 'number' || /([a-z]*)\s*$/i.exec(expression)![1]!.toLowerCase() === (unitWords[units] ?? units) ? 0 : 1e-9;
+          if (n !== null && (n < min - slack || n > max + slack)) throw new RangeError(`${name} takes ${expressionOf(min, units)} to ${expressionOf(max, units)}, and ${expression} is not between them.`);
+          if (n !== null && spec.quantityType === 1 && !Number.isInteger(n)) throw new RangeError(`${name} takes a whole number, and ${expression} is not one.`);
+          return expression;
+        }
+        if (type === 'text') {
+          if (typeof given !== 'string') throw wrong('text');
+          return given;
+        }
+        throw unknown();
+      };
+      const unknown = () => new RangeError(`${name} is a kind of input cadflow does not know (${kind}).`);
+      const choose = (value: Given) => {
+        if (type === 'list') return make('bsedit.GBTMParameterEnum', { parameterId: id, enumName: spec.enumName, value, namespace: '' });
+        if (type === 'quantity') return make('bsedit.GBTMParameterQuantity', { parameterId: id, units, expression: String(value), isInteger: spec.quantityType === 1 });
+        if (type === 'checkbox' || type === 'text') return make(type === 'checkbox' ? 'bsedit.GBTMParameterBoolean' : 'bsedit.GBTMParameterString', { parameterId: id, value });
+        throw unknown();
+      };
+      const about =
+        type === 'list'
+          ? { options, default: fallback }
+          : type === 'quantity'
+            ? { units, min: Number(range.minValue), max: Number(range.maxValue), default: fallback }
+            : { default: fallback };
+      // Whether two values are the same: quantities by what they come to, as Onshape may write one
+      // in other units.
+      const same = (a: Given | undefined, b: Given | undefined) => {
+        if (type !== 'quantity' || typeof a !== 'string' || typeof b !== 'string') return String(a) === String(b);
+        const [x, y] = [valueIn(a, units), valueIn(b, units)];
+        return x !== null && y !== null ? Math.abs(x - y) <= 1e-9 * Math.max(Math.abs(x), Math.abs(y)) : a.trim() === b.trim();
+      };
+      // A number input is read by its kind, in the words `addInput` takes.
+      const shownType = type === 'quantity' ? (quantityWords[spec.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length')) : type;
+      return { id, name, type: shownType, ...about, spec, fallback, set, choose, same };
     });
-  // The inputs cadflow sets, each with the parameter that sets it to an option. cadflow sets only
-  // lists, so a configuration with any other input is refused whole rather than sent in part.
-  const lists = (owner: string, specs: unknown, doing = 'sets only lists yet') =>
-    described(specs).map((input) => {
-      if (input.type !== 'list') throw new RangeError(`${owner} has a configuration input that is not a list (${input.name}), and cadflow ${doing}.`);
-      const choose = (value: string) => make('bsedit.GBTMParameterEnum', { parameterId: input.id, enumName: input.spec.enumName, value, namespace: '' });
-      return { id: input.id, name: input.name, options: input.options!, default: input.default!, choose };
-    });
-  // An instance's configuration, as its definition carries it: its source's inputs, and the options
-  // its configuration sets that are not the defaults.
+  // A configuration's value as a parameter, or an instance's definition, holds it, read as `set`
+  // answers it. A definition holds a length or an angle in metres or radians, given here in the
+  // input's own units.
+  const heldValue = (held: unknown, units: string, exact = false): Given | undefined => {
+    const p = held as { getMessageName?: () => string; value?: unknown; expression?: unknown; units?: unknown } | null | undefined;
+    if (p == null) return undefined;
+    const kind = typeof p.getMessageName === 'function' ? p.getMessageName() : '';
+    if (kind === 'bsedit.GBTMParameterQuantity') return typeof p.expression === 'string' && p.expression !== '' ? p.expression : typeof p.value === 'number' ? expressionOf(p.value, String(p.units ?? '')) : undefined;
+    if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
+      const size = unitSizes[unitWords[units] ?? units] ?? 1;
+      // Metres back in inches or degrees carry noise in the last digits: rounded to 12 figures to
+      // read. Written back, the fewest figures up to 15 within one step of a double of the metres,
+      // however Onshape turned the typed value into them, or else all that give them exactly.
+      const v = p.value;
+      const at = (n: number) => Number((v / size).toPrecision(n));
+      const figures = exact ? ([12, 13, 14, 15].find((n) => Math.abs(at(n) * size - v) <= Number.EPSILON * Math.abs(v)) ?? [16, 17].find((n) => at(n) * size === v)) : 12;
+      return expressionOf(figures ? at(figures) : v / size, units);
+    }
+    if (typeof p.value === 'number') return String(p.value);
+    return typeof p.value === 'string' || typeof p.value === 'boolean' ? p.value : undefined;
+  };
+  // The values asked for, by the id of the input each key names, by its id first and then by its
+  // name, each checked by its input.
+  const valuesFor = (owner: string, inputs: ReturnType<typeof described>, asked: Record<string, Given>) => {
+    const byId = new Map<string, Given>();
+    for (const [given, value] of Object.entries(asked)) {
+      const id = oneNamed(given, inputs, ['configuration input', 'configuration inputs'], owner);
+      const input = inputs.find((i) => i.id === id)!;
+      if (byId.has(input.id)) throw new RangeError(`${owner}'s ${input.name} is given twice, by its id and its name.`);
+      byId.set(input.id, input.set(value));
+    }
+    return byId;
+  };
+  // The parameters that set every input, each to the value asked for by its id or name, the rest to
+  // their defaults, or to `current` when given.
+  const configurationFor = (owner: string, specs: unknown, asked: Record<string, Given>, current: Record<string, Given> = {}) => {
+    const inputs = described(specs);
+    const given = valuesFor(owner, inputs, asked);
+    const values = Object.fromEntries(inputs.map((input) => [input.id, given.get(input.id) ?? (Object.hasOwn(current, input.id) ? current[input.id] : undefined) ?? input.fallback] as const));
+    return { inputs, values, parameters: inputs.map((input) => input.choose(values[input.id]!)) };
+  };
+  // An instance's configuration, as its definition carries it: its source's inputs, and the value
+  // its configuration sets each to, the default where it sets none.
   async function configurationOf(elementId: string, instanceId: string) {
-    type Answer = { computedData?: { configurationParameters?: unknown; elementReference?: { fullElementId?: { microversionIdAndConfiguration?: { configurationParameterIdToValue?: Record<string, { value?: unknown }> } } } } };
+    type Answer = { computedData?: { configurationParameters?: unknown; elementReference?: { fullElementId?: { microversionIdAndConfiguration?: { configurationParameterIdToValue?: Record<string, unknown> } } } } };
     const answer = (await send(make('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest', { elementId, nodeId: instanceId }))) as Answer | null;
     const set = answer?.computedData?.elementReference?.fullElementId?.microversionIdAndConfiguration?.configurationParameterIdToValue ?? {};
     const inputs = described(answer?.computedData?.configurationParameters);
-    const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id]?.value === 'string' ? String(set[i.id]!.value) : i.default!]));
-    return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _spec, ...input }) => input), values };
+    const held = (exact: boolean) => Object.fromEntries(inputs.map((i) => [i.id, heldValue(Object.hasOwn(set, i.id) ? set[i.id] : undefined, String(i.spec.rangeAndDefault?.units ?? ''), exact) ?? i.fallback]));
+    return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _s, fallback: _f, set: _set, choose: _c, same: _same, ...input }) => input), values: held(false), exact: held(true) };
   }
 
-  // The option each input is set to, by the input's id: inputs and options by id or name.
-  const configured = (owner: string, inputs: { id: string; name: string; options: { id: string; name: string }[] }[], asked: Record<string, string>) =>
-    Object.fromEntries(
-      Object.entries(asked).map(([given, option]) => {
-        const id = oneNamed(given, inputs, ['configuration input', 'configuration inputs'], owner);
-        const input = inputs.find((i) => i.id === id)!;
-        return [input.id, oneNamed(option, input.options, ['option', 'options'], input.name)];
-      }),
-    );
   // A part Onshape offers to insert, by its id or name.
   const partOffered = (parts: Msg[], given: string, where: string) => {
     const id = oneNamed(given, parts.map((o) => ({ id: String(o.deterministicId), name: String(o.partName) })), ['part', 'parts'], where);
@@ -2337,14 +2682,39 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Every other read the step makes, by what it asked, so inserting the same thing again asks
     // Onshape nothing.
     const { once, ask } = reads('standard content');
+    const { ask: documents } = reads('documents');
     // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
-    // names neither its kind nor its inputs, which the dialog reads over REST, so its inputs and
-    // options are given by id, and what it is comes from what Onshape offers.
-    const otherInsertable = async (from: OtherDocumentTab, part: string | undefined, asked: Record<string, string>) => {
-      const configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
+    // names neither its kind nor its inputs, so what it is comes from what Onshape offers, and its
+    // inputs, when a configuration is asked for, from the dialog's own read of the version.
+    // The tabs of a version or workspace and their inputs, as the Insert dialog reads them: one read
+    // in a step, however many changes use it.
+    type Offered = Msg & { element?: { elementId?: unknown; name?: unknown }; configurationParameters?: unknown };
+    const contents = async (documentId: string, kind: 'v' | 'w', id: string): Promise<Offered[]> => {
+      const service = use('otherInputs');
+      const filter = { includeParts: false, includeAssemblies: true, includePartStudios: true };
+      const answer = await documents(JSON.stringify(['contents', documentId, kind, id]), () => call(service, 'getInsertables', documentId, kind, id, filter));
+      return ((call(service, 'restResponseToWebsocketResponse', answer) as { contents?: Msg[] } | null)?.contents ?? []) as Offered[];
+    };
+    const otherInsertable = async (from: OtherDocumentTab, part: string | undefined, asked: Record<string, Given>) => {
       // Onshape answers a tab, version or document it cannot open with its support message; no
       // answer in time stays a failure of its own.
       const nothing = () => new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
+      let configuration: Msg[] = [];
+      if (Object.keys(asked).length > 0) {
+        const tab = await contents(from.documentId, 'v', from.versionId).then(
+          (offered) => offered.find((o) => o.element?.elementId === from.elementId),
+          (error: unknown) => {
+            // A read Onshape refused or did not answer in time leaves the socket's own query to try.
+            if (error instanceof Missing || ['rejected', 'failed'].includes(String((error as { code?: unknown }).code))) return undefined;
+            throw error;
+          },
+        );
+        if (tab) configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
+        // A version whose inputs cannot be read still takes list inputs by their ids and options'
+        // ids, as the Insert dialog's own query does; Onshape's answer says whether it has them.
+        else if (Object.values(asked).every((value) => typeof value === 'string')) configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
+        else throw new RangeError("cadflow could not read that tab's inputs, so it takes only list inputs there, by their ids and their options' ids.");
+      }
       const answer = (await once(JSON.stringify(['other', from, asked]), () => {
         const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
         Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
@@ -2365,8 +2735,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (parts.length === 0) {
         throw new RangeError(
           configuration.length === 0
-            ? 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.'
-            : 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.',
+            ? 'Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.'
+            : 'Onshape offers no parts of that tab in that configuration.',
         );
       }
       return { offer: partOffered(parts, part, 'That tab'), configuration };
@@ -2376,7 +2746,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // the next offers, and the content made. Each read is a call on the person's own session that
     // Onshape limits per account, so a step makes no more of them than the dialog would, and makes
     // each only once however many times it inserts the same content.
-    const standardInsertable = async (from: StandardContent, asked: Record<string, string>): Promise<Insertable> => {
+    const standardInsertable = async (from: StandardContent, given: Record<string, Given>): Promise<Insertable> => {
+      const asked = Object.fromEntries(Object.entries(given).map(([key, value]) => [key, String(value)]));
       const { service, Reader, parser } = use('standardContent') as NonNullable<typeof standardContent>;
       type Level = { standard?: unknown; category?: unknown; types?: unknown; type?: unknown; componentDocumentId?: unknown };
       const level = (asking: Record<string, string>) => ask<Level>(JSON.stringify(['level', asking]), () => call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }));
@@ -2441,7 +2812,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!offer || !Array.isArray(data?.configuration) || typeof data?.standardContentParametersId !== 'string') throw fail('rejected', `Onshape made ${component}, but not in the shape cadflow expects.`);
       return { offer, configuration: data!.configuration as Msg[], standardContentParametersId: data!.standardContentParametersId };
     };
-    const insertable = async (from: string | OtherDocumentTab | StandardContent, part: string | undefined, asked: Record<string, string> = {}): Promise<Insertable> => {
+    const insertable = async (from: string | OtherDocumentTab | StandardContent, part: string | undefined, asked: Record<string, Given> = {}): Promise<Insertable> => {
       if (typeof from === 'object' && 'standard' in from) return standardInsertable(from, asked);
       if (typeof from !== 'string') return otherInsertable(from, part, asked);
       // A Part Studio takes parts only from other Part Studios.
@@ -2464,9 +2835,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         };
         let offered = await ask([]);
         const studio = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePartStudio');
-        const inputs = lists(String(tab.get('name')), studio?.configurationParameters, 'inserts only from Part Studios whose inputs are all lists');
-        const chosen = configured(String(tab.get('name')), inputs, asked);
-        const configuration = inputs.map((input) => input.choose(chosen[input.id] ?? input.default));
+        const configuration = configurationFor(String(tab.get('name')), studio?.configurationParameters, asked).parameters;
         if (configuration.length > 0) offered = await ask(configuration);
         offers.set(key, { offered, configuration });
       }
@@ -2479,7 +2848,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const parts = offered.filter((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePart');
       return { offer: partOffered(parts, part!, String(tab.get('name'))), configuration };
     };
-    return insertable;
+    // The inputs of the Part Studio a reference points at, by the reference's namespace: a tab in a
+    // version of another document, `d<document>::v<version>::e<tab>::m<microversion>`, or one of this
+    // document, `e<tab>::m<microversion>`, read in this workspace.
+    const referencedInputs = async (namespace: string): Promise<unknown> => {
+      const found = /^(?:d([0-9a-f]{24})::v([0-9a-f]{24})::)?e([0-9a-f]{24})::m/.exec(namespace);
+      if (!found) return undefined;
+      const [, documentId, versionId, tab] = found;
+      const offered = documentId && versionId ? await contents(documentId, 'v', versionId) : await contents(String(documentModel().get('documentId')), 'w', String(documentModel().get('workspaceId')));
+      return offered.find((o) => o.element?.elementId === tab)?.configurationParameters;
+    };
+    return Object.assign(insertable, { referencedInputs });
   }
   // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
   // `feature` is the feature type of a mate or connector the step makes, `type` a mate's kind.
@@ -3313,20 +3692,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (!allClasses().has(update)) throw new Missing("Onshape's message that changes an instance's configuration was not found.");
         // The options asked for, with the rest as the instance has them, checked against its inputs.
         const configure = async () => {
-          const { specs, values } = await configurationOf(elementId, id());
+          const { specs, exact: values } = await configurationOf(elementId, id());
           const name = instanceName(id());
-          const inputs = lists(name, specs);
-          const chosen = configured(name, inputs, change.values);
-          return { inputs, values, chosen, already: Object.entries(chosen).every(([input, option]) => values[input] === option) };
+          const asked = configurationFor(name, specs, change.values, values);
+          return { parameters: asked.parameters, already: asked.inputs.every((input) => input.same(asked.values[input.id], values[input.id])) };
         };
         // Checked now when the instance is already there; one this step inserts is checked as it is sent.
         if (!known.has(change.configure)) await configure();
         prepared.push({
           async start() {
-            const { inputs, values, chosen, already } = await configure();
+            const { parameters, already } = await configure();
             if (already) return null;
             const message = make(update, { elementId, messageId: '', standardContentParametersId: '', instanceNodeIds: [id()] });
-            message.configuration = inputs.map((input) => input.choose(chosen[input.id] ?? values[input.id]!));
+            message.configuration = parameters;
             message.editDescription = label(message.constructEditMessage('Change configuration', instanceName(id())));
             return sends(message);
           },
@@ -3471,7 +3849,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, and a configuration input renamed or deleted, which Onshape names in its own words.`;
+    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, a configuration input renamed or deleted, and an input passed through, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
@@ -3597,19 +3975,55 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     // What each id and ref of the step names. A configuration input or a folder is kept as its kind,
     // apart from a feature's type, which a custom feature can choose freely.
-    const known = new Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder' }>();
+    const known = new Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder'; ref?: true }>();
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
     // Every change is checked and built before the first is sent.
     // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
     // call waits, below, from the feature list as every edit sent so far left it.
     const inAssembly = kind === 'assembly' ? insertables(elementId, 'assembly') : undefined;
+    // One for the whole step, so each read it makes is made once, whatever part asks for it.
+    const inPartStudio = kind === 'partStudio' ? insertables(elementId, 'partStudio') : undefined;
     let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly) : [];
+    // A reference's configuration names the other Part Studio's inputs and options by id or name,
+    // as an insert does: they are read before each part of the step and given to the edit by id. A
+    // feature an earlier change in the same part adds is not there yet, so its reference takes ids.
+    const named = (changes: PlannedChange[], insertable: ReturnType<typeof insertables>) =>
+      Promise.all(
+        changes.map(async (change) => {
+          if (!('edit' in change)) return change;
+          // The feature by its ref, its id, or the one name it shows, as preparing the edit finds it.
+          const byName = known.has(change.edit) ? [] : features().filter((n) => shownName(n) === change.edit);
+          const found = nodeOf(known.get(change.edit)?.featureId ?? change.edit) ?? (byName.length === 1 ? byName[0] : undefined);
+          if (!found) return change;
+          const held = (found.get('featureMsg') as Msg).parameters as Msg[];
+          const parameters = { ...change.parameters };
+          for (const [id, value] of Object.entries(change.parameters)) {
+            const reference = held.find((p) => p.parameterId === id);
+            if (!('lookup' in value) || !reference?.getMessageName().startsWith('bsedit.GBTMParameterReference') || !Array.isArray(reference.configuration) || !reference.namespace) continue;
+            const owner = `${String(found.get('featureType'))}'s ${id}`;
+            // A Part Studio that cannot be read, such as one the person can no longer open, still
+            // takes its inputs by id, as the reference holds them.
+            const byIds = Object.keys(value.lookup).every((key) => (reference.configuration as Msg[]).some((entry) => entry.parameterId === key));
+            const specs = await insertable.referencedInputs(String(reference.namespace)).catch((error: unknown) => {
+              if (byIds || error instanceof Missing || (error as { code?: unknown }).code === 'rejected') return undefined;
+              throw error;
+            });
+            if (!Array.isArray(specs)) {
+              if (byIds) continue;
+              throw new RangeError(`cadflow could not read the inputs of the Part Studio ${owner} points at, so give them by id.`);
+            }
+            parameters[id] = { lookup: Object.fromEntries(valuesFor(owner, described(specs), value.lookup)) };
+          }
+          return { ...change, parameters };
+        }),
+      );
     // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
     const inserts = new Map<PlannedChange, Insertable>();
     if (kind === 'partStudio') {
-      const insertable = insertables(elementId, 'partStudio');
+      const insertable = inPartStudio!;
       for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+      plan = await named(plan as PlannedChange[], insertable);
     }
     // Read once for the whole step, whatever number of parts it comes in.
     const libraries = reads('material libraries');
@@ -3667,8 +4081,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // What the step has added so far, by id and by ref.
     const result = (): StepResult => {
       if (kind === 'assembly') return { added: [...added], refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
-      // Only added features are known by more than their id: by their ref, if they have one.
-      const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
+      // Only added features are known by more than their id: by their ref, if they have one. An input's
+      // ref may be its id, which Onshape makes from its name.
+      const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId || value.ref).map(([key, value]) => [key, value.featureId]));
       return { added: [...new Set([...known.values()].filter((value) => value.kind !== 'input').map((value) => value.featureId))], refs };
     };
     const stopped = (done: number, of: number) => fail('cancelled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
@@ -3730,6 +4145,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         let started: Started | null = null;
         let versionBefore = '';
+        let halted: unknown;
         try {
           try {
             started = await pending.start();
@@ -3738,8 +4154,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
             throw error;
           }
-          // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
+          // Reading what a change needs can wait on Onshape: the tab on screen may have changed, or the
+          // person asked to stop, meanwhile.
           still();
+          if (started && stopAsked) throw (halted = stopped(index, total));
           // A change the model already shows sends nothing, and is done all the same.
           if (!started) {
             progress(index + 1, total);
@@ -3748,6 +4166,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           versionBefore = modelVersion();
           await started.send(still);
         } catch (error) {
+          if (error === halted) throw error;
           // Onshape can refuse a change and still put it in its undo list, as it does a mate value it
           // cannot apply, and sends the list before its answer: that entry is taken back with the step.
           if (started && sure && !foreign() && aligned(lists.undoStrings, [...made, started.description], before)) {
@@ -3835,7 +4254,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const whole = result();
       const part = { added: whole.added.filter((id) => !answered.added.includes(id)), refs: Object.fromEntries(Object.entries(whole.refs).filter(([key]) => !Object.hasOwn(answered.refs, key))) };
       answered = whole;
-      const next = await nextPart(part, offset);
+      let next = await nextPart(part, offset);
       if (next === null) break;
       // A ref names one thing for the whole step, as it does within one part.
       for (const [at, change] of (next as object[]).entries()) {
@@ -3849,8 +4268,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly);
       const nextInserts = new Map<PlannedChange, Insertable>();
       if (kind === 'partStudio') {
-        const insertable = insertables(elementId, 'partStudio');
+        const insertable = inPartStudio!;
         for (const change of next as PlannedChange[]) if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+        next = await named(next as PlannedChange[], insertable);
       }
       const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
       await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
@@ -4011,7 +4431,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { instance: path.at(-1), at, ...(ids[0] ? { id: ids[0] } : {}), ...(query.secondDeterministicId ? { second: query.secondDeterministicId } : {}) };
   }
   const queriesIn = (node: Msg, id: string) => ((node.parameters as Msg[]).find((p) => p.parameterId === id)?.queries as Msg[] | undefined) ?? [];
-  const valueIn = (node: Msg, id: string) => (node.parameters as Msg[]).find((p) => p.parameterId === id);
+  const parameterIn = (node: Msg, id: string) => (node.parameters as Msg[]).find((p) => p.parameterId === id);
   // A mate's side: the hidden connector Onshape made for it, read back to where it sits, or a mate
   // connector of the Assembly by its id.
   const sideOf = (node: Msg, query: Msg | undefined) => {
@@ -4021,29 +4441,29 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   function mateDetails(node: Msg, id: string, name: string): unknown {
     const type = String(node.featureType);
     if (type === 'geometryMate') {
-      return { id, name, type: 'tangent', between: [placeOf(queriesIn(node, 'firstEntityQuery')[0]), placeOf(queriesIn(node, 'secondEntityQuery')[0])], flip: valueIn(node, 'flipAlignment')?.value === true, propagate: valueIn(node, 'autoExtend')?.value === true };
+      return { id, name, type: 'tangent', between: [placeOf(queriesIn(node, 'firstEntityQuery')[0]), placeOf(queriesIn(node, 'secondEntityQuery')[0])], flip: parameterIn(node, 'flipAlignment')?.value === true, propagate: parameterIn(node, 'autoExtend')?.value === true };
     }
     if (type === 'widthMate') {
       const pair = (parameterId: string) => [0, 1].map((i) => sideOf(node, queriesIn(node, parameterId)[i]));
       return { id, name, type: 'width', tab: pair('tabMateConnectorsQuery'), width: pair('widthMateConnectorsQuery') };
     }
-    const mateType = String(valueIn(node, 'mateType')?.value);
+    const mateType = String(parameterIn(node, 'mateType')?.value);
     if (!Object.hasOwn(mateNumbers, mateType)) throw shapeless();
-    const moved = valueIn(node, 'mateOffsetEnabled')?.value === true;
-    const offset = (['X', 'Y', 'Z'] as const).map((axis) => (moved && offers[`offset${axis}`]!.includes(mateType) ? rounded(amountOf(valueIn(node, `mateOffsetDistance${axis}`))) : 0));
-    const turned = moved && offers.rotation!.includes(mateType) && amountOf(valueIn(node, 'rotation')) !== 0;
+    const moved = parameterIn(node, 'mateOffsetEnabled')?.value === true;
+    const offset = (['X', 'Y', 'Z'] as const).map((axis) => (moved && offers[`offset${axis}`]!.includes(mateType) ? rounded(amountOf(parameterIn(node, `mateOffsetDistance${axis}`))) : 0));
+    const turned = moved && offers.rotation!.includes(mateType) && amountOf(parameterIn(node, 'rotation')) !== 0;
     const limit = (prefix: string) => {
       const end = (suffix: string) => {
-        const p = valueIn(node, `${prefix}${suffix}`);
+        const p = parameterIn(node, `${prefix}${suffix}`);
         return !p || p.isNull === true ? null : rounded(amountOf(p));
       };
       return { min: end('Min'), max: end('Max') };
     };
     let limits: Record<string, unknown> | null = null;
-    if (valueIn(node, 'limitsEnabled')?.value === true) {
+    if (parameterIn(node, 'limitsEnabled')?.value === true) {
       limits = {};
       for (const axis of ['x', 'y', 'z', 'angle'] as const) if (offers[axis]!.includes(mateType)) limits[axis] = limit(limitIds[axis]);
-      const cone = valueIn(node, 'limitEulerConeAngleMax');
+      const cone = parameterIn(node, 'limitEulerConeAngleMax');
       if (mateType === 'BALL' && cone && cone.isNull !== true) limits.cone = rounded(amountOf(cone));
     }
     const [first, second] = queriesIn(node, 'mateConnectorsQuery');
@@ -4052,16 +4472,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       name,
       type: typeWord(mateType),
       between: [sideOf(node, first), sideOf(node, second)],
-      flip: valueIn(node, 'primaryAxisAlignment')?.value === true,
-      reorient: reorientWords[String(valueIn(node, 'secondaryAxisAlignment')?.value)] ?? '+x',
+      flip: parameterIn(node, 'primaryAxisAlignment')?.value === true,
+      reorient: reorientWords[String(parameterIn(node, 'secondaryAxisAlignment')?.value)] ?? '+x',
       offset,
-      rotation: turned ? { axis: String(valueIn(node, 'rotationType')?.value).slice(-1).toLowerCase(), angle: rounded(amountOf(valueIn(node, 'rotation'))) } : null,
+      rotation: turned ? { axis: String(parameterIn(node, 'rotationType')?.value).slice(-1).toLowerCase(), angle: rounded(amountOf(parameterIn(node, 'rotation'))) } : null,
       limits,
     };
   }
   function connectorDetails(node: Msg, id: string, name: string): unknown {
-    const moved = valueIn(node, 'transform')?.value === true;
-    const realigned = valueIn(node, 'realign')?.value === true;
+    const moved = parameterIn(node, 'transform')?.value === true;
+    const realigned = parameterIn(node, 'realign')?.value === true;
     const axis = (parameterId: string) => {
       const found = placeOf(queriesIn(node, parameterId)[0]);
       return found ? { [parameterId === 'primaryAxisQuery' ? 'primary' : 'secondary']: found } : {};
@@ -4070,12 +4490,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       id,
       name,
       on: placeOf(queriesIn(node, 'originQuery')[0]),
-      offset: (['X', 'Y', 'Z'] as const).map((a) => (moved ? rounded(amountOf(valueIn(node, `translation${a}`))) : 0)),
-      rotation: moved && amountOf(valueIn(node, 'rotation')) !== 0 ? { axis: String(valueIn(node, 'rotationType')?.value).slice(-1).toLowerCase(), angle: rounded(amountOf(valueIn(node, 'rotation'))) } : null,
-      flip: valueIn(node, 'flipPrimary')?.value === true,
-      reorient: reorientWords[String(valueIn(node, 'secondaryAxisType')?.value)] ?? '+x',
+      offset: (['X', 'Y', 'Z'] as const).map((a) => (moved ? rounded(amountOf(parameterIn(node, `translation${a}`))) : 0)),
+      rotation: moved && amountOf(parameterIn(node, 'rotation')) !== 0 ? { axis: String(parameterIn(node, 'rotationType')?.value).slice(-1).toLowerCase(), angle: rounded(amountOf(parameterIn(node, 'rotation'))) } : null,
+      flip: parameterIn(node, 'flipPrimary')?.value === true,
+      reorient: reorientWords[String(parameterIn(node, 'secondaryAxisType')?.value)] ?? '+x',
       align: realigned ? { ...axis('primaryAxisQuery'), ...axis('secondaryAxisQuery') } : null,
-      between: valueIn(node, 'originType')?.value === 'BETWEEN_ENTITIES' ? placeOf(queriesIn(node, 'originAdditionalQuery')[0]) : null,
+      between: parameterIn(node, 'originType')?.value === 'BETWEEN_ENTITIES' ? placeOf(queriesIn(node, 'originAdditionalQuery')[0]) : null,
     };
   }
   // A mate's or mate connector's sides and settings, in the shapes `assembly.change` takes them.
@@ -4108,7 +4528,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: [
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurations', 'references', 'passThrough', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: [
       'assemblyFolders',
       'assemblyFeatures',
       'assemblySuppression',
@@ -4162,7 +4582,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const material = (kind: string) => parts.some((c) => typeof c.material === 'object' && c.material !== null && kind in c.material);
     const custom = material('custom');
     const library = material('library');
-    const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
+    const passes = changes.some((c) => 'passThrough' in c);
+    const configured = passes || changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
     const drawn = changes.flatMap((c) => {
       const sketch = c.sketch as { entities?: unknown; tools?: unknown } | undefined;
@@ -4175,6 +4596,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       ...(library ? ['materialLibraries'] : []),
       ...(folders ? ['featureFolders'] : []),
       ...(configured ? ['configurations'] : []),
+      ...(passes ? ['passThrough'] : []),
       ...(studios ? ['variableStudios'] : []),
       ...(draws('point', 'ellipse') ? ['sketchShapes'] : []),
       ...(draws('slot') ? ['sketchSlots'] : []),
