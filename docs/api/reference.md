@@ -335,6 +335,54 @@ const name = await cadflow.document.name();
 cadflow.notify(`${name} is open.`);
 ```
 
+### cadflow.document.tabs
+
+```ts
+tabs(): Promise<DocumentTab[]>;
+```
+
+Answers the tabs of the open workspace, in the order of the tab bar.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read its tabs.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studios = (await cadflow.document.tabs()).filter((tab) => tab.type === 'partStudio');
+cadflow.log(`Part Studios: ${studios.map((tab) => tab.name).join(', ')}.`);
+```
+
+### cadflow.document.workspaces
+
+```ts
+workspaces(): Promise<DocumentWorkspace[]>;
+```
+
+Answers the open document's workspaces, as Onshape's Versions and history panel lists them.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The person cannot read this document's workspaces.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const workspaces = await cadflow.document.workspaces();
+cadflow.log(`Workspaces: ${workspaces.map((workspace) => workspace.name).join(', ')}.`);
+```
+
 ### cadflow.document.units
 
 ```ts
@@ -391,14 +439,19 @@ await cadflow.document.setUnits({ length: before.length });
 switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
 ```
 
-Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the workspace the document opens in next time.
+Opens another workspace of the open document in this tab, by its name or id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the workspace the document opens in next time.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: `workspace` is not a workspace id, 24 letters and digits as in the address after `/w/`.
-- `failed`: The document has no such workspace that the person can open, so Onshape opened another, or Onshape did not open it in time. The message names the workspace that is open.
+- `invalid-args`: `workspace` is not text, or is empty.
+- `not-found`: The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is opened.
+- `not-allowed`: The person cannot read this document's workspaces.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused to list the workspaces. The message says why.
+- `failed`: Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
+- `wrong-place`: Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is opened.
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -406,6 +459,7 @@ Opens another workspace of the open document in this tab, by its id, as Onshape'
 
 ```ts
 const { workspaceId } = await cadflow.document.info();
+await cadflow.document.switchWorkspace('Main');
 await cadflow.document.switchWorkspace(workspaceId);
 ```
 
@@ -2876,6 +2930,37 @@ The document open in the tab, and the tab of it on screen.
 | `place` | `Place` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
+### DocumentTab
+
+A tab of the open workspace.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | Its id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Part Studio 1`. |
+| `type` | `'partStudio' \| 'assembly' \| 'drawing' \| 'variableStudio' \| 'featureStudio' \| 'other'` | What kind of tab it is. `other` is an imported file or another app's tab. |
+
+### DocumentWorkspace
+
+A workspace of the open document, as Onshape's Versions and history panel lists it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in the address after `/w/`. |
+| `name` | `string` | Its name, such as `Main`. |
+
+### PartSource
+
+Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name when the tab is in this workspace. A part's id is unique only within its tab, so two sources are of the same part only when all their ids match, though maybe in different configurations: `assembly.configuration` reads an instance's. These are read in a workspace; in a version of the document, Onshape may name the version in a row's source and not in an instance's.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `documentId` | `string` | The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. |
+| `versionId` | `string` | The version's id, or `''` when it follows a tab of a workspace or is at a point in a workspace's history, or the address is not read. |
+| `elementId` | `string` | The tab's id. |
+| `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version, a point in history, another workspace or another document, and for a tab this workspace no longer has. `documents.contents` names a version's tabs. |
+| `partId` | `string` | The part's id, or `''` for an Assembly. |
+
 ### Units
 
 The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace units dialog sets them.
@@ -3372,7 +3457,7 @@ A row of an Assembly's Bill of Materials: a part in one configuration.
 | `id` | `string` | The row's id, which `setPartNumber` takes. |
 | `name` | `string` | The part's name. |
 | `partNumber` | `string` | Its part number in this row's configuration, or `''` when it has none. |
-| `source` | `{ elementId: string; partId: string; configuration: string }` | The part: its Part Studio's id, the part's id, and the configuration, `''` for the default one. |
+| `source` | `PartSource & { configuration: string }` | Where the part comes from, as an instance's `source` says, and its configuration as Onshape encodes it, such as `List_size=Large`, or `''` for the default one. An instance's source has no configuration, so when one part is in the Bill of Materials in two configurations, its rows cannot be told apart by an instance's source alone. |
 
 ### OtherDocumentTab
 
@@ -3509,7 +3594,7 @@ An instance in the Assembly on screen: at its top, in one of its folders, or ins
 | `id` | `string` | Its id, which stays the same when it moves. |
 | `path` | `string[]` | The ids of the instances from the top of the Assembly down to it, ending with its own, as an `Item`'s `path` names them. Folders are not in it. |
 | `name` | `string` | The name shown in the instance list, such as `Part 1 <1>`. |
-| `source` | `{ documentId: string; elementId: string; partId: string; versionId: string }` | Where it comes from: the document and tab, the part's id, empty for an Assembly, and the version of the document, empty when it follows a tab of this workspace. |
+| `source` | `PartSource` | Where it comes from. `assembly.configuration` reads the configuration it is in. |
 | `outOfDate` | `boolean` | Whether it comes from a version of a document that has a newer version, as Onshape's instance list marks it. Onshape checks a moment after the Assembly opens, and false until then. `assembly.change` with `update` moves it to the newest version. |
 | `position` | `Point` | Where its origin is, in millimetres. |
 | `axes` | `{ x: Point; y: Point; z: Point }` | Which way its own x, y and z axes point, as unit vectors. With `position` they place every point of its part: a point `p` of the part is at `position + p[0] * x + p[1] * y + p[2] * z`. |
@@ -3757,6 +3842,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.document.name` | `{ args: Record<string, never>; result: string }` | The same as `cadflow.document.name()`. |
 | `cadflow.document.units` | `{ args: Record<string, never>; result: Units }` | The same as `cadflow.document.units()`. |
 | `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
+| `cadflow.document.tabs` | `{ args: Record<string, never>; result: DocumentTab[] }` | The same as `cadflow.document.tabs()`. |
+| `cadflow.document.workspaces` | `{ args: Record<string, never>; result: DocumentWorkspace[] }` | The same as `cadflow.document.workspaces()`. |
 | `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
 | `cadflow.document.addVariableStudio` | `{ args: Record<string, never>; result: { elementId: string; name: string } }` | The same as `cadflow.document.addVariableStudio()`. |
 | `cadflow.documents.find` | `{ args: { search?: string; limit?: number }; result: OtherDocument[] }` | The same as `cadflow.documents.find(options)`. |
