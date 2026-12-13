@@ -34,7 +34,10 @@ const mac = process.platform === 'darwin';
 export function registerBrowserCommands(commands: Commands, browser: Browser): void {
   const { shell, settings, updates } = browser;
   const tabs = () => shell().tabs;
-  const hasTab = () => tabs().activeContents() !== null;
+  const hasTab = () => {
+    const id = tabs().focusedId;
+    return id !== null && tabs().contentsOf(id) !== null;
+  };
   // The tab keys and the palette act on: one in a window of its own while it has the focus.
   const page = () => tabs().list().find((tab) => tab.id === tabs().focusedId);
   const index = () => tabs().list().findIndex((tab) => tab.active);
@@ -53,7 +56,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.close',
     title: 'Close tab',
     keys: ['Mod+W'],
-    available: () => tabs().count > 0,
+    available: () => tabs().list().length > 0,
     capture: asked,
     run: (args, id) => tabs().close(still(args.id ?? id)),
   });
@@ -61,7 +64,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'tabs.toWindow',
     title: 'Move tab to its own window',
-    available: () => page()?.url.startsWith(`${packageTabScheme}:`) ?? false,
+    available: () => (page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window,
     capture: asked,
     run: (args, id) => tabs().toWindow(still(args.id ?? id)),
   });

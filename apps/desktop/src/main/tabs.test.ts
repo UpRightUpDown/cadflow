@@ -34,14 +34,12 @@ const { Tabs } = await import('./tabs.ts');
 
 let minimised = false;
 // The windows of their own that package tabs moved to, with the place each was asked for.
-const windows: (EventEmitter & { bounds?: object; views: unknown[]; destroyed: boolean; focused: boolean; destroy: () => void })[] = [];
+const windows: (EventEmitter & { bounds?: object; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
 function packageWindow(bounds?: object) {
   const window = Object.assign(new EventEmitter(), {
     bounds,
     views: [] as unknown[],
     destroyed: false,
-    focused: false,
-    isFocused: () => window.focused,
     contentView: { addChildView: (view: unknown) => window.views.push(view), removeChildView: (view: unknown) => window.views.splice(window.views.indexOf(view), 1) },
     getContentBounds: () => ({ x: 5, y: 5, width: 400, height: 300 }),
     isMinimized: () => false,
@@ -55,13 +53,16 @@ function packageWindow(bounds?: object) {
   windows.push(window);
   return window as unknown as BrowserWindow;
 }
+let screenOpen = false;
+let main: EventEmitter;
 function tabs() {
   const window = Object.assign(new EventEmitter(), {
     contentView: { addChildView: () => {}, removeChildView: () => {} },
     getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
     isMinimized: () => minimised,
   }) as unknown as BrowserWindow;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {} });
+  main = window as unknown as EventEmitter;
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage: () => {}, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, screenOpen: () => screenOpen });
 }
 
 describe('Tabs.captureImage', () => {
@@ -246,8 +247,15 @@ describe('a tab in a window of its own, asked for by id', () => {
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
     expect(strip.focusedId).toBe(page.id);
-    windows.at(-1)!.focused = true;
+    windows.at(-1)!.emit('focus');
     expect(strip.focusedId).toBe(tab.id);
+    // The palette, asked for from that window, brings this one forward: the tab in hand stays.
+    screenOpen = true;
+    main.emit('focus');
+    expect(strip.focusedId).toBe(tab.id);
+    screenOpen = false;
+    main.emit('focus');
+    expect(strip.focusedId).toBe(page.id);
   });
 
   it('cannot be moved in the strip', async () => {

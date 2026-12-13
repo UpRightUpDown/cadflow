@@ -52,6 +52,8 @@ export class ShellWindow {
   #tour: TourStep | null = null;
   #overlayOff = false;
   #normal: Rectangle;
+  // The package window a screen was asked for from, which gets the focus back when the screen closes.
+  #cameFrom: BrowserWindow | null = null;
 
   constructor(options: ShellWindowOptions) {
     this.#hidden = options.hidden;
@@ -128,6 +130,7 @@ export class ShellWindow {
       onPageClosed: options.onPageClosed,
       closing: options.closing,
       newWindow: (bounds) => this.#packageWindow(bounds, options.unseen),
+      screenOpen: () => this.#screen !== null,
       // An unseen run's windows stay where they are, off screen and in the background.
       raise: (window) => {
         if (options.unseen) return;
@@ -208,7 +211,11 @@ export class ShellWindow {
     this.#screen = screen;
     // Asked for from a package's window, as by its keys, the screen comes forward with this window.
     const focused = BrowserWindow.getFocusedWindow();
-    if (screen !== null && focused !== null && focused !== this.window) this.window.focus();
+    if (screen !== null && focused !== null && focused !== this.window) {
+      this.#cameFrom = focused;
+      if (this.window.isMinimized()) this.window.restore();
+      this.window.focus();
+    }
     this.#showOverlay();
     this.#onChange();
   }
@@ -226,9 +233,12 @@ export class ShellWindow {
       this.window.contentView.addChildView(this.#overlay);
       this.#layoutOverlay();
       this.#overlay.webContents.focus();
+    } else if (this.#cameFrom && !this.#cameFrom.isDestroyed()) {
+      this.#cameFrom.focus();
     } else {
       (this.tabs.activeContents() ?? this.window.webContents).focus();
     }
+    if (!showing) this.#cameFrom = null;
   }
 
   setHidden(hidden: boolean): void {

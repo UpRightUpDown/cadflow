@@ -58,6 +58,8 @@ interface TabsOptions {
   newWindow: (bounds?: Rectangle) => BrowserWindow;
   /** Brings a package's window to the front. */
   raise: (window: BrowserWindow) => void;
+  /** Whether a screen such as the palette is open, which brings the window forward without leaving the tab in hand. */
+  screenOpen: () => boolean;
 }
 
 /**
@@ -76,11 +78,16 @@ export class Tabs {
   // Where each package page's window was last, so it opens there again, until it moves back to the strip.
   #places = new Map<string, Rectangle>();
   #lastWindowed: number | null = null;
+  // Whether the person is in that window, rather than in this one.
+  #inWindow = false;
 
   constructor(window: BrowserWindow, options: TabsOptions) {
     this.#window = window;
     this.#options = options;
     window.on('resize', () => this.layout());
+    window.on('focus', () => {
+      if (!this.#options.screenOpen()) this.#inWindow = false;
+    });
     window.on('closed', () => {
       for (const entry of this.#entries.values()) {
         this.#unwindow(entry)?.destroy();
@@ -104,7 +111,8 @@ export class Tabs {
 
   /** The tab keys act on: one in a window of its own while that window has the focus, else the one on screen. */
   get focusedId(): number | null {
-    return [...this.#entries.values()].find((entry) => entry.window?.isFocused())?.id ?? this.#active;
+    const last = this.#lastWindowed === null ? undefined : this.#entries.get(this.#lastWindowed);
+    return this.#inWindow && last?.window ? last.id : this.#active;
   }
 
   /** A tab's page, or the one on screen without an id. */
@@ -377,7 +385,10 @@ export class Tabs {
     fit();
     window.on('resize', fit);
     this.#retitle(entry);
-    window.on('focus', () => (this.#lastWindowed = entry.id));
+    window.on('focus', () => {
+      this.#lastWindowed = entry.id;
+      this.#inWindow = true;
+    });
     // Closed by the person: its page closes with it, and the window's place is kept for next time.
     window.on('close', () => this.#places.set(pageOf(this.#address(entry)), window.getContentBounds()));
     window.on('closed', () => {
