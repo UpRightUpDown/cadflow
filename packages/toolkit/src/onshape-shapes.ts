@@ -385,10 +385,11 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     // Off the view first, so a failure after leaves none drawn. Off the view, it counts as gone.
     const gone = dropped.filter((copy) => attempt(() => copy.node.remove()));
     for (const copy of gone) {
-      attempt(() => empty(copy.node));
+      const emptied = attempt(() => empty(copy.node));
       // Only while its number is still its own: since another tab showed, it may be Onshape's.
       const { viewer } = copy;
-      if (attempt(() => viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name && viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id))) spare.push(copy);
+      const cleared = attempt(() => viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name && viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id));
+      if (emptied && cleared) spare.push(copy);
     }
     if (failed !== null) throw failed;
   }

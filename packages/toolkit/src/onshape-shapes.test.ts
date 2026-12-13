@@ -278,6 +278,22 @@ describe('onshapeShapes', () => {
     expect(p.listeners.size).toBe(0);
   });
 
+  it('never hands out again a copy whose drawing could not be cleared', () => {
+    const p = page();
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const copy = { owner: 'acme.bolt', shapes: { copy: 'JID' } };
+    const { id } = (kit.call('view.addShapes', copy) as { value: { id: string } }).value;
+    const broken = p.shared.children[0]!;
+    broken.children[0]!.remove = () => {
+      throw new Error('cannot clear old geometry');
+    };
+    kit.call('view.removeShapes', { owner: 'acme.bolt', id });
+    expect(p.shared.children).toEqual([]);
+    expect(kit.call('view.addShapes', copy)).toMatchObject({ value: { id: expect.any(String) } });
+    expect(p.shared.children).toHaveLength(1);
+    expect(p.shared.children[0]).not.toBe(broken);
+  });
+
   it('draws a copy again at the occurrences it used before, so adding it again at every move makes none new', () => {
     const p = page();
     const kit = onshapeShapes({ fail: [] }, p.root);
