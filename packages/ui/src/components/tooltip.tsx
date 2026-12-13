@@ -50,7 +50,7 @@ export function Tooltip({
             side={side}
             sideOffset={4}
             collisionPadding={4}
-            className="pointer-events-none z-50 flex max-w-[calc(100vw-8px)] origin-(--radix-tooltip-content-transform-origin) items-center gap-2 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay select-none data-[state=delayed-open]:animate-tooltip-in"
+            className="pointer-events-none z-50 flex max-w-[calc(100vw-8px)] origin-(--radix-tooltip-content-transform-origin) items-center gap-2 rounded-md raised px-2 py-1 text-xs select-none data-[state=delayed-open]:animate-tooltip-in"
           >
             <span className="truncate">{label}</span>
             {keys && <Kbd keys={keys} />}

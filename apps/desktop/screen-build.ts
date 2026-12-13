@@ -53,8 +53,12 @@ export function packageScreen(): Plugin {
         for (const folder of ['src/package-screen', '../../packages/ui/src']) this.addWatchFile(resolve(folder));
         return `export default ${JSON.stringify(await buildWorld())};`;
       }
-      // As JSON text, which a tab reads only when a package first asks for an icon.
-      if (id === `\0${icons}`) return `export default ${JSON.stringify(JSON.stringify(await iconShapes()))};`;
+      // As JSON text, read only when an icon is first asked for. With no prototype, a name such as
+      // "constructor" finds no shape.
+      if (id === `\0${icons}`) {
+        const text = JSON.stringify(JSON.stringify(await iconShapes()));
+        return `let shapes; export const iconShape = (name) => (shapes ??= Object.assign(Object.create(null), JSON.parse(${text})))[name] ?? null;`;
+      }
       return undefined;
     },
   };

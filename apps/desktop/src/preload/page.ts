@@ -4,8 +4,7 @@ import { channels } from '@cadflow/contracts/channels';
 import type { MainToPage } from '@cadflow/contracts/page';
 import { startPage, type PageHost } from '@cadflow/runtime/page-runtime';
 import { watchSignIn } from '@cadflow/runtime/sign-back-in';
-import type { IconNode } from '@cadflow/runtime/screen-types';
-import icons from 'virtual:cadflow-icons';
+import { iconShape } from 'virtual:cadflow-icons';
 import library from 'virtual:cadflow-screen-world';
 import { reportTextFocus } from './editable.ts';
 import { pageDom } from './page-dom.ts';
@@ -13,10 +12,6 @@ import { pageDom } from './page-dom.ts';
 const packageTyping = reportTextFocus();
 // The login the person signs in to Onshape with goes to the main process, to sign them back in later.
 watchSignIn(document, (login) => ipcRenderer.send(channels.signIn, login));
-
-// Read once, when a package first shows an icon.
-let shapes: Record<string, IconNode> | undefined;
-const iconShapes = () => (shapes ??= Object.assign(Object.create(null) as Record<string, IconNode>, JSON.parse(icons) as Record<string, IconNode>));
 
 // A page that went while a step waited leaves its tab awake; the new one has nothing waiting yet.
 ipcRenderer.send(channels.awake, false);
@@ -38,5 +33,5 @@ startPage({
     await webFrame.executeJavaScriptInIsolatedWorld(id, [script]);
   },
   awake: (on) => ipcRenderer.send(channels.awake, on),
-  screen: { library, icon: (name) => iconShapes()[name] ?? null, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
+  screen: { library, icon: iconShape, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
 });

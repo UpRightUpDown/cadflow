@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, realpathSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
 import { extname, isAbsolute, join, resolve } from 'node:path';
 import { Script } from 'node:vm';
-import type { Problem } from '@cadflow/contracts/operations';
+import { problemText, type Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
@@ -466,7 +466,7 @@ export class Packages {
   }
 
   get problems(): Problem[] {
-    return [...this.#fileProblems, ...this.#installed.flatMap((p) => p.entry.problems), ...this.pages.failureProblems()];
+    return [...this.#fileProblems, ...this.#installed.flatMap((p) => p.entry.problems.map((problem) => ({ ...problem, package: p.id }))), ...this.pages.failureProblems()];
   }
 
   get notice(): { text: string; tone: 'info' | 'warning' } | null {
@@ -1162,7 +1162,7 @@ ${code}
       on,
       state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
       // Waiting is about other packages, not a file of this one.
-      ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
+      ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: problemText(problem) } : {}),
       commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),

@@ -37,3 +37,17 @@ describe('theme.css hover-fade', () => {
     expect(durations(hover)).toEqual(['0s', '0s', '0s', '150ms', 'var(--duration-press)']);
   });
 });
+
+describe('theme.css raised', () => {
+  // A shadow alone cannot be seen on a dark page, so a raised layer always has its edge too.
+  it('gives a raised layer an edge, a surface and the overlay shadow', () => {
+    const rule = /@utility raised\s*\{([^}]*)\}/.exec(theme)?.[1] ?? '';
+    expect(rule).toMatch(/border:\s*1px solid var\(--border\)/);
+    expect(rule).toMatch(/background-color:\s*var\(--surface\)/);
+    expect(rule).toMatch(/box-shadow:\s*var\(--shadow-overlay\)/);
+  });
+
+  it('gives the overlay shadow no class of its own, so nothing raises a layer without its edge', () => {
+    expect(theme).not.toMatch(/--shadow-overlay:/);
+  });
+});
