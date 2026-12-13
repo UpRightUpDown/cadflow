@@ -31,12 +31,16 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
     throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);
   }
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  // An app that cannot be asked to quit is not waited for. A detached one is unref'd, so its exit
-  // would not keep this process alive to see it, and an error the caller throws after would be lost.
-  const quit = () => {
-    child.ref();
-    return client.call(appQuit, {}).then(() => exited, () => null);
-  };
+  // An app that cannot be asked to quit is not waited for. One that can is waited for even when
+  // detached, which unrefs it: otherwise this process could end first, losing an error thrown after.
+  const quit = () =>
+    client.call(appQuit, {}).then(
+      () => {
+        child.ref();
+        return exited;
+      },
+      () => null,
+    );
   return { client, exited, quit };
 }
 
