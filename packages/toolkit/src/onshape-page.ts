@@ -1236,6 +1236,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         // An instance's or pattern's suppression is the first of the tree node's common flags; its
         // status.suppressed stays false.
         const flagged = (node: TreeNode) => node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
+        // A row hidden with its eye has the second.
+        const hidden = (node: TreeNode | undefined) => ((node?.commonFlags ?? 0) & 2) === 2;
         const state = (node: TreeNode, suppressed = node.status?.suppressed === true) => {
           const message = node.status?.statusMsg;
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
@@ -1345,10 +1347,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             ...state(node),
             instances: node.mateType === 'geometryMate' ? [...(node.occurrences ?? [])] : (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
             folder: mateParent(path),
+            hidden: hidden(node),
           }));
         const connectors = features
           .filter(([, node]) => kind(node) === 'MateConnector')
-          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path) }));
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path), hidden: hidden(node) }));
         const relations = features
           .filter(([, node]) => kind(node) === 'MateRelation')
           .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node), folder: mateParent(path) }));
@@ -1364,7 +1367,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
           .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
-        return { instances, mates, connectors, relations, folders, mateFolders, patterns };
+        return { origin: { hidden: hidden(tree.get('Origin')) }, instances, mates, connectors, relations, folders, mateFolders, patterns };
       },
     },
     'view.turnTo': {
