@@ -7,6 +7,7 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { openedPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client } = app;
@@ -22,11 +23,10 @@ const geometry = async (ids: string[]) => (await call('cadflow.partStudio.geomet
 try {
   await client.call(tabsOpen, { url: app.document });
   // The feature list fills in a moment after the tab opens.
-  for (let tries = 0; tries < 80; tries++) {
+  await poll('the feature list', async () => {
     const answer = await client.call(functionsCall, { id: 'cadflow.partStudio.features' }).catch(() => null);
-    if (answer && !answer.error && Array.isArray(answer.result) && answer.result.length > 0) break;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+    return answer && !answer.error && Array.isArray(answer.result) && answer.result.length > 0;
+  }, 20_000);
   // The branch's block runs 0 to 40 mm in x, 0 to 20 in y and 0 to 25 in z. Onshape makes a new
   // extrude on the top plane add outwards, so the hole is turned into a cut through the block after.
   const { refs } = (await call('cadflow.partStudio.change', {
@@ -41,17 +41,14 @@ try {
 
   // Which faces and edges each extrude made, from Onshape's own page: nothing in the api lists them.
   const page = await openedPage(join(app.run, 'profile'), app.document.split('/e/')[0]!);
-  const made = async (feature: string) => {
-    for (let tries = 0; tries < 40; tries++) {
+  const made = (feature: string) =>
+    poll(`the 3D view to show what ${feature} made`, async () => {
       const ids = await page.read<string[]>(
-        // oxlint-disable-next-line cadflow/onshape-only-in-toolkit
+        // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
         `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => m.featureIds?.includes(${JSON.stringify(feature)})).map(([id]) => id)`,
       );
-      if (ids.length > 0) return ids;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    throw new Error(`The 3D view never showed what ${feature} made.`);
-  };
+      return ids.length > 0 ? ids : undefined;
+    }, 10_000);
   const holeItems = (await geometry(await made(refs.hole!))).filter((item) => item !== null);
   const bossItems = (await geometry(await made(refs.boss!))).filter((item) => item !== null);
   page.close();
@@ -80,14 +77,13 @@ try {
   // In an Assembly, the read says it works only in a Part Studio.
   await client.call(tabsOpen, { url: app.assembly });
   // The Assembly takes a moment to show; until then the Part Studio may still answer.
-  let code: unknown;
-  for (let tries = 0; tries < 80 && code !== 'wrong-place'; tries++) {
-    code = await client.call(functionsCall, { id: 'cadflow.partStudio.geometry', args: { ids: [] } as never }).then(
+  const code = await poll('the Assembly to answer wrong-place', async () => {
+    const answered = await client.call(functionsCall, { id: 'cadflow.partStudio.geometry', args: { ids: [] } as never }).then(
       (answer) => answer.error?.code,
       (error: unknown) => (error as { code?: unknown }).code,
     );
-    if (code !== 'wrong-place') await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+    return answered === 'wrong-place' ? answered : undefined;
+  }, 20_000);
   assert.equal(code, 'wrong-place');
   console.log('  in an Assembly: wrong-place');
 } finally {
