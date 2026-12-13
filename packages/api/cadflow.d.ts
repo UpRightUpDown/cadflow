@@ -1231,7 +1231,7 @@ export interface Commands {
    * const answer = await cadflow.commands.run('acme.count');
    * cadflow.log('acme.count answered', answer);
    */
-  run(id: string, args?: { [key: string]: Json }): Promise<Json>;
+  run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
 }
 
 /** Your package's settings, which the manifest declares and the person changes, and your code can change too. */
@@ -1665,7 +1665,7 @@ export interface Functions {
    * @throws failed The function failed, or answered something its manifest does not allow.
    * @throws host-stopped The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
    * @throws host-off The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-   * @throws not-available Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
+   * @throws not-available Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });
@@ -3699,7 +3699,8 @@ export interface Cadflow {
   /**
    * Shows the person a short notice in cadflow's shell, after your package's name. Text past 300
    * characters is cut. With `system`, it also reaches the person while cadflow is not in front, as
-   * the computer's own notification; with `sound`, a sound from your folder plays with it.
+   * the computer's own notification; with `sound`, a sound from your folder plays with it. Your own
+   * tab shows only the text, in cadflow's shell.
    * @places onshape, app, tab
    * @throws invalid-args The options are not `system` and `sound` as `NoticeOptions` says.
    * @throws off Your package was turned off or stopped while its code still ran.

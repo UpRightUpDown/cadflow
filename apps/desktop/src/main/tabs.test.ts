@@ -224,6 +224,16 @@ describe("a package's tab in a window of its own", () => {
     expect(windows.at(-1)!.bounds).toEqual(start);
   });
 
+  it('keeps a page moved back to the strip in the strip when a person takes over an unseen run', async () => {
+    const strip = tabs();
+    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }, { url: parts, title: '', window: true }], 0, [{ page: parts, bounds: { x: 100, y: 100, width: 600, height: 500 } }]);
+    strip.toStrip();
+    strip.takeOver(new Map([[parts, { x: 100, y: 100, width: 600, height: 500 }]]));
+    const id = strip.find(parts)!;
+    await strip.close(id);
+    expect((await strip.show(parts)).window).toBeUndefined();
+  });
+
   it('keeps where its window stood when closed as a tab', async () => {
     const strip = tabs();
     const tab = await strip.show(parts);
@@ -397,6 +407,16 @@ describe('Tabs.show with more than one tab of a package', () => {
     const strip = tabs();
     strip.restore([{ url: `${parts}#details`, title: 'Parts' }], 0);
     expect((await strip.show(parts)).url).toBe(`${parts}#details`);
+    expect(strip.count).toBe(1);
+  });
+
+  it('finds a reopened tab that moved on to another page of its package', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    made.at(-1)!.url = report;
+    await strip.close(tab.id);
+    await strip.reopen();
+    expect(strip.find(parts)).toBeDefined();
     expect(strip.count).toBe(1);
   });
 

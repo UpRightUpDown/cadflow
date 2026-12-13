@@ -45,7 +45,7 @@ cadflow.commands.handle('acme.turn', async (args) => {
 ### cadflow.commands.run
 
 ```ts
-run(id: string, args?: { [key: string]: Json }): Promise<Json>;
+run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
 ```
 
 Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered. Those are the commands your manifest declares, and the show and close commands cadflow makes for your panels and tabs.
@@ -253,7 +253,7 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `failed`: The function failed, or answered something its manifest does not allow.
 - `host-stopped`: The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
 - `host-off`: The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-- `not-available`: Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
+- `not-available`: Host code or your own tab called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -2563,7 +2563,7 @@ cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it. Your own tab shows only the text, in cadflow's shell.
 
 **Works in:** any Onshape document, host code, your package's own tab.
 

@@ -76,7 +76,7 @@ export class Tabs {
   #order: number[] = [];
   #active: number | null = null;
   #nextId = 1;
-  #closed: { url: string; title: string; index: number }[] = [];
+  #closed: { url: string; title: string; index: number; shown?: string }[] = [];
   // Where each package page's window was last, so it opens there again, until it moves back to the strip.
   // Package pages that open in a window of their own, and where it stood, if that is known.
   #places = new Map<string, Rectangle | undefined>();
@@ -267,7 +267,7 @@ export class Tabs {
   // A tab in a window of its own comes back at the end of the strip, or in its window again.
   #remember(entry: Entry, index: number): void {
     const live = this.#live(entry);
-    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index: index >= 0 ? index : this.#order.length });
+    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index: index >= 0 ? index : this.#order.length, ...(entry.shown ? { shown: entry.shown } : {}) });
     if (this.#closed.length > closedKept) this.#closed.shift();
   }
 
@@ -310,7 +310,10 @@ export class Tabs {
   async reopen(): Promise<Tab> {
     const closed = this.#closed.pop();
     if (!closed) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
-    return this.open(closed.url, { at: closed.index });
+    const tab = await this.open(closed.url, { at: closed.index });
+    // The tab a package's command showed stays its, so the command still finds it.
+    if (closed.shown) this.#entries.get(tab.id)!.shown = closed.shown;
+    return tab;
   }
 
   navigate(id: number | undefined, url: string): Tab {
@@ -379,11 +382,11 @@ export class Tabs {
   }
 
   /**
-   * A person took over an unseen run, whose package windows stood off screen: each page gets back
-   * where its window stood at start, and an open window goes there, or to the middle.
+   * A person took over an unseen run, whose package windows stood off screen: each page that still
+   * opens in a window gets back where it stood at start, and an open window goes there, or to the middle.
    */
   takeOver(places: ReadonlyMap<string, Rectangle | undefined>): void {
-    this.#places = new Map(places);
+    this.#places = new Map([...this.#places.keys()].map((page) => [page, places.get(page)]));
     for (const entry of this.#entries.values()) {
       const bounds = entry.window && places.get(pageOf(this.#address(entry)));
       if (bounds) entry.window!.setContentBounds(bounds);
