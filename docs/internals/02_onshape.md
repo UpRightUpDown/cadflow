@@ -118,6 +118,19 @@ Onshape takes edits only for a tab it has registered with the server, and it reg
 - **Ctrl+Z per tab.** The undo list on screen is the tab's own, so the toolkit keeps the steps it widens Ctrl+Z over per tab.
 - **No move for packages.** The page runtime sends no `place.changed` and runs no self-test while a step is away, and sets up what packages watch again once it is back. Onshape's address, and with it the shell's address bar and title, follow the tab for that moment.
 
+## A tab that is not shown
+
+Each tab is a page of its own, in a renderer process of its own, and Electron draws only the one on screen. Onshape runs in a tab that is not shown, but slowly, and the toolkit cannot work in one as it is.
+
+- **A hidden page gets no animation frames**, with background throttling on or off. Neither does one covered by the tab on screen, one placed outside the window, or one with a single column of pixels showing. Onshape loads through timers as well, so it loads without frames, more slowly: with five pages loading at once, the one on screen had its parts in about 10 seconds and the hidden ones in about a minute.
+- **Throttled, a hidden page's timers run about once a second, then about once a minute.** Onshape keeps its socket: a tab hidden for five minutes carried on when shown, with no dialog and no sign-out. A step keeps its tab awake for this reason (`awake.ts`).
+- **Awake, with throttling off, its timers run in full and it reports itself visible**, so Onshape counts it as looked at. Its view draws only when called directly, as a picture does, and its 3D view came about 40 seconds after its document opened, long after the self-test stops waiting for it, so the self-test there would turn the view's pieces off.
+- **An off-screen page, made with `webPreferences.offscreen`, works as a shown one.** It draws at its own frame rate wherever it is, and loaded Onshape as fast as the tab on screen. It paints to bitmaps, not to the window, so a person sees it only in pictures of it or by opening its address in an ordinary tab.
+- **Each page is another session of the person.** Onshape shows each in its collaborator bar, and on the tab of the document it is on, as another of the person's pictures.
+- **The person's own tabs are untouched** by another page's work, since each runs in its own process; they share only the GPU.
+
+So for a package or an outside program to work in a tab the person does not see, cadflow would open it as an off-screen page of its own. A hidden tab kept awake loads and draws too slowly for the self-test and for any wait on the view. Until then, `functions.call` runs only in the tab on screen, and a step given another of the document's tabs shows that tab while it runs.
+
 ## Variable Studios
 
 A Variable Studio is a tab of `elementType` 8, a feature list of Variable features of its own. Its variables are edited through its variable table, as its pane does, never as features.
@@ -178,6 +191,7 @@ Onshape's server works both out; the Measure and Mass properties tools ask it ov
 - **Section planes** load with `btTs.graphics.camera.loadSectionPlanesFromParameters`, in metres, as a named view's do, and `removeSectionPlanes` takes them off.
 - **Graphics values** are `BTAppearanceConstants.getManager().constants`; after a change, the viewer's `onAppearanceConstantsUpdated` draws with them. The preferences dialog saves them with `editConstant`, which writes every changed value to local storage, so while cadflow holds any, the toolkit wraps `editConstant` to save Onshape's own values for those and keep its own in the view.
 - **A part's look** is drawn from the displayed Part Studio's `changePartColor` and `changePartOpacity` and its body occurrence's visibility, all on the page only. Onshape draws parts again from the server on a rebuild, so the toolkit puts held looks back before each frame. The part list's own hide is not used, as it marks the part hidden for everyone.
+- **A picture** is drawn as Onshape's own print draws one: a clone of the camera, turned and fitted as asked, `viewer.draw(undefined, { camera, forPrint: true })`, the canvas's `toDataURL`, then `viewer.draw()` with the view's own camera, all in one task. The canvas keeps what was last drawn on it, and the screen takes a canvas only between tasks, so the person never sees the picture's camera or what it leaves out: a screencast of the tab while pictures were taken showed no frame but the view's own. A part is left out by its body occurrence's visibility and an instance by its occurrence's, each put back before the view is drawn again. The view cube is drawn into the canvas, so a picture hides it, as Onshape's own image of the view does. A picture shows what the view draws, the person's isolate, section, highlights and render mode with it.
 - **Graphics values and part looks last until their package lets go**, or stops, whichever tab shows: a look is kept by its tab and part, and drawn again when that tab shows. Highlights and isolates end with the tab (see Effects on the 3D view). One internal call, `view.endEffects`, ends both for a package that stops, and only the effects when the tab changes.
 
 ## Exporting

@@ -7,8 +7,8 @@
   "developer": "Globex",
   "description": "Shows a panel over the 3D view, which breaks when you ask it to.",
   "page": "page.js",
+  "panels": [{ "id": "globex.panel.watch", "title": "Globex", "place": "float", "corner": "bottom-left" }],
   "commands": [
-    { "id": "globex.panel.show", "title": "Show the Globex panel", "places": ["partStudio", "assembly"] },
     { "id": "globex.panel.break", "title": "Break the Globex panel", "places": ["partStudio", "assembly"] },
     { "id": "globex.panel.ping", "title": "Check that Globex panel still runs", "places": ["partStudio", "assembly"] }
   ]
