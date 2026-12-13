@@ -697,17 +697,23 @@ export class PackagePages {
   }
 
   /**
-   * The progress notes packages' hosts show, for every page to show. A host's code may update a
-   * note many times a second, so the pages hear at most a few times a second.
+   * The progress notes packages' hosts show, for every page to show. A note that begins or goes
+   * shows at once; a host's code may update one many times a second, so the pages hear updates at
+   * most a few times a second.
    */
   hostTasks(tasks: HostTaskNote[]): void {
+    const ids = (list: HostTaskNote[]) => list.map((task) => task.id).join('\0');
     const changed = JSON.stringify(tasks) !== JSON.stringify(this.#hostTasks);
+    const beganOrWent = ids(tasks) !== ids(this.#hostTasks);
     this.#hostTasks = tasks;
-    if (!changed || this.#hostTasksTimer) return;
-    this.#hostTasksTimer = setTimeout(() => {
+    const send = () => {
+      clearTimeout(this.#hostTasksTimer);
       this.#hostTasksTimer = undefined;
       for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
-    }, hostTasksEvery);
+    };
+    if (beganOrWent) return send();
+    if (!changed || this.#hostTasksTimer) return;
+    this.#hostTasksTimer = setTimeout(send, hostTasksEvery);
     this.#hostTasksTimer.unref?.();
   }
 

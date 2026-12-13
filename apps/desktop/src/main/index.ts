@@ -108,6 +108,7 @@ const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) 
 });
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+const testPicks = process.env.CADFLOW_PICK ? (JSON.parse(process.env.CADFLOW_PICK) as string[]) : null;
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -127,6 +128,8 @@ const packages = new Packages({
     profileFolder: app.getPath('userData'),
     // The dialog names the package that asks, since the person decides what it may reach.
     pick: async ({ package: name, save, title, filters }) => {
+      // A test run answers each dialog with the next of these paths, since nothing outside can click in one.
+      if (testPicks) return testPicks.shift() ?? null;
       const window = (shell ?? openWindow()).window;
       const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
       if (save) {
