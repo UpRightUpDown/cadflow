@@ -94,4 +94,14 @@ describe('registerBrowserCommands', () => {
       expect(queue).toHaveLength(2);
     });
   });
+
+  it('puts moved panels back, and is offered only while a panel was moved', async () => {
+    const commands = new Commands();
+    let moved = true;
+    registerBrowserCommands(commands, { panels: { moved: () => moved, reset: () => (moved = false) } } as unknown as Browser);
+    expect(commands.available('packages.resetPanels')).toBe(true);
+    await commands.run('packages.resetPanels', { source: 'shell' });
+    expect(moved).toBe(false);
+    expect(commands.available('packages.resetPanels')).toBe(false);
+  });
 });

@@ -30,6 +30,8 @@ export interface Browser {
   programs: Programs;
   /** The changes outside programs asked for that wait for the person. */
   approvals: Approvals;
+  /** Where the person left packages' floating panels. */
+  panels: { moved: () => boolean; reset: () => void };
 }
 
 const mac = process.platform === 'darwin';
@@ -134,6 +136,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     run: () => browser.signBackIn.forget(),
   });
 
+  add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });
   add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 

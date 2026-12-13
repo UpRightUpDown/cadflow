@@ -49,7 +49,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     requestDraw(): void;
     onAppearanceConstantsUpdated(options: Any): void;
     getEventDispatcher(): { on(name: string, fn: () => void): unknown; off(name: string, fn: () => void): unknown };
-    getModelViewManagers(): { getManager(): { getDisplayedPartStudio(): PartStudio | null } | null };
+    getModelViewManagers(): { getManager(): { getDisplayedPartStudio(): PartStudio | null; assemblies?: Record<string, unknown> } | null };
   };
   type Camera = {
     eye: ArrayLike<number>;
@@ -67,12 +67,29 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     changePartOpacity(part: string, opacity: number): void;
     bodyComponent: { bodyMetaData: Record<string, { appearance?: Appearance } | undefined>; getBodyOccurrenceData(part: string, at: number): { getVisibility(): number; setVisibility(value: number): void } | null };
   };
+  // An Assembly as the view draws it: its origin and mate connectors as interface elements that keep
+  // Onshape's hide state, a shown mate's indicator, and each instance's bodies by leaf occurrence.
+  type Marker = { isHidden: boolean; hide(): void; show(): void; isHighlighted?(): boolean; updateHideState?(): void };
+  type Leaf = { getPathAsString(): string };
+  type AssemblyLooks = {
+    viewer: Viewer & { getOccurrenceIdManager(): { getIdForName(name: string): number }; getOccurrenceDataManager(): { getOccurrenceData(id: number): { getVisibility(): number; setVisibility(value: number): void } | null } };
+    shown: {
+      originGraphics: Marker;
+      mateConnectorGraphics: Record<string, Marker | undefined>;
+      mateIndicatorGraphics: Record<string, (Marker & { mateIndicatorComponents?: Marker[] }) | undefined>;
+      getLeafOccurrencesContainedWithinOccurrence(occurrence: unknown): Leaf[];
+      getDisplayDataForOccurrence(leaf: Leaf): { isHidden: boolean } | undefined;
+    };
+    tree: Map<string, { getMessageName(): string }>;
+    occurrences: { getOccurrenceFromPathString(path: string): unknown };
+  };
   type Constants = { constants: Record<string, unknown>; editConstant(key: string, value: unknown): void };
   type Selection = { suppressInteriorHighlight: boolean; getIdForCollection(): string };
   type List = { models: Selection[]; add(selections: Selection[]): void; remove(selections: Selection[]): void; on(event: string, fn: () => void): void };
   type Highlights = {
     manager: {
-      selectionListNameToListAndHighlightType: Map<string, unknown>;
+      selectionListNameToListAndHighlightType: Map<string, { selectionList?: List; highlightType?: unknown }>;
+      addDerivedEntityHighlights: boolean;
       handleSelectionListHighlights(name: string, list: List, type: string): void;
       removeSelectionListHandler(name: string): void;
       resetSelectionListHighlights(list: List, name: string, type: string): void;
@@ -84,6 +101,11 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       getCommentSelectionList(): List;
     };
     viewer: { requestDraw(): void };
+  };
+  // Each kind of Onshape's highlight and its colour, fill then edge, red, green, blue and alpha from 0 to 1.
+  type Kinds = {
+    reference: { highlights: Record<string, { color1: number[]; colorBorder: number[] } | undefined>; updateHighlightColor(type: string, rgb?: number[]): void };
+    resources: { invalidateHighlightTexture(): void };
   };
   type Shown = { getVisibility(): number; setVisibility(value: number): void };
   type PictureCamera = { eye: ArrayLike<number>; clone(): PictureCamera; copyFrom(camera: unknown): void; setViewPositionAndOrientation(eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>): void; setExtents(extents: number[]): void; getFrame(): unknown };
@@ -217,6 +239,20 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         return { manager, selections, viewer: found } as unknown as Highlights;
       },
     },
+    // Onshape draws each kind of highlight in one colour, which can be changed in this page alone.
+    highlightColors: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const found = activeViewer();
+        const reference = has(found, 'getReferenceHighlights') ? call(found, 'getReferenceHighlights') : null;
+        const resources = has(found, 'getResources') ? call(found, 'getResources') : null;
+        if (!reference || !resources) throw new Missing('Not found.');
+        if (!has(reference, 'updateHighlightColor') || typeof (reference as Any).highlights !== 'object' || !has(resources, 'invalidateHighlightTexture')) throw shapeless();
+        const look = (kind: string) => (reference as Kinds['reference']).highlights[kind] as Any | undefined;
+        if (!spareKinds.every((kind) => Array.isArray(look(kind)?.color1) && Array.isArray(look(kind)?.colorBorder))) throw shapeless();
+        return { reference, resources } as Kinds;
+      },
+    },
     // An Assembly names an instance by its path, which Onshape's occurrence class reads.
     occurrences: {
       places: ['assembly'],
@@ -329,6 +365,27 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         if (studio == null) throw new Missing('Not found.');
         if (!has(studio, 'changePartColor', 'changePartOpacity') || !has(studio.bodyComponent, 'getBodyOccurrenceData') || typeof studio.bodyComponent.bodyMetaData !== 'object') throw shapeless();
         return studio;
+      },
+    },
+    assemblyLooks: {
+      places: ['assembly'],
+      find: () => {
+        const viewer = use('viewCamera') as Viewer;
+        if (!has(viewer, 'getModelViewManagers', 'getEventDispatcher', 'getOccurrenceIdManager', 'getOccurrenceDataManager')) throw shapeless();
+        const element = documentModel().getActiveElement() as (Any & { get(key: string): unknown; definition?: { assemblyTree?: { pathToNodes?: unknown } } }) | undefined;
+        const shown = viewer.getModelViewManagers().getManager()?.assemblies?.[String(element?.get('elementId'))] as AssemblyLooks['shown'] | undefined;
+        const tree = element?.definition?.assemblyTree?.pathToNodes;
+        if (shown == null || tree == null) throw new Missing('Not found.');
+        if (
+          !(tree instanceof Map) ||
+          !has(shown, 'getLeafOccurrencesContainedWithinOccurrence', 'getDisplayDataForOccurrence') ||
+          !has(shown.originGraphics, 'hide', 'show', 'updateHideState', 'isHighlighted') ||
+          typeof shown.mateConnectorGraphics !== 'object' ||
+          typeof shown.mateIndicatorGraphics !== 'object'
+        ) {
+          throw shapeless();
+        }
+        return { viewer, shown, tree, occurrences: use('occurrences') } as AssemblyLooks;
       },
     },
   };
@@ -633,7 +690,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   let watching: { viewer: Viewer; fn: () => void } | null = null;
   // While a picture draws, the parts it leaves out are hidden for it alone: looks wait until after.
   let picturing = false;
-  const lookKey = (element: unknown, part: string) => `${String(element)}/${part}`;
+  // A look is held for a tab in one workspace: the same tab in another workspace has the same id.
+  const tabNow = () => {
+    const model = documentModel();
+    return `${String(model.get('workspaceId'))}:${String(model.getActiveElement()?.get('elementId'))}`;
+  };
+  const lookKey = (part: string) => `${tabNow()}/${part}`;
   const hex = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
   function drawnNow(studio: PartStudio, part: string): Drawn | null {
     const appearance = studio.bodyComponent.bodyMetaData[part]?.appearance;
@@ -647,21 +709,25 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     studio.bodyComponent.getBodyOccurrenceData(part, 0)?.setVisibility(look.hidden ? 0 : 1);
   }
   const same = (a: Drawn, b: Drawn) => a.opacity === b.opacity && a.hidden === b.hidden && a.color.every((n, i) => n === b.color[i]);
-  // Puts every held look on the Part Studio on screen, and back to Onshape's what is no longer held.
+  // Puts every held look on the tab on screen, and back to Onshape's what is no longer held.
   function applyLooks(): void {
+    const wanted = new Map<string, Look>();
+    for (const holds of held.values()) for (const key of holds.looks.keys()) wanted.set(key, Object.fromEntries(latest((h) => h.looks.get(key) ?? new Map())) as Look);
+    if (place() === 'assembly') applyAssemblyLooks(wanted);
+    else applyPartLooks(wanted);
+  }
+  function applyPartLooks(wanted: Map<string, Look>): void {
     let studio: PartStudio;
     try {
       studio = use('partLooks') as PartStudio;
     } catch {
       return;
     }
-    const element = documentModel().getActiveElement()?.get('elementId');
-    const wanted = new Map<string, Look>();
-    for (const holds of held.values()) for (const key of holds.looks.keys()) wanted.set(key, Object.fromEntries(latest((h) => h.looks.get(key) ?? new Map())) as Look);
+    const tab = tabNow();
     let changed = false;
     for (const key of new Set([...wanted.keys(), ...before.keys()])) {
       const [onTab, part] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
-      if (onTab !== String(element)) continue;
+      if (onTab !== tab) continue;
       const now = drawnNow(studio, part);
       if (!now) {
         // A part no longer in the model on screen has nothing to put back.
@@ -696,7 +762,98 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     }
     if (changed) (use('viewCamera') as Viewer).requestDraw();
     // A part on another tab gets its own look back when that tab shows again.
-    watch(wanted.size > 0 || before.size > 0);
+    watch(wanted.size > 0 || before.size > 0 || hiddenByUs.size > 0);
+  }
+
+  // In an Assembly a look only hides an item: Onshape draws no indicator for a mate it hides, so it
+  // could not always show what it hides. Onshape shows a hidden item while it is highlighted, and
+  // cadflow leaves it shown then too. Letting go puts back Onshape's hide state as it is now.
+  const hiddenByUs = new Set<string>();
+  // What each Assembly item is, by its key, as the tree named it when it was hidden.
+  const kinds = new Map<string, string>();
+  function leavesOf(kit: AssemblyLooks, instance: string): Leaf[] {
+    try {
+      return kit.shown.getLeafOccurrencesContainedWithinOccurrence(kit.occurrences.getOccurrenceFromPathString(instance)) ?? [];
+    } catch (error) {
+      // An id the tree has no instance for has nothing to hide; an instance it has that cannot be read is a failure.
+      if ([...kit.tree].some(([path, node]) => (path === instance || path.endsWith(`.${instance}`)) && node.getMessageName().endsWith('Instance'))) throw error;
+      return [];
+    }
+  }
+  // The tree names an item's kind, a mate's own connectors under the mate.
+  function kindOf(kit: AssemblyLooks, item: string): string | null {
+    if (item === 'origin') return 'Origin';
+    const node = kit.tree.get(`mateList.${item}`) ?? [...kit.tree].find(([path]) => path.startsWith('mateList.') && path.endsWith(`.${item}`))?.[1];
+    if (node) return node.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+    return leavesOf(kit, item).length > 0 ? 'Instance' : null;
+  }
+  // Hides an item, or puts back Onshape's state of it; says whether anything changed.
+  function hideItem(kit: AssemblyLooks, item: string, kind: string, hide: boolean): boolean {
+    if (kind === 'Instance') {
+      let changed = false;
+      for (const leaf of leavesOf(kit, item)) {
+        const id = kit.viewer.getOccurrenceIdManager().getIdForName(leaf.getPathAsString());
+        const data = id === -1 ? null : kit.viewer.getOccurrenceDataManager().getOccurrenceData(id);
+        const visibility = hide || kit.shown.getDisplayDataForOccurrence(leaf)?.isHidden ? 0 : 1;
+        if (data && data.getVisibility() !== visibility) {
+          data.setVisibility(visibility);
+          changed = true;
+        }
+      }
+      return changed;
+    }
+    // A mate's indicator draws its parts apart, and one shows while the instance it sits on is hidden.
+    const indicator = kind === 'Mate' ? kit.shown.mateIndicatorGraphics[item] : undefined;
+    const markers = kind === 'Origin' ? [kit.shown.originGraphics] : kind === 'Mate' ? (indicator ? [indicator, ...(indicator.mateIndicatorComponents ?? [])] : []) : [kit.shown.mateConnectorGraphics[item]];
+    let changed = false;
+    for (const marker of markers) {
+      if (!marker) continue;
+      const was = marker.isHidden;
+      if (!hide) {
+        if (marker.updateHideState) marker.updateHideState();
+        else marker.show();
+      } else if (!marker.isHidden && !marker.isHighlighted?.()) marker.hide();
+      if (marker.isHidden !== was) changed = true;
+    }
+    return changed;
+  }
+  function applyAssemblyLooks(wanted: Map<string, Look>): void {
+    // Once looks are off in an Assembly, what cadflow hid is still given back, each tab as it shows.
+    const givingBack = off.has('assemblyLooks');
+    let kit: AssemblyLooks;
+    try {
+      kit = (givingBack ? pieces.assemblyLooks!.find() : use('assemblyLooks')) as AssemblyLooks;
+    } catch {
+      return;
+    }
+    const tab = tabNow();
+    let changed = false;
+    for (const key of new Set([...(givingBack ? [] : wanted.keys()), ...hiddenByUs])) {
+      const [onTab, item] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
+      if (onTab !== tab) continue;
+      const kind = kinds.get(key) ?? kindOf(kit, item) ?? '';
+      if (givingBack || !wanted.has(key)) {
+        hiddenByUs.delete(key);
+        try {
+          if (hideItem(kit, item, kind, false)) changed = true;
+        } catch {
+          // One item that cannot be given back leaves the others to be.
+        }
+        continue;
+      }
+      // Held before it is hidden, so a hide that fails partway is given back too.
+      hiddenByUs.add(key);
+      try {
+        if (hideItem(kit, item, kind, true)) changed = true;
+      } catch (error) {
+        off.set('assemblyLooks', 'Hiding an item failed.');
+        applyAssemblyLooks(wanted);
+        throw error;
+      }
+    }
+    if (changed) kit.viewer.requestDraw();
+    // An item on another tab gets Onshape's state back when that tab shows again.
+    watch((wanted.size > 0 && !givingBack) || before.size > 0 || hiddenByUs.size > 0);
   }
   function watch(on: boolean): void {
     const viewer = on ? (use('viewCamera') as Viewer) : null;
@@ -705,14 +862,15 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       watching = null;
     }
     if (viewer && !watching) {
-      // A callback inside Onshape's drawing: one that throws turns looks off for this tab.
+      // A callback inside Onshape's drawing: one that throws turns looks off for this kind of tab,
+      // and the watch goes on for the other.
       const fn = () => {
         if (picturing) return;
         try {
           applyLooks();
         } catch {
-          off.set('partLooks', 'Putting a part look back failed.');
-          watch(false);
+          const piece = place() === 'assembly' ? 'assemblyLooks' : 'partLooks';
+          if (!off.has(piece)) off.set(piece, 'Putting a look back failed.');
         }
       };
       viewer.getEventDispatcher().on('VIEW_WILL_DRAW', fn);
@@ -721,12 +879,10 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
   function setPartLook(args: Any): unknown {
     const by = byOf(args);
-    const here = place();
-    if (here !== 'partStudio' && here !== 'unknown') throw fail('wrong-place', 'view.setPartLook works only in a Part Studio.');
+    if (place() === 'assembly') return setAssemblyLook(by, args);
     if (typeof args.part !== 'string') throw new RangeError("Give setPartLook a part's id, as partStudio.parts() lists it.");
     const studio = use('partLooks') as PartStudio;
-    const element = documentModel().getActiveElement()?.get('elementId');
-    const key = lookKey(element, args.part);
+    const key = lookKey(args.part);
     const look = args.look;
     if (look === null) held.get(by)?.looks.delete(key);
     else {
@@ -742,6 +898,33 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       holding(by).looks.set(key, new Map(fields.map(([field, value]) => [field, { value, at: ++setAt }])));
     }
     applyLooks();
+    return {};
+  }
+  function setAssemblyLook(by: string, args: Any): unknown {
+    if (typeof args.part !== 'string') throw new RangeError("Give setPartLook an instance's, mate's or mate connector's id, as assembly.tree() lists them, or 'origin'.");
+    const key = lookKey(args.part);
+    const look = args.look;
+    // Taking a hold back works even once looks are off in an Assembly.
+    if (look === null) held.get(by)?.looks.delete(key);
+    else {
+      const kit = use('assemblyLooks') as AssemblyLooks;
+      if (typeof look !== 'object' || Array.isArray(look) || Object.keys(look as Any).join() !== 'hidden' || (look as Any).hidden !== true) {
+        throw new RangeError('In an Assembly, a look hides an item: give { hidden: true }, or null to take yours back.');
+      }
+      const kind = kindOf(kit, args.part);
+      if (kind === null) throw fail('not-found', `The Assembly on screen has no instance, mate or mate connector ${args.part}. assembly.tree() lists them, and 'origin' names its origin.`);
+      if (!['Origin', 'Instance', 'Mate', 'MateConnector'].includes(kind)) {
+        throw new RangeError(`${args.part} is a ${kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}, which the view does not draw. Hide an instance, a mate, a mate connector or the origin.`);
+      }
+      kinds.set(key, kind);
+      holding(by).looks.set(key, new Map([['hidden', { value: true, at: ++setAt }]]));
+    }
+    try {
+      applyLooks();
+    } catch (error) {
+      held.get(by)?.looks.delete(key);
+      throw error;
+    }
     return {};
   }
 
@@ -760,6 +943,21 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       throw new RangeError('Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.');
     });
   };
+  // A highlight is its items with one look, or a list of groups, each { items, color?, outline? }.
+  const isGroup = (given: unknown) => typeof given === 'object' && given !== null && 'items' in given;
+  function highlightGroups(args: Any): Highlighted[] {
+    const grouped = Array.isArray(args.items) && args.items.some(isGroup);
+    if (grouped && (args.outline !== undefined || args.color !== undefined)) throw new RangeError('Give outline and color in each group, not beside the list of groups.');
+    const given = grouped ? (args.items as unknown[]) : [{ items: args.items, outline: args.outline, color: args.color }];
+    return given.map((group) => {
+      if (!isGroup(group)) throw new RangeError('Give a list of items, or a list of groups, each { items, color?, outline? }, not both in one list.');
+      const { items: list, outline, color, ...rest } = group as Any;
+      if (Object.keys(rest).length > 0) throw new RangeError(`A group has items, color and outline, not ${Object.keys(rest).join(', ')}.`);
+      if (outline !== undefined && typeof outline !== 'boolean') throw new RangeError('outline is true or false.');
+      if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color))) throw new RangeError('color is #rrggbb, such as #e6a23c.');
+      return { items: items(list), outline: outline === true, color: typeof color === 'string' ? color.toLowerCase() : null };
+    });
+  }
   const pathOf = (item: Exclude<Item, string>) => ('path' in item ? item.path : [item.instance]);
   const nameOf = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${pathOf(item).join(' > ')}`);
   // Onshape's selection for an item, made the way its own lists make one.
@@ -779,20 +977,120 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return made;
   }
 
-  // Every package's highlight is one list of cadflow's own, drawn as Onshape's comment highlight: a
-  // highlight Onshape clears type by type, so packages share one list and each change is made
-  // entry by entry.
-  const listName = 'cadflow-highlight';
-  const highlightType = 'COMMENT';
-  const highlighted = new Map<string, { items: Item[]; outline: boolean }>();
-  let list: List | null = null;
-  let watchedComments: List | null = null;
+  // Packages' highlights with no colour are one list of cadflow's own, drawn as Onshape's comment
+  // highlight. Onshape clears a highlight kind all at once, so packages share one list per kind and
+  // each change is made entry by entry. A colour needs a kind of its own: cadflow lends it one of
+  // Onshape's kinds that shows only in rare tools, under the person's selection, and recolours that
+  // kind in this page until no package uses the colour.
+  const commentKind = 'COMMENT';
+  const spareKinds = ['NO_CONNECTION_EDGES', 'FILTERED_ENTITIES', 'OPERATION_PERSISTENT', 'PROFILE_INSPECTOR', 'PROFILE_INSPECTOR_FOCUS'];
+  const listNameOf = (kind: string) => (kind === commentKind ? 'cadflow-highlight' : `cadflow-highlight-${kind.toLowerCase()}`);
+  type Highlighted = { items: Item[]; outline: boolean; color: string | null };
+  // By caller: each call replaces its caller's whole highlight, every colour of it.
+  const highlighted = new Map<string, Highlighted[]>();
+  // The kinds cadflow draws in now: each with its list and the colour lent to it, null for the comment's own.
+  const drawn = new Map<string, { list: List; color: string | null }>();
+  // Onshape's own lists of a kind cadflow draws in, whose reset clears cadflow's entries too.
+  let watchedResets = new WeakSet<List>();
   // The tab the effects were shown in: another tab's ids mean other things.
   let shownIn: unknown = null;
 
+  // The kind each colour in `wanted` takes: the one it has, or a free one. Throws when there are not enough.
+  // Onshape's own lists of a kind, which a lent kind's colour would show on too.
+  const onshapeNamed = (kit: Highlights, kind: string) =>
+    [...kit.manager.selectionListNameToListAndHighlightType]
+      .filter(([name, entry]) => !name.startsWith('cadflow') && entry.highlightType === kind && entry.selectionList)
+      .map(([name, entry]) => [name, entry.selectionList!] as const);
+  const onshapeLists = (kit: Highlights, kind: string) => onshapeNamed(kit, kind).map(([, list]) => list);
+
+  // A free kind Onshape shows nothing in is lent first, so its tool's own items keep their colour.
+  function kindsFor(wanted: Map<string, Highlighted[]>, kit: Highlights): Map<string | null, string> {
+    const shown = (kind: string) => onshapeLists(kit, kind).some((list) => list.models.length > 0);
+    const spare = [...spareKinds].sort((a, b) => Number(shown(a)) - Number(shown(b)));
+    const colors = new Set([...wanted.values()].flat().map((h) => h.color));
+    const kinds = new Map<string | null, string>();
+    for (const [kind, { color }] of drawn) if (color !== null && colors.has(color)) kinds.set(color, kind);
+    for (const color of colors) {
+      if (kinds.has(color)) continue;
+      if (color === null) {
+        kinds.set(null, commentKind);
+        continue;
+      }
+      const free = spare.find((kind) => ![...kinds.values()].includes(kind));
+      if (!free) throw fail('busy', `A tab shows highlights in at most ${spareKinds.length} colours at once, besides the comment blue. Use a colour already showing, or clear a highlight first.`);
+      kinds.set(color, free);
+    }
+    return kinds;
+  }
+
+  // Onshape draws an entity of an instance with an orange outline of its part too, except for a
+  // comment: cadflow's lent kinds are drawn the comment's way.
+  function asComment(kit: Highlights, kind: string, change: () => void): void {
+    if (kind === commentKind) return change();
+    const was = kit.manager.addDerivedEntityHighlights;
+    kit.manager.addDerivedEntityHighlights = false;
+    try {
+      change();
+    } finally {
+      kit.manager.addDerivedEntityHighlights = was;
+    }
+  }
+
+  // How see-through a lent kind was, which Onshape's restore of its colour leaves as cadflow set it.
+  const ownAlphas = new Map<string, { fill: number; edge: number }>();
+  function paint(kind: string, color: string | null): void {
+    const { reference, resources } = use('highlightColors') as Kinds;
+    const look = () => reference.highlights[kind]!;
+    if (color === null) {
+      reference.updateHighlightColor(kind);
+      const own = ownAlphas.get(kind);
+      ownAlphas.delete(kind);
+      if (own) {
+        look().color1[3] = own.fill;
+        look().colorBorder[3] = own.edge;
+      }
+    } else {
+      if (!ownAlphas.has(kind)) ownAlphas.set(kind, { fill: look().color1[3]!, edge: look().colorBorder[3]! });
+      reference.updateHighlightColor(kind, [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255));
+      // Every lent colour looks as the comment's does: half see-through, with a firmer edge.
+      look().color1[3] = 0.5;
+      look().colorBorder[3] = 0.8;
+    }
+    resources.invalidateHighlightTexture();
+  }
+
+  // Lets go of a kind when Onshape's view manager cannot be reached: its colour still goes back if it can.
+  function forget(kind: string): void {
+    const entry = drawn.get(kind);
+    drawn.delete(kind);
+    try {
+      if (entry?.color != null) paint(kind, null);
+    } catch {
+      // Onshape's colours are out of reach too.
+    }
+  }
+
+  // Takes a kind back from cadflow: its list goes, and a lent kind gets Onshape's colour again.
+  function giveBack(kit: Highlights, kind: string): void {
+    const entry = drawn.get(kind);
+    drawn.delete(kind);
+    // The colour goes back even when Onshape's view manager was made anew and the list went with it.
+    try {
+      kit.manager.removeSelectionListHandler(listNameOf(kind));
+      // Taking cadflow's list away clears its whole kind, so Onshape's own lists of it are drawn again.
+      for (const [name, list] of onshapeNamed(kit, kind)) kit.manager.resetSelectionListHighlights(list, name, kind);
+    } finally {
+      if (entry?.color != null) paint(kind, null);
+    }
+  }
+
   function drawHighlights(kit: Highlights): void {
-    const desired = new Map<string, Selection>();
-    for (const { items: given, outline } of highlighted.values()) {
+    const kinds = kindsFor(highlighted, kit);
+    const desired = new Map<string, Map<string, Selection>>();
+    for (const { items: given, outline, color } of [...highlighted.values()].flat()) {
+      const kind = kinds.get(color)!;
+      const inKind = desired.get(kind) ?? new Map<string, Selection>();
+      desired.set(kind, inKind);
       for (const item of given) {
         // An item gone since, such as a deleted part, drops out without holding up the rest.
         let made: Selection;
@@ -804,40 +1102,65 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         }
         const key = made.getIdForCollection();
         // The same item filled by one package and outlined by another shows filled.
-        if (desired.has(key) && !outline) desired.get(key)!.suppressInteriorHighlight = false;
-        if (desired.has(key)) continue;
+        if (inKind.has(key) && !outline) inKind.get(key)!.suppressInteriorHighlight = false;
+        if (inKind.has(key)) continue;
         made.suppressInteriorHighlight = outline;
-        desired.set(key, made);
+        inKind.set(key, made);
       }
     }
-    if (!list) {
-      list = new kit.selections.SelectionList(listName);
-      kit.manager.handleSelectionListHighlights(listName, list, highlightType);
+    for (const kind of drawn.keys()) if (!desired.has(kind)) giveBack(kit, kind);
+    for (const [kind, inKind] of desired) {
+      const color = [...kinds].find(([, k]) => k === kind)![0];
+      let entry = drawn.get(kind);
+      const made = !entry;
+      if (!entry) {
+        entry = { list: new kit.selections.SelectionList(listNameOf(kind)), color: null };
+        drawn.set(kind, entry);
+      }
+      // Known as lent before it is painted, so a failure from here on still gives the colour back.
+      // The comment's own blue is never painted, so a highlight with no colour needs nothing more.
+      if (color !== null && entry.color !== color) {
+        entry.color = color;
+        paint(kind, color);
+      }
+      const list = entry.list;
+      if (made) asComment(kit, kind, () => kit.manager.handleSelectionListHighlights(listNameOf(kind), list, kind));
+      const current = entry.list;
+      // Entry by entry: an entry whose look changes goes and comes back.
+      const gone = current.models.filter((s) => inKind.get(s.getIdForCollection())?.suppressInteriorHighlight !== s.suppressInteriorHighlight);
+      const kept = new Set(current.models.filter((s) => !gone.includes(s)).map((s) => s.getIdForCollection()));
+      const added = [...inKind.entries()].filter(([key]) => !kept.has(key)).map(([, s]) => s);
+      asComment(kit, kind, () => {
+        if (gone.length > 0) current.remove(gone);
+        if (added.length > 0) current.add(added);
+      });
+      watchResets(kit, kind);
     }
-    const current = list;
-    // Entry by entry: an entry whose look changes goes and comes back.
-    const gone = current.models.filter((s) => desired.get(s.getIdForCollection())?.suppressInteriorHighlight !== s.suppressInteriorHighlight);
-    if (gone.length > 0) current.remove(gone);
-    const kept = new Set(current.models.map((s) => s.getIdForCollection()));
-    const added = [...desired.entries()].filter(([key]) => !kept.has(key)).map(([, s]) => s);
-    if (added.length > 0) current.add(added);
-    // Onshape clears its comment highlight by type, which takes cadflow's with it: draw it again after.
-    const comments = kit.selections.getCommentSelectionList();
-    if (comments !== watchedComments) {
-      watchedComments = comments;
-      comments.on('reset', () => {
+    kit.viewer.requestDraw();
+  }
+
+  // Onshape clears a kind when it clears a list of its own drawn in it, which takes cadflow's
+  // entries with it: cadflow draws its list again after.
+  function watchResets(kit: Highlights, kind: string): void {
+    const own = onshapeLists(kit, kind);
+    if (kind === commentKind) own.push(kit.selections.getCommentSelectionList());
+    for (const list of own) {
+      if (watchedResets.has(list)) continue;
+      watchedResets.add(list);
+      list.on('reset', () => {
         try {
-          if (list && comments === watchedComments && kit.manager.selectionListNameToListAndHighlightType.has(listName)) kit.manager.resetSelectionListHighlights(list, listName, highlightType);
+          const entry = drawn.get(kind);
+          if (entry && kit.manager.selectionListNameToListAndHighlightType.has(listNameOf(kind))) asComment(kit, kind, () => kit.manager.resetSelectionListHighlights(entry.list, listNameOf(kind), kind));
         } catch {
-          // The highlight shows again with the next change.
+          // The kind goes back to Onshape, and the next highlight call draws cadflow's list anew.
+          try {
+            giveBack(kit, kind);
+          } catch {
+            forget(kind);
+          }
         }
       });
     }
-    if (highlighted.size === 0) {
-      kit.manager.removeSelectionListHandler(listName);
-      list = null;
-    }
-    kit.viewer.requestDraw();
   }
 
   // Onshape's isolate holds one set at a time, so one owner holds it, and what cadflow set of the
@@ -1009,12 +1332,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (element === shownIn) return;
     shownIn = element;
     highlighted.clear();
-    if (list) {
-      list = null;
+    for (const kind of drawn.keys()) {
       try {
-        (use('highlights') as Highlights).manager.removeSelectionListHandler(listName);
+        giveBack(use('highlights') as Highlights, kind);
       } catch {
         // Onshape made its view manager anew.
+        forget(kind);
       }
     }
     // Onshape ends an isolate when the tab changes, but keeps a registered highlight list.
@@ -1030,13 +1353,15 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // The effects of every caller, or with one named, also all it holds.
   function endEffects(owner: string): unknown {
     const all = owner === '';
-    if (all ? highlighted.size > 0 : highlighted.has(owner)) {
-      if (all) highlighted.clear();
-      else highlighted.delete(owner);
+    const mine = all ? [...highlighted.keys()] : highlighted.has(owner) ? [owner] : [];
+    if (mine.length > 0) {
+      for (const key of mine) highlighted.delete(key);
       try {
         drawHighlights(use('highlights') as Highlights);
       } catch {
-        list = null;
+        // Onshape made its view manager anew, and what cadflow drew went with it.
+        for (const kind of drawn.keys()) forget(kind);
+        watchedResets = new WeakSet();
       }
     }
     if (isolating && (all || isolating.owner === owner)) {
@@ -1066,22 +1391,33 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       needs: ['highlights'],
       tab: true,
       run: (args, owner) => {
-        const given = items(args.items);
-        if (args.outline !== undefined && typeof args.outline !== 'boolean') throw new RangeError('outline is true or false.');
+        const groups = highlightGroups(args);
         const kit = use('highlights') as Highlights;
-        // Every item is checked before anything changes.
-        for (const item of given) selectionOf(item, kit);
+        if (groups.some((group) => group.color !== null)) use('highlightColors');
+        // Every item is checked, and the colours counted, before anything changes.
+        for (const item of groups.flatMap((group) => group.items)) selectionOf(item, kit);
+        const shown = groups.filter((group) => group.items.length > 0);
+        const next = new Map(highlighted);
+        if (shown.length > 0) next.set(owner, shown);
+        else next.delete(owner);
+        kindsFor(next, kit);
         const previous = highlighted.get(owner);
-        if (given.length > 0) highlighted.set(owner, { items: given, outline: args.outline === true });
+        if (shown.length > 0) highlighted.set(owner, shown);
         else highlighted.delete(owner);
         try {
           drawHighlights(kit);
         } catch (error) {
           if (previous) highlighted.set(owner, previous);
           else highlighted.delete(owner);
+          // What the failed draw changed, such as a kind it recoloured, goes back to what is held.
+          try {
+            drawHighlights(kit);
+          } catch {
+            // The next call draws again.
+          }
           throw error;
         }
-        return { items: given };
+        return { items: groups.flatMap((group) => group.items) };
       },
     },
     'view.isolate': { needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
@@ -1096,7 +1432,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
     'view.graphics': { needs: ['viewCamera', 'graphics'], run: graphicsNow },
     'view.setGraphics': { needs: ['viewCamera', 'graphics'], run: setGraphics },
-    'view.setPartLook': { needs: ['viewCamera', 'partLooks'], run: setPartLook },
+    // Its piece for the place on screen, partLooks or assemblyLooks, is used where it is needed.
+    'view.setPartLook': { needs: ['viewCamera'], run: setPartLook },
     'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
   };
 

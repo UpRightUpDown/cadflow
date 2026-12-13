@@ -14,6 +14,8 @@ interface Feature {
   nodeId: string;
   name: string;
   featureType: string;
+  // The Feature Studio a custom feature is from; empty for Onshape's own.
+  namespace?: string;
   suppressed: boolean;
   parameters: Fields[];
   // A folder's start or end node, which Onshape keeps in the feature list around what it holds.
@@ -48,6 +50,8 @@ const defaults: Record<string, () => Fields> = {
   'diff.GBTTreeEditInsertion': () => ({ location: location(), newNode: null }),
   'diff.GBTTreeEditChange': () => ({ oldNode: { nodeId: '' }, newNode: null }),
   'diff.GBTTreeEditMove': () => ({ source: { nodeId: '' }, destination: location() }),
+  // As Onshape's: an empty expression, which it takes over the text unless the message leaves it out.
+  'ui.sketch.GBTUiSketchAddTextRectangleCall': () => ({ expression: { parameterId: '' } }),
   'diff.GBTTreeEditDeletion': () => ({ node: { nodeId: '' } }),
   'bsedit.GBTMParameterQueryList': () => ({ queries: [] }),
   'ui.GBTUiPartProperty': () => ({ partQuery: { transientId: [] }, name: '', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } }),
@@ -77,6 +81,12 @@ const names = [
   'bsedit.GBTCurveGeometryLine',
   'bsedit.GBTCurveGeometryCircle',
   'bsedit.GBTMSketchConstraint',
+  'bsedit.GBTMSketchPoint',
+  'bsedit.GBTCurveGeometryEllipse',
+  'ui.sketch.GBTUiSketchAddSplineCall',
+  'ui.sketch.GBTUiSketchSlotCurvesCall',
+  'ui.sketch.GBTUiSketchSlotData',
+  'ui.sketch.GBTUiGetSketchFontsCall',
   'bsedit.GBTMParameterString',
   'bsedit.GBTMParameterEnum',
   'bsedit.GBTMParameterQuantity',
@@ -103,6 +113,8 @@ const names = [
   'ui.document.GBTUiInsertableAssembly',
   ...Object.keys(defaults),
 ];
+// Onshape's spline fit, here one whose end slopes come to 0.03 across and -0.03 up.
+const fit = (points: [number, number][]) => ({ degree: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], cpts: [points[0]!, [points[0]![0] + 0.01, 0], [0, points.at(-1)![1] + 0.01], points.at(-1)!] });
 function classOf(name: string) {
   const made = class {
     constructor() {
@@ -165,6 +177,44 @@ const specs: Record<string, { parameters: Fields[] }> = {
     ],
   },
 };
+// Custom features, by the Feature Studio each is from: two versions of one shaft feature, and a cube.
+const shafts = 'd2a3::vV1::eFS::mM1';
+const newerShafts = 'd2a3::vV2::eFS::mM2';
+const otherStudioShafts = 'd2a3::vV0::eFS::mM0';
+// A Feature Studio of this document, which Onshape names by its tab.
+const ownTools = 'eFT::mM5';
+// Onshape's names for where each is from, as its toolbar shows them; none for this document's own.
+const studioNames: Record<string, string> = { [shafts]: 'Toolbar / V1 / Shafts', [newerShafts]: 'Toolbar / V2 / Shafts', [otherStudioShafts]: 'Toolbar / V0 / Shafts', [ownTools]: '' };
+const customSpecs: Record<string, Record<string, { parameters: Fields[] }>> = {
+  [shafts]: {
+    hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] },
+    originCube: { parameters: [{ parameterId: 'createOriginCube', kind: 'bsedit.GBTMParameterBoolean', value: true }] },
+    // A custom feature can share its type with Onshape's own, here its Variable feature.
+    assignVariable: { parameters: [{ parameterId: 'size', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] },
+  },
+  [newerShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
+  // Known to another Part Studio of the document, whose specs Onshape's spec manager holds too.
+  [otherStudioShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
+  [ownTools]: {
+    boltHole: { parameters: [{ parameterId: 'diameter', kind: 'bsedit.GBTMParameterQuantity', expression: '5 mm' }] },
+    // Custom types that share a name with what a step keeps of a configuration input or a folder.
+    input: { parameters: [{ parameterId: 'size', kind: 'bsedit.GBTMParameterQuantity', expression: '1 mm' }] },
+    folder: { parameters: [{ parameterId: 'size', kind: 'bsedit.GBTMParameterQuantity', expression: '1 mm' }] },
+  },
+};
+const specFor = (type: string, namespace = '') => {
+  const found = namespace ? customSpecs[namespace]?.[type] : specs[type];
+  return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
+};
+// What the Part Studio offers, as Onshape lists it: its own features, and each custom feature it knows.
+const specSet = [
+  ...Object.keys(specs).map((featureType) => ({ gbtSpec: { featureType, namespace: '' } })),
+  ...Object.entries(customSpecs)
+    .filter(([namespace]) => namespace !== otherStudioShafts)
+    .flatMap(([namespace, types]) => Object.keys(types).map((featureType) => ({ gbtSpec: { featureType, namespace, linkedLocationName: studioNames[namespace] } }))),
+  // Onshape lists a feature from the toolbar again once the Part Studio uses it.
+  { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
+];
 
 function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; librariesLimited?: number } = {}) {
   const sent: string[] = [];
@@ -299,6 +349,20 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       case 'ui.GBTUiCancel':
         pending = null;
         return;
+      // Onshape lists its fonts for an open sketch only.
+      case 'ui.sketch.GBTUiGetSketchFontsCall':
+        return { fontNames: pending ? ['Orbitron-Bold.ttf', 'OpenSans-Regular.ttf'] : [] };
+      // Onshape's sketch tools draw into the open sketch. Its spline tool refuses a spline whose end
+      // slopes are not its fit's, as it refuses one with none.
+      case 'ui.sketch.GBTUiSketchAddSplineCall':
+      case 'ui.sketch.GBTUiSketchSlotCurvesCall':
+      case 'ui.sketch.GBTUiSketchAddTextRectangleCall': {
+        if (!pending) return;
+        const unfitted = name.endsWith('SplineCall') && (Math.abs(Number(message.startDerivativeX) - 0.03) > 1e-9 || Math.abs(Number(message.endDerivativeY) + 0.03) > 1e-9);
+        if (unfitted || message.text === 'refused') return { sketchError: { statusType: 3, statusMsg: 'Could not create spline through selected points.' } };
+        (pending as Feature & { drawn?: Fields[] }).drawn = [...((pending as Feature & { drawn?: Fields[] }).drawn ?? []), message];
+        return { sketchError: { statusType: 0, statusMsg: '' } };
+      }
       case 'ui.GBTUiQuickEditFeature': {
         let changed = false;
         for (const edit of (message.featureChange as Fields).edits as Fields[]) {
@@ -460,6 +524,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       ...(options.tabs ?? [{ elementId: own, elementType: 0 }]).map((t) => ({ get: (key: string) => ({ name: 'Part Studio 1', ...t })[key as 'name'] })),
       ...(options.otherStudio ? [{ get: (key: string) => ({ elementId: 'e2', elementType: 0, name: 'Part Studio 2' })[key] }] : []),
       ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] })),
+      // A Feature Studio.
+      { get: (key: string) => ({ elementId: 'FT', elementType: 3, name: 'My features' })[key] },
     ],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
@@ -468,14 +534,15 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
   };
   const featureList = {
-    createBelScriptFeature: (spec: { type: string }) => {
+    createBelScriptFeature: (spec: { type: string; namespace: string; getBTFeatureSpec(): { parameters: Fields[] } }) => {
       const n = ++ids;
       return make(spec.type === 'newSketch' ? 'bsedit.GBTMSketch' : 'bsedit.GBTMFeature', {
         featureType: spec.type,
+        namespace: spec.namespace,
         featureId: `F${n}_0`,
         name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : spec.type === 'extrude' ? 'Extrude' : spec.type === 'importDerived' ? 'Derived' : spec.type,
         suppressed: false,
-        parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, parameters: _items, ...p }) => make(String(kind), { ...p })),
+        parameters: spec.getBTFeatureSpec().parameters.map(({ kind, options: _options, parameters: _items, ...p }) => make(String(kind), { ...p })),
       });
     },
     createRenameMessage: (fields: Fields) => make('ui.GBTUiRenameFeature', { ...fields, editDescription: `Rename : ${String(fields.newName)}` }),
@@ -557,9 +624,14 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return { material };
     },
   };
-  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : {}), {
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '11' ? { BO: fit } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
-    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'), '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }') },
+    m: {
+      '3': () => 'nothing here',
+      '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'),
+      '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }'),
+      '10': new Function('e', 't', 'n', 'var Mn=n(11); return class { commit(){ const e={}; e.editDescription=e.constructEditMessage("Insert","spline"); return (0,Mn.BO)(n,{closed:e.isClosed}) } }'),
+    },
   });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
@@ -570,7 +642,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     webpackChunkNewton: chunks,
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (specs[type] ? { type, getBTFeatureSpec: () => specs[type] } : null) } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: specFor, partStudioElementIdToFeatureSpecSet: { [own]: { specs: specSet } } } } } },
       // Onshape's configuration panel's service, which keeps the inputs as the tab shows them.
       injector: {
         // Onshape's own way to another tab; this document has no other Part Studio.
@@ -711,6 +783,56 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('draws arcs, points and ellipses into a new sketch, and splines, slots and text with Onshape\'s own tools, as one step', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const sketch = {
+      on: { plane: 'top' },
+      entities: [
+        { line: 'path', from: [0, 0], to: [30, 0], construction: true },
+        { arc: 'a', center: [0, 0], from: [10, 0], to: [0, 10] },
+        { point: 'p', at: [5, 5] },
+        { ellipse: 'e', center: [20, 0], radius: 8, minorRadius: 4 },
+        { spline: [[0, 0], [10, 10], [20, 0]] },
+        { slot: 'path', width: 6 },
+        { text: 'cadflow', at: [0, -20], height: 10 },
+      ],
+    };
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch }]) })).toHaveProperty('value');
+    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiGetSketchFontsCall', 'ui.sketch.GBTUiSketchAddSplineCall', 'ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.GBTUiCommit']);
+    expect(page.lists.undoStrings).toEqual(['Insert feature : Sketch (Acme)']);
+    const drawn = page.now()[0] as Feature & { entities: Fields[]; drawn: Fields[] };
+    expect(drawn.entities.map((e) => e.entityId)).toEqual(['path', 'a', 'p', 'e']);
+    expect(drawn.entities[1]).toMatchObject({ centerId: 'a.center', startParam: 0, endParam: Math.PI / 2, geometry: { radius: 0.01, clockwise: false } });
+    expect(drawn.entities[3]).toMatchObject({ geometry: { radius: 0.008, minorRadius: 0.004, xCenter: 0.02, xDir: 1, yDir: 0 } });
+    expect(drawn.drawn[0]).toMatchObject({ x: [0, 0.01, 0.02], y: [0, 0.01, 0], isClosed: false, inferenceId: ['', '', ''] });
+    expect(drawn.drawn[1]).toMatchObject({ diameter: 0.006, isConstruction: false });
+    expect(drawn.drawn[2]).toMatchObject({ text: 'cadflow', firstX: 0, firstY: -0.02, oppositeX: 0.01, oppositeY: -0.01, fontName: 'OpenSans-Regular.ttf' });
+    // Onshape takes an expression the message carries over its text.
+    expect(drawn.drawn[2]!.expression).toBeUndefined();
+  });
+
+  it('closes a new sketch that a sketch tool refused, or with a font Onshape does not have, and lands nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ text: 'refused', at: [0, 0], height: 5 }] } }]) });
+    expect(answer).toEqual({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused the text "refused": Could not create spline through selected points.') } });
+    expect(page.sent.at(-1)).toBe('ui.GBTUiCancel');
+    expect(page.features()).toEqual([]);
+    // Onshape would draw text in a font it does not have in another one.
+    const unknown = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ text: 'FRC', at: [0, 0], height: 5, font: 'Nope-Regular.ttf' }] } }]) });
+    expect(unknown).toEqual({ error: { code: 'invalid-args', message: 'Change 1: Onshape has no font Nope-Regular.ttf. Its fonts are OpenSans-Regular.ttf, Orbitron-Bold.ttf.' } });
+    expect(page.sent.slice(-3)).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiGetSketchFontsCall', 'ui.GBTUiCancel']);
+    expect(page.features()).toEqual([]);
+  });
+
+  it('turns off only splines when Onshape\'s spline fit cannot be found', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['splineFit'] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }] } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('splineFit') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ slot: 'l', width: 1 }, { line: 'l', from: [0, 0], to: [5, 0] }] } }]) })).toHaveProperty('value');
   });
 
   it('changes a Part Studio that is not on screen, then goes back to the tab on screen', async () => {
@@ -1009,6 +1131,70 @@ describe('onshapeChanges', () => {
       error: { code: 'invalid-args', message: expect.stringContaining('has no parameter radius') },
     });
     expect(await run([{ add: { type: 'linearPattern', parameters: { instanceFunction: [{ feature: 'nothing' }] } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(page.sent).toEqual([]);
+  });
+
+  it('adds and edits a custom feature the Part Studio knows, by its type alone or by the Feature Studio it is from', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const answer = (await run([
+      { add: { type: 'originCube', ref: 'cube', parameters: { createOriginCube: false } } },
+      { add: { type: 'hexShaft', from: 'Toolbar / V2 / Shafts', ref: 'shaft', parameters: { length: '3 in' } } },
+      // A Feature Studio of this document, by its tab's name.
+      { add: { type: 'boltHole', from: 'My features', ref: 'hole', parameters: { diameter: '8 mm' } } },
+      // Onshape's own, with the from featureTypes gives it.
+      { add: { type: 'linearPattern', from: null } },
+    ])) as { value: { refs: Record<string, string> } };
+    const { refs } = answer.value;
+    const made = (ref: string) => page.now().find((f) => f.featureId === refs[ref])!;
+    expect([made('cube').namespace, made('cube').parameters[0]!.value]).toEqual([shafts, false]);
+    expect([made('shaft').namespace, made('shaft').parameters[0]!.expression]).toEqual([newerShafts, '3 in']);
+    expect([made('hole').namespace, made('hole').parameters[0]!.expression]).toEqual([ownTools, '8 mm']);
+    // An edit checks its values against the spec of the Feature Studio the feature is from.
+    page.sent.length = 0;
+    await run([{ edit: refs.shaft, parameters: { length: '4 in' } }]);
+    expect(page.sent).toEqual(['ui.GBTUiQuickEditFeature']);
+    expect(made('shaft').parameters[0]!.expression).toBe('4 in');
+    expect(await run([{ edit: refs.shaft, parameters: { size: '1 in' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no parameter size') } });
+    // A custom feature of the same type as Onshape's Variable feature is no Variable feature, in
+    // the step that adds it and after.
+    const custom = (await run([
+      { add: { type: 'assignVariable', from: 'Toolbar / V1 / Shafts', ref: 'v' } },
+      { edit: 'v', parameters: { size: '2 in' } },
+    ])) as { value: { refs: Record<string, string> } };
+    expect(await run([{ edit: custom.value.refs.v!, parameters: { size: '3 in' } }])).toHaveProperty('value');
+    expect(page.now().find((f) => f.featureId === custom.value.refs.v)!.parameters[0]!.expression).toBe('3 in');
+    // A custom type may be called input or folder, and is still a feature.
+    const named = (await run([
+      { add: { type: 'input', from: 'My features', ref: 'i' } },
+      { add: { type: 'folder', from: 'My features', ref: 'f' } },
+      { edit: 'i', parameters: { size: '2 mm' } },
+      { edit: 'f', parameters: { size: '3 mm' } },
+    ])) as { value: { added: string[]; refs: Record<string, string> } };
+    expect(named.value.added).toEqual([named.value.refs.i, named.value.refs.f]);
+    expect([named.value.refs.i, named.value.refs.f].map((id) => page.now().find((f) => f.featureId === id)!.parameters[0]!.expression)).toEqual(['2 mm', '3 mm']);
+    // A feature made before its type had a parameter is refused that parameter, not left as it was.
+    made('shaft').parameters.splice(0);
+    const sent = page.sent.length;
+    expect(await run([{ edit: refs.hole, parameters: { diameter: '9 mm' } }, { edit: refs.shaft, parameters: { length: '5 in' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('was made before its type had the parameter length') },
+    });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('refuses a custom feature the Part Studio does not know, or knows from more than one Feature Studio, before sending anything', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('from 2 Feature Studios: Toolbar / V1 / Shafts, Toolbar / V2 / Shafts. Say which with from.') } });
+    expect(await run([{ add: { type: 'napscadHole' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type napscadHole') } });
+    expect(await run([{ add: { type: 'extrude', from: 'Toolbar / V1 / Shafts' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no feature of type extrude from Toolbar / V1 / Shafts') } });
+    // Onshape's own id string for a Feature Studio is not its name.
+    expect(await run([{ add: { type: 'hexShaft', from: newerShafts } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(`no feature of type hexShaft from ${newerShafts}`) } });
+    // null is one of Onshape's own, as featureTypes gives it.
+    expect(await run([{ add: { type: 'originCube', from: null } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type originCube') } });
+    expect(await run([{ add: { type: 'hexShaft', from: 'Toolbar / V0 / Shafts' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no feature of type hexShaft from Toolbar / V0 / Shafts') } });
     expect(page.sent).toEqual([]);
   });
 

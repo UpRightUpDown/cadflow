@@ -16,7 +16,7 @@ cadflow.commands.handle('acme.pairs.add', async () => {
     { insert: { ...source(), ref: 'base' } },
     { insert: { ...source(), ref: 'top', at: [0, 0, 60] } },
     { mate: { type: 'fastened', between: [{ origin: 'top' }, { origin: 'base' }], ref: 'mate', name: 'Acme pair' } },
-    { edit: 'mate', parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } },
+    { edit: 'mate', settings: { offset: [0, 0, 25] } },
   ]);
   await cadflow.view.fit();
   last = refs;
@@ -79,7 +79,7 @@ cadflow.commands.handle('acme.pairs.hide', async (args) => {
 });
 
 cadflow.commands.handle('acme.pairs.hinge', async (args) => {
-  await cadflow.assembly.change([{ edit: pair(args).mate, parameters: { mateType: 'REVOLUTE' } }, { rename: pair(args).mate, name: 'Acme hinge' }]);
+  await cadflow.assembly.change([{ edit: pair(args).mate, settings: { type: 'revolute' } }, { rename: pair(args).mate, name: 'Acme hinge' }]);
   return (await cadflow.assembly.tree()).mates.find((mate) => mate.id === pair(args).mate);
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PageMessage, PagePackage } from '@cadflow/contracts/page';
+import { pageMessage, type PageMessage, type PagePackage, type PanelPlace } from '@cadflow/contracts/page';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
@@ -21,14 +21,16 @@ const pkg = (id: string): PagePackage => ({
   ],
 });
 
-// A page with a 3D view at (0, 0) to (800, 600), and what the screen did to it.
-function page() {
+// A page with a 3D view at (0, 0) to (800, 600), or the one given, and what the screen did to it.
+function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const hosts = new Map<string, string>();
   let input: ((event: DomInput) => boolean) | null = null;
   const toolbars: Record<string, unknown[]> = {};
   const styles: Record<string, string> = {};
   const runs: ((command: string) => void)[] = [];
   const sent: PageMessage[] = [];
+  // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
+  const floats = new Map<string, PanelPlace | null>();
   let next = 1;
   const dom: PageDom = {
     host: (slot) => {
@@ -39,6 +41,7 @@ function page() {
     remove: (id) => hosts.delete(id),
     layout: () => {},
     at: () => {},
+    float: (id, box) => floats.set(id, box),
     theme: () => {},
     input: (fn) => {
       input = fn;
@@ -50,7 +53,7 @@ function page() {
   };
   const kit: Partial<OnshapeScreen> = {
     hovered: () => 'JHK',
-    rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: { left: 0, top: 40, width: 800, height: 560 } }),
+    rects: () => ({ view, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
     watch: () => null,
     project: (points) => points.map(() => ({ x: 10, y: 10 })),
@@ -68,10 +71,72 @@ function page() {
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, styles, runs, sent, event };
+  return { screen, hosts, toolbars, styles, runs, sent, event, floats };
 }
 
 describe('PageScreen', () => {
+  describe('floating panels the person moves', () => {
+    const id = (answer: unknown) => (answer as { value: string }).value;
+
+    it('follows a drag, and keeps where it ended by the nearest corner of the view', () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      a.moveFloat(timer, { left: 300, top: 200, width: 180, height: 120 }, { done: false, sized: false });
+      expect(floats.get(timer)).toEqual({ corner: 'top-left', x: 300, y: 200 });
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([]);
+      a.moveFloat(timer, { left: 560, top: 450, width: 180, height: 120 }, { done: true, sized: false });
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([{ type: 'panelPlaced', package: 'acme.a', panel: 'acme.a.float', place: { corner: 'bottom-right', x: 60, y: 30 } }]);
+    });
+
+    it('never lets it leave the view, and sized past an edge, stops there where it stands', () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      a.moveFloat(timer, { left: 700, top: -40, width: 240, height: 160 }, { done: true, sized: false });
+      expect(floats.get(timer)).toEqual({ corner: 'top-right', x: 0, y: 0 });
+      a.moveFloat(timer, { left: 600, top: 500, width: 300, height: 200 }, { done: true, sized: true });
+      expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 });
+      expect(sent.at(-1)).toEqual({ type: 'panelPlaced', package: 'acme.a', panel: 'acme.a.float', place: { corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 } });
+      // Sized from past the view's edge, as when the view shrank during the drag.
+      a.moveFloat(timer, { left: 900, top: 650, width: 120, height: 80 }, { done: true, sized: true });
+      expect(pageMessage.safeParse(sent.at(-1)).success).toBe(true);
+    });
+
+    it('keeps a place in whole pixels when the view is not, as with display scaling', () => {
+      const { screen, sent } = page({ left: 300.2, top: 80, width: 1229.6, height: 700.8 });
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      a.moveFloat(timer, { left: 1200, top: 600, width: 260, height: 140 }, { done: true, sized: false });
+      const placed = sent.at(-1);
+      expect(pageMessage.safeParse(placed).success).toBe(true);
+      expect(placed).toMatchObject({ place: { corner: 'bottom-right' } });
+    });
+
+    it('shows a panel where it was last left, by its id, and back in its corner once that is forgotten', () => {
+      const { screen, floats } = page();
+      screen.setPanelPlaces([{ panel: 'acme.a.float', place: { corner: 'bottom-right', x: 20, y: 30, width: 200, height: 100 } }]);
+      const timer = id(screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.float' }));
+      const other = id(screen.raw(pkg('acme.b'), () => true).place({ place: 'panel', id: 'acme.b.float' }));
+      expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 20, y: 30, width: 200, height: 100 });
+      expect(floats.get(other) ?? null).toBeNull();
+      screen.setPanelPlaces([]);
+      expect(floats.get(timer)).toBeNull();
+    });
+
+    it("moves only the package's own float panel, and never a side panel", () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      screen.raw(pkg('acme.b'), () => true).moveFloat(timer, { left: 10, top: 10, width: 100, height: 100 }, { done: true, sized: false });
+      expect(floats.get(timer) ?? null).toBeNull();
+      const side = id(a.place({ place: 'panel', id: 'acme.a.side' }));
+      a.moveFloat(side, { left: 10, top: 10, width: 100, height: 100 }, { done: true, sized: false });
+      expect(floats.get(side) ?? null).toBeNull();
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([]);
+    });
+  });
+
   // A package's world as the screen library makes it: a panel it draws, shown and closed by command.
   function drawn(screen: PageScreen, id: string, onClose: () => void = () => {}) {
     const raw = screen.raw(pkg(id.split('.').slice(0, 2).join('.')), () => true);
@@ -91,7 +156,7 @@ describe('PageScreen', () => {
     const { screen, hosts, sent } = page();
     const closed: string[] = [];
     const side = drawn(screen, 'acme.a.side', () => closed.push('side'));
-    expect(side.declared).toEqual({ value: { title: 'Side' } });
+    expect(side.declared).toEqual({ value: { title: 'Side', place: 'side' } });
     drawn(screen, 'acme.a.float');
 
     expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.show')).toEqual({ value: undefined });
@@ -267,7 +332,7 @@ describe('PageScreen, council round 1', () => {
   it('makes room for a side panel once the toolkit is ready, when it was not as the panel showed', () => {
     const rooms: number[] = [];
     let kit: OnshapeScreen | null = null;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
     kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
@@ -285,7 +350,7 @@ describe('PageScreen, council round 1', () => {
   });
 
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } as unknown as OnshapeScreen;
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
@@ -294,7 +359,7 @@ describe('PageScreen, council round 1', () => {
   });
 
   it("ends a package's hold on input as Esc would, and leaves another's alone", () => {
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ dom, kit: () => null, hover: () => null, icons: () => null, send: () => {} });
     const told: ScreenInput[] = [];
     screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e), false);
@@ -307,7 +372,7 @@ describe('PageScreen, council round 1', () => {
   it('gives input back when the person moves to another tab of the document, and shows a point only in its own', () => {
     let element = 'ps1';
     const shown: boolean[] = [];
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];

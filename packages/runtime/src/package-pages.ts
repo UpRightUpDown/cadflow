@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -133,6 +133,8 @@ export class PackagePages {
   readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
   #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
+  #clipboard: (text: string) => void = () => {};
+  #panelPlaces: { list(): PlacedPanel[]; set(panel: PlacedPanel): void } = { list: () => [], set: () => {} };
   #outsideWatch: WatchedOutside[] = [];
   // The packages whose own events pages send, for an outside program that reads them.
   #outsidePackages: string[] = [];
@@ -201,6 +203,22 @@ export class PackagePages {
   /** Where outside control hears what happened, with the page it happened in. */
   setOutside(hear: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void): void {
     this.#outside = hear;
+  }
+
+  /** How text a package copies reaches the system's clipboard. */
+  setClipboard(write: (text: string) => void): void {
+    this.#clipboard = write;
+  }
+
+  /** Where the places the person leaves floating panels are kept. */
+  setPanelPlaces(store: { list(): PlacedPanel[]; set(panel: PlacedPanel): void }): void {
+    this.#panelPlaces = store;
+  }
+
+  /** Tells every page where floating panels go, after the places kept changed. */
+  panelsChanged(): void {
+    const panels = this.#panelPlaces.list();
+    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'panelPlaces', panels });
   }
 
   /**
@@ -512,6 +530,8 @@ export class PackagePages {
         // A page loaded anew is nowhere until it says where it is.
         if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
+        // Before the packages, so a panel a package shows as it starts goes where it was left.
+        page.link.send({ type: 'panelPlaces', panels: this.#panelPlaces.list() });
         this.#send(page);
         if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         break;
@@ -569,6 +589,24 @@ export class PackagePages {
         this.#notify(message.package, text, { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) });
         return;
       }
+      case 'panelPlaced':
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        // Only a float panel the package declares.
+        if (!this.#source().find((p) => p.id === message.package)?.panels.some((p) => p.id === message.panel && p.place === 'float')) return;
+        try {
+          this.#panelPlaces.set({ panel: message.panel, place: message.place });
+        } catch (error) {
+          const title = this.#source().find((p) => p.id === message.package)?.panels.find((p) => p.id === message.panel)?.title ?? message.panel;
+          this.say(`cadflow could not keep where you put ${title}: ${(error as Error).message}. Move it again to try once more.`, 'warning');
+          return;
+        }
+        this.panelsChanged();
+        return;
+      case 'copy':
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        this.#clipboard(message.text);
+        this.#log('info', message.package, `Copied ${message.text.length} characters to the clipboard.`);
+        return;
       case 'watched':
         if (this.#outsideWatch.includes(message.name)) this.#outside(message.name, message.event, id);
         break;
