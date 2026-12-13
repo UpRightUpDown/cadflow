@@ -71,7 +71,7 @@ try {
 
   // Errors: an id Onshape does not offer, a value it refuses, and a parameter that is not there.
   const unknown = (await run('acme.dialogs.run', { id: 'nope' })) as { code: string; message: string };
-  assert.equal(unknown.code, 'command-not-found');
+  assert.equal(unknown.code, 'not-found');
   console.log(`  unknown id: ${unknown.code}: ${unknown.message}`);
   const refused = (await run('acme.dialogs.run', { id: 'extrude', values: { depth: '5 kg' } })) as { code: string; message: string };
   assert.equal(refused.code, 'rejected');

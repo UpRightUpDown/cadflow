@@ -220,18 +220,18 @@ export interface FeatureDetails extends Feature {
 
 /**
  * Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids
- * `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, by its feature
- * id or by the `ref` an earlier change in the same step gave it.
+ * `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, named as
+ * `Change` names a feature.
  */
 export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
 
-/** A feature in a feature list, such as the features a pattern copies: its id, or a `ref` from the same step. */
+/** A feature in a feature list, such as the features a pattern copies, named as `Change` names a feature. */
 export type FeatureReference = { feature: string };
 
 /**
  * A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter:
  * - `boolean`: `true` or `false`.
- * - `choice`: the option's id, such as `'THROUGH_ALL'`.
+ * - `choice`: the option's id, such as `'THROUGH_ALL'`, or the name its dialog shows, such as `'Through all'`.
  * - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`.
  * - `geometry`: a list of geometry.
  * - `features`: a list of features, such as `[{ feature: 'F1' }]`.
@@ -516,35 +516,38 @@ export interface PartChange {
 export interface NewFolder {
   /** The folder's name. */
   name: string;
-  /** The features and folders it holds, by id or ref. They must sit together in the feature list. */
+  /** The features and folders it holds. They must sit together in the feature list. */
   holds: string[];
   /** A name later changes in the same step use for this folder, and the answer's `refs` key. */
   ref?: string;
 }
 
 /**
- * One change to the Part Studio. A feature or folder is named by its id, as `partStudio.features`
- * and `partStudio.folders` give it, or by the `ref` an earlier change in the same step gave it.
+ * One change to the Part Studio. A feature, folder, part, configuration input or option is named by
+ * name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for it, as
+ * `partStudio.features`, `partStudio.parts` and `partStudio.configuration` give it, or the name
+ * Onshape shows, when exactly one has it. Names are read when the step starts, so something an
+ * earlier change in the step made or renamed is named by its ref or id. A name none or several have
+ * throws `not-found`, which lists the names there are or the ids of the several.
  *
  * - `move` puts a feature after another feature or a whole folder, or first with `after: null`,
  *   or last `into` a folder. After a feature in a folder is in that folder.
  * - `rename` renames a feature or a folder.
  * - `part` sets a part's name, material, colour, opacity and whether it is hidden.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
- * - `insert` adds a part from another Part Studio of this document, by the tab's name or id, or from
+ * - `insert` adds a part from another Part Studio of this document, or from
  *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
  *   way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part
  *   Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
  *
  * A Part Studio's configuration: `addInput` adds a list input with its options, the first its
  * default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete
- * one; `configuration` shows the Part Studio in an option of each input named, by the option's id or
- * name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the
- * `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
+ * one; `configuration` shows the Part Studio in an option of each input named. Onshape makes an
+ * option's id from its name, such as `Extra_large`.
  *
- * `useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document,
- * by the tab's name or id, as the variable table's Insert Variable Studio does. Two Variable Studios
- * with the same name are refused: the Part Studio tells them apart only by name.
+ * A tab of this document is named by the name it shows or its id. `useVariableStudio` makes the Part
+ * Studio use every variable of a Variable Studio, as the variable table's Insert Variable Studio does.
+ * Two Variable Studios with the same name are refused: the Part Studio tells them apart only by name.
  *
  * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
  * expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is
@@ -629,10 +632,10 @@ export interface Step<C> {
 /** Where a step of `partStudio.change` or `assembly.change` goes. */
 export interface StepOptions {
   /**
-   * The id of the tab to change, as in its address after `/e/` or as `document.info()` gives it
-   * while that tab is on screen. Without it, the step goes to the tab on screen.
+   * The tab to change, by the name it shows or its id, as in its address after `/e/`. Without it,
+   * the step goes to the tab on screen.
    */
-  elementId?: string;
+  tab?: string;
 }
 
 /** What `partStudio.change` and `assembly.change` answer: what the step added. */
@@ -688,7 +691,7 @@ export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axis
 
 /**
  * Where a mate or mate connector attaches, as Onshape's own mate dialog lets you pick it. An
- * instance is named by its id or by the ref an earlier change in the step gave it.
+ * instance or connector is named as `AssemblyChange` names it.
  *
  * - `{ origin }`: an instance's own origin.
  * - `{ instance, id, at }`: a point Onshape infers on a face, edge or vertex of an instance, by
@@ -698,7 +701,7 @@ export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axis
  *   the part's Part Studio, which `partStudio.features()` there gives with its name. An Assembly
  *   holds a part's connectors by id only, so cadflow cannot find one by name from there.
  * - `{ assemblyOrigin }`: the Assembly's own origin, with the connector's z along its x, y or z axis.
- * - `{ connector }`: a mate connector made in the Assembly, by its id or ref.
+ * - `{ connector }`: a mate connector made in the Assembly.
  */
 export type Connector =
   | { origin: string }
@@ -782,8 +785,7 @@ export interface TangentSettings {
 
 /**
  * A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the
- * part. Name the instance by its id at the top, or the ref an earlier change in the step gave it, as
- * `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`,
+ * part. Name the instance at the top as `AssemblyChange` names it, as `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`,
  * which reaches inside sub-assemblies; a path of one id is an instance at the top. Name it one way,
  * not both. An `Item` that `screen.pick` or `cadflow.selection` gives in an Assembly is one as it
  * is, since it has its `path`.
@@ -934,11 +936,16 @@ export interface ImportResult {
 }
 
 /**
- * One change to the Assembly. An instance, mate or mate connector is named by its id, as
- * `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
+ * One change to the Assembly. An instance, mate, mate connector, relation, pattern or folder is
+ * named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for
+ * it, as `assembly.tree` gives it, or the name Onshape shows, such as `Bolt <1>`, when exactly one
+ * of that kind in the Assembly's own tree or mate list has it, not inside a sub-assembly. A tab, part, configuration input or option is
+ * named by the name Onshape shows or its id too. Names are read when the step starts, so something
+ * an earlier change in the step made is named by its ref. A name none or several have throws
+ * `not-found`, which lists the names there are or the ids of the several.
  *
- * - `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole
- *   Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or
+ * - `insert` puts a part from a Part Studio of this document, or a whole Assembly of this
+ *   document, `at` a point (the origin if left out) or
  *   `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a
  *   version of another document, by the ids in its address, as Onshape's Insert dialog inserts from
  *   other documents, or a component of Onshape's standard content, inserted whole.
@@ -953,8 +960,8 @@ export interface ImportResult {
  *   centre of a hole's rim follows the hole when the part changes.
  * - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no
  *   connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair.
- * - `connector` makes a mate connector where `on` names: an instance's origin, by the instance's id
- *   or ref, or anywhere `Connector` names, another connector too, turned and moved by the settings
+ * - `connector` makes a mate connector where `on` names: an instance's origin, by the instance,
+ *   or anywhere `Connector` names, another connector too, turned and moved by the settings
  *   of `ConnectorSettings`.
  * - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, such
  *   as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type`
@@ -975,8 +982,8 @@ export interface ImportResult {
  *   origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide
  *   something from this view alone, use `view.setPartLook`.
  *   Delete a mate and the connectors on an instance before the instance.
- * - `configure` sets the configuration an instance uses: the option for each list input named, by
- *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
+ * - `configure` sets the configuration an instance uses: the option for each list input named, as
+ *   `assembly.configuration` gives them. Inputs left out keep their options. cadflow
  *   sets only lists, so an instance whose source has another kind of input is refused.
  * - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror.
  * - `group` makes the instances it holds move as one, as Onshape's Group does.
@@ -1004,8 +1011,8 @@ export interface ImportResult {
  * A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
  *
- * A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's
- * id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only
+ * A part from a configured Part Studio is inserted in the `configuration` asked for; inputs left out
+ * take their defaults. cadflow inserts only
  * from a Part Studio whose inputs are all lists. From another document, Onshape names neither the
  * inputs nor the options, so give their ids: Onshape offers a configured Part Studio's parts only
  * for a configuration, and passes over an input id it does not have.
@@ -1604,8 +1611,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.measure': { args: { ids: string[] }; result: Measurement[] };
   /** The same as `cadflow.partStudio.massProperties(parts)`. */
   'cadflow.partStudio.massProperties': { args: { parts?: string[] }; result: MassProperties };
-  /** The same as `cadflow.partStudio.change(changes, { elementId })`. */
-  'cadflow.partStudio.change': { args: { changes: Change[]; elementId?: string }; result: ChangeResult };
+  /** The same as `cadflow.partStudio.change(changes, { tab })`. */
+  'cadflow.partStudio.change': { args: { changes: Change[]; tab?: string }; result: ChangeResult };
   /** The same as `cadflow.partStudio.export(options)`. */
   'cadflow.partStudio.export': { args: PartStudioExportOptions; result: ExportedFile };
   /** The same as `cadflow.assembly.tree()`. */
@@ -1632,8 +1639,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.alongLine': { args: { line: Line }; result: { hits: (LineHit & { path: string[] })[]; unread: string[][] } };
   /** The same as `cadflow.assembly.massProperties(instances)`. */
   'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
-  /** The same as `cadflow.assembly.change(changes, { elementId })`. */
-  'cadflow.assembly.change': { args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult };
+  /** The same as `cadflow.assembly.change(changes, { tab })`. */
+  'cadflow.assembly.change': { args: { changes: AssemblyChange[]; tab?: string }; result: ChangeResult };
   /** The same as `cadflow.assembly.export(options)`. */
   'cadflow.assembly.export': { args: ExportOptions; result: ExportedFile };
   /** The same as `cadflow.view.turnTo(view)`. */
@@ -2139,7 +2146,8 @@ export interface VariableStudioTools {
    * entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back. An
    * expression Onshape cannot build is set back and refused, which leaves two entries.
    * @places onshape
-   * @throws invalid-args The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
+   * @throws invalid-args The tab on screen is not a Variable Studio, or the expression is empty.
+   * @throws not-found The Variable Studio has no variable by that name.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
    * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the expression was sent. Nothing was changed.
@@ -2177,7 +2185,8 @@ export interface VariableStudioTools {
    * and answers once the table no longer shows it. It is one entry in Onshape's undo list, named by
    * Onshape, so the person's Ctrl+Z takes it back.
    * @places onshape
-   * @throws invalid-args The tab on screen is not a Variable Studio, or it has no such variable.
+   * @throws invalid-args The tab on screen is not a Variable Studio.
+   * @throws not-found The Variable Studio has no variable by that name.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused to delete it.
    * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the delete was sent. Nothing was changed.
@@ -2209,9 +2218,10 @@ export interface PartStudioTools {
   features(): Promise<Feature[]>;
   /**
    * Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its
-   * parameters, by the values a change sets them to.
+   * parameters, by the values a change sets them to. Name the feature by the name the feature list
+   * shows or its id.
    * @places partStudio
-   * @throws invalid-args The Part Studio has no feature with this id.
+   * @throws not-found The Part Studio has no feature by that name or id, or several by that name. The message lists them.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the feature list.
    * @throws failed Onshape refused the call. The message says why.
@@ -2219,16 +2229,17 @@ export interface PartStudioTools {
    * @example
    * const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
    * if (extrude) {
-   *   const { parameters } = await cadflow.partStudio.feature(extrude.id);
+   *   const { parameters } = await cadflow.partStudio.feature(extrude.name);
    *   cadflow.log(`${extrude.name} is ${parameters.depth} deep.`);
    * }
    */
-  feature(id: string): Promise<FeatureDetails>;
+  feature(feature: string): Promise<FeatureDetails>;
   /**
    * Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where
    * Onshape solved them to, and its constraints and dimensions.
    * @places partStudio
-   * @throws invalid-args The Part Studio has no feature with this id, or it is not a sketch.
+   * @throws not-found The Part Studio has no feature by that name or id, or several by that name. The message lists them.
+   * @throws invalid-args The feature is not a sketch.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the feature list or where the 3D view draws sketches.
    * @throws failed Onshape has not built the sketch, as when it is suppressed or below the rollback bar, so cadflow cannot say where its entities are.
@@ -2241,7 +2252,7 @@ export interface PartStudioTools {
    *   cadflow.log(`${sketch.name} has ${sketch.entities.length} entities and ${dimensions.length} dimensions.`);
    * }
    */
-  sketch(id: string): Promise<SketchRead>;
+  sketch(sketch: string): Promise<SketchRead>;
   /**
    * Answers the parts of the Part Studio on screen, hidden ones too, with each one's name,
    * material, colour, opacity and whether it is hidden, in the order of its parts list.
@@ -2282,13 +2293,14 @@ export interface PartStudioTools {
    */
   geometry(ids: string[]): Promise<(Item | null)[]>;
   /**
-   * Answers every face, edge and vertex of a part of the Part Studio on screen, by the id
-   * `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and
+   * Answers every face, edge and vertex of a part of the Part Studio on screen, by the name the
+   * parts list shows or the id `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and
    * each face's loops of edges in order. A flat face's outline comes first. cadflow works out how
    * they meet from the points the 3D view drew them with, and waits for the view to show the model
    * as it is now.
    * @places partStudio
-   * @throws invalid-args `part` is not the id of a part of the Part Studio on screen.
+   * @throws not-found The Part Studio on screen does not draw a part by that name or id, or draws several by that name.
+   * @throws invalid-args `part` is not text.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
    * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn the part yet. The message says so.
@@ -2397,12 +2409,12 @@ export interface PartStudioTools {
    */
   measure(ids: string[]): Promise<Measurement[]>;
   /**
-   * Answers the mass properties of parts of the Part Studio on screen together, by their ids as
-   * `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool
+   * Answers the mass properties of parts of the Part Studio on screen together, by their names or
+   * ids as `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool
    * works them out.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
-   * @throws invalid-args A part is not in it.
+   * @throws not-found A part is not in it by that name or id, or several have that name.
    * @throws rejected Onshape could not work them out.
    * @throws not-available Onshape's page has changed and cadflow cannot read mass properties.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
@@ -2426,7 +2438,7 @@ export interface PartStudioTools {
    * takes back nothing and says so. A change the model already shows, such as a rename to the same
    * name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
    *
-   * With `elementId`, the step goes to that Part Studio, from any tab of the document. If it is not on
+   * With `tab`, the step goes to that Part Studio, from any tab of the document. If it is not on
    * screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went
    * to another meanwhile. Onshape's address and the window's title follow it for that moment; packages
    * get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
@@ -2439,12 +2451,13 @@ export interface PartStudioTools {
    * each next part must come within a minute of the last one's answer. The answer is what every part
    * added.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, a sketch's font is not one Onshape offers, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
+   * @throws not-found A feature, folder, part, material, variable, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
-   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
+   * @throws wrong-place Without `tab`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2509,9 +2522,11 @@ export interface AssemblyTools {
   tree(): Promise<AssemblyTree>;
   /**
    * Answers the configuration an instance at the top of the Assembly on screen uses: the
-   * configuration inputs of the tab it comes from, and the option each list is set to.
+   * configuration inputs of the tab it comes from, and the option each list is set to. Name the
+   * instance as `AssemblyChange` does, such as `Bolt <1>`.
    * @places assembly
-   * @throws invalid-args `instance` is not the id of an instance at the top of the Assembly.
+   * @throws not-found The Assembly has no instance at its top by that name or id, or several by that name.
+   * @throws invalid-args What `instance` names is not an instance.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
    * @throws rejected Onshape refused the call. The message says why.
@@ -2529,9 +2544,10 @@ export interface AssemblyTools {
    * Answers where a mate in the Assembly on screen attaches and its settings, in the shapes
    * `assembly.change` takes them, so a package can read what it set. A side or face Onshape names
    * by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say,
-   * so sending it back to `assembly.change` takes the id again.
+   * so sending it back to `assembly.change` takes the id again. Name the mate by its name or id.
    * @places assembly
-   * @throws invalid-args `mate` is not the id of a mate in the Assembly.
+   * @throws not-found The Assembly has no mate by that name or id, or several by that name.
+   * @throws invalid-args What `mate` names is not a mate.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
    * @throws rejected Onshape refused the call. The message says why.
@@ -2549,9 +2565,10 @@ export interface AssemblyTools {
    * Answers where a mate connector made in the Assembly on screen sits and its settings, in the
    * shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex
    * reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to
-   * `assembly.change` takes the id again.
+   * `assembly.change` takes the id again. Name the connector by its name or id.
    * @places assembly
-   * @throws invalid-args `connector` is not the id of a mate connector made in the Assembly.
+   * @throws not-found The Assembly has no mate connector made in it by that name or id, or several by that name.
+   * @throws invalid-args What `connector` names is not a mate connector.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
    * @throws rejected Onshape refused the call. The message says why.
@@ -2565,9 +2582,10 @@ export interface AssemblyTools {
   /**
    * Answers where a mate at the top of the Assembly on screen holds its instances: the value of each
    * move it allows, as Onshape shows them on the mate in the 3D view. An angle reads between -180
-   * and 180 degrees. A fastened or ball mate answers no values.
+   * and 180 degrees. A fastened or ball mate answers no values. Name the mate by its name or id.
    * @places assembly
-   * @throws invalid-args `mate` is not the id of a mate in the Assembly.
+   * @throws not-found The Assembly has no mate by that name or id, or several by that name.
+   * @throws invalid-args What `mate` names is not a mate.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read mates.
    * @throws rejected The mate fails to solve or is suppressed, or Onshape refused the call. The message says why.
@@ -2599,7 +2617,8 @@ export interface AssemblyTools {
    * row's configuration, as typing in the pane does, and answers the row once Onshape shows it. It
    * is not a step: it has no entry in Onshape's undo list, so set the number back to take it back.
    * @places assembly
-   * @throws invalid-args The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
+   * @throws invalid-args The tab on screen is not an Assembly, or the number is not text of at most 200 characters.
+   * @throws not-found The Bill of Materials has no row with that id.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape did not set the part number.
    * @throws wrong-place No workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
@@ -2613,11 +2632,12 @@ export interface AssemblyTools {
   setPartNumber(row: string, partNumber: string): Promise<BillOfMaterialsRow>;
   /**
    * Measures faces, edges and points of instances in the Assembly on screen, those inside
-   * sub-assemblies too, each by its instance and Onshape's id for it on the instance's part, as
-   * Onshape's Measure tool does for what is selected, and answers each of its measurements.
+   * sub-assemblies too, each by its instance, as `InstanceEntity` names it, and Onshape's id for it
+   * on the instance's part, as Onshape's Measure tool does for what is selected, and answers each of its measurements.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
-   * @throws invalid-args `entities` is not a list of at least one `InstanceEntity`, or an instance, or the first of a path, is not at the Assembly's top.
+   * @throws invalid-args `entities` is not a list of at least one `InstanceEntity`.
+   * @throws not-found An instance, or the first of a path, is not at the Assembly's top by that name or id, or several have that name.
    * @throws rejected An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find on its instance and measures the rest.
    * @throws not-available Onshape's page has changed and cadflow cannot measure.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
@@ -2639,7 +2659,8 @@ export interface AssemblyTools {
    * `path`. An id that is not a face, edge or vertex of that instance's part answers null. cadflow
    * reads them as the 3D view drew them, and waits for the view to show the model as it is now.
    * @places assembly
-   * @throws invalid-args `items` is not a list of `InstanceEntity`, an instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+   * @throws invalid-args `items` is not a list of `InstanceEntity`, or an instance is of an Assembly.
+   * @throws not-found An instance is not in the Assembly, or is suppressed.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
    * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn an instance's part yet. The message names the instances.
@@ -2653,12 +2674,13 @@ export interface AssemblyTools {
   geometry(items: InstanceEntity[]): Promise<(Item | null)[]>;
   /**
    * Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does,
-   * on any instance of a part in the Assembly on screen, by its id at the top, `{ instance }`, or by
+   * on any instance of a part in the Assembly on screen, by its name or id, `{ instance }`, or by
    * its path from the top, `{ path }`, as `tree` gives it. Positions and directions are the
    * Assembly's, where the instance puts them, and each item has the `part` it is on and the
    * instance's `path`, so `geometry` takes it back.
    * @places assembly
-   * @throws invalid-args The instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+   * @throws invalid-args The instance is of an Assembly.
+   * @throws not-found The instance is not in the Assembly, or is suppressed.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
    * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn the instance's part yet. The message names the instance.
@@ -2711,11 +2733,11 @@ export interface AssemblyTools {
   alongLine(line: Line): Promise<{ hits: (LineHit & { path: string[] })[]; unread: string[][] }>;
   /**
    * Answers the mass properties of instances at the top of the Assembly on screen together, by
-   * their ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
+   * their names or ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
    * properties tool works them out. Suppressed instances count for nothing.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
-   * @throws invalid-args An instance is not at its top.
+   * @throws not-found An instance is not at its top by that name or id, or several have that name.
    * @throws rejected Onshape could not work them out.
    * @throws not-available Onshape's page has changed and cadflow cannot read mass properties.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
@@ -2731,15 +2753,16 @@ export interface AssemblyTools {
    * each change goes through Onshape's page as its own tools send it, the step goes through the
    * `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
    * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
-   * `elementId`, the step goes to that Assembly from any tab of the document, and given a function
+   * `tab`, the step goes to that Assembly from any tab of the document, and given a function
    * the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
+   * @throws not-found A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
-   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
+   * @throws wrong-place Without `tab`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2773,9 +2796,11 @@ export interface AssemblyTools {
 }
 
 /**
- * Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed`
- * and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance
- * as an `InstanceEntity`, a picked `Item` included.
+ * Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its
+ * id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its
+ * name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A
+ * text that is no part's or instance's name is read as an id, such as a face's, and one that
+ * several have throws `not-found`. The answer gives ids.
  */
 export type ViewItem = string | InstanceEntity;
 
@@ -2976,21 +3001,22 @@ export interface ViewTools {
    */
   setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
   /**
-   * Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to
-   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is
-   * held for this tab in this workspace, and stays through rebuilds until you give `null` or your
-   * package turns off. To hide a part for everyone,
+   * Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone:
+   * nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees
+   * it. The look is held for this tab in this workspace, and stays through rebuilds until you give
+   * `null` or your package turns off. To hide a part for everyone,
    * use the `hidden` of a `part` change in `partStudio.change`.
    *
-   * In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `assembly.tree`
-   * lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still
-   * shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone,
-   * use `hide` in `assembly.change`.
+   * In an Assembly, `part` is an instance, a mate or a mate connector, by its name or id as
+   * `assembly.tree` lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`.
+   * The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one
+   * for everyone, use `hide` in `assembly.change`.
    * @places partStudio, assembly
    * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right;
    * in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw,
    * such as a mate relation.
-   * @throws not-found The Part Studio on screen has no such part, or the Assembly no such item.
+   * @throws not-found The Part Studio on screen has no part by that name or id, or the Assembly no
+   * such item, or several have that name.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find how it draws parts.
    * Giving `null` in an Assembly still takes yours back.
@@ -3019,6 +3045,7 @@ export interface ViewTools {
    * items shown.
    * @places partStudio, assembly
    * @throws invalid-args An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
+   * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws busy The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find its highlights.
@@ -3043,6 +3070,7 @@ export interface ViewTools {
    * lasts only while your isolate shows and is never saved to the person's account.
    * @places partStudio, assembly
    * @throws invalid-args An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
+   * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws busy The person, or another package, is isolating something in this tab.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find its isolate.
@@ -3061,6 +3089,7 @@ export interface ViewTools {
    * leaves out Onshape's view cube. Nothing is sent to Onshape.
    * @places partStudio, assembly
    * @throws invalid-args A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+   * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find how its view draws a picture.
    * @throws failed The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
@@ -3165,7 +3194,7 @@ export interface OnshapeTools {
    * dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a
    * person, so close one your package will not leave to the person.
    * @places partStudio, assembly
-   * @throws command-not-found Onshape offers no command with that id in the tab on screen.
+   * @throws not-found Onshape offers no command with that id in the tab on screen.
    * @throws invalid-args A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
    * @throws rejected Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and says whether cadflow closed the dialog.
    * @throws busy A dialog is open in Onshape, which running another command would commit: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
@@ -3187,7 +3216,7 @@ export interface OnshapeTools {
    * parameters as `partStudio.change` takes them, geometry included, and parameters left out keep
    * the defaults Onshape's dialog starts with.
    * @places partStudio
-   * @throws command-not-found Onshape offers no command with that id in the tab on screen.
+   * @throws not-found Onshape offers no command with that id in the tab on screen.
    * @throws invalid-args The command is not one of Onshape's own Part Studio features, or a value does not fit. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change.

@@ -872,7 +872,7 @@ describe('startPage', () => {
           );
         },
       });
-      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
+      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { tab: 'e2' });";
       await page.send(packages([pkg('acme.a', code)]));
       expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', progress: expect.any(Function), tab: 'e2' } }]);
@@ -1287,11 +1287,18 @@ describe('startPage', () => {
       expect(stopped.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
     });
 
+    it('refuses a step option it does not take, such as elementId, and sends nothing', async () => {
+      const old = await running("cadflow.partStudio.change([{ suppress: 'F1' }], { elementId: 'e2' })");
+      expect(old.out).toEqual({ code: 'invalid-args', message: expect.stringContaining('elementId') });
+      expect(old.calls).toEqual([]);
+      expect((await running("cadflow.functions.call('cadflow.assembly.change', { changes: [], elementId: 'e2' })")).out).toMatchObject({ code: 'invalid-args' });
+    });
+
     it("refuses to commit a command that is not one of Onshape's own features, or one Onshape does not offer here", async () => {
       const custom = await running("cadflow.onshape.commit('htdBelt:d1::v2::e3::m4')");
       expect(custom.out).toEqual({ code: 'invalid-args', message: expect.stringContaining("Belt is not one of Onshape's own Part Studio features") });
       expect(custom.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
-      expect((await running("cadflow.onshape.commit('nope')")).out).toEqual({ code: 'command-not-found', message: expect.stringContaining('nope') });
+      expect((await running("cadflow.onshape.commit('nope')")).out).toEqual({ code: 'not-found', message: expect.stringContaining('nope') });
       expect((await running('cadflow.onshape.commit(7)')).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('id') });
       expect((await running("cadflow.onshape.commit('extrude', { depth: 25 })")).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('depth') });
     });
