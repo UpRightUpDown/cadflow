@@ -1042,6 +1042,8 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringMatching(new RegExp(`${shafts}.*${newerShafts}`)) } });
     expect(await run([{ add: { type: 'napscadHole' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type napscadHole') } });
     expect(await run([{ add: { type: 'extrude', from: shafts } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(`no feature of type extrude from ${shafts}`) } });
+    // null is one of Onshape's own, as featureTypes gives it.
+    expect(await run([{ add: { type: 'originCube', from: null } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type originCube') } });
     expect(await run([{ add: { type: 'hexShaft', from: otherStudioShafts } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(`no feature of type hexShaft from ${otherStudioShafts}`) } });
     expect(page.sent).toEqual([]);
   });

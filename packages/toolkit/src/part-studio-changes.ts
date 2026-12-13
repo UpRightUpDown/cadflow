@@ -309,7 +309,8 @@ export function planStep<P>(
 
 function planOne(change: unknown): PlannedChange {
   const c = parseChange(kinds, change);
-  if ('add' in c) return { add: { type: c.add.type, ...(c.add.from ? { from: c.add.from } : {}), ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
+  // A from of null is Onshape's own, as featureTypes gives it.
+  if ('add' in c) return { add: { type: c.add.type, ...(c.add.from !== undefined ? { from: c.add.from ?? '' } : {}), ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
