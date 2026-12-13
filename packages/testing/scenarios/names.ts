@@ -128,11 +128,11 @@ try {
   await app.screenshot('assembly-hidden-by-name');
   assert.equal(await change('assembly', [{ show: top }, { show: 'Names connector' }, { show: 'Names hinge' }, { suppress: 'Names hinge' }]), 'done');
   now = await tree();
-  // The mate list shows Names hinge struck through. assembly.tree() still reads a suppressed mate
-  // as ok (issue #149), so the picture is the check.
   await app.screenshot('assembly-suppressed-by-name');
-  assert.deepEqual([named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden], [false, false]);
+  assert.deepEqual([named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden, named(now.mates, 'Names hinge').state], [false, false, 'suppressed']);
+  assert.equal(((await evaluate("return await cadflow.assembly.mateValues('Names hinge');")) as { code: string }).code, 'rejected');
   assert.equal(await change('assembly', [{ unsuppress: 'Names hinge' }, { unfix: base }]), 'done');
+  assert.notEqual(named((await tree()).mates, 'Names hinge').state, 'suppressed');
   console.log(`  ${base}, ${top}, Names hinge and Names connector changed by name`);
 
   // The view takes them by name too. A name it could not take would come back as the error.

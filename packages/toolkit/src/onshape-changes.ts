@@ -2318,6 +2318,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const data = use('mateValues') as MateData;
     const node = featureNode(featureId);
     if (!node) throw fail('rejected', `${featureId} is no longer in the Assembly.`);
+    // Onshape still answers a suppressed mate's last values, which hold nothing.
+    if (node.suppressed === true) throw fail('rejected', `${String(node.name_)} is suppressed, so it holds nothing. Unsuppress it to read its values.`);
     const answer = (await send(make('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest', { elementId, nodeId: String(node.nodeId) }))) as { node?: unknown; computedData?: unknown } | null;
     if (!answer?.node) throw shapeless();
     const mate = data.createFromComputedData(answer.node, assembly().element, answer.computedData, undefined, undefined, '');

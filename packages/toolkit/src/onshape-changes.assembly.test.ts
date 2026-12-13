@@ -1200,6 +1200,9 @@ describe('onshapeChanges in an Assembly', () => {
     // A mate edited earlier in the step is checked as the edit leaves it.
     expect(await step(page, [{ edit: refs.slide!, settings: { type: 'revolute' } }, { drive: refs.slide!, to: { angle: 30 } }], changing)).toEqual({ value: { added: [], refs: {} } });
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 30 } });
+    // A suppressed mate holds nothing, though Onshape still answers its last values.
+    expect(await step(page, [{ suppress: refs.slide! }], changing)).toHaveProperty('value');
+    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ error: { code: 'rejected', message: 'Slide is suppressed, so it holds nothing. Unsuppress it to read its values.' } });
   });
 
   it('turns off only driving and reading mates when Onshape\'s mate values are missing', async () => {
