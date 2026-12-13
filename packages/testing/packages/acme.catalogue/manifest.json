@@ -11,6 +11,7 @@
   "host": "host.js",
   "asks": { "network": ["localhost", "example.com"] },
   "commands": [{ "id": "acme.catalogue.show", "title": "Show a part from the Acme catalogue", "places": ["onshape"] }],
+  "panels": [{ "id": "acme.catalogue.panel", "title": "Acme catalogue", "place": "float", "corner": "bottom-left" }],
   "functions": [
     {
       "id": "acme.catalogue.picture",

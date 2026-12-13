@@ -79,12 +79,12 @@ A picture, or any other answer that is not text, comes through as base64 in `dat
 cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' })).data);
 ```
 
-Page code then shows it as a `data:` address:
+Page code then shows it as a `data:` address, here in the package's `acme.panel`:
 
 ```ts
 const picture = await cadflow.functions.call('acme.picture');
 const { React } = cadflow.screen;
-cadflow.screen.show({ place: 'side', title: 'Bolt' }, React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' }));
+cadflow.screen.panel('acme.panel', () => React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' })).show();
 ```
 
 Bytes go the other way with the same option. With `as: 'base64'`, a request's body is base64 too, and so is its answer. `files.read` and `files.write` take `{ as: 'base64' }`, so host code can keep a picture or upload a mesh:

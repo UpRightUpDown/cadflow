@@ -3,18 +3,28 @@
 const { React } = cadflow.screen;
 const h = React.createElement;
 
-let panel = null;
+// The part on show, and how to answer once its picture has drawn or failed to.
+let shown = null;
+const panel = cadflow.screen.panel('acme.catalogue.panel', () =>
+  shown &&
+  h(
+    'div',
+    { className: 'flex flex-col gap-2' },
+    h('img', {
+      src: `data:image/png;base64,${shown.picture}`,
+      alt: shown.name,
+      style: { width: 96, height: 96, imageRendering: 'pixelated' },
+      onLoad: (event) => shown.done({ shown: true, width: event.currentTarget.naturalWidth }),
+      onError: () => shown.done({ shown: false }),
+    }),
+    h('p', null, shown.name),
+  ),
+);
 cadflow.commands.handle('acme.catalogue.show', async ({ url, name }) => {
   const picture = await cadflow.functions.call('acme.catalogue.picture', { url });
-  panel?.close();
   return new Promise((done) => {
-    const image = h('img', {
-      src: `data:image/png;base64,${picture}`,
-      alt: name,
-      style: { width: 96, height: 96, imageRendering: 'pixelated' },
-      onLoad: (event) => done({ shown: true, width: event.currentTarget.naturalWidth }),
-      onError: () => done({ shown: false }),
-    });
-    panel = cadflow.screen.show({ place: 'float', title: 'Acme catalogue', corner: 'bottom-left', onClose: () => (panel = null) }, h('div', { className: 'flex flex-col gap-2' }, image, h('p', null, name)));
+    shown = { picture, name, done };
+    if (panel.shown) panel.render();
+    else panel.show();
   });
 });
