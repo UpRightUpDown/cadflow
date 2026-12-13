@@ -1,45 +1,20 @@
 import { isAbsolute } from 'node:path';
 import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
-import { reservedIds } from '@cadflow/contracts/package';
-import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
+import { reservedIds, settingValueOf, type ManifestSetting } from '@cadflow/contracts/package';
+import { sameValue, type SettingInfo, type SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
-import { sameValue } from './setting-value.ts';
 import { OperationError } from './operations.ts';
 
-interface Common {
-  id: string;
-  title: string;
-  description: string;
+/** A setting someone can change: cadflow's own, and the ones a package's manifest declares. */
+export type SettingDefinition = ManifestSetting & {
   group: string;
   /** The package it belongs to; none for cadflow's own. */
   package?: string;
-  /** Its id in an earlier version of its package, whose value it takes once. */
-  was?: string;
-  /** A heading inside its group. */
-  section?: string;
-  /** Shown on the Settings screen only while another setting has this value, or holds it. */
-  when?: { setting: string; is: boolean | string | number };
-}
-
-type Option = { value: string; label: string };
-
-/** A setting someone can change: cadflow's own, and the types a package's manifest declares. */
-export type SettingDefinition =
-  | (Common & { type: 'boolean'; default: boolean })
-  | (Common & { type: 'choice'; options: Option[]; default: string })
-  | (Common & { type: 'choices'; options: Option[]; default: string[] })
-  | (Common & { type: 'text'; default: string; check?: (value: string) => boolean })
-  | (Common & { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string })
-  /** Keys as the Keys screen writes them, or empty for none. */
-  | (Common & { type: 'key'; default: string })
-  | (Common & { type: 'colour'; default: string })
-  | (Common & { type: 'list'; default: string[] })
-  /** A folder the person chooses, as its full path, or empty while none is chosen. */
-  | (Common & { type: 'folder'; default: ''; write: boolean; check?: (value: string) => boolean })
-  /** A secret, such as an API key: kept in the system's key store, never in settings.json, and read only with `secret`. */
-  | (Common & { type: 'secret'; default?: '' });
+  /** cadflow's own rule for a text or a folder, on top of what its type takes. */
+  check?: (value: string) => boolean;
+};
 
 /** Where secret settings are kept, sealed with the system's key store, apart from settings.json. */
 export interface SecretStore {
@@ -64,8 +39,6 @@ const header = `// cadflow's settings. Each entry is "setting id": value; a sett
 }
 `;
 
-const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
-
 // The one way to write a value that has several: keys as the Keys screen writes them, and choices
 // in the order of the options, so the same keys or ticks are always the same value.
 function normal(definition: SettingDefinition, value: SettingValue): SettingValue {
@@ -78,29 +51,19 @@ function normal(definition: SettingDefinition, value: SettingValue): SettingValu
 }
 
 function fits(definition: SettingDefinition, value: unknown): value is SettingValue {
+  if (!settingValueOf(definition).safeParse(value).success) return false;
+  // What only cadflow itself can check, on top of what the type takes.
   switch (definition.type) {
-    case 'boolean':
-      return typeof value === 'boolean';
-    case 'choice':
-      return typeof value === 'string' && definition.options.some((option) => option.value === value);
-    case 'choices':
-      return texts(value) && new Set(value).size === value.length && value.every((v) => definition.options.some((option) => option.value === v));
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value) && value >= (definition.min ?? -Infinity) && value <= (definition.max ?? Infinity);
     case 'key':
       // parseKeys holds a value to three presses.
-      return typeof value === 'string' && (value === '' || parseKeys(value, process.platform) !== null);
-    case 'colour':
-      return typeof value === 'string' && /^#[0-9a-f]{6}$/.test(value);
-    case 'list':
-      return texts(value) && value.length <= 200 && value.every((v) => v.length > 0 && v.length <= 500);
+      return value === '' || parseKeys(String(value), process.platform) !== null;
     case 'text':
-      return typeof value === 'string' && value.length <= 2000 && (definition.check?.(value) ?? true);
+      return definition.check?.(String(value)) ?? true;
     case 'folder':
       // Only a full path: a relative one would be read against whatever folder cadflow started in.
-      return typeof value === 'string' && value.length <= 1000 && (value === '' || (isAbsolute(value) && (definition.check?.(value) ?? true)));
-    case 'secret':
-      return typeof value === 'string' && value.length <= 4000;
+      return value === '' || (isAbsolute(String(value)) && (definition.check?.(String(value)) ?? true));
+    default:
+      return true;
   }
 }
 
@@ -193,8 +156,9 @@ export class Settings {
   define(definitions: readonly SettingDefinition[], carry = true): () => void {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
     for (const d of definitions) {
+      if (d.type === 'secret') continue;
       const fallback: unknown = d.default;
-      if (d.type !== 'secret' && !fits(d, fallback)) throw new Error(`The default of ${d.id}, ${JSON.stringify(fallback)}, is not a value it takes.`);
+      if (!fits(d, fallback)) throw new Error(`The default of ${d.id}, ${JSON.stringify(fallback)}, is not a value it takes.`);
     }
     for (const d of definitions) this.#definitions.set(d.id, d);
     this.load(this.#text);
@@ -388,7 +352,7 @@ export class Settings {
   }
 
   #info(definition: SettingDefinition): SettingInfo {
-    const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
+    const { check: _check, ...shown } = definition;
     // Keys waited on are compared with keys as they are answered, in the same spelling.
     const target = definition.when && this.#definitions.get(definition.when.setting);
     const when = definition.when && target?.type === 'key' && typeof definition.when.is === 'string' ? { ...definition.when, is: normal(target, definition.when.is) as string } : definition.when;

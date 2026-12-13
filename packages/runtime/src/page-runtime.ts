@@ -1,8 +1,7 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
-import type { SettingValue } from '@cadflow/contracts/shell';
-import { sameValue } from './setting-value.ts';
+import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
@@ -55,6 +54,25 @@ export interface PageHost {
    * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
    */
   awake?(on: boolean): void;
+}
+
+/** The toolkit a tab runs, each part made in the page's own world, with the screen's part and the Drawing's self-test. */
+export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>, fail: string[]) {
+  const page = withDrawing(
+    withImport(
+      withExport(
+        withView(
+          withDocument(withCommands(withChanges(host.toolkit(onshapePage, fail), host.toolkit(onshapeChanges, fail)), host.toolkit(onshapeCommands, fail)), host.toolkit(onshapeDocument, fail)),
+          host.toolkit(onshapeView, fail),
+        ),
+        host.toolkit(onshapeExport, fail),
+      ),
+      host.toolkit(onshapeImport, fail),
+    ),
+    host.drawing ? (code) => host.drawing!(code) : undefined,
+    fail,
+  );
+  return { ...withScreen(page, host.toolkit(onshapeScreen, fail)), drawingTest: page.drawingTest };
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
@@ -1600,25 +1618,7 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDrawing(
-            withImport(
-              withExport(
-                withView(
-                  withDocument(
-                    withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-                    host.toolkit(onshapeDocument, message.toolkit.fail),
-                  ),
-                  host.toolkit(onshapeView, message.toolkit.fail),
-                ),
-                host.toolkit(onshapeExport, message.toolkit.fail),
-              ),
-              host.toolkit(onshapeImport, message.toolkit.fail),
-            ),
-            host.drawing ? (code) => host.drawing!(code) : undefined,
-            message.toolkit.fail,
-          );
-          drawingTest = page.drawingTest;
-          ({ toolkit, screen: screenKit } = withScreen(page, host.toolkit(onshapeScreen, message.toolkit.fail)));
+          ({ toolkit, screen: screenKit, drawingTest } = tabToolkit(host, message.toolkit.fail));
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
