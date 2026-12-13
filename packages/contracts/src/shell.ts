@@ -150,7 +150,7 @@ export const commandsRun = defineOperation({
     result: z.json().optional().describe('What the command gave back, if anything'),
     stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
   }),
-  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', failed: 'The command ran and failed. The message says why.' },
+  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', failed: 'The command ran and failed. The message says why.' },
 });
 
 export const settingsList = defineOperation({

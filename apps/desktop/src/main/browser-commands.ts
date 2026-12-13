@@ -149,10 +149,10 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     return contents && document ? { page: contents.id, document } : null;
   };
   const choosable = () => here() !== null && programs.list().some((p) => p.access === 'act');
-  const choose = (changes: 'read' | 'ask' | 'allow') => () => {
+  const choose = (changes: 'read' | 'ask' | 'allow') => async () => {
     const at = here();
     if (!at) throw new OperationError('not-available', 'The tab on screen is not an Onshape document.');
-    approvals.setHere(at.document, at.page, changes);
+    await approvals.setHere(at.document, at.page, changes);
   };
   add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, run: choose('read') });
   add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, run: choose('ask') });

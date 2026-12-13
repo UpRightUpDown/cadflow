@@ -16,7 +16,7 @@ async function setUp(...levels: ('read' | 'act' | 'full')[]) {
     await answer;
   }
   let changes = 0;
-  const approvals = new Approvals({ programs, documentName: () => 'Robot Arm', onChange: () => changes++ });
+  const approvals = new Approvals({ programs, documentName: async () => 'Robot Arm', onChange: () => changes++ });
   const ask = (programIds = ids, document: string | null = doc, ended?: AbortSignal) => approvals.ask({ page: 1, document, programs: programIds, what: ['Undo'] }, ended);
   return { programs, approvals, ids, ask, changes: () => changes };
 }
@@ -25,8 +25,10 @@ describe('Approvals', () => {
   it('holds a change for the person, shows it, and makes it once they allow it', async () => {
     const { approvals, ask, changes } = await setUp('act');
     const answer = ask();
-    expect(approvals.waiting).toEqual({ programs: ['Program 1'], document: { id: doc, name: 'Robot Arm' }, what: ['Undo'], more: 0 });
-    expect(changes()).toBe(1);
+    expect(approvals.waiting).toEqual({ programs: ['Program 1'], document: { id: doc, name: 'this document' }, what: ['Undo'], more: 0 });
+    // The tab names the document a moment later.
+    await vi.waitFor(() => expect(approvals.waiting?.document?.name).toBe('Robot Arm'));
+    expect(changes()).toBe(2);
     approvals.answer(true);
     expect(await answer).toEqual({ allowed: true });
     expect(approvals.waiting).toBeNull();
@@ -73,7 +75,7 @@ describe('Approvals', () => {
   it('lets the program change the document from now on when the person always allows it there', async () => {
     const { programs, approvals, ids, ask } = await setUp('act');
     const answer = ask();
-    approvals.allowHere();
+    await approvals.allowHere();
     expect(await answer).toEqual({ allowed: true });
     expect(programs.changesFor(ids[0]!, doc)).toBe('allow');
     expect(programs.changesFor(ids[0]!, 'fedcba9876543210fedcba98')).toBe('ask');

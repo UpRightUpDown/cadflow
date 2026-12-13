@@ -15,6 +15,8 @@ interface Waiting {
   request: ApprovalRequest;
   answer: (answer: ApprovalAnswer) => void;
   timer: ReturnType<typeof setTimeout>;
+  // The document's name, once the tab has said it.
+  name?: string;
 }
 
 // How long a change waits for the person before cadflow refuses it for them.
@@ -29,11 +31,11 @@ const answerWithin = 5 * 60_000;
  */
 export class Approvals {
   readonly #programs: Programs;
-  readonly #documentName: (page: number) => string;
+  readonly #documentName: (page: number) => Promise<string>;
   readonly #onChange: () => void;
   #waiting: Waiting[] = [];
 
-  constructor(options: { programs: Programs; documentName: (page: number) => string; onChange: () => void }) {
+  constructor(options: { programs: Programs; documentName: (page: number) => Promise<string>; onChange: () => void }) {
     this.#programs = options.programs;
     this.#documentName = options.documentName;
     this.#onChange = options.onChange;
@@ -49,7 +51,7 @@ export class Approvals {
     const names = request.programs.map((id) => this.#programs.list().find((p) => p.id === id)?.name ?? 'A program no longer paired');
     return {
       programs: [...new Set(names)],
-      document: request.document === null ? null : { id: request.document, name: this.#documentName(request.page) },
+      document: request.document === null ? null : { id: request.document, name: first.name ?? 'this document' },
       what: request.what,
       more: this.#waiting.length - 1,
     };
@@ -65,6 +67,12 @@ export class Approvals {
         timer: setTimeout(() => this.#end(entry, { allowed: false, reason: `You did not answer within ${answerWithin / 60_000} minutes, so cadflow refused this change.` }), answerWithin),
       };
       this.#waiting.push(entry);
+      if (request.document !== null) {
+        void this.#documentName(request.page).then((name) => {
+          entry.name = name;
+          if (this.#waiting.includes(entry)) this.#onChange();
+        });
+      }
       ended?.addEventListener('abort', () => this.#end(entry, { allowed: false, reason: 'The tab closed or loaded again before you answered.' }));
       this.#onChange();
     });
@@ -77,17 +85,17 @@ export class Approvals {
   }
 
   /** Lets every program the first change waiting is for change its document from now on, which allows it. */
-  allowHere(): void {
+  async allowHere(): Promise<void> {
     const first = this.#waiting[0];
     if (!first) return;
     const { document, programs } = first.request;
     if (document === null) return this.answer(true);
-    this.setHere(document, first.request.page, 'allow', programs);
+    await this.setHere(document, first.request.page, 'allow', programs);
   }
 
   /** Chooses what programs at act access may do in a document, every one or the ones given. */
-  setHere(document: string, page: number, changes: Changes, only?: readonly string[]): void {
-    const name = this.#documentName(page);
+  async setHere(document: string, page: number, changes: Changes, only?: readonly string[]): Promise<void> {
+    const name = await this.#documentName(page);
     for (const program of this.#programs.list()) {
       if (program.access !== 'act' || (only && !only.includes(program.id))) continue;
       this.#programs.setChanges(program.id, changes, { id: document, name });
