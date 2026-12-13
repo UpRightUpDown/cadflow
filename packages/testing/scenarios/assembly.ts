@@ -4,7 +4,7 @@
 // and edits; Onshape refuses a mate that holds a part to itself and a move of a fixed part, and
 // each step is taken back whole; Globex limits lifts an insert and stops a step through
 // model.changing. Acme pairs also inserts Part 1 from the version the branch was made from, as
-// from another document, by Onshape's ids.
+// from another document, by Onshape's ids, and an ISO hex flange nut from Onshape's standard content.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
@@ -87,6 +87,21 @@ try {
   const unconfigured = (await run('acme.pairs.insert', { from, part: 'Part 1' })) as { code: string; message: string };
   assert.equal(unconfigured.code, 'invalid-args');
   console.log(`  refused with no configuration: ${unconfigured.message}`);
+  await run('acme.pairs.delete', { id: inserted.pop() });
+  assert.deepEqual(await tree(), before);
+
+  // A nut from Onshape's standard content, in the size asked for, as the Insert dialog makes it.
+  const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+  const m8 = (await run('acme.pairs.insert', { from: nut, configuration: { Size: 'M8' } })) as { id: string; values: Record<string, string> };
+  inserted.push(m8.id);
+  const nuts = (await tree()).filter((line) => !before.includes(line));
+  assert.equal(nuts.length, 1, `One nut was inserted: ${nuts.join(', ')}`);
+  assert.match(nuts[0]!, /^Hex flange nut M8x/, "Onshape names a nut by its size.");
+  console.log(`  inserted standard content: ${nuts[0]}, ${JSON.stringify(m8.values)}`);
+  await app.screenshot('inserted-standard-content');
+  const oversize = (await run('acme.pairs.insert', { from: nut, configuration: { Size: 'M99' } })) as { code: string; message: string };
+  assert.match(oversize.message, /^Size has no option M99\. Its options are .*M8/);
+  console.log(`  refused a size Onshape does not offer: ${oversize.message}`);
   await run('acme.pairs.delete', { id: inserted.pop() });
   assert.deepEqual(await tree(), before);
 
