@@ -504,6 +504,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     if (Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== '')) return path as string[];
     throw new RangeError('Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them.');
   };
+  // The bodies that make parts: each part's own, and a composite part's with it.
+  const madeOf = (parts: string[], bodies: Body[]) =>
+    new Set([...parts, ...bodies.flatMap((body) => (Array.isArray(body.constituentBodyIds_) ? (body.constituentBodyIds_ as unknown[]).map(String) : []))]);
   // The part an instance holds as the 3D view drew it: its Part Studio's entities and the bodies
   // that make the part, a composite part's with it. Null when Onshape has not drawn it.
   const drawnPart = (drawn: Drawn, path: string[]) => {
@@ -517,8 +520,91 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     const bodies = studio?.bodyComponent?.bodyMetaData;
     const loaded = parts.map((part) => bodies?.[part]);
     if (!meta || loaded.some((body) => !body || body.isTessellationLoaded === false)) return { where, part: null };
-    const made = new Set([...parts, ...loaded.flatMap((body) => (Array.isArray(body!.constituentBodyIds_) ? (body!.constituentBodyIds_ as unknown[]).map(String) : []))]);
-    return { where, part: { meta, bodies: made, frame: frameOf(occurrence.occurrenceData?.transform) } };
+    return { where, part: { meta, bodies: madeOf(parts, loaded as Body[]), frame: frameOf(occurrence.occurrenceData?.transform) } };
+  };
+  const kindOf = (meta: Meta | undefined) => {
+    const geometry = meta?.geometries?.[0];
+    return !geometry ? undefined : typeof geometry.surfaceType === 'number' ? 'face' : typeof geometry.edgeType === 'number' ? 'edge' : 'vertex';
+  };
+  // A point to a micrometre in the part's own frame. Onshape draws an edge with points that are
+  // also the points of both faces it bounds, and a vertex as one of its edges' points.
+  const keyOf = (p: Vec) => p.map((n) => Math.round(n * 1e6)).join(' ');
+  const centreOf = (points: Vec[]) => [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i]!, 0) / points.length);
+  // Every face, edge and vertex of the bodies named, where `frame` puts them, with how they meet.
+  const partOf = (meta: Record<string, Meta | undefined>, bodies: Set<string>, frame: Frame) => {
+    const ids = { face: [] as string[], edge: [] as string[], vertex: [] as string[] };
+    for (const [id, entity] of Object.entries(meta)) {
+      const kind = kindOf(entity);
+      if (kind && entity!.bodyId != null && bodies.has(String(entity!.bodyId))) ids[kind].push(id);
+    }
+    const drawn = (id: string) => pointsOf(meta[id]!);
+    const faceKeys = new Map(ids.face.map((face) => [face, new Set(drawn(face).map(keyOf))]));
+    const facesAt = new Map<string, string[]>();
+    for (const [face, keys] of faceKeys) for (const key of keys) facesAt.set(key, [...(facesAt.get(key) ?? []), face]);
+    const verticesAt = new Map<string, string[]>();
+    for (const vertex of ids.vertex) for (const key of new Set(drawn(vertex).map(keyOf))) verticesAt.set(key, [...(verticesAt.get(key) ?? []), vertex]);
+    // An edge's vertices in the order it is drawn, so a line's run from its start to its end.
+    const meets = new Map(
+      ids.edge.map((edge) => {
+        const keys = [...new Set(drawn(edge).map(keyOf))];
+        const faces = keys.length === 0 ? [] : (facesAt.get(keys[0]!) ?? []).filter((face) => keys.every((key) => faceKeys.get(face)!.has(key)));
+        return [edge, { faces, vertices: [...new Set(keys.flatMap((key) => verticesAt.get(key) ?? []))] }];
+      }),
+    );
+    // A face's loops: its edges joined end to end at shared vertices. An edge that closes on
+    // itself, such as a whole circle, is a loop alone.
+    const loopsOf = (face: string, normal: Vec | null) => {
+      const mine = ids.edge.filter((edge) => meets.get(edge)!.faces.includes(face));
+      const unused = new Set(mine);
+      const loops: { edges: string[]; vertices: string[] }[] = [];
+      for (const first of mine) {
+        if (!unused.delete(first)) continue;
+        const ends = meets.get(first)!.vertices;
+        const loop = { edges: [first], vertices: ends.slice(0, 1) };
+        if (ends.length === 2) {
+          let at = ends[1]!;
+          while (at !== ends[0]) {
+            const next = mine.find((edge) => unused.has(edge) && meets.get(edge)!.vertices.includes(at));
+            if (!next) break;
+            unused.delete(next);
+            loop.edges.push(next);
+            loop.vertices.push(at);
+            const [a, b] = meets.get(next)!.vertices;
+            at = a === at ? b! : a!;
+          }
+        }
+        loops.push(loop);
+      }
+      // The largest loop first: on a flat face, its outline.
+      const size = (loop: (typeof loops)[number]) => {
+        const points = loop.edges.flatMap(drawn);
+        return Math.hypot(...[0, 1, 2].map((i) => Math.max(...points.map((p) => p[i]!)) - Math.min(...points.map((p) => p[i]!))));
+      };
+      const sized = loops.map((loop) => ({ loop, size: size(loop) })).sort((a, b) => b.size - a.size).map(({ loop }) => loop);
+      if (!normal) return sized;
+      // On a flat face, the outline runs anticlockwise seen from the side the face faces, and the
+      // loops inside it clockwise. A loop is a polygon of its vertices and its edges' middles.
+      return sized.map((loop, i) => {
+        if (loop.edges.length < 2 || loop.vertices.length !== loop.edges.length) return loop;
+        const polygon = loop.edges.flatMap((edge, n) => [drawn(loop.vertices[n]!)[0]!, centreOf(drawn(edge))]);
+        const turn = polygon.reduce((sum, p, n) => stepAlong(sum, 1, cross(sub(p, polygon[0]!), sub(polygon[(n + 1) % polygon.length]!, polygon[0]!))), [0, 0, 0]);
+        const anticlockwise = dot(turn, normal) > 0;
+        if (anticlockwise === (i === 0)) return loop;
+        return { edges: [...loop.edges].reverse(), vertices: [loop.vertices[0]!, ...loop.vertices.slice(1).reverse()] };
+      });
+    };
+    const normalOf = (face: string) => {
+      const geometry = meta[face]!.geometries![0]!;
+      if (geometry.surfaceType !== 0 || !Array.isArray(geometry.surfaceParameters) && !ArrayBuffer.isView(geometry.surfaceParameters)) return null;
+      const normal = Array.from(geometry.surfaceParameters as ArrayLike<number>, Number).slice(3, 6);
+      return finite(normal) ? normal.map((n) => (geometry.flipComputedNormals === true ? -n : n)) : null;
+    };
+    const item = (id: string) => itemOf(id, meta[id], frame)!;
+    return {
+      faces: ids.face.map((face) => ({ ...item(face), loops: loopsOf(face, normalOf(face)) })),
+      edges: ids.edge.map((edge) => ({ ...item(edge), ...meets.get(edge)! })),
+      vertices: ids.vertex.map(item).filter(Boolean),
+    };
   };
   const notDrawn = (where: string[]) =>
     new Refused(`Onshape has not drawn ${where.join(', ')} yet, so cadflow cannot read ${where.length === 1 ? 'its' : 'their'} geometry. Try again once the 3D view has loaded ${where.length === 1 ? 'it' : 'them'}.`);
@@ -766,6 +852,35 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           });
           if (unread.size > 0) throw notDrawn([...unread]);
           return answer;
+        });
+      },
+    },
+    'partStudio.partGeometry': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'viewer', 'partGeometry'],
+      run: (args) => {
+        const part = args.part;
+        if (typeof part !== 'string' || part === '') throw new RangeError("part must be a part's id, such as partStudio.parts gives.");
+        return drawnStudio().then(({ meta, bodies }) => {
+          const body = Object.hasOwn(bodies, part) ? bodies[part] : undefined;
+          if (!body) throw new RangeError(`The Part Studio on screen has no part ${part}.`);
+          if (body.isTessellationLoaded === false) throw notDrawn([part]);
+          return partOf(meta, madeOf([part], [body]), frameOf(undefined));
+        });
+      },
+    },
+    // Each item carries its part and the instance's path, as assembly.geometry's do.
+    'assembly.partGeometry': {
+      places: ['assembly'],
+      needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
+      run: (args) => {
+        const path = pathOf(args);
+        return drawnAssembly().then((drawn) => {
+          const { where, part } = drawnPart(drawn, path);
+          if (!part) throw notDrawn([where]);
+          const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
+          const placed = (item: Record<string, unknown> | null) => ({ ...item, part: String(part.meta[String(item!.id)]!.bodyId), path });
+          return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
         });
       },
     },

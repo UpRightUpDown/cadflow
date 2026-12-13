@@ -409,6 +409,81 @@ describe('onshapePage', () => {
     await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }] });
   });
 
+  // A block 40 by 20 by 25 mm with a hole 10 mm across through it at (20, 10), as the 3D view
+  // keeps it: each face drawn with the points of the edges around it, each edge as wide lines.
+  function block() {
+    const m = (v: number[]) => v.map((n) => n / 1000);
+    const corner = (x: number, y: number, z: number) => m([x * 40, y * 20, z * 25]);
+    const ring = (z: number) => Array.from({ length: 37 }, (_, i) => m([20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]));
+    const flat = (list: number[][]) => new Float32Array(list.flat());
+    const segments = (list: number[][]) => list.slice(1).flatMap((to, i) => [list[i]!, to, to, list[i]!]);
+    const v = (name: string) => corner(Number(name[1]), Number(name[2]), Number(name[3]));
+    const vertex = (name: string) => ({ bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: flat([v(name)]) } });
+    const line = (a: string, b: string) => ({ bodyId: 'JID', geometries: [{ edgeType: 1 }], meshIncrement: { points: flat(segments([v(a), v(b)])) } });
+    const circle = (z: number) => ({ bodyId: 'JID', geometries: [{ edgeType: 3, isClosed: true }], meshIncrement: { points: flat(segments(ring(z))) } });
+    const plane = (origin: number[], normal: number[], flip: boolean, points: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [...origin, ...normal, 1, 0, 0], flipComputedNormals: flip }], meshIncrement: { points: flat(points) } });
+    const corners = (...names: string[]) => names.map(v);
+    const idToMetaData: Record<string, unknown> = {
+      top: plane(m([0, 0, 25]), [0, 0, 1], false, [...corners('v001', 'v101', 'v111', 'v011'), ...ring(25)]),
+      bottom: plane(m([0, 0, 0]), [0, 0, 1], true, [...corners('v000', 'v100', 'v110', 'v010'), ...ring(0)]),
+      front: plane(m([0, 0, 0]), [0, 1, 0], true, corners('v000', 'v100', 'v101', 'v001')),
+      right: plane(m([40, 0, 0]), [1, 0, 0], false, corners('v100', 'v110', 'v111', 'v101')),
+      back: plane(m([0, 20, 0]), [0, 1, 0], false, corners('v110', 'v010', 'v011', 'v111')),
+      left: plane(m([0, 0, 0]), [1, 0, 0], true, corners('v010', 'v000', 'v001', 'v011')),
+      hole: { bodyId: 'JID', geometries: [{ surfaceType: 1, surfaceParameters: [...m([20, 10, 25]), 0, 0, -1, 1, 0, 0, 0.005], flipComputedNormals: true }], meshIncrement: { points: flat([...ring(25), ...ring(0)]) } },
+      t1: line('v001', 'v101'),
+      t2: line('v101', 'v111'),
+      t3: line('v111', 'v011'),
+      t4: line('v011', 'v001'),
+      b1: line('v000', 'v100'),
+      b2: line('v100', 'v110'),
+      b3: line('v110', 'v010'),
+      b4: line('v010', 'v000'),
+      s1: line('v000', 'v001'),
+      s2: line('v100', 'v101'),
+      s3: line('v110', 'v111'),
+      s4: line('v010', 'v011'),
+      rimTop: circle(25),
+      rimBottom: circle(0),
+      ...Object.fromEntries(['v000', 'v100', 'v110', 'v010', 'v001', 'v101', 'v111', 'v011'].map((name) => [name, vertex(name)])),
+      // Another part's face, which is not this part's.
+      other: { bodyId: 'JKD', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: flat([[0, 0, 0]]) } },
+    };
+    return { idToMetaData, bodyMetaData: { JID: { isTessellationLoaded: true }, JKD: { isTessellationLoaded: false } } };
+  }
+
+  it("lists a part's faces with their loops in order, its edges with the faces they bound, and its vertices", async () => {
+    const { root, element } = page();
+    const { studio } = geometry(element, root);
+    Object.assign(studio, { bodyComponent: block() });
+    const answer = (await onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part: 'JID' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] } };
+    const { faces, edges, vertices } = answer.value;
+    expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
+    // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
+    expect(faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
+    expect(faces[1]!.loops).toEqual([{ edges: ['b4', 'b3', 'b2', 'b1'], vertices: ['v000', 'v010', 'v110', 'v100'] }, { edges: ['rimBottom'], vertices: [] }]);
+    expect(faces[6]).toMatchObject({ surface: 'cylinder', hole: true, radius: 5, loops: [{ edges: ['rimTop'] }, { edges: ['rimBottom'] }] });
+    expect(edges.find((edge) => edge.id === 'rimTop')).toEqual({ kind: 'edge', id: 'rimTop', curve: 'circle', center: [20, 10, 25], axis: [0, 0, 1], radius: 5, faces: ['top', 'hole'], vertices: [] });
+    expect(edges.find((edge) => edge.id === 't1')).toMatchObject({ from: [0, 0, 25], to: [40, 0, 25], faces: ['top', 'front'], vertices: ['v001', 'v101'] });
+    expect(edges).toHaveLength(14);
+    expect(vertices).toHaveLength(8);
+  });
+
+  it('lists the part of an instance where the instance puts it, and refuses a part it cannot read', async () => {
+    const { root } = assembly();
+    const drawn = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } }).getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] });
+    drawn.bodyComponent = block();
+    const answer = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
+    expect(answer.value.faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [100, 0, 25], normal: [0, 0, 1], part: 'JID', path: ['S', 'B'], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
+    expect(answer.value.faces[6]).toMatchObject({ id: 'hole', origin: [90, 20, 25], axis: [0, 0, -1] });
+    await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
+    await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    const { root: studioRoot, element } = page();
+    Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
+    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
+    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
   it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });

@@ -1159,6 +1159,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.parts': { args: Record<string, never>; result: Part[] };
   /** The same as `cadflow.partStudio.geometry(ids)`. */
   'cadflow.partStudio.geometry': { args: { ids: string[] }; result: (Item | null)[] };
+  /** The same as `cadflow.partStudio.partGeometry(part)`. */
+  'cadflow.partStudio.partGeometry': { args: { part: string }; result: PartGeometry };
   /** The same as `cadflow.partStudio.folders()`. */
   'cadflow.partStudio.folders': { args: Record<string, never>; result: Folder[] };
   /** The same as `cadflow.partStudio.variables()`. */
@@ -1189,6 +1191,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.measure': { args: { entities: InstanceEntity[] }; result: Measurement[] };
   /** The same as `cadflow.assembly.geometry(items)`. */
   'cadflow.assembly.geometry': { args: { items: (InstanceEntity | InstanceItem)[] }; result: (Item | null)[] };
+  /** The same as `cadflow.assembly.partGeometry(instance)`. */
+  'cadflow.assembly.partGeometry': { args: { instance: string } | { path: string[] }; result: PartGeometry };
   /** The same as `cadflow.assembly.massProperties(instances)`. */
   'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
   /** The same as `cadflow.assembly.change(changes, { elementId })`. */
@@ -1811,6 +1815,27 @@ export interface PartStudioTools {
    */
   geometry(ids: string[]): Promise<(Item | null)[]>;
   /**
+   * Answers every face, edge and vertex of a part of the Part Studio on screen, by the id
+   * `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and
+   * each face's loops of edges in order. A flat face's outline comes first. cadflow works out how
+   * they meet from the points the 3D view drew them with, and waits for the view to show the model
+   * as it is now.
+   * @places partStudio
+   * @throws invalid-args `part` is not the id of a part of the Part Studio on screen.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+   * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn the part yet. The message says so.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * for (const part of await cadflow.partStudio.parts()) {
+   *   const { faces } = await cadflow.partStudio.partGeometry(part.id);
+   *   // A #10 screw passes through a hole about 5 mm across.
+   *   const holes = faces.filter((face) => face.surface === 'cylinder' && face.hole && Math.abs((face.radius ?? 0) * 2 - 5) < 0.2);
+   *   cadflow.log(`${part.name} has ${holes.length} holes for #10 screws.`);
+   * }
+   */
+  partGeometry(part: string): Promise<PartGeometry>;
+  /**
    * Answers the folders of the feature list of the Part Studio on screen, in its order, with what
    * each holds.
    * @places partStudio
@@ -2093,6 +2118,30 @@ export interface AssemblyTools {
    * }
    */
   geometry(items: (InstanceEntity | InstanceItem)[]): Promise<(Item | null)[]>;
+  /**
+   * Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does,
+   * on any instance of a part in the Assembly on screen, by its id at the top, `{ instance }`, or by
+   * its path from the top, `{ path }`, as `tree` gives it. Positions and directions are the
+   * Assembly's, where the instance puts them, and each item has the `part` it is on and the
+   * instance's `path`, so `geometry` takes it back.
+   * @places assembly
+   * @throws invalid-args The instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+   * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn the instance's part yet. The message names the instance.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { instances } = await cadflow.assembly.tree();
+   * const plate = instances.find((instance) => instance.source.partId !== '' && !instance.suppressed);
+   * if (plate) {
+   *   const { faces, vertices } = await cadflow.assembly.partGeometry({ path: plate.path });
+   *   // The flat face with the most loops, and the corners of its outline in order around it.
+   *   const [face] = faces.filter((f) => f.surface === 'plane').sort((a, b) => b.loops.length - a.loops.length);
+   *   const at = new Map(vertices.map((vertex) => [vertex.id, vertex.point]));
+   *   if (face?.loops[0]) cadflow.log(`Corners: ${face.loops[0].vertices.map((id) => at.get(id)?.join(', ')).join(' / ')}. Holes: ${face.loops.length - 1}.`);
+   * }
+   */
+  partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
   /**
    * Answers the mass properties of instances at the top of the Assembly on screen together, by
    * their ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
@@ -2753,6 +2802,32 @@ export type Item = (
   | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number }
   | { kind: 'vertex'; id: string; point?: Point }
 ) & { part?: string; feature?: string; path?: string[] };
+
+/**
+ * Every face, edge and vertex of one part, each an `Item`, with how they meet. An edge has the
+ * `faces` it bounds and its `vertices`, a line's from its start to its end. A face has its `loops`.
+ */
+export interface PartGeometry {
+  /** The part's faces, each with its loops. */
+  faces: (ItemOf<'face'> & { loops: Loop[] })[];
+  /** The part's edges, each with the faces it bounds and its vertices. */
+  edges: (ItemOf<'edge'> & { faces: string[]; vertices: string[] })[];
+  /** The part's vertices. */
+  vertices: ItemOf<'vertex'>[];
+}
+
+/**
+ * A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. An
+ * edge that closes on itself, such as a whole circle, is a loop alone, with no vertex. A face's
+ * largest loop comes first. On a flat face that is its outline, which runs anticlockwise seen from
+ * the side the face faces, and the loops inside it, its holes and cutouts, run clockwise.
+ */
+export interface Loop {
+  /** The edges in order around the loop. */
+  edges: string[];
+  /** The vertex each edge starts at, in the same order. */
+  vertices: string[];
+}
 
 /** How many items `screen.pick` asks for: exactly a number, or at least `min` and at most `max`. */
 export type PickCount = number | { min?: number; max?: number };
