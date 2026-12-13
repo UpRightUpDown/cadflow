@@ -79,9 +79,9 @@ try {
   assert.equal(await change('partStudio', [{ part: 'Names part', hidden: true }]), 'done');
   assert.equal(named(await parts(), 'Names part').hidden, true);
   assert.equal(await change('partStudio', [{ part: 'Names part', hidden: false }]), 'done');
-  assert.deepEqual(await evaluate("return await cadflow.view.setPartLook('Names part', { opacity: 0.3 });"), {});
+  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names part', { opacity: 0.3 })) ?? null;"), null);
   await app.screenshot('part-studio-look-by-name');
-  assert.deepEqual(await evaluate("return await cadflow.view.setPartLook('Names part', null);"), {});
+  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names part', null)) ?? null;"), null);
 
   // A name nothing has, and one two features have, are refused with what is there, and nothing is sent.
   const nothing = (await change('partStudio', [{ suppress: 'Names nothing' }])) as { code: string; message: string };
@@ -135,12 +135,12 @@ try {
   assert.equal(await change('assembly', [{ unsuppress: 'Names hinge' }, { unfix: base }]), 'done');
   console.log(`  ${base}, ${top}, Names hinge and Names connector changed by name`);
 
-  // The view takes them by name too, and answers ids.
-  assert.deepEqual(await evaluate("return await cadflow.view.setPartLook('Names connector', { hidden: true });"), {});
+  // The view takes them by name too. A name it could not take would come back as the error.
+  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names connector', { hidden: true })) ?? null;"), null);
   await app.screenshot('assembly-look-by-name');
-  assert.deepEqual(await evaluate("return await cadflow.view.setPartLook('Names connector', null);"), {});
-  const highlighted = (await evaluate(`return await cadflow.view.highlight([${JSON.stringify(top)}]);`)) as { items: string[] };
-  assert.deepEqual(highlighted.items, [named(now.instances, top!).id]);
+  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names connector', null)) ?? null;"), null);
+  assert.equal(await evaluate(`return (await cadflow.view.highlight([${JSON.stringify(top)}])) ?? null;`), null);
+  await app.screenshot('assembly-highlight-by-name');
   await evaluate('await cadflow.view.highlight([]); return null;');
 
   // An instance that is not there is refused with the ones that are.

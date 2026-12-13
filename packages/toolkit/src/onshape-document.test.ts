@@ -479,7 +479,8 @@ describe("an Assembly's Bill of Materials", () => {
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await kit({ elementType: 0 }).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Assembly') } });
+    expect(await kit({ elementType: 0 }).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Assembly') } });
+    expect(await kit({ elementType: 0 }).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit({ status: 0 }).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'rejected' } });
   });
 });
@@ -693,7 +694,12 @@ describe("a Variable Studio's variables", () => {
   it('refuses a variable it has not, and a tab that is not a Variable Studio', async () => {
     const kit = (options = {}) => onshapeDocument({ fail: [] }, studioPage(options).root);
     expect(await kit().call('variableStudio.setVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Its variables are width') } });
-    expect(await kit({ elementType: 0 }).call('variableStudio.variables', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Variable Studio') } });
+    for (const name of ['variableStudio.variables', 'variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable']) {
+      const args = { name: 'width', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' };
+      expect(await kit({ elementType: 0 }).call(name, args)).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Variable Studio') } });
+      // The wrong tab comes before whether the person can edit.
+      expect(await kit({ elementType: 0, canEdit: false }).call(name, args)).toMatchObject({ error: { code: 'wrong-place' } });
+    }
   });
   it("adds a variable as the table's own row, gives it its type and expression, and answers it", async () => {
     const { root, sent, expressions, types } = studioPage();

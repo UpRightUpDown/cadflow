@@ -396,7 +396,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> => bounded(() => call(connection, 'callAndPromise', message), what);
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
-    if (!tab || tab.get('elementType') !== 1) throw new RangeError('This works only in an Assembly, and the tab on screen is not one.');
+    if (!tab || tab.get('elementType') !== 1) throw fail('wrong-place', 'This works only in an Assembly, and the tab on screen is not one.');
     return String(tab.get('elementId'));
   };
   async function pushed(kind: { piece: string; data: string; subscribe: string; fields: Any; take(message: Any): Table | undefined; what: string }, elementId: string): Promise<{ table: Table; kept: Kept }> {
@@ -470,9 +470,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Assembly was open when the part number was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
     const elementId = assemblyId();
     if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the part number was sent, so nothing was changed.');
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
     const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
     const read = await table(elementId);
     // The table as the server last pushed it on the connection read from.
@@ -521,7 +521,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   };
   const studioId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
-    if (!tab || tab.get('elementType') !== 8) throw new RangeError('This works only in a Variable Studio, and the tab on screen is not one.');
+    if (!tab || tab.get('elementType') !== 8) throw fail('wrong-place', 'This works only in a Variable Studio, and the tab on screen is not one.');
     return { elementId: String(tab.get('elementId')), name: String(tab.get('name')) };
   };
   const cellText = (row: Row, column: string) => {
@@ -538,11 +538,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Variable Studio was open when the variable was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
     // Any other tab on screen now, a Variable Studio or not, is the wrong place.
     const onScreen = model.getActiveElement() as { get(key: string): unknown } | null;
     if (!onScreen || String(onScreen.get('elementId')) !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
     const { elementId, name: tabName } = studioId();
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
     const read = await pushed(variableTable, elementId);
     const latest = () => read.kept.tables.get(`${variableTable.data} ${elementId}`)!;
     const here = () => {
