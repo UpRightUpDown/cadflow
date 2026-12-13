@@ -64,6 +64,55 @@ const view = cadflow.settings.get('acme.view');
 cadflow.log(`The view to turn to is ${view}.`);
 ```
 
+### cadflow.settings.set
+
+```ts
+set(id: string, value: SettingValue): Promise<SettingValue>;
+```
+
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` is sent to every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no setting with that id.
+- `invalid-value`: The value is not one the setting takes.
+- `not-allowed`: The setting is a folder setting.
+- `not-saved`: `settings.json` could not be written. The message says why.
+- `invalid-args`: The value is not true or false, a number, a text or a list of texts.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
+cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+```
+
+### cadflow.tabs.open
+
+```ts
+open(url: string): Promise<number>;
+```
+
+Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. An Onshape document's address opens the document, with your package's code in it.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The address cannot be read, or is not http or https.
+- `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const tab = await cadflow.tabs.open('https://example.com/quote');
+cadflow.log(`The quote opened in tab ${tab}.`);
+```
+
 ### cadflow.events.on
 
 ```ts
@@ -2485,21 +2534,23 @@ cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 ### cadflow.notify
 
 ```ts
-notify(text: string): void;
+notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
 
 **Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
+- `invalid-args`: The options are not `system` and `sound` as `NoticeOptions` says.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
 cadflow.notify('Acme is ready.');
+cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
 ```
 
 ### cadflow.log
@@ -3419,6 +3470,15 @@ A step about to be sent to Onshape, as `model.changing` carries it: the changes,
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 ```
 
+### NoticeOptions
+
+How a notice reaches the person besides cadflow's shell.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
+| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. |
+
 ### CommandEvent
 
 A command about to run, as `command.running` carries it.
@@ -3454,7 +3514,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
-| `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
+| `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
 | `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
 | `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
@@ -4934,6 +4994,17 @@ Errors:
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
 - `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
+
+### shell.notify
+
+Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `system` (optional): `boolean`. Also the computer's own notification, while cadflow is not in front.
+
+Answers: `{}`
 
 ### shell.show
 
