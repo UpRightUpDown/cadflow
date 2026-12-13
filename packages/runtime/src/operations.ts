@@ -17,6 +17,8 @@ interface Caller {
   access: Access;
   /** Where the call came from: cadflow's own shell, or an outside program. */
   via: 'shell' | 'outside';
+  /** The paired program that called. Left out for the shell and the holder of the control file's token. */
+  program?: string;
 }
 
 type Handler = (args: never, caller: Caller) => unknown;
