@@ -2,7 +2,8 @@
 // this run serves a part's picture, and example.com. Its host fetches the picture as base64 and its
 // page code shows it in a panel as a data: address. Its page code reaches example.com and not
 // example.org, and the host is refused the picture at an address the manifest does not name. Acme
-// account asks for onshape, so only its world may fetch Onshape's site.
+// account asks for onshape, so only its world may fetch Onshape's site. The host also sends the
+// picture back as bytes and reads the JSON quote it gets, decoding it with TextDecoder.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { deflateSync, crc32 } from 'node:zlib';
@@ -40,7 +41,12 @@ function boltPicture(): Buffer {
 }
 
 const picture = boltPicture();
-const catalogue = createServer((_request, response) => response.writeHead(200, { 'content-type': 'image/png' }).end(picture));
+const catalogue = createServer((request, response) => {
+  if (request.method !== 'POST') return void response.writeHead(200, { 'content-type': 'image/png' }).end(picture);
+  const chunks: Buffer[] = [];
+  request.on('data', (part: Buffer) => chunks.push(part));
+  request.on('end', () => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ bytes: Buffer.concat(chunks).length, part: 'M6 × 20' })));
+});
 const port = await new Promise<number>((resolve) => catalogue.listen(0, '127.0.0.1', () => resolve((catalogue.address() as { port: number }).port)));
 
 const app = await launchOnshape({
@@ -68,6 +74,14 @@ try {
   // Two frames of the page, so the panel is on screen for the picture.
   await app.drawn('acme.catalogue');
   await app.windowShot('picture');
+
+  // The picture goes back as bytes, and the quote's JSON, with a character outside ASCII, reads whole.
+  const quote = await app.evaluate(
+    'acme.catalogue',
+    `return await cadflow.functions.call('acme.catalogue.quote', { url: ${JSON.stringify(`http://localhost:${port}/quote`)}, picture: ${JSON.stringify(picture.toString('base64'))} });`,
+  );
+  assert.deepEqual(quote, { bytes: picture.length, part: 'M6 × 20' });
+  console.log(`  the host sent the picture back as ${picture.length} bytes and read the quote: ${JSON.stringify(quote)}`);
 
   // Page code reaches the sites its manifest names and no other. A no-cors request settles whatever
   // the site answers, so only the world's policy can refuse it.
