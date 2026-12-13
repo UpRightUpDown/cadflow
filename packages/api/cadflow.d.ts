@@ -574,7 +574,8 @@ export interface NewFolder {
  * A Part Studio's configuration: `addInput` adds an input, as `NewInput` says; `addOption` adds an
  * option to a list input; `renameInput` and `deleteInput` rename and delete one; `configuration`
  * shows the Part Studio with each input named set to a `ConfigurationValue`. Onshape makes an
- * option's id from its name, such as `Extra_large`.
+ * option's id from its name, such as `Extra_large`. An input or option an earlier change in the
+ * step adds or renames is named by its new name too, as an option has no ref.
  *
  * `passThrough` makes a feature's reference to another Part Studio, such as a Derived feature's,
  * follow an input of this Part Studio's configuration: the input of the same name in the Part

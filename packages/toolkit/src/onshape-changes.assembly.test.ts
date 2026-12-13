@@ -2069,9 +2069,7 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in made)) throw new Error(made.error.message);
     const g = made.value.refs.g!;
     expect(await step(page, [{ configure: g, values: { Threaded: true } }], changing)).toHaveProperty('value');
-    const length = String(page.state().instances[g]!.configuration?.Length);
-    expect(length).not.toBe('12.3456789012 mm');
-    expect(Math.abs(Number.parseFloat(length) - 12.345678901234567)).toBeLessThan(1e-12);
+    expect(page.state().instances[g]!.configuration?.Length).toBe('12.345678901234567 mm');
     // A length metres leave noise in goes back as it was typed.
     expect(await step(page, [{ configure: g, values: { Length: '15.7 mm' } }], changing)).toHaveProperty('value');
     expect(await step(page, [{ configure: g, values: { Threaded: false } }], changing)).toHaveProperty('value');

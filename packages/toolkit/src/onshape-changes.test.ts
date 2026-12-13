@@ -37,7 +37,7 @@ let ids = 0;
 // inputs, answered as Onshape's service answers: an observable, then its socket's shape.
 // This document's own tabs are read in its workspace, as a reference to one of them is.
 const thisDocument = 'ffffffffffffffffffffffff';
-function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })], own: { elementId: string; name: string; inputs: unknown[] }[] = [], refuseVersions = false) {
+function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })], own: { elementId: string; name: string; inputs: unknown[] }[] = [], refuseVersions: boolean | 'silent' = false) {
   return {
     read: [] as unknown[][],
     getInsertables(...args: unknown[]) {
@@ -45,6 +45,8 @@ function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConf
       return {
         subscribe(o: { next(v: unknown): void; error(e: unknown): void }) {
           if (args[0] === thisDocument && args[1] === 'w' && args[2] === 'w1') o.next({ items: own });
+          // Onshape's read of a version that never answers.
+          else if (refuseVersions === 'silent') return { unsubscribe() {} };
           else if (refuseVersions || args[0] !== elsewhere.documentId || args[2] !== elsewhere.versionId) o.error({ status: 404 });
           else o.next({ items: [{ elementId: elsewhere.studio, name: 'Bolts', inputs: inputs() }, { elementId: elsewhere.assembly, name: 'Frame', inputs: [] }] });
           return { unsubscribe() {} };
@@ -248,7 +250,7 @@ const specSet = [
   { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
 ];
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent' } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -880,7 +882,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     current: nowConfig().current,
   });
   const materialOf = (id: string) => nowParts().find((p) => p.id === id)!.material;
-  return { root, sent, features, lists, undo, redo, now, configuration, insertableService, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
+  return { root, sent, features, lists, undo, redo, now, configuration, insertableService, editOpen: () => open !== null, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
 }
 
 // Two Part Studios of one document, with Onshape's one document controller showing whichever is on
@@ -1155,6 +1157,10 @@ describe('onshapeChanges', () => {
     const run = (configuration: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration } }]) });
     expect(await run({ List_bolt: 'M3' })).toHaveProperty('value');
     expect(await run({ List_bolt: 'M3', Long: true })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('only list inputs there') } });
+    // A read that never answers leaves the same query to try.
+    const silent = studio({ otherStudio: true, versionsUnreadable: 'silent' });
+    const silentChanges = onshapeChanges({ fail: [] }, silent.root);
+    expect(await silentChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) })).toHaveProperty('value');
   });
 
   it('refuses an insert into a Part Studio that Onshape offers nothing for, before anything is sent', async () => {
@@ -1535,6 +1541,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ configuration: { Count: 1e-7 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: 1e21 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Ratio: -0.0000000005 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Ratio takes') } });
+    expect(await run([{ configuration: { Ratio: '-0.0000000005' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Ratio takes') } });
     page.sent.length = 0;
     expect(await run([{ configuration: { Ratio: '0.0000000005' } }])).toHaveProperty('value');
     expect(page.sent).toContain('ui.configuration.GBTUiChangeCurrentConfiguration');
@@ -1545,6 +1552,7 @@ describe('onshapeChanges', () => {
     const unanswered = studio({ derived: true, unanswered: 'ui.GBTUiBeginEdit' });
     expect(await onshapeChanges({ fail: [] }, unanswered.root).call('partStudio.change', step)).toHaveProperty('error');
     expect(unanswered.sent).toContain('ui.GBTUiCancel');
+    expect(unanswered.editOpen()).toBe(false);
     // The edit it opened is closed, so the same edit again commits once.
     expect(unanswered.lists.undoStrings).toEqual([]);
     expect(await onshapeChanges({ fail: [] }, unanswered.root).call('partStudio.change', step)).toHaveProperty('value');
@@ -2150,6 +2158,15 @@ describe('onshapeChanges', () => {
       const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Flag', type: 'checkbox', ref: 'flag' } }]), more });
       expect(answer).toHaveProperty('value');
       expect(page.configuration().current).toMatchObject({ Flag: 'true' });
+    });
+
+    it('refuses an option for a checkbox an earlier part added, by its ref, before sending it', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ addOption: 'flag', name: 'Yes' }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Flag', type: 'checkbox', ref: 'flag' } }]), more });
+      expect(answer).toMatchObject({ error: { code: 'invalid-args', message: 'flag is not a list input, so it has no options.' } });
+      expect(page.sent).not.toContain('ui.configuration.GBTUiAddConfigurationEnumOption');
     });
 
     it("reads another document's version once for the whole step, whatever part inserts from it", async () => {

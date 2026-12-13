@@ -1295,7 +1295,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const input = (given: string, list = false): string => {
       const ref = known.get(given);
       if (ref?.kind === 'input') {
-        if (list && notLists.has(ref.featureId)) throw new RangeError(`${given} is not a list input, so it has no options.`);
+        const now = inputNow(ref.featureId);
+        if (list && (notLists.has(ref.featureId) || (now && !Array.isArray(now.gbtConfigurationParameter.options)))) throw new RangeError(`${given} is not a list input, so it has no options.`);
         return ref.featureId;
       }
       if (ref) throw new RangeError(`${given} is a ref to a feature or folder, not to a configuration input.`);
@@ -2546,7 +2547,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const n = Number(found[1]);
     const from = found[2]!.toLowerCase();
     const to = unitWords[units] ?? units;
-    if (!from || !to) return from || to ? null : n;
+    if (from === to) return n;
+    if (!from || !to) return null;
     const [a, b] = [unitSizes[from], unitSizes[to]];
     return a && b && (from === 'deg' || from === 'rad') === (to === 'deg' || to === 'rad') ? (n * a) / b : null;
   };
@@ -2577,8 +2579,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // Onshape keeps a value out of range without showing it, so one cadflow can work out is checked here.
           const n = typeof given === 'number' ? given : valueIn(expression, units);
           const [min, max] = [Number(range.minValue), Number(range.maxValue)];
-          // A converted expression may round past a bound by a hair; a plain number is taken as given.
-          const slack = typeof given === 'number' ? 0 : 1e-9;
+          // An expression in other units may round past a bound by a hair; one in the input's own is exact.
+          const slack = typeof given === 'number' || /([a-z]*)\s*$/i.exec(expression)![1]!.toLowerCase() === (unitWords[units] ?? units) ? 0 : 1e-9;
           if (n !== null && (n < min - slack || n > max + slack)) throw new RangeError(`${name} takes ${expressionOf(min, units)} to ${expressionOf(max, units)}, and ${expression} is not between them.`);
           if (n !== null && spec.quantityType === 1 && !Number.isInteger(n)) throw new RangeError(`${name} takes a whole number, and ${expression} is not one.`);
           return expression;
@@ -2624,15 +2626,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
       const size = unitSizes[unitWords[units] ?? units] ?? 1;
       // Metres back in inches or degrees carry noise in the last digits: rounded to 12 figures to
-      // read, and to 15 to write back, which keeps every figure the person typed.
-      return expressionOf(Number((p.value / size).toPrecision(exact ? 15 : 12)), units);
+      // read, and written back with the fewest figures that give the same metres again.
+      const figures = exact ? [12, 13, 14, 15, 16, 17].find((n) => Number((p.value / size).toPrecision(n)) * size === p.value) : 12;
+      return expressionOf(figures ? Number((p.value / size).toPrecision(figures)) : p.value / size, units);
     }
     if (typeof p.value === 'number') return String(p.value);
     return typeof p.value === 'string' || typeof p.value === 'boolean' ? p.value : undefined;
   };
-  // The parameters that set every input, each to the value asked for by its id or name, the rest to
-  // their defaults, or to `current` when given. An input asked for that the owner does not have is
-  // refused, naming the inputs it does have.
   // The values asked for, by the id of the input each key names, by its id first and then by its
   // name, each checked by its input.
   const valuesFor = (owner: string, inputs: ReturnType<typeof described>, asked: Record<string, Given>) => {
@@ -2645,6 +2645,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     return byId;
   };
+  // The parameters that set every input, each to the value asked for by its id or name, the rest to
+  // their defaults, or to `current` when given.
   const configurationFor = (owner: string, specs: unknown, asked: Record<string, Given>, current: Record<string, Given> = {}) => {
     const inputs = described(specs);
     const given = valuesFor(owner, inputs, asked);
@@ -2699,7 +2701,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const tab = await contents(from.documentId, 'v', from.versionId).then(
           (offered) => offered.find((o) => o.element?.elementId === from.elementId),
           (error: unknown) => {
-            if (error instanceof Missing || (error as { code?: unknown }).code === 'rejected') return undefined;
+            // A read Onshape refused or did not answer in time leaves the socket's own query to try.
+            if (error instanceof Missing || ['rejected', 'failed'].includes(String((error as { code?: unknown }).code))) return undefined;
             throw error;
           },
         );
