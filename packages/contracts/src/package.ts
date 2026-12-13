@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
 import { noTab, problem, tabId, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
@@ -474,7 +475,7 @@ export const manifest = z
     }
     if (!m.page && m.asks?.onshape) context.addIssue({ code: 'custom', path: ['asks', 'onshape'], message: 'Only page code reaches Onshape as the person. Add page' });
     for (const [index, { id }] of m.events.entries()) {
-      if (Object.hasOwn(eventKinds, id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
+      if (Object.hasOwn(eventKinds, id) || (outsideEventNames as readonly string[]).includes(id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
     }
     const needed = new Set<string>();
     for (const [index, { id }] of m.needs.entries()) {
@@ -514,7 +515,7 @@ export const packageInfo = z.object({
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
-  outside: z.boolean().describe('Whether the person lets outside programs call its functions, in packages.json'),
+  outside: z.boolean().describe('Whether the person lets outside programs call its functions and hear its events, in packages.json'),
   reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
   host: z
     .object({
@@ -604,7 +605,7 @@ export const packagesReload = defineOperation({
 export const packagesAllowOutside = defineOperation({
   name: 'packages.allowOutside',
   description:
-    "Let outside programs call a package's functions, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json.",
+    "Let outside programs call a package's functions and hear its events, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json.",
   access: 'full',
   args: z.object({ id: z.string(), allowed: z.boolean() }),
   result: z.object({ package: packageInfo }),

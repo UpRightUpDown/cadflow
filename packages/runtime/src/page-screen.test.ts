@@ -180,6 +180,17 @@ describe('PageScreen, council round 1', () => {
     expect(a.take(() => {}, false)).toEqual({ value: undefined });
   });
 
+  it("ends a package's hold on input as Esc would, and leaves another's alone", () => {
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const screen = new PageScreen({ dom, kit: () => null, hover: () => null, icons: () => null, send: () => {} });
+    const told: ScreenInput[] = [];
+    screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e), false);
+    screen.endInput('globex.b');
+    expect(told).toEqual([]);
+    screen.endInput('acme.a');
+    expect(told).toEqual([{ type: 'end' }]);
+  });
+
   it('gives input back when the person moves to another tab of the document, and shows a point only in its own', () => {
     let element = 'ps1';
     const shown: boolean[] = [];

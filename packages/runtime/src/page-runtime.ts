@@ -17,6 +17,7 @@ import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
+import { worldPolicy } from './world-policy.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -33,7 +34,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
   toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   /** Makes a new isolated world under `policy`, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
-  world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[], policy: string): Promise<void>;
+  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[], policy: string): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
   /**
@@ -49,6 +50,12 @@ export interface PageHost {
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
+/** What the world cadflow makes for outside programs gets: the screen, and a way to hand over what it does. */
+interface OutsideRaw {
+  screen: ScreenRaw;
+  serve(fn: (action: string, args: JsonObject) => Promise<FunctionAnswer>): void;
+}
+
 interface RawApi {
   /** Takes the code for one of the package's commands, wrapped so it answers instead of throwing. */
   handle(command: string, fn: (args: unknown) => Promise<FunctionAnswer>): ToolkitAnswer;
@@ -115,6 +122,60 @@ export function framesOf(stack: string, url: string, code?: string): Frame[] {
 // so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
 // its own copies of these functions, so this changes nothing for the page or another package. Code
 // that means harm can get round it; turning a package off reloads the tab instead.
+// The world for outside programs runs the screen library and this, and nothing of a package's. It
+// keeps what each program showed by the id the main process gave it.
+const outsideBootstrap = `(() => {
+  const raw = globalThis.__cadflowRaw;
+  const screen = globalThis.__cadflowScreen(raw.screen);
+  delete globalThis.__cadflowScreen;
+  const shown = new Map();
+  const coded = (code, message) => Object.assign(new Error(message), { code });
+  const actions = {
+    ask: async ({ question, choices }) => ({ choice: await screen.ask(question, choices) }),
+    pick: async ({ kind, prompt, count }) => {
+      const picked = await screen.pick(count === undefined ? { kind, prompt } : { kind, prompt, count });
+      return { picked: Array.isArray(picked) ? picked : [picked] };
+    },
+    progress: ({ id, text, done }) => {
+      const note = screen.progress(text);
+      if (done !== undefined) note.update(text, done);
+      shown.set(id, { kind: 'progress', note, text, done });
+      return {};
+    },
+    label: ({ id, text, at }) => {
+      shown.set(id, { kind: 'label', label: screen.show(at === 'pointer' ? { place: 'pointer' } : { place: 'point', at }, text), point: at !== 'pointer' });
+      return {};
+    },
+    update: ({ id, text, done, at }) => {
+      const entry = shown.get(id);
+      if (!entry) throw coded('not-found', 'Nothing this program showed in the tab has the id ' + id + '.');
+      if (entry.kind === 'progress') {
+        if (at !== undefined) throw coded('invalid-args', 'A progress note has no point to move to.');
+        entry.text = text ?? entry.text;
+        entry.done = done ?? entry.done;
+        entry.note.update(entry.text, entry.done);
+        return {};
+      }
+      if (done !== undefined) throw coded('invalid-args', 'Only a progress note has a part done.');
+      if (at !== undefined && !entry.point) throw coded('invalid-args', 'Only a label at a point moves.');
+      if (at !== undefined) entry.label.move(at);
+      if (text !== undefined) entry.label.render(text);
+      return {};
+    },
+    remove: ({ id }) => {
+      const entry = shown.get(id);
+      shown.delete(id);
+      if (entry?.kind === 'progress') entry.note.end();
+      else entry?.label.close();
+      return {};
+    },
+  };
+  raw.serve((action, args) => Promise.resolve().then(() => actions[action](args)).then(
+    (value) => ({ value }),
+    (error) => ({ error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
+  ));
+})();`;
+
 const bootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
   const ends = new Set();
@@ -224,76 +285,120 @@ const bootstrap = `(() => {
   const noScreen = (name) => () => { throw Object.assign(new Error('cadflow.screen.' + name + ' needs a tab where cadflow can show an interface.'), { code: 'not-available' }); };
   const screen = typeof makeScreen === 'function'
     ? makeScreen(raw.screen)
-    : Object.freeze(Object.fromEntries(['show', 'progress', 'ask', 'pick', 'takeInput', 'topRow', 'toolbar', 'menu'].map((name) => [name, noScreen(name)])));
+    : Object.freeze(Object.fromEntries([
+      'ask',
+      'menu',
+      'pick',
+      'progress',
+      'show',
+      'takeInput',
+      'toolbar',
+      'topRow',
+    ].map((name) => [name, noScreen(name)])));
   globalThis.cadflow = Object.freeze({
-    screen,
-    commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); } }),
-    settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))) }),
-    functions,
-    events: Object.freeze({ on, emit }),
+    assembly: Object.freeze({
+      billOfMaterials: () => toolkit('assembly.billOfMaterials'),
+      change: (changes, options) => step('assembly.change', changes, options),
+      configuration: (instance) => toolkit('assembly.configuration', { instance }),
+      export: (options) => toolkit('assembly.export', options),
+      massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
+      mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
+      measure: (entities) => toolkit('assembly.measure', { entities }),
+      setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
+      tree: () => toolkit('assembly.tree'),
+    }),
+    commands: Object.freeze({
+      handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); },
+    }),
     document: Object.freeze({
-      info: () => toolkit('document.info'),
-      name: () => toolkit('document.name'),
-      units: () => toolkit('document.units'),
-      setUnits: (units) => toolkit('document.setUnits', { units }),
-      switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
       featureStudios: () => toolkit('document.featureStudios'),
+      info: () => toolkit('document.info'),
+      name: () => toolkit('document.name'),
+      setUnits: (units) => toolkit('document.setUnits', { units }),
+      switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
+      units: () => toolkit('document.units'),
     }),
     documents: Object.freeze({
+      contents: (document, version) => toolkit('documents.contents', { document, version }),
       find: (options) => toolkit('documents.find', options === undefined ? {} : options),
       versions: (document) => toolkit('documents.versions', { document }),
-      contents: (document, version) => toolkit('documents.contents', { document, version }),
+    }),
+    events: Object.freeze({
+      emit,
+      on,
+    }),
+    files: Object.freeze({
+      dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); },
+      list: hostOnly('files.list'),
+      read: hostOnly('files.read'),
+      remove: hostOnly('files.remove'),
+      write: hostOnly('files.write'),
+    }),
+    functions,
+    log: (...parts) => { raw.log(parts.map(String).join(' ')); },
+    net: Object.freeze({
+      fetch: hostOnly('net.fetch'),
+    }),
+    notify: (text) => { unwrap(raw.notify(String(text))); },
+    onshape: Object.freeze({
+      closeDialog: () => toolkit('onshape.closeDialog'),
+      commands: () => toolkit('onshape.commands'),
+      commit: (id, values) => toolkit('onshape.commit', values === undefined ? { id } : { id, values }),
+      redo: () => toolkit('onshape.redo'),
+      run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
+      undo: () => toolkit('onshape.undo'),
+    }),
+    partStudio: Object.freeze({
+      change: (changes, options) => step('partStudio.change', changes, options),
+      configuration: () => toolkit('partStudio.configuration'),
+      export: (options) => toolkit('partStudio.export', options),
+      feature: (id) => toolkit('partStudio.feature', { id }),
+      featureTypes: () => toolkit('partStudio.featureTypes'),
+      features: () => toolkit('partStudio.features'),
+      folders: () => toolkit('partStudio.folders'),
+      geometry: (ids) => toolkit('partStudio.geometry', { ids }),
+      massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }),
+      measure: (ids) => toolkit('partStudio.measure', { ids }),
+      parts: () => toolkit('partStudio.parts'),
+      sketch: (id) => toolkit('partStudio.sketch', { id }),
+      variables: () => toolkit('partStudio.variables'),
+    }),
+    programs: Object.freeze({
+      run: hostOnly('programs.run'),
+    }),
+    screen,
+    selection: Object.freeze({
+      items: () => toolkit('selection.items'),
+      pointer: () => toolkit('selection.pointer'),
+      set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }),
+    }),
+    settings: Object.freeze({
+      get: (id) => unwrap(raw.setting(String(id))),
     }),
     variableStudio: Object.freeze({
-      variables: () => toolkit('variableStudio.variables'),
-      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
       addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
       deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
-    }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
-    assembly: Object.freeze({
-      tree: () => toolkit('assembly.tree'),
-      configuration: (instance) => toolkit('assembly.configuration', { instance }),
-      mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
-      billOfMaterials: () => toolkit('assembly.billOfMaterials'),
-      setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
-      measure: (entities) => toolkit('assembly.measure', { entities }),
-      massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
-      change: (changes, options) => step('assembly.change', changes, options),
-      export: (options) => toolkit('assembly.export', options),
+      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
+      variables: () => toolkit('variableStudio.variables'),
     }),
     view: Object.freeze({
-      turnTo: (view) => toolkit('view.turnTo', { view }),
-      fit: () => toolkit('view.fit'),
       camera: () => toolkit('view.camera'),
-      setCamera: (camera) => toolkit('view.setCamera', { camera }),
-      namedViews: () => toolkit('view.namedViews'),
-      showNamedView: (name) => toolkit('view.showNamedView', { name }),
-      renderMode: () => toolkit('view.renderMode'),
-      setRenderMode: (mode) => toolkit('view.setRenderMode', { mode }),
-      section: () => toolkit('view.section'),
-      setSection: (planes) => toolkit('view.setSection', { planes }),
+      fit: () => toolkit('view.fit'),
       graphics: () => toolkit('view.graphics'),
-      setGraphics: (graphics) => toolkit('view.setGraphics', { graphics }),
-      setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+      namedViews: () => toolkit('view.namedViews'),
+      renderMode: () => toolkit('view.renderMode'),
+      section: () => toolkit('view.section'),
+      setCamera: (camera) => toolkit('view.setCamera', { camera }),
+      setGraphics: (graphics) => toolkit('view.setGraphics', { graphics }),
+      setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
+      setRenderMode: (mode) => toolkit('view.setRenderMode', { mode }),
+      setSection: (planes) => toolkit('view.setSection', { planes }),
+      showNamedView: (name) => toolkit('view.showNamedView', { name }),
+      turnTo: (view) => toolkit('view.turnTo', { view }),
     }),
-    selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
-    onshape: Object.freeze({
-      commands: () => toolkit('onshape.commands'),
-      run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
-      commit: (id, values) => toolkit('onshape.commit', values === undefined ? { id } : { id, values }),
-      closeDialog: () => toolkit('onshape.closeDialog'),
-      undo: () => toolkit('onshape.undo'),
-      redo: () => toolkit('onshape.redo'),
-    }),
-    files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
-    net: Object.freeze({ fetch: hostOnly('net.fetch') }),
-    programs: Object.freeze({ run: hostOnly('programs.run') }),
-    notify: (text) => { unwrap(raw.notify(String(text))); },
-    log: (...parts) => { raw.log(parts.map(String).join(' ')); },
   });
 })();`;
 
@@ -478,6 +583,11 @@ export function startPage(host: PageHost): void {
   const watches = new Map<Watch, () => void>();
   // What an outside program reads that only this page sees; the main process says while it does.
   let outsideReads: WatchedOutside[] = [];
+  // The packages whose own events go out to an outside program reading them.
+  let outsidePackages = new Set<string>();
+  const tellOutside = (pkg: PagePackage, name: string, event: unknown) => {
+    if (outsidePackages.has(pkg.id)) host.send({ type: 'packageEvent', package: pkg.id, name, event: event as JsonObject });
+  };
   // What is under the pointer: the latest Onshape said, and the latest packages were told.
   let pointerOver: string | null = null;
   let pointerTold: string | null = null;
@@ -788,6 +898,7 @@ export function startPage(host: PageHost): void {
     if (wrong) return { error: { code: 'invalid-args', message: `${name} cannot carry this: ${wrong}.` } };
     if (declared.kind === 'after') {
       listeners.emit(name, event as object);
+      tellOutside(pkg, name, event);
       return { value: {} };
     }
     if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
@@ -797,11 +908,14 @@ export function startPage(host: PageHost): void {
       if (bad) throw new TypeError(`Pass on ${name} as its manifest allows: ${bad}.`);
       return copy as object;
     };
-    const last = (current: object) =>
-      final(current).then((answer) => {
+    // A before-event goes out once its handlers let it go ahead, as they left it.
+    const last = (current: object) => {
+      tellOutside(pkg, name, current);
+      return final(current).then((answer) => {
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
       });
+    };
     return listeners.chain(name, event as object, last, accept).then(
       (outcome) => {
         const value = jsonCopy(outcome.value);
@@ -1025,6 +1139,32 @@ export function startPage(host: PageHost): void {
   // and says what it gave through the world's own link to cadflow, so nothing waits on how the
   // browser hands back a script's value.
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
+  // What outside programs show in this tab runs in a world of cadflow's own, made when one first
+  // shows something, as a package named outside, an id no package may take.
+  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [], policy: worldPolicy({ network: [], onshape: false }) };
+  let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
+  // A question or a pick nobody answers ends after five minutes, as Esc ends it.
+  const outsideWait = 5 * 60_000;
+  async function showOutside(call: number, action: string, args: JsonObject): Promise<void> {
+    const library = host.screen?.library;
+    if (library === undefined) return host.send({ type: 'error', call, code: 'not-available', message: 'This page has no screen.' });
+    outsideWorld ??= new Promise((resolve) => {
+      const api: OutsideRaw = { screen: screen.raw(outsideScreen, () => true), serve: (fn) => resolve(fn) };
+      const scripts = [
+        { code: library, url: 'cadflow-package:///screen.js' },
+        { code: outsideBootstrap, url: 'cadflow-outside:///bootstrap.js' },
+      ];
+      host.world(nextWorld++, 'outside control', api, scripts, outsideScreen.policy).then(() => resolve(null), () => resolve(null));
+    });
+    const serve = await outsideWorld;
+    if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });
+    const asking = action === 'ask' || action === 'pick';
+    const timer = asking ? setTimeout(() => screen.endInput(outsideScreen.id), outsideWait) : undefined;
+    const answer = await serve(action, args).finally(() => clearTimeout(timer));
+    if ('error' in answer) return host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
+    host.send({ type: 'result', call, value: jsonCopy(answer.value) as never });
+  }
+
   async function evaluate(call: number, pkg: string, code: string): Promise<void> {
     const run = running.get(pkg);
     if (!run || !(await run.ready) || !run.alive) {
@@ -1155,6 +1295,9 @@ export function startPage(host: PageHost): void {
       case 'eval':
         void evaluate(message.call, message.package, message.code);
         break;
+      case 'screen':
+        void showOutside(message.call, message.action, message.args);
+        break;
       case 'chain':
         void runChain(message.chain, message.name, message.event);
         break;
@@ -1173,6 +1316,7 @@ export function startPage(host: PageHost): void {
         break;
       case 'outside':
         outsideReads = message.events;
+        outsidePackages = new Set(message.packages);
         watch();
         break;
     }

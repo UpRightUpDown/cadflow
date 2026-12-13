@@ -28,6 +28,7 @@ export interface StandardContent {
 }
 export type PlannedAssemblyChange =
   | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
+  | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: Record<string, string> }; all?: boolean }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
@@ -70,6 +71,7 @@ const kinds = {
   insert: z.strictObject({
     insert: z.strictObject({ from, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
   }),
+  replace: z.strictObject({ replace: id, with: z.strictObject({ from, part: name.optional(), configuration: z.record(id, name).optional() }), all: z.boolean().optional() }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   group: z.strictObject({ group: z.strictObject({ holds: z.array(id).min(2).max(100), name: name.optional(), ref: id.optional() }) }),
@@ -125,6 +127,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
     if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
     return { insert: { ...rest, at: metres(at ?? [0, 0, 0]), ...(onto ? { onto } : {}) } };
   }
+  if ('replace' in c && typeof c.with.from === 'object' && 'standard' in c.with.from && c.with.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
   if ('mate' in c) {
     const [first, second] = c.mate.between;
     if (JSON.stringify(first) === JSON.stringify(second)) throw new Unplannable(': a mate joins two different connectors.');
