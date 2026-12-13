@@ -2174,6 +2174,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Onshape draws text in a font it does not have in another one, so a font is checked first
     // against the ones its text dialog offers, which it lists only for an open sketch.
     const fonts = [...new Set(planned.tools.flatMap((t) => ('text' in t ? [t.font] : [])))];
+    // Without text the list is not asked for, so a release without it turns off only text.
+    if (fonts.length === 0) return tools;
     const offered: SketchTool = {
       what: 'list of fonts',
       message: make('ui.sketch.GBTUiGetSketchFontsCall', { elementId }),
@@ -2184,7 +2186,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (missing) throw fail('invalid-args', `Onshape has no font ${missing}. Its fonts are ${(names as string[]).toSorted().join(', ')}.`);
       },
     };
-    return fonts.length > 0 ? [offered, ...tools] : tools;
+    return [offered, ...tools];
   }
   type SketchTool = { message: Msg; what: string; check?: (answer: unknown) => void };
 
