@@ -361,6 +361,23 @@ describe('Settings', () => {
       expect(secrets.has('acme.key')).toBe(false);
     });
 
+    it('names a token left as plain text under its old id when settings.json cannot be saved after sealing it', () => {
+      const secrets = store();
+      let saves = 0;
+      const { settings, path } = withSecret('{ "acme.oldkey": "sk-plain" }', {
+        ...secrets,
+        // An editor saving the file each time the token is sealed, so cadflow's save never lands.
+        write(id, value, owner) {
+          secrets.write(id, value, owner);
+          writeFileSync(path, `{ "acme.oldkey": "sk-plain", "elsewhere.n": ${++saves} }`);
+        },
+      });
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
+      expect(settings.secret('acme.token')).toBe('sk-plain');
+      expect(readFileSync(path, 'utf8')).toContain('sk-plain');
+      expect(settings.problems.map((p) => p.message)).toContainEqual(expect.stringMatching(/^acme\.oldkey is the old name of the secret acme\.token\b.*take it out of this file/));
+    });
+
     it("reads a secret only for the package it was given to, after a restart too", () => {
       // What a removal whose clear failed leaves behind: acme.x's token, still in the store.
       const secrets = store();

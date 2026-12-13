@@ -148,7 +148,11 @@ export class Settings {
           const inUse = good || others.some((other) => other.fits) ? ' The last one that fits is in use.' : '';
           problems.push({ file: this.#file.name, line, message: `${id} is set more than once.${inUse}` });
         }
-        if (!definition) {
+        const renamed = definition ? undefined : [...this.#definitions.values()].find((d) => d.type === 'secret' && d.was === id);
+        if (renamed) {
+          // Its token is sealed when the package is read; one a failed save leaves behind is named here.
+          problems.push({ file: this.#file.name, line, message: `${id} is the old name of the secret ${renamed.id}, which cadflow keeps in your system's key store and never reads from here. Check it on the Settings screen, and take it out of this file.` });
+        } else if (!definition) {
           if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
         } else if (definition.type === 'secret') {
           problems.push({ file: this.#file.name, line, message: `${id} is a secret, which cadflow keeps in your system's key store and never reads from here. Set it on the Settings screen, and take it out of this file.` });
