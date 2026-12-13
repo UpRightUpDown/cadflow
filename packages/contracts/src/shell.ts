@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo } from './package.ts';
+import { githubSignIn } from './package-install.ts';
 import { topRowItem } from './page.ts';
 import { pairingInfo, programInfo } from './programs.ts';
 
@@ -100,6 +101,7 @@ export const shellState = z.object({
   bindings: z.array(binding),
   packages: z.array(packageInfo),
   installs: z.array(packageInfo).describe('Packages waiting for the person to review and agree to install'),
+  github: githubSignIn,
   programs: z.array(programInfo).describe('The outside programs the person paired'),
   pairing: pairingInfo.nullable().describe('The program waiting for the person to approve it, if one is'),
   notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),

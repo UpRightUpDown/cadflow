@@ -1,4 +1,5 @@
 import type { Commands } from '@cadflow/runtime/commands';
+import type { GitHubCli } from '@cadflow/runtime/github-cli';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
@@ -20,6 +21,7 @@ export interface Browser {
   installs: PackageInstalls;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
+  gh: Pick<GitHubCli, 'state' | 'signIn'>;
   /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
   copyBookmarklet: () => void;
 }
@@ -124,6 +126,16 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Forget the saved Onshape login',
     available: () => browser.signBackIn.saved,
     run: () => browser.signBackIn.forget(),
+  });
+
+  add({
+    id: 'packages.signInToGitHub',
+    title: 'Sign in to GitHub for private packages',
+    available: () => browser.gh.state.cli === 'signed-out',
+    run: () => {
+      shell().setScreen('packages');
+      return browser.gh.signIn();
+    },
   });
 
   add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });

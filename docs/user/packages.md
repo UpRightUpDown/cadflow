@@ -8,6 +8,7 @@ Open the **Packages** screen from the palette with **Open packages**. Under **Ge
 
 - **From GitHub.** Paste the address of the package's repository, such as `https://github.com/acme-co/acme`, and press Enter. cadflow downloads its latest release and checks it against the hash the release gives. A release that does not match is refused.
 - **By searching.** Type words and press Enter. cadflow searches GitHub for public repositories marked as cadflow packages. Choose **Review** beside one.
+- **From a private repository.** cadflow borrows your GitHub sign-in from the [GitHub CLI](https://cli.github.com) and keeps no copy of it. While `gh` is signed in, a private repository installs as a public one does, and searching also shows the private ones marked as cadflow packages that your account can read. To sign in, choose **Sign in to GitHub** under **Get a package**, or run **Sign in to GitHub for private packages** from the palette, and enter the code it shows on the GitHub page that opens.
 - **From a folder.** Choose **Add a folder** and pick the package's folder. cadflow loads it where it is, sees each change to it within a second, and never updates it. This is how you try a package someone is still writing. The palette's **Add a package from a folder** does the same.
 
 Before anything is installed, cadflow shows the package: its name, who made it, what it adds and what it asks for. Choose **Install and turn on** to install it, or **Cancel** to leave everything as it was.
@@ -23,6 +24,8 @@ If a package cannot be used, the **Packages** screen says why, with the file and
 A package you got from GitHub updates itself: cadflow looks for a newer release when it looks for a new version of itself, as the **Check for updates** setting says, and when you run **Check for updates**. An update installs whole, or not at all, and keeps the values you set for the package's settings.
 
 An update that asks for more than the version you have waits for you. The **Packages** screen says what it asks for; choose **Update** to install it. Until then the version you have keeps working.
+
+A package from a private repository updates while the GitHub CLI stays signed in to an account that can read it. Until then its update check fails, and the version you have keeps working.
 
 An update comes only from the repository you installed the package from. If that repository was deleted and someone else made one at the same address, cadflow refuses the update, says so on the **Packages** screen, and keeps the version you have.
 

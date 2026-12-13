@@ -1,9 +1,7 @@
 import { spawn } from 'node:child_process';
+import type { GitHubSignIn } from '@cadflow/contracts/package-install';
 import { z } from 'zod';
 import { OperationError } from './operations.ts';
-
-/** Whether the GitHub CLI is there, and who it is signed in to GitHub as. `code` is the one-time code while signing in. */
-export type GitHubSignIn = { cli: 'missing' } | { cli: 'signed-out'; code: string | null } | { cli: 'signed-in'; login: string };
 
 /** Runs the GitHub CLI with these arguments: its exit code and what it wrote, or null when it is not installed. */
 export type Run = (args: string[], onError?: (text: string) => void) => Promise<{ code: number; out: string } | null>;
@@ -96,10 +94,7 @@ export class GitHubCli {
   }
 }
 
-/**
- * A Run that starts the first of `programs` that is installed. An app opened from the macOS Finder
- * does not get the shell's PATH, so the places Homebrew puts gh are named as well.
- */
+/** A Run that starts the first of `programs` that is installed. */
 export function runProgram(programs: string[]): Run {
   return async (args, onError) => {
     for (const program of programs) {

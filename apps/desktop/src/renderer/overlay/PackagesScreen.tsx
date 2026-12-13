@@ -151,7 +151,7 @@ export function PackagesScreen({ state }: { state: ShellState }) {
   ].filter((section) => section.items.length > 0);
   return (
     <Screen title="Packages" search={search} onSearch={setSearch} problems={problems}>
-      <GetPackages installs={state.installs} />
+      <GetPackages installs={state.installs} github={state.github} />
       {state.packages.length === 0 && (
         <p className="py-8 text-center text-sm text-muted-foreground">No packages yet. Paste a package's GitHub address above, search GitHub for one, or add a folder.</p>
       )}

@@ -20,4 +20,17 @@ describe('registerBrowserCommands', () => {
     expect(saved).toBe(false);
     expect(commands.available('app.forgetOnshapeLogin')).toBe(false);
   });
+
+  it('signs in to GitHub on the Packages screen, and is offered only while the GitHub CLI is signed out', async () => {
+    const commands = new Commands();
+    let screen: string | null = null;
+    const gh = { state: { cli: 'signed-out', code: null } as { cli: string }, signIn: async () => void (gh.state = { cli: 'signed-in' }) };
+    registerBrowserCommands(commands, { gh, shell: () => ({ setScreen: (s: string) => (screen = s) }) } as unknown as Browser);
+    expect(commands.available('packages.signInToGitHub')).toBe(true);
+    await commands.run('packages.signInToGitHub', { source: 'shell' });
+    expect(screen).toBe('packages');
+    expect(commands.available('packages.signInToGitHub')).toBe(false);
+    gh.state = { cli: 'missing' };
+    expect(commands.available('packages.signInToGitHub')).toBe(false);
+  });
 });
