@@ -550,6 +550,17 @@ describe('view.highlight in a colour', () => {
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: amber })).toMatchObject({ error: { code: 'not-available' } });
   });
 
+  it("gives a lent kind its colour back when the tab changes, even after Onshape made its view manager anew", () => {
+    const { view, lent, manager, tab } = effectsPage();
+    view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber });
+    manager.removeSelectionListHandler = () => {
+      throw new Error('The view manager is gone.');
+    };
+    tab.id = 'e2';
+    view.call('view.endEffects', {});
+    expect(lent()).toEqual([]);
+  });
+
   it('lends a kind Onshape shows nothing in before one its own tool is using', () => {
     const { view, lent, profileInspector } = effectsPage();
     profileInspector.add([{ id: 'JHC', suppressInteriorHighlight: false, getIdForCollection: () => 'JHC' }]);

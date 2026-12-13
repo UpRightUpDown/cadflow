@@ -808,21 +808,21 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     }
   }
 
-  // A lent kind's own look, put back whole when cadflow gives the kind back.
-  const ownLooks = new Map<string, { color1: number[]; colorBorder: number[] }>();
+  // How see-through a lent kind was, which Onshape's restore of its colour leaves as cadflow set it.
+  const ownAlphas = new Map<string, { fill: number; edge: number }>();
   function paint(kind: string, color: string | null): void {
     const { reference, resources } = use('highlightColors') as Kinds;
     const look = () => reference.highlights[kind]!;
     if (color === null) {
       reference.updateHighlightColor(kind);
-      const own = ownLooks.get(kind);
-      ownLooks.delete(kind);
+      const own = ownAlphas.get(kind);
+      ownAlphas.delete(kind);
       if (own) {
-        own.color1.forEach((n, i) => (look().color1[i] = n));
-        own.colorBorder.forEach((n, i) => (look().colorBorder[i] = n));
+        look().color1[3] = own.fill;
+        look().colorBorder[3] = own.edge;
       }
     } else {
-      if (!ownLooks.has(kind)) ownLooks.set(kind, { color1: [...look().color1], colorBorder: [...look().colorBorder] });
+      if (!ownAlphas.has(kind)) ownAlphas.set(kind, { fill: look().color1[3]!, edge: look().colorBorder[3]! });
       reference.updateHighlightColor(kind, [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255));
       // Every lent colour looks as the comment's does: half see-through, with a firmer edge.
       look().color1[3] = 0.5;
@@ -835,8 +835,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   function giveBack(kit: Highlights, kind: string): void {
     const entry = drawn.get(kind);
     drawn.delete(kind);
-    kit.manager.removeSelectionListHandler(listNameOf(kind));
-    if (entry?.color != null) paint(kind, null);
+    // The colour goes back even when Onshape's view manager was made anew and the list went with it.
+    try {
+      kit.manager.removeSelectionListHandler(listNameOf(kind));
+    } finally {
+      if (entry?.color != null) paint(kind, null);
+    }
   }
 
   function drawHighlights(kit: Highlights): void {

@@ -52,21 +52,24 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     const [vertical, horizontal] = place.corner.split('-') as ['top' | 'bottom', 'left' | 'right'];
     const room = slots.view.getBoundingClientRect();
     // A panel the person has not sized stays as wide as its corner's stack lets it, half the view.
+    // It is measured at the layer's top left, where nothing squeezes it, and then put in place.
     Object.assign(element.style, {
       position: 'fixed',
+      left: '0',
+      right: '',
+      top: '0',
+      bottom: '',
       width: place.width === undefined ? '' : `${Math.min(place.width, room.width)}px`,
       height: place.height === undefined ? '' : `${Math.min(place.height, room.height)}px`,
       maxWidth: `${place.width === undefined ? room.width / 2 : room.width}px`,
       maxHeight: `${room.height}px`,
     });
-    // Measured as it now stands, so a panel kept from a wider window still fits in this one.
+    // So a panel kept from a wider window still fits in this one.
     const x = Math.max(0, Math.min(place.x, room.width - element.offsetWidth));
     const y = Math.max(0, Math.min(place.y, room.height - element.offsetHeight));
     Object.assign(element.style, {
       left: '',
-      right: '',
       top: '',
-      bottom: '',
       [horizontal]: `${(horizontal === 'left' ? room.left : window.innerWidth - room.right) + x}px`,
       [vertical]: `${(vertical === 'top' ? room.top : window.innerHeight - room.bottom) + y}px`,
     });
