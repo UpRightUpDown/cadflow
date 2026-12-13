@@ -83,6 +83,15 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     }
   };
 
+  const viewerNow = (): unknown => {
+    try {
+      const viewers = (btTs()?.graphics as Any | undefined)?.viewer as Any | undefined;
+      return has(viewers, 'getActiveViewer') ? call(viewers, 'getActiveViewer') : null;
+    } catch {
+      return null;
+    }
+  };
+
   const pieces: Record<string, { places: Place[]; find: () => unknown }> = {
     // The renderer's interface elements: meshes of the page's own, drawn in the model's camera and
     // depth, which picks and depth reads do not see.
@@ -98,12 +107,13 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
           typeof names.UIElement !== 'function' ||
           typeof names.MeshIncrement !== 'function' ||
           typeof names.NodeProperties !== 'function' ||
-          typeof (names.PrimitiveType as Any | undefined)?.TRIANGLES !== 'number' ||
+          ['TRIANGLES', 'LINES', 'POINTS'].some((type) => typeof (names.PrimitiveType as Any | undefined)?.[type] !== 'number') ||
           !has(names.UIElement.prototype as object, 'updateMeshIncrement', 'removeMeshIncrements', 'setTransform', 'remove') ||
           !has(viewer, 'requestDraw', 'getOccurrenceIdManager', 'getOccurrenceDataManager', 'getEventDispatcher', 'getModelViewManagers')
         ) {
           throw shapeless();
         }
+        if (!has(call(viewer, 'getEventDispatcher') as Any, 'on', 'off')) throw shapeless();
         return { viewer, names } as Scene;
       },
     },
@@ -335,8 +345,9 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     if (length(zv) === 0) throw new RangeError("frame's z must not be [0, 0, 0].");
     const zu = unit(zv);
     // The x given, or the model's x, or its y when z is along x, made square to z.
-    let xv = x === undefined ? ((Math.abs(zu[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]) as Vector) : pointOf(x, "frame's x");
-    xv = sub(xv, scale(zu, dot(xv, zu)));
+    const square = (v: Vector) => sub(v, scale(zu, dot(v, zu)));
+    let xv = x === undefined ? square([1, 0, 0]) : square(pointOf(x, "frame's x"));
+    if (x === undefined && length(xv) < 1e-6) xv = square([0, 1, 0]);
     if (length(xv) < 1e-9) throw new RangeError("frame's x must not lie along its z.");
     const xu = unit(xv);
     const yu = cross(zu, xu);
@@ -349,7 +360,7 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
   type Group = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
   const groups = new Map<string, Group>();
   let made = 0;
-  let shownIn: unknown = null;
+  let shownIn: { element: unknown; workspace: unknown; viewer: unknown } | null = null;
   let watching: { viewer: Viewer; fn: () => void } | null = null;
   // Occurrences cadflow made that no group uses now, kept for the next copy: a preview drawn
   // again at each move of the mouse would otherwise make a new one each time.
@@ -416,16 +427,25 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
   // Takes a group's copies after the first `keep` off the view, and keeps their occurrences spare.
   function dropCopies(group: Group, keep = 0): void {
     const dropped = group.copies.splice(keep);
-    // Off the view first, so a failure after leaves none drawn.
-    for (const copy of dropped) {
-      copy.node.remove();
-      empty(copy.node);
-    }
-    for (const copy of dropped) {
-      // Only while its number is still its own: since another tab showed, it may be Onshape's.
-      const { viewer } = copy;
-      if (viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name) viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
-      spare.push(copy);
+    // Off the view first, each by itself, so one that fails leaves the rest none drawn.
+    const off = dropped.filter((copy) => {
+      try {
+        copy.node.remove();
+        empty(copy.node);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    for (const copy of off) {
+      try {
+        // Only while its number is still its own: since another tab showed, it may be Onshape's.
+        const { viewer } = copy;
+        if (viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name) viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
+        spare.push(copy);
+      } catch {
+        // A copy that could not be cleared is not used again.
+      }
     }
   }
 
@@ -527,7 +547,8 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     } catch {
       group.copies = [];
     }
-    if (groups.size === 0) watch(null);
+    // Copies left in other groups keep the watcher; none left, it goes.
+    watch(watching?.viewer ?? null);
   }
 
   const copying = (group: Group) => group.shapes.some((shape) => shape.copy !== null);
@@ -536,7 +557,13 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
   function watch(viewer: Viewer | null): void {
     const wanted = viewer && [...groups.values()].some(copying) ? viewer : null;
     if (watching && watching.viewer !== wanted) {
-      for (const name of rebuilt) watching.viewer.getEventDispatcher().off(name, watching.fn);
+      for (const name of rebuilt) {
+        try {
+          watching.viewer.getEventDispatcher().off(name, watching.fn);
+        } catch {
+          // A viewer that cannot let go of the callback: the callback checks the tab itself.
+        }
+      }
       watching = null;
     }
     if (wanted && !watching) {
@@ -560,9 +587,11 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
 
   // Groups belong to the tab they were drawn in, and end when another shows.
   function sameTab(): void {
-    const element = elementNow();
-    if (element === shownIn) return;
-    shownIn = element;
+    // A tab is its element in its workspace, drawn by one viewer: another workspace or a new viewer
+    // holds other elements and occurrences under the same ids.
+    const now = { element: elementNow(), workspace: (globalThis as { location?: { pathname?: string } }).location?.pathname?.split('/e/')[0] ?? '', viewer: viewerNow() };
+    if (shownIn && now.element === shownIn.element && now.workspace === shownIn.workspace && now.viewer === shownIn.viewer) return;
+    shownIn = now;
     for (const id of groups.keys()) erase(id);
   }
   const owned = (args: Any, owner: string): Group & { id: string } => {
@@ -579,9 +608,14 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     const given = args.shapes;
     const list = Array.isArray(given) ? given : [given];
     if (list.length === 0) throw new RangeError('Give at least one shape.');
-    const shapes = list.map(build);
-    const count = shapes.reduce((sum, shape) => sum + (shape.triangles.length + shape.lines.length + shape.points.length) / 3, 0);
-    if (count > mostPoints) throw new RangeError(`One call's shapes hold at most ${mostPoints} points, and these have ${count}.`);
+    // Counted as each is built, so a call far over the limit stops before it holds the page up.
+    let count = 0;
+    const shapes = list.map((shape, index) => {
+      const built = build(shape, index);
+      count += (built.triangles.length + built.lines.length + built.points.length) / 3;
+      if (count > mostPoints) throw new RangeError(`One call's shapes hold at most ${mostPoints} points, and these have more.`);
+      return built;
+    });
     const frame = frameOf(args.frame);
     use('scene');
     if (shapes.some((shape) => shape.copy !== null)) {
@@ -637,10 +671,24 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
         const group = owned(args, owner);
         if (args.frame === undefined) throw new RangeError('Give the frame to move the shapes to.');
         const frame = frameOf(args.frame);
-        group.frame = frame;
         const scene = use('scene') as Scene;
-        group.element?.setTransform(frame);
-        for (const copy of group.copies) placeCopy(copy, frame, scene);
+        const placeAt = (at: Float64Array | null) => {
+          group.element?.setTransform(at);
+          for (const copy of group.copies) placeCopy(copy, at, scene);
+        };
+        const before = group.frame;
+        try {
+          placeAt(frame);
+          group.frame = frame;
+        } catch (error) {
+          // Back where it was, or gone: never part of it in each place.
+          try {
+            placeAt(before);
+          } catch {
+            erase(group.id);
+          }
+          throw error;
+        }
         scene.viewer.requestDraw();
       },
     },

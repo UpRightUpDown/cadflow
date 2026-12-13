@@ -196,6 +196,20 @@ describe('onshapeShapes', () => {
     expect(Array.from(element.transform!).slice(12)).toEqual([0.001, 0, 0, 1]);
   });
 
+  it("takes the model's x for a frame without one, square to z, and its y only when z is along x", () => {
+    const p = page();
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const line = { line: { from: [0, 0, 0], to: [0, 0, 1] } };
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: line, frame: { origin: [0, 0, 0], z: [3, 0, 1] } });
+    const tilted = Array.from(first(p.elements).transform!);
+    // x lies in the plane of the model's x and the tilted z, not along the model's y.
+    expect(tilted[1]).toBeCloseTo(0);
+    expect(tilted[0]).toBeGreaterThan(0);
+    kit.call('view.endEffects', {});
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: line, frame: { origin: [0, 0, 0], z: [1, 0, 0] } });
+    expect(Array.from(first(p.elements).transform!).slice(0, 3)).toEqual([0, 1, 0]);
+  });
+
   it("keeps each caller's shapes its own, and takes them away when the caller ends or another tab shows", () => {
     const p = page();
     const kit = onshapeShapes({ fail: [] }, p.root);
@@ -214,6 +228,16 @@ describe('onshapeShapes', () => {
     expect(p.elements.size).toBe(1);
     kit.call('view.endEffects', {});
     expect(p.elements.size).toBe(0);
+    // Another workspace of the same tab holds other things under the same ids.
+    const kept = (kit.call('view.addShapes', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
+    const was = (globalThis as { location?: unknown }).location;
+    (globalThis as { location?: unknown }).location = { pathname: '/documents/d1/w/w2/e/e2' };
+    try {
+      expect(kit.call('view.moveShapes', { owner: 'acme.one', id: kept, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
+      expect(p.elements.size).toBe(0);
+    } finally {
+      (globalThis as { location?: unknown }).location = was;
+    }
   });
 
   it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a colour, and fills it again after a rebuild', () => {

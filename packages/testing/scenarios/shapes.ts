@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall, packagesReload } from '@cadflow/contracts/package';
+import { packagesReload } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
@@ -40,7 +40,6 @@ try {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
     }
-    await evaluate('acme.measure', 'await new Promise((r) => setTimeout(r, 1000)); return null;');
   };
   // Where a model point is on the page: where cadflow pins a point label to it. Point labels are the
   // first slot of the view's layer, and a label's host has no size until it has drawn inside its
@@ -99,8 +98,14 @@ try {
   await evaluate('acme.measure', 'await cadflow.view.removeShapes(globalThis.bolt); await cadflow.selection.set([]); return null;');
   // Behind the copy is only Onshape's own planes, which a click through it may pick.
   const planes = new Set(['Top', 'Front', 'Right', 'Origin']);
-  const selected = async () => (await evaluate('acme.measure', 'return await cadflow.selection.items();')) as { feature?: string }[];
+  // What a click picked, once Onshape has picked something.
+  const selected = () =>
+    poll('a click to pick', async () => {
+      const items = (await evaluate('acme.measure', 'return await cadflow.selection.items();')) as { feature?: string }[];
+      return items.length > 0 ? items : undefined;
+    }, 10_000);
   await click(await onPage(beside));
+  // The plane behind the copy is picked, so the click went through the copy.
   const throughCopy = await selected();
   assert.ok(throughCopy.every((item) => item.feature && planes.has(item.feature)), `A click on the copy picked the model: ${JSON.stringify(throughCopy)}`);
   await evaluate('acme.measure', 'await cadflow.selection.set([]); return null;');
@@ -111,12 +116,11 @@ try {
   console.log(`  a click on the copy picked ${JSON.stringify(throughCopy.map((item) => item.feature))}; one on the part picked ${JSON.stringify(onPart.map((item) => item.feature))}`);
 
   // 4. Outside control draws the same way, under its own name.
-  const outside = (await client.call(functionsCall, { id: 'cadflow.view.addShapes', args: { shapes: [{ arrow: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] } }))
-    .result as { id: string };
-  await client.call(functionsCall, { id: 'cadflow.view.moveShapes', args: { id: outside.id, frame: { origin: [size / 2, 0, 0] } } });
+  const outside = (await app.call('cadflow.view.addShapes', { shapes: [{ arrow: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] })) as { id: string };
+  await app.call('cadflow.view.moveShapes', { id: outside.id, frame: { origin: [size / 2, 0, 0] } });
   await drawn('acme.measure');
   await app.screenshot('outside');
-  await client.call(functionsCall, { id: 'cadflow.view.removeShapes', args: { id: outside.id } });
+  await app.call('cadflow.view.removeShapes', { id: outside.id });
 
   // 5. Nothing joined the model.
   assert.equal(((await evaluate('acme.measure', 'return await cadflow.partStudio.parts();')) as unknown[]).length, parts.length);
@@ -179,7 +183,16 @@ try {
       catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
     }`,
   )) as string;
-  await evaluate('globex.panel', `await new Promise((r) => setTimeout(r, 3000)); ({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); await cadflow.view.fit(); return null;`);
+  // The view draws the instance a moment after the change answers: until then it is not-found.
+  await evaluate(
+    'globex.panel',
+    `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
+      try { ({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); break; }
+      catch (error) { if (!['not-found', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
+    }
+    await cadflow.view.fit();
+    return null;`,
+  );
   await drawn('globex.panel');
   await app.screenshot('assembly-copy');
   assert.equal((await scene()).copies.length, 1, 'The instance copy is one node in the scene.');
