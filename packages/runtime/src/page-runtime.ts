@@ -37,9 +37,10 @@ export interface PageHost {
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
   /**
    * Runs `code` in each frame of the tab cadflow can reach and answers the first answer that is
-   * not null, or null. A Drawing's editor is such a frame. A page without it reaches no Drawing.
+   * not null, or null. It runs the code in a frame only while `now()` holds, which is only inside
+   * this call. A Drawing's editor is such a frame. A page without it reaches no Drawing.
    */
-  drawing?(code: string): Promise<unknown>;
+  drawing?(code: string, now: () => boolean): Promise<unknown>;
   /**
    * Keeps the tab awake while a step or one of Onshape's commands waits on Onshape, and lets it
    * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
@@ -50,7 +51,7 @@ export interface PageHost {
 /** The toolkit a tab runs, made in the page's own world, with the Drawing's functions and self-test. */
 export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>, fail: string[]) {
   const made = host.toolkit(fail);
-  const toolkit = withDrawing(made.toolkit, host.drawing ? (code) => host.drawing!(code) : undefined, fail);
+  const toolkit = withDrawing(made.toolkit, host.drawing ? (code, now) => host.drawing!(code, now) : undefined, fail);
   return { toolkit, screen: made.screen, drawingTest: toolkit.drawingTest };
 }
 

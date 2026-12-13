@@ -149,7 +149,8 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
         const id = args.id;
         if (typeof id !== 'string' || !/^[+-]?[A-Za-z0-9_@]+$/.test(id)) throw new RangeError('id must be one of the ids onshape.commands lists.');
         if (args.values !== undefined) throw new RangeError("A Drawing's commands take no values: give only the id.");
-        // The caller lists the commands first, then checks the tab again just before this.
+        // The caller lists the commands first, then checks the tab again just before this. With the
+        // list given, the run reads and sends before its first wait, in the task that checked the tab.
         if (args.listed !== true && !(await commands()).includes(id)) throw failed('not-found', `The Drawing offers no command ${id}. Use onshape.commands to list them.`);
         const processor = use<Processor>('drawingCommandProcessor');
         if (processor.getCommandStarted()) throw failed('busy', 'A command is open in the Drawing. Finish or close it, then try again.');
@@ -242,12 +243,14 @@ interface Target {
  * The page's toolkit with the Drawing's functions added, and in a Drawing `onshape.commands`, `run`
  * and `closeDialog` given the Drawing's own commands: each runs `onshapeDrawing` in the frame that
  * holds the Drawing's editor, through `frame`, which answers the first frame's non-null answer, or null.
+ * `frame` runs the code in a frame only while `now()` holds, which is only inside the call to it:
+ * what the frame reads or sends then falls in the task that checked the Drawing showed just before.
  * `drawingTest` is the frame's self-test, which runs apart from the page's because it waits on the
  * frame. It answers null while no editor answers: one that has not loaded yet.
  */
 export function withDrawing(
   page: OnshapePage,
-  frame: ((code: string) => Promise<unknown>) | undefined,
+  frame: ((code: string, now: () => boolean) => Promise<unknown>) | undefined,
   fail: string[],
 ): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[] | null> } {
   // What the frame's self-test could not find stays off until the page loads again.
@@ -264,8 +267,11 @@ export function withDrawing(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const slow = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), answerWithin)));
     let raw: unknown;
+    let now = true;
     try {
-      raw = await Promise.race([frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`), slow]);
+      const running = frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`, () => now);
+      now = false;
+      raw = await Promise.race([running, slow]);
     } catch {
       raw = null;
     } finally {
