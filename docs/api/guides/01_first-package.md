@@ -102,7 +102,7 @@ To build `page.js` with TypeScript, do the following in the working folder:
 
    ```json
    {
-     "compilerOptions": { "target": "es2024", "lib": ["es2024", "dom"], "strict": true, "types": [], "sourceMap": true },
+     "compilerOptions": { "target": "es2024", "lib": ["es2024", "esnext.typedarrays", "dom"], "strict": true, "types": [], "sourceMap": true },
      "files": ["cadflow.d.ts", "page.ts"]
    }
    ```
