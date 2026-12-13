@@ -1,6 +1,6 @@
 /* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
-   lags each test sets, and these waits sit those lags out. */
-import { describe, expect, it, vi } from 'vitest';
+   lags each test sets, and these waits sit those lags out, on the fake clock set below. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapeChanges } from './onshape-changes.ts';
 import { planChanges, type PlannedChange } from './part-studio-changes.ts';
 
@@ -33,14 +33,17 @@ const elsewhere = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbb
 let ids = 0;
 // The Insert dialog's read of what a version of another document offers, with each Part Studio's
 // inputs, answered as Onshape's service answers: an observable, then its socket's shape.
-function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })]) {
+// This document's own tabs are read in its workspace, as a reference to one of them is.
+const thisDocument = 'ffffffffffffffffffffffff';
+function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })], own: { elementId: string; name: string; inputs: unknown[] }[] = []) {
   return {
     read: [] as unknown[][],
     getInsertables(...args: unknown[]) {
       this.read.push(args);
       return {
         subscribe(o: { next(v: unknown): void; error(e: unknown): void }) {
-          if (args[0] !== elsewhere.documentId || args[2] !== elsewhere.versionId) o.error({ status: 404 });
+          if (args[0] === thisDocument && args[1] === 'w' && args[2] === 'w1') o.next({ items: own });
+          else if (args[0] !== elsewhere.documentId || args[2] !== elsewhere.versionId) o.error({ status: 404 });
           else o.next({ items: [{ elementId: elsewhere.studio, name: 'Bolts', inputs: inputs() }, { elementId: elsewhere.assembly, name: 'Frame', inputs: [] }] });
           return { unsubscribe() {} };
         },
@@ -195,11 +198,19 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
-  const source = 'eP2::mM1';
+  const studio2 = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const source = options.derivedFrom ?? `e${studio2}::mM1`;
+  // Part Studio 2's inputs, as the Insert dialog's read of this workspace gives them.
+  const studio2Inputs = [
+    make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_src', parameterName: 'Size', enumName: 'List_src_conf', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large', optionName: 'Large' }] }),
+    make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Width', parameterName: 'Width', quantityType: 3, rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 5, maxValue: 100, defaultValue: 20 }) }),
+    make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'Hollow', parameterName: 'Hollow', defaultValue: false }),
+    make('bsedit.GBTMConfigurationParameterString', { parameterId: 'Mark', parameterName: 'Mark', defaultValue: 'A' }),
+  ];
   const derived: Feature = {
     featureId: 'FD',
     nodeId: 'ND',
@@ -586,7 +597,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       ...(options.otherStudio ? [{ get: (key: string) => ({ elementId: 'e2', elementType: 0, name: 'Part Studio 2' })[key] }] : []),
       ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] })),
     ],
-    get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
+    get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1', documentId: thisDocument })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
     // A Variable Studio has no feature list.
     getActiveElement: () => (tab === 'none' ? null : tab.startsWith('v') ? { get: (key: string) => ({ elementId: tab, elementType: 8 })[key] } : element),
@@ -688,7 +699,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       injector: {
         // Onshape's own way to another tab; this document has no other Part Studio.
         StateService: { goToElement: () => Promise.resolve() },
-        DocumentInsertableService: otherInsertables(),
+        DocumentInsertableService: otherInsertables(undefined, [{ elementId: studio2, name: 'Part Studio 2', inputs: studio2Inputs }]),
         ConfigurationsService: {
           getElementConfiguration: () => ({
             getConfigurationParameters: () =>
@@ -811,6 +822,14 @@ const block = [
   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }] } },
   { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
 ];
+
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
+});
+afterEach(() => vi.useRealTimers());
 
 describe('onshapeChanges', () => {
   it('adds a sketch and its extrude as one step, which one undo takes back and one redo puts back', async () => {
@@ -951,16 +970,11 @@ describe('onshapeChanges', () => {
   });
 
   it('fails in time when Onshape never answers what a tab offers, rather than blame the ids', async () => {
-    vi.useFakeTimers();
-    try {
-      const page = studio({ silent: 'ui.document.GBTUiQueryInsertablesForConfiguration' });
-      const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
-      const answer = onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) });
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
-    } finally {
-      vi.useRealTimers();
-    }
+    const page = studio({ silent: 'ui.document.GBTUiQueryInsertablesForConfiguration' });
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const answer = onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
   });
 
   it('adds a configuration input with its options, adds one more, and shows one, as one step that one undo takes back', async () => {
@@ -1201,19 +1215,34 @@ describe('onshapeChanges', () => {
     // As its dialog sends it: Onshape's copy of the reference in the feature list has lost which parts
     // it takes, so only the input's own node is sent, in the feature's open edit.
     expect(page.sent).toEqual(['ui.GBTUiBeginEdit', 'ui.GBTUiSpecifyFeature', 'ui.GBTUiCommit']);
-    expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Large', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
+    expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Large', enumName: 'List_src_conf', namespace: 'eaaaaaaaaaaaaaaaaaaaaaaaa::mM1' });
     expect(page.lists.undoStrings).toEqual(['Edit : Derived 1 (Acme)']);
     // What it holds already sends nothing.
     page.sent.length = 0;
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
     expect(page.sent).toEqual([]);
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_other: 'Large' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Its inputs are List_src') } });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_other: 'Large' } } }])).toMatchObject({ error: { code: 'invalid-args', message: "importDerived's partStudio has no configuration input List_other. Its inputs are Size, Width, Hollow, Mark." } });
+    // By the other Part Studio's names for its inputs and options, read as the Insert dialog reads them.
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toHaveProperty('value');
+    expect(entry()).toMatchObject({ value: 'Small' });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
     expect(await run([{ edit: 'FD', parameters: { partStudio: 'Large' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining("by its inputs' ids") } });
-    // An option the input does not have leaves the feature failing, so it is refused and taken back.
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Huge' } } }])).toMatchObject({ error: { code: 'rejected' } });
+    // An option the input does not have, or a number out of its range, is refused before anything is sent.
+    page.sent.length = 0;
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Huge' } } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: '500 mm' } } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Width takes 5 mm to 100 mm, and 500 mm is not between them.' } });
+    expect(page.sent).toEqual([]);
     expect(entry()).toMatchObject({ value: 'Large' });
     // A new Derived feature's reference points at no Part Studio yet.
     expect(await run([{ add: { type: 'importDerived', parameters: { partStudio: { List_src: 'Large' } } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('points at no Part Studio') } });
+  });
+
+  it('sets a reference to a Part Studio it cannot read by its inputs\' ids, and refuses names there', async () => {
+    const page = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { message: expect.stringContaining('so give them by id') } });
   });
 
   it('sets a length, a checkbox and text a Derived feature takes, each as its kind takes it, and refuses a value of the wrong kind', async () => {
@@ -1230,10 +1259,10 @@ describe('onshapeChanges', () => {
     expect(entries()[1]).toEqual(['Width', '30 mm']);
     page.sent.length = 0;
     const refused = async (value: unknown) => ((await run([{ edit: 'FD', parameters: { partStudio: value } }])) as { error: { message: string } }).error.message;
-    expect(await refused({ Hollow: 'yes' })).toBe("Hollow of importDerived's partStudio is a checkbox input: give it true or false.");
-    expect(await refused({ Mark: 3 })).toBe("Mark of importDerived's partStudio is a text input: give it text.");
-    expect(await refused({ Width: false })).toBe("Width of importDerived's partStudio is a number input: give it an expression with its units, or a number in millimeter.");
-    expect(await refused({ List_src: true })).toBe("List_src of importDerived's partStudio is a list input: give it an option's id.");
+    expect(await refused({ Hollow: 'yes' })).toBe('Hollow is a checkbox input: give it true or false.');
+    expect(await refused({ Mark: 3 })).toBe('Mark is a text input: give it text.');
+    expect(await refused({ Width: false })).toBe("Width is a number input: give it an expression with its units, such as '20 mm', or a number in millimeter.");
+    expect(await refused({ List_src: true })).toBe('Size has no option true. Its options are Small, Large.');
     expect(page.sent).toEqual([]);
   });
 
@@ -1259,7 +1288,7 @@ describe('onshapeChanges', () => {
     await settle();
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Small' } } }])).toHaveProperty('value');
     expect((entry() as { getMessageName(): string }).getMessageName()).toBe('bsedit.GBTMParameterEnum');
-    expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
+    expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eaaaaaaaaaaaaaaaaaaaaaaaa::mM1' });
   });
 
   it('gives back the ref of an input named as its ref', async () => {
@@ -1542,7 +1571,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ edit: h, parameters: { name: 'breadth' } }, { edit: w, parameters: { name: 'depth' } }, { edit: h, parameters: { name: 'breadth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
     const holding = (index: number, id: string) => page.now()[index]!.parameters.find((p) => p.parameterId === id)!;
     expect([holding(0, 'name').value, holding(0, 'lengthValue').expression, holding(1, 'name').value, holding(1, 'lengthValue').expression]).toEqual(['depth', '60 mm', 'breadth', '5 mm']);
-  }, 60_000);
+  });
 
   it('answers a step once the feature list shows it, so the next step finds what it added', async () => {
     const page = studio({ listLag: 300 });
@@ -1560,7 +1589,7 @@ describe('onshapeChanges', () => {
     const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
     expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }])).toHaveProperty('value');
     expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
-  }, 60_000);
+  });
 
   it('plans a step once the edit the person sent before it is answered', async () => {
     const page = studio();
@@ -1640,7 +1669,7 @@ describe('onshapeChanges', () => {
     expect(await fastChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ setVariable: 'width', expression: '60 mm' }, { setVariable: 'width', expression: '60 mm +' }]) })).toMatchObject({ error: { code: 'rejected' } });
     expect(Date.now() - started).toBeLessThan(2500);
     expect(fast.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('40 mm');
-  }, 60_000);
+  });
 
   it('answers a refused step once its Variable features are back where they were, though an earlier change in it moved them', async () => {
     const page = studio();
@@ -1660,14 +1689,14 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]) })).toMatchObject({
       error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') },
     });
-  }, 60_000);
+  });
 
   it('takes back a variable whose undo entry Onshape shows only after the wait for the feature list', async () => {
     const page = studio({ lag: 5350, listLag: 5800 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm +' } }]) })).toMatchObject({ error: { code: 'rejected' } });
     expect(page.now()).toEqual([]);
-  }, 60_000);
+  });
 
   it('refuses a variable added or set to an expression that fails, however late the feature list shows it', async () => {
     for (const listLag of [300, 2300]) {
@@ -1679,7 +1708,7 @@ describe('onshapeChanges', () => {
       expect(await run([{ setVariable: 'width', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
       expect(page.now().map((f) => f.parameters.find((p) => p.parameterId === 'lengthValue')!.expression)).toEqual(['40 mm']);
     }
-  }, 60_000);
+  });
 
   it('waits only for the newest change to show, so a variable set twice in a step takes no extra wait', async () => {
     const page = studio();
@@ -2132,7 +2161,7 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
   });
 
-  it('answers each step only once the part list shows it, though the list trails by seconds', { timeout: 15_000 }, async () => {
+  it('answers each step only once the part list shows it, though the list trails by seconds', async () => {
     const page = studio({ secondPart: true, partsLag: 2500 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = (material: { name: string; density: number }) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JKD', material }]) });
@@ -2141,7 +2170,7 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
   });
 
-  it("says a part change was made when the part list never shows it, though the person's edit came after", { timeout: 15_000 }, async () => {
+  it("says a part change was made when the part list never shows it, though the person's edit came after", async () => {
     const page = studio({ partsLag: 20_000 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     setTimeout(() => page.personEdits('Rename part : Mine', true), 300);
@@ -2150,7 +2179,7 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ error: { message: expect.stringContaining('did not take back the 1 change') } });
   });
 
-  it("cannot tell whether a part change was made when the person's edit went out with it and the part list never shows it", { timeout: 15_000 }, async () => {
+  it("cannot tell whether a part change was made when the person's edit went out with it and the part list never shows it", async () => {
     let page: ReturnType<typeof studio>;
     page = studio({ partsLag: 20_000, beforeSend: (name) => name === 'ui.GBTUiPartProperty' && page.personEdits('Rename : Mine', true) });
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -2158,7 +2187,7 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') } });
   });
 
-  it('answers a taken-back part change the part list never showed only once the list shows it and then its undo, so a retry sends it again', { timeout: 40_000 }, async () => {
+  it('answers a taken-back part change the part list never showed only once the list shows it and then its undo, so a retry sends it again', async () => {
     const page = studio({ partsLag: 5400 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = () => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
@@ -2170,7 +2199,7 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiPartProperty')).toHaveLength(2);
   });
 
-  it('counts a take-back as shown when the part list showed the change and its undo while the undo was sent', { timeout: 25_000 }, async () => {
+  it('counts a take-back as shown when the part list showed the change and its undo while the undo was sent', async () => {
     // The rename shows 150 ms after the step gives up on it, and its undo 100 ms later, both before
     // the undo list shows the undo.
     const page = studio({ partsLag: 5150, undoPartsLag: 250, lag: 400 });
@@ -2181,7 +2210,7 @@ describe('onshapeChanges', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  it('says the tab changed when it does before the part list shows a take-back', { timeout: 20_000 }, async () => {
+  it('says the tab changed when it does before the part list shows a take-back', async () => {
     const page = studio({ partsLag: 5400 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     setTimeout(() => page.switchTab('e2'), 5300);
@@ -2189,7 +2218,7 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining("The tab on screen changed before Onshape's part list showed the undo") } });
   });
 
-  it('answers a taken-back part change the part list showed once the list shows the part as it was', { timeout: 20_000 }, async () => {
+  it('answers a taken-back part change the part list showed once the list shows the part as it was', async () => {
     const page = studio({ partsLag: 300, drop: ['partstudiofolders.GBTUiCreateFolder'] });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { refs } = ((await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } }).value;

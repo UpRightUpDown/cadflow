@@ -1003,7 +1003,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 
 - `invalid-args`: A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, or Onshape has not yet checked an instance's versions. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+- `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -2403,7 +2403,7 @@ export type FeatureReference = { feature: string };
 
 ### ParameterValue
 
-A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items. - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's, takes its parts in: the value of each input of that Part Studio, by their ids, as a `ConfigurationValue`, such as `{ List_abc: 'Large', Length: '12.5 in' }`. A list takes an option's id here. Inputs left out keep their values. An input passed through from this Part Studio's configuration takes the value and follows it no more. A number out of that input's range is refused as Onshape builds the step. cadflow sets only a reference that points at a Part Studio already, as Onshape's dialog makes one.
+A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items. - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's, takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs to check each value before anything is sent; one it cannot read takes its inputs by id. Inputs left out keep their values. An input passed through from this Part Studio's configuration takes the value and follows it no more. cadflow sets only a reference that points at a Part Studio already, as Onshape's dialog makes one.
 
 ```ts
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
@@ -2419,7 +2419,7 @@ export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [
 
 ### ConfigurationValue
 
-The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name. - `checkbox`: `true` or `false`. - `quantity`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in the input's own units. An input with no units, a count, takes a number. - `text`: its text.
+The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name. - `checkbox`: `true` or `false`. - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in the input's own units. - `integer` and `real`: a number, or an expression with no units. - `text`: its text.
 
 ```ts
 export type ConfigurationValue = string | number | boolean;
@@ -2498,7 +2498,7 @@ A variable a Variable feature in the Part Studio on screen sets with an expressi
 
 ### ConfigurationInput
 
-A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a quantity or text, with its default as `Configuration` gives values.
+A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a number or text, with its default as `Configuration` gives values.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -2506,14 +2506,14 @@ A configuration input of a Part Studio, as its configuration panel lists it: a l
 | `name` | `string` | The name shown in the configuration panel, such as `Size`. |
 | `type` | `'list' \| 'checkbox' \| 'text' \| 'integer' \| 'real' \| 'length' \| 'angle'` | What kind of input it is, in the words a new input takes: a number is an `integer`, a `real` number, a `length` or an `angle`. |
 | `options` | `{ id: string; name: string }[]` | A list's options, by the id that sets it and the name shown. |
-| `units` | `string` | A number's units, as Onshape names them, such as `inch`, or `''` for an integer or a real number. |
-| `min` | `number` | The smallest value a quantity takes, in its units. |
-| `max` | `number` | The largest value a quantity takes, in its units. |
-| `default` | `string \| boolean` | Its default: a list's option id, a checkbox's `true` or `false`, a quantity's expression or a text's text. |
+| `units` | `Units['length'] \| Units['angle'] \| ''` | A number's units, as Onshape names them, such as `inch`, or `''` for an integer or a real number. |
+| `min` | `number` | The smallest value a number takes, in its units. |
+| `max` | `number` | The largest value a number takes, in its units. |
+| `default` | `string \| boolean` | Its default: a list's option id, a checkbox's `true` or `false`, a number's expression or a text's text. |
 
 ### Configuration
 
-A configuration: the inputs, and the value each is set to, by the input's id: a list's option id, a checkbox's `true` or `false`, a quantity's expression such as `'4 in'`, and a text's text.
+A configuration: the inputs, and the value each is set to, by the input's id: a list's option id, a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -2637,7 +2637,7 @@ A configuration input to add, by its name, with a `ref` a later change can name 
 An input that is not a list takes its id from its name, as Onshape's dialog does, such as `Shaft_length`.
 
 ```ts
-export type NewInput = { name: string; ref?: string } & ( | { options: string[] } | { type: 'checkbox'; default?: boolean } | { type: 'text'; default?: string } | { type: 'length'; default: number; min: number; max: number; units?: 'millimeter' | 'centimeter' | 'meter' | 'inch' | 'foot' | 'yard' } | { type: 'angle'; default: number; min: number; max: number; units?: 'degree' | 'radian' } | { type: 'integer' | 'real'; default: number; min: number; max: number } );
+export type NewInput = { name: string; ref?: string } & ( | { options: string[] } | { type: 'checkbox'; default?: boolean } | { type: 'text'; default?: string } | { type: 'length'; default: number; min: number; max: number; units?: Units['length'] } | { type: 'angle'; default: number; min: number; max: number; units?: Units['angle'] } | { type: 'integer' | 'real'; default: number; min: number; max: number } );
 ```
 
 ### Part
@@ -2822,11 +2822,19 @@ An exported file.
 | `name` | `string` | The file's name, as Onshape named it. |
 | `data` | `string` | The file's contents in base64. Left out when the file was saved. |
 
+### InsertSource
+
+What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of this document, a tab in a version of another document, or standard content; the part, for a Part Studio; and its `configuration`, a `ConfigurationValue` for each input.
+
+```ts
+export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
+```
+
 ### AssemblyChange
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
 
-- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: a `ConfigurationValue` for each input named, by its id or name, as `assembly.configuration` gives them. Inputs left out keep their values. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
+- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: a `ConfigurationValue` for each input named, by its id or name, as `assembly.configuration` gives them. Inputs left out keep their values. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
 
 A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
 
@@ -2834,8 +2842,10 @@ A part from a configured Part Studio is inserted in the `configuration` asked fo
 
 Standard content takes its `configuration` by the dialog's names or Onshape's ids for its parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest, such as material, keep the component's defaults. Its lengths are lists too, so a number names the option written as that number, such as `{ Length: 3 }`. A name Onshape does not offer at any level is refused before anything is made, with the names it does offer.
 
+A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard content. When it answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
+
 ```ts
-export type AssemblyChange = | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: ConfigurationValue }; ref?: string } } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: ConfigurationValue } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
+export type AssemblyChange = | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } } | { replace: string; with: InsertSource; all?: boolean } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: ConfigurationValue } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
 ### Instance
@@ -3971,7 +3981,7 @@ The manifest of acme, the made-up package every example uses:
 
 ## Outside control operations
 
-Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`.
+Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.
 
 ### app.quit
 
@@ -4116,16 +4126,121 @@ Errors:
 
 ### events.read
 
-Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Pass `next` back as `after` with `wait` to follow them. model.changed and selection.changed come only while a program reads them. Access: read.
+Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Also the events that packages declare, by their ids such as acme.views.turned, from the packages the person lets outside programs call: an after-event once it is sent, a before-event once its handlers let it go ahead, with what they changed. Pass `next` back as `after` with `wait` to follow them. model.changed, selection.changed and packages' events come only while a program reads them. Access: read.
 
 Arguments:
 
 - `after` (optional): `number`. Only events after this seq. Without it, the latest events.
-- `names` (optional): `("tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed")[]`. Only these events. Without it, every one.
+- `names` (optional): `("tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed" | string)[]`. Only these events, cadflow's or packages'. Without it, every one.
 - `limit` (optional): `number`. Without it: `200`.
 - `wait` (optional): `boolean`. If no event matches yet, wait for one, for up to 25 seconds. Without it: `false`.
 
-Answers: `{ events: ({ seq: number; time: string; name: "tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed"; tab?: number; data: { [key: string]: JSON } })[]; next: number }`
+Answers: `{ events: ({ seq: number; time: string; name: "tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed" | string; tab?: number; data: { [key: string]: JSON } })[]; next: number }`
+
+### screen.ask
+
+Ask the person a question in a tab's Onshape page, with one to four choices as buttons, and answer the one they pressed, or null when they pressed Esc or nobody answered within five minutes. The first choice is the main one. Each choice names its action, such as 'Replace bolts', not 'Yes'. Access: act.
+
+Arguments:
+
+- `question`: `string`.
+- `choices`: `string[]`.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ choice: string | null }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+- `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
+
+### screen.label
+
+Pin a short label in a tab's Onshape page: at a point in the model, where it follows the view, or beside the pointer. Answers its id for screen.update and screen.remove. It stays until it is removed, the program is unpaired, or the tab reloads. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `at`: `JSON[] | "pointer"`. A point in the model, or "pointer" to follow the pointer.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ id: number }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+
+### screen.pick
+
+Let the person pick faces, edges or vertices in the 3D view of a tab, with the prompt shown, and answer what they picked, each as cadflow.d.ts's Item with the point they clicked. Enter finishes a pick of several. Fails as cancelled when they press Esc or nobody finishes within five minutes. Access: act.
+
+Arguments:
+
+- `kind`: `"face" | "edge" | "vertex" | ("face" | "edge" | "vertex")[]`. What can be picked.
+- `prompt`: `string`. What to pick, such as "Pick a face to measure".
+- `count` (optional): `number | { min?: number; max?: number }`. How many: exactly a number, or { min, max }. Without it, one.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ picked: { [key: string]: JSON }[] }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+- `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
+- `wrong-place`: The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.
+- `cancelled`: The person pressed Esc, or nobody finished within five minutes.
+
+### screen.progress
+
+Show a progress note at the bottom of a tab's 3D view, and answer its id for screen.update and screen.remove. It stays until it is removed, the program is unpaired, or the tab reloads. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `done` (optional): `number`. How much is done, from 0 to 1. Without it, no bar shows.
+- `tab` (optional): `number`. The tab, from tabs.list. Without it, the tab on screen.
+
+Answers: `{ id: number }`
+
+Errors:
+
+- `tab-not-found`: No open tab has that id.
+- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
+
+### screen.remove
+
+Take away a progress note or a label this program showed. Taking away one that is already gone does nothing. Access: act.
+
+Arguments:
+
+- `id`: `number`. What screen.progress or screen.label answered.
+
+Answers: `{}`
+
+### screen.update
+
+Change what a progress note or a label says, how much of a progress note is done, or move a label at a point to another point. Access: act.
+
+Arguments:
+
+- `id`: `number`. What screen.progress or screen.label answered.
+- `text` (optional): `string`.
+- `done` (optional): `number`. A progress note's part done.
+- `at` (optional): `JSON[]`. A point label's new point.
+
+Answers: `{}`
+
+Errors:
+
+- `not-found`: Nothing this program showed has that id: it was removed, or its tab reloaded or closed.
+- `invalid-args`: done is only for a progress note, and at only for a label at a point.
 
 ### commands.list
 
@@ -4326,7 +4441,7 @@ Errors:
 
 ### packages.allowOutside
 
-Let outside programs call a package's functions, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json. Access: full.
+Let outside programs call a package's functions and hear its events, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json. Access: full.
 
 Arguments:
 

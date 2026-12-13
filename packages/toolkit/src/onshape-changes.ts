@@ -32,6 +32,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // of this function's body.
   class Failure extends Error {}
   const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  // Onshape's answer that this account has asked too much, with the wait its Retry-After names in
+  // milliseconds: a number of seconds or a date.
+  class Limited extends Error {
+    after: number | undefined;
+    constructor(retryAfter: unknown) {
+      super('Too many requests.');
+      const seconds = Number(retryAfter);
+      const date = typeof retryAfter === 'string' ? Date.parse(retryAfter) : Number.NaN;
+      this.after = retryAfter == null || retryAfter === '' ? undefined : Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+    }
+  }
+  const limitedTries = 4;
+  const longestLimitedWait = 30_000;
   const codeOf = (failure: Failure) => (failure as Failure & { code: string }).code;
   const has = (value: unknown, ...names: string[]) =>
     (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
@@ -160,6 +173,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'ui.assembly.GBTUiCreateMateConnector',
     ],
     mateRelations: ['assembly.GBTMMateRelation'],
+    instanceReplace: ['ui.assembly.GBTUiAssemblyReplace'],
     replicates: ['assembly.GBTAssemblyReplicate', 'assembly.GBTMAssemblyReplicateFeature'],
     mateValues: ['assembly.GBTUiAssemblySetMateValuesRequest', 'assembly.GBTAssemblyMateValue', 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest'],
   };
@@ -270,6 +284,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     instanceUpdates: () => {
       classesFor('instanceUpdates');
       if (!('externalOutOfDateReferenceData' in ((use('documentController') as Any).documentModel as object))) throw shapeless();
+    },
+    // Onshape's Replace instance: an operation the Assembly itself opens, as the dialog's does.
+    instanceReplace: () => {
+      classesFor('instanceReplace');
+      if (!has(active(), 'createOperationMessage', 'set')) throw shapeless();
     },
     // An Assembly's own features beyond mates and connectors, each built from its spec as Onshape's
     // assembly toolbar builds it.
@@ -1828,6 +1847,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Onshape's numbers and names for the kinds of mate.
   const mateNumbers: Record<string, number> = { SLIDER: 0, CYLINDRICAL: 1, REVOLUTE: 2, PLANAR: 4, FASTENED: 6, PARALLEL: 7 };
+  // Onshape's number for the kind of operation Replace instance opens.
+  const replaceOperation = 5;
   // Onshape's names for the units a quantity in an Assembly can take.
   const units: Record<string, string> = { mm: 'millimeter', cm: 'centimeter', m: 'meter', in: 'inch', ft: 'foot', deg: 'degree', rad: 'radian' };
   const mm = (metres: number) => `${Number((metres * 1000).toFixed(6))} mm`;
@@ -1960,22 +1981,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // The parameters that set every input, each to the value asked for by its id or name, the rest to
   // their defaults, or to `current` when given. An input asked for that the owner does not have is
   // refused, naming the inputs it does have.
-  const configurationFor = (owner: string, specs: unknown, asked: Record<string, Given>, current: Record<string, Given> = {}) => {
-    const inputs = described(specs);
-    // Each key names one input: by its id first, then by its name.
+  // The values asked for, by the id of the input each key names, by its id first and then by its
+  // name, each checked by its input.
+  const valuesFor = (owner: string, inputs: ReturnType<typeof described>, asked: Record<string, Given>) => {
     const byId = new Map<string, Given>();
     for (const [given, value] of Object.entries(asked)) {
       const input = inputs.find((i) => i.id === given) ?? inputs.find((i) => i.name === given);
       if (!input) throw new RangeError(`${owner} has no configuration input ${given}. Its inputs are ${inputs.map((i) => i.name).join(', ') || 'none'}.`);
       if (byId.has(input.id)) throw new RangeError(`${owner}'s ${input.name} is given twice, by its id and its name.`);
-      byId.set(input.id, value);
+      byId.set(input.id, input.set(value));
     }
-    const values = Object.fromEntries(
-      inputs.map((input) => {
-        const given = byId.get(input.id);
-        return [input.id, given === undefined ? (current[input.id] ?? input.fallback) : input.set(given)] as const;
-      }),
-    );
+    return byId;
+  };
+  const configurationFor = (owner: string, specs: unknown, asked: Record<string, Given>, current: Record<string, Given> = {}) => {
+    const inputs = described(specs);
+    const given = valuesFor(owner, inputs, asked);
+    const values = Object.fromEntries(inputs.map((input) => [input.id, given.get(input.id) ?? current[input.id] ?? input.fallback] as const));
     return { inputs, values, parameters: inputs.map((input) => input.choose(values[input.id]!)) };
   };
   // An instance's configuration, as its definition carries it: its source's inputs, and the value
@@ -1996,44 +2017,97 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // with the configuration they are offered in: a configured Part Studio offers its parts only for
     // a configuration, so its parts are asked for in its default one.
     const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
-    // What versions of other documents hold, read for their inputs.
-    const versionReads = new Map<string, Promise<unknown>>();
+    // Every other read the step makes, by what it asked, so inserting the same thing again asks
+    // Onshape nothing: its reads of standard content count against a limit for the whole account.
+    const read = new Map<string, Promise<unknown>>();
+    const once = <T>(key: string, ask: () => Promise<T>): Promise<T> => {
+      if (!read.has(key)) read.set(key, ask().catch((error: unknown) => { read.delete(key); throw error; }));
+      return read.get(key) as Promise<T>;
+    };
+    // A read on the person's own session, which Onshape limits per account. One it refuses as one
+    // too many is asked again once the wait its Retry-After names has passed, a few times at most,
+    // and at once when it names none. A longer wait than a step should hold answers busy with
+    // Onshape's own wait.
+    const ask = async <T>(key: string, observable: () => unknown, what: string): Promise<T> =>
+      once(key, async () => {
+        for (let tries = 1; ; tries++) {
+          try {
+            return await answerOf<T>(observable());
+          } catch (error) {
+            if (!(error instanceof Limited)) throw error;
+            const wait = error.after ?? 2 ** tries * 1000;
+            if (tries >= limitedTries || wait > longestLimitedWait) {
+              const when = wait > longestLimitedWait ? `in ${Math.ceil(wait / 1000)} seconds, as Onshape asks` : 'in a while';
+              throw fail('busy', `Onshape is limiting how often this account ${what}. Try again ${when}.`);
+            }
+            await new Promise((resolve) => setTimeout(resolve, wait));
+          }
+        }
+      });
+    const answerOf = <T>(observable: unknown) =>
+      new Promise<T>((resolve, reject) => {
+        let done = false;
+        let subscription: { unsubscribe(): void } | undefined;
+        const timer = setTimeout(() => {
+          done = true;
+          subscription?.unsubscribe();
+          reject(fail('failed', 'Onshape did not answer in time.'));
+        }, answerWithin);
+        const settle = (fn: () => void) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          fn();
+        };
+        // A subscribe that throws settles here, so the timer never fires on its own.
+        try {
+          subscription = call(observable, 'subscribe', {
+            next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
+            error: (error: { status?: unknown; error?: { message?: unknown }; headers?: { get?(name: string): unknown } } | null) =>
+              settle(() =>
+                reject(
+                  error?.status === 429
+                    ? new Limited(error.headers?.get?.('Retry-After'))
+                    : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
+                ),
+              ),
+          }) as { unsubscribe(): void } | undefined;
+        } catch (error) {
+          settle(() => reject(error));
+        }
+      });
     // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
     // names neither its kind nor its inputs, so what it is comes from what Onshape offers, and its
     // inputs, when a configuration is asked for, from the dialog's own read of the version.
+    // The tabs of a version or workspace and their inputs, as the Insert dialog reads them: one read
+    // in a step, however many changes use it.
+    type Offered = Msg & { element?: { elementId?: unknown; name?: unknown }; configurationParameters?: unknown };
+    const contents = async (documentId: string, kind: 'v' | 'w', id: string): Promise<Offered[]> => {
+      const service = use('otherInputs');
+      const filter = { includeParts: false, includeAssemblies: true, includePartStudios: true };
+      const answer = await ask(JSON.stringify(['contents', documentId, kind, id]), () => call(service, 'getInsertables', documentId, kind, id, filter), 'reads documents');
+      return ((call(service, 'restResponseToWebsocketResponse', answer) as { contents?: Msg[] } | null)?.contents ?? []) as Offered[];
+    };
     const otherInsertable = async (from: OtherDocumentTab, part: string | undefined, asked: Record<string, Given>) => {
       // Onshape answers a tab, version or document it cannot open with its support message; no
       // answer in time stays a failure of its own.
       const nothing = () => new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
       let configuration: Msg[] = [];
       if (Object.keys(asked).length > 0) {
-        const service = use('otherInputs');
-        const filter = { includeParts: false, includeAssemblies: true, includePartStudios: true };
-        // Each version is read once in a step, however many inserts it gives.
-        const key = `${from.documentId}/${from.versionId}`;
-        const reading = versionReads.get(key) ?? new Promise<unknown>((resolve, reject) => {
-          const timer = setTimeout(() => reject(fail('failed', 'Onshape did not answer in time.')), answerWithin);
-          const done = (fn: () => void) => (clearTimeout(timer), fn());
-          try {
-            (call(service, 'getInsertables', from.documentId, 'v', from.versionId, filter) as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({
-              next: (value) => done(() => resolve(value)),
-              error: (error: { status?: unknown } | null) => done(() => reject(error?.status === 429 ? fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.') : nothing())),
-            });
-          } catch (error) {
-            done(() => reject(error));
-          }
-        });
-        versionReads.set(key, reading);
-        const answer = await reading;
-        const offers = ((call(service, 'restResponseToWebsocketResponse', answer) as { contents?: Msg[] } | null)?.contents ?? []) as (Msg & { element?: { elementId?: unknown; name?: unknown }; configurationParameters?: unknown })[];
-        const tab = offers.find((o) => o.element?.elementId === from.elementId);
+        const tab = (
+          await contents(from.documentId, 'v', from.versionId).catch((error: unknown) => {
+            throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
+          })
+        ).find((o) => o.element?.elementId === from.elementId);
         if (!tab) throw nothing();
         configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
       }
-      const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
-      Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
-      const answer = (await send(query).catch((error: unknown) => {
-        throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
+      const answer = (await once(JSON.stringify(['other', from, asked]), () => {
+        const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
+        Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
+        return send(query).catch((error: unknown) => {
+          throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
+        });
       })) as { contents?: Msg[] } | null;
       const offered = Array.isArray(answer?.contents) ? answer.contents : [];
       const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
@@ -2061,44 +2135,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Standard content, as its Insert dialog makes it: each choice checked against what the one before
     // offers, the parameters solved one at a time in the dialog's order, since one can change what
     // the next offers, and the content made. Each read is a call on the person's own session that
-    // Onshape limits per account, so a step makes no more of them than the dialog would.
+    // Onshape limits per account, so a step makes no more of them than the dialog would, and makes
+    // each only once however many times it inserts the same content.
     const standardInsertable = async (from: StandardContent, given: Record<string, Given>): Promise<Insertable> => {
       const asked = Object.fromEntries(Object.entries(given).map(([key, value]) => [key, String(value)]));
       const { service, Reader, parser } = use('standardContent') as NonNullable<typeof standardContent>;
-      const read = <T>(observable: unknown) =>
-        new Promise<T>((resolve, reject) => {
-          let done = false;
-          let subscription: { unsubscribe(): void } | undefined;
-          const timer = setTimeout(() => {
-            done = true;
-            subscription?.unsubscribe();
-            reject(fail('failed', 'Onshape did not answer in time.'));
-          }, answerWithin);
-          const settle = (fn: () => void) => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            fn();
-          };
-          // A subscribe that throws settles here, so the timer never fires on its own.
-          try {
-            subscription = call(observable, 'subscribe', {
-              next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
-              error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
-                settle(() =>
-                  reject(
-                    error?.status === 429
-                      ? fail('busy', 'Onshape is limiting how often this account reads standard content. Try again in a while.')
-                      : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
-                  ),
-                ),
-            }) as { unsubscribe(): void } | undefined;
-          } catch (error) {
-            settle(() => reject(error));
-          }
-        });
       type Level = { standard?: unknown; category?: unknown; types?: unknown; type?: unknown; componentDocumentId?: unknown };
-      const level = (asking: Record<string, string>) => read<Level>(call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }));
+      const level = (asking: Record<string, string>) => ask<Level>(JSON.stringify(['level', asking]), () => call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }), 'reads standard content');
       const pick = (given: string, offered: unknown, what: string, plural: string, where: string) => {
         const names = Array.isArray(offered) ? offered.map(String) : [];
         if (!names.includes(given)) throw new RangeError(`${where} has no ${what} ${given}. Its ${plural} are ${names.join(', ') || 'none'}.`);
@@ -2123,7 +2166,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           isDrivingConfiguration,
         }));
       const solve = async (given: Parameter[] | null) => {
-        const answer = await read<{ parameters?: unknown }>(call(service, 'getContentForId', typeId, { parameters: given && minimal(given), ...target }, false));
+        const data = { parameters: given && minimal(given), ...target };
+        const answer = await ask<{ parameters?: unknown }>(JSON.stringify(['solve', typeId, data]), () => call(service, 'getContentForId', typeId, data, false), 'reads standard content');
         if (!Array.isArray(answer.parameters)) throw fail('rejected', `Onshape answered, but gave no parameters for ${component}.`);
         return answer.parameters as Parameter[];
       };
@@ -2151,7 +2195,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const p = find(key);
         if (String(p?.defaultValue).trim() !== asked[key]!.trim()) throw fail('rejected', `Onshape did not keep ${p?.displayName ?? key} ${asked[key]} for ${component}.`);
       }
-      const made = await read<{ insertableComponent?: unknown; insertableData?: unknown }>(call(service, 'createContentForId', typeId, { parameters: minimal(parameters), ...target }));
+      const making = { parameters: minimal(parameters), ...target };
+      const made = await ask<{ insertableComponent?: unknown; insertableData?: unknown }>(JSON.stringify(['make', typeId, making]), () => call(service, 'createContentForId', typeId, making), 'reads standard content');
       if (made.insertableComponent == null || typeof made.insertableData !== 'string') throw fail('rejected', `Onshape answered, but made no ${component} to insert.`);
       const data = new Reader(Uint8Array.from(atob(made.insertableData), (c) => c.charCodeAt(0))).readMessage() as { configuration?: unknown; standardContentParametersId?: unknown } | null;
       const offer = (call(parser, 'parseInsertableRestResponse', [made.insertableComponent]) as Msg[] | undefined)?.[0];
@@ -2205,7 +2250,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       return { offer: matching[0]!, configuration };
     };
-    return insertable;
+    // The inputs of the Part Studio a reference points at, by the reference's namespace: a tab in a
+    // version of another document, `d<document>::v<version>::e<tab>::m<microversion>`, or one of this
+    // document, `e<tab>::m<microversion>`, read in this workspace.
+    const referencedInputs = async (namespace: string): Promise<unknown> => {
+      const found = /^(?:d([0-9a-f]{24})::v([0-9a-f]{24})::)?e([0-9a-f]{24})::m/.exec(namespace);
+      if (!found) throw shapeless();
+      const [, documentId, versionId, tab] = found;
+      const offered = documentId && versionId ? await contents(documentId, 'v', versionId) : await contents(String(documentModel().get('documentId')), 'w', String(documentModel().get('workspaceId')));
+      return offered.find((o) => o.element?.elementId === tab)?.configurationParameters;
+    };
+    return Object.assign(insertable, { referencedInputs });
   }
   // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
   type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true; joint?: true };
@@ -2356,6 +2411,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // Every change is checked, and what it inserts looked up, before the first is sent.
     const prepared: Prepared[] = [];
+    // The instances a change replaces, or '*' when one replaces all of a kind, which can change
+    // what a later change finds them to be.
+    const replacing = new Set<string>();
     for (const change of plan) {
       if ('insert' in change) {
         const { from, part, ref, at, onto } = change.insert;
@@ -2386,6 +2444,43 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (onto) {
           prepared.push(...mating('FASTENED', [{ made }, onto], undefined, undefined));
         }
+      } else if ('replace' in change) {
+        use('instanceReplace');
+        const id = instance(change.replace);
+        replacing.add(change.all ? '*' : change.replace);
+        const { offer, configuration, standardContentParametersId } = await insertable(change.with.from, change.with.part, change.with.configuration);
+        let replaced = false;
+        prepared.push({
+          start: () => {
+            const description = label(`Replace ${instanceName(id())}`);
+            return {
+              description,
+              // As Replace instance's dialog does: an operation the Assembly opens, the replace, and
+              // a commit that makes it one undo entry. The instance keeps its id and its mates.
+              async send() {
+                const element = assembly().element;
+                const operation = call(element, 'createOperationMessage', 'Replace instance', replaceOperation) as Msg;
+                try {
+                  post(operation);
+                  const message = make('ui.assembly.GBTUiAssemblyReplace', { elementId, toReplace: [make('assembly.GBTOccurrence', { path: [id()] })], allOccurrences: change.all === true, replaceInsertable: offer, configuration, ...(standardContentParametersId ? { standardContentParametersId } : {}) });
+                  message.editDescription = description;
+                  try {
+                    await send(message);
+                    await send(make('ui.GBTUiCommit', { elementId, featureNodeId: operation.operationId, editDescription: description }));
+                  } catch (error) {
+                    post(make('ui.GBTUiCancel', { elementId, featureNodeId: operation.operationId }));
+                    throw error;
+                  }
+                } finally {
+                  call(element, 'set', 'isOperationInProgress', false);
+                }
+                replaced = true;
+              },
+            };
+          },
+          // Onshape answers once the tree shows the replacement, which may be what was there.
+          landed: () => replaced && isInstance(id()),
+        });
       } else if ('mate' in change) {
         prepared.push(...mating(change.mate.type, change.mate.between, change.mate.name, change.mate.ref));
       } else if ('suppress' in change) {
@@ -2746,14 +2841,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const given = fixing ? change.fix : change.hide;
         const id = instance(given);
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
-        // entry, and fixes nothing.
-        if (fixing && (known.has(given) ? known.get(given)!.assembly : assembly().tree.get(pathOf(given) ?? given)?.type === 1)) {
-          throw new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
-        }
+        // entry, and fixes nothing. One an earlier change replaces is checked as it is sent.
+        const later = replacing.has(given) || replacing.has('*');
+        const ofAssembly = () => (known.has(given) && !later ? known.get(given)!.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
+        const noFix = () => new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
+        if (fixing && !later && ofAssembly()) throw noFix();
         const wanted = fixing ? change.fixed : change.hidden;
         const is = () => (occurrence(id()) ?? (() => { throw gone(id()); })())[fixing ? 'isFixed' : 'isHidden'] === wanted;
         prepared.push({
           start() {
+            if (fixing && later && ofAssembly()) throw noFix();
             if (is()) return null;
             const occurrences = [make('assembly.GBTOccurrence', { path: [id()] })];
             const message = fixing
@@ -3035,6 +3132,36 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (kind === 'partStudio') {
       const insertable = insertables(elementId, 'partStudio');
       for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+      // A reference's configuration names the other Part Studio's inputs and options by id or name,
+      // as an insert does: they are read here and given to the edit by id. A feature an earlier
+      // change in the step adds is not there yet, so its reference takes ids.
+      plan = await Promise.all(
+        (plan as PlannedChange[]).map(async (change) => {
+          if (!('edit' in change)) return change;
+          const found = nodeOf(change.edit);
+          if (!found) return change;
+          const held = (found.get('featureMsg') as Msg).parameters as Msg[];
+          const parameters = { ...change.parameters };
+          for (const [id, value] of Object.entries(change.parameters)) {
+            const reference = held.find((p) => p.parameterId === id);
+            if (!('lookup' in value) || !reference?.getMessageName().startsWith('bsedit.GBTMParameterReference') || !Array.isArray(reference.configuration) || !reference.namespace) continue;
+            const owner = `${String(found.get('featureType'))}'s ${id}`;
+            // A Part Studio that cannot be read, such as one the person can no longer open, still
+            // takes its inputs by id, as the reference holds them.
+            const byIds = Object.keys(value.lookup).every((key) => (reference.configuration as Msg[]).some((entry) => entry.parameterId === key));
+            const specs = await insertable.referencedInputs(String(reference.namespace)).catch((error: unknown) => {
+              if (byIds || (error as { code?: unknown }).code === 'rejected') return undefined;
+              throw error;
+            });
+            if (!Array.isArray(specs)) {
+              if (byIds) continue;
+              throw new RangeError(`cadflow could not read the inputs of the Part Studio ${owner} points at, so give them by id.`);
+            }
+            parameters[id] = { lookup: Object.fromEntries(valuesFor(owner, described(specs), value.lookup)) };
+          }
+          return { ...change, parameters };
+        }),
+      );
     }
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
@@ -3308,14 +3435,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'references', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'references', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
     if (kind === 'assembly') {
       const features = changes.some((c) => ['group', 'pattern', 'mirror'].some((k) => k in c));
       const suppression = changes.some((c) => 'suppress' in c);
-      const standard = changes.some((c) => typeof (c.insert as { from?: unknown } | undefined)?.from === 'object' && 'standard' in ((c.insert as { from: object }).from ?? {}));
+      const standard = changes.some((c) => {
+        const from = ((c.insert ?? c.with) as { from?: unknown } | undefined)?.from;
+        return typeof from === 'object' && from !== null && 'standard' in from;
+      });
       const updates = changes.some((c) => 'update' in c);
       const each = (key: string, piece: string) => (changes.some((c) => key in c) ? [piece] : []);
       return [
@@ -3325,6 +3455,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         ...each('relation', 'mateRelations'),
         ...each('replicate', 'replicates'),
         ...each('drive', 'mateValues'),
+        ...each('replace', 'instanceReplace'),
         ...(standard ? ['standardContent'] : []),
         ...(updates ? ['instanceUpdates'] : []),
       ];

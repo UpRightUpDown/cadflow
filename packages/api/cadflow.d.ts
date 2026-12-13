@@ -209,12 +209,12 @@ export type FeatureReference = { feature: string };
  *   `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep
  *   their defaults; an empty list has no items.
  * - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's,
- *   takes its parts in: the value of each input of that Part Studio, by their ids, as a
- *   `ConfigurationValue`, such as `{ List_abc: 'Large', Length: '12.5 in' }`. A list takes an
- *   option's id here. Inputs left out keep their values. An input passed through from this Part
- *   Studio's configuration takes the value and follows it no more. A number out of that input's
- *   range is refused as Onshape builds the step. cadflow sets only a reference that points at a
- *   Part Studio already, as Onshape's dialog makes one.
+ *   takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or
+ *   name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs
+ *   to check each value before anything is sent; one it cannot read takes its inputs by id.
+ *   Inputs left out keep their values. An input passed through from this Part Studio's
+ *   configuration takes the value and follows it no more. cadflow sets only a reference that
+ *   points at a Part Studio already, as Onshape's dialog makes one.
  */
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 
@@ -225,8 +225,9 @@ export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [
  * The value a configuration input is set to, by the input's type:
  * - `list`: an option, by its id or its name.
  * - `checkbox`: `true` or `false`.
- * - `quantity`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in
- *   the input's own units. An input with no units, a count, takes a number.
+ * - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a
+ *   number in the input's own units.
+ * - `integer` and `real`: a number, or an expression with no units.
  * - `text`: its text.
  */
 export type ConfigurationValue = string | number | boolean;
@@ -308,7 +309,7 @@ export interface Variable {
 
 /**
  * A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox,
- * a quantity or text, with its default as `Configuration` gives values.
+ * a number or text, with its default as `Configuration` gives values.
  */
 export interface ConfigurationInput {
   /** Its id, which configurations name it by. */
@@ -323,18 +324,18 @@ export interface ConfigurationInput {
   /** A list's options, by the id that sets it and the name shown. */
   options?: { id: string; name: string }[];
   /** A number's units, as Onshape names them, such as `inch`, or `''` for an integer or a real number. */
-  units?: string;
-  /** The smallest value a quantity takes, in its units. */
+  units?: Units['length'] | Units['angle'] | '';
+  /** The smallest value a number takes, in its units. */
   min?: number;
-  /** The largest value a quantity takes, in its units. */
+  /** The largest value a number takes, in its units. */
   max?: number;
-  /** Its default: a list's option id, a checkbox's `true` or `false`, a quantity's expression or a text's text. */
+  /** Its default: a list's option id, a checkbox's `true` or `false`, a number's expression or a text's text. */
   default: string | boolean;
 }
 
 /**
  * A configuration: the inputs, and the value each is set to, by the input's id: a list's option id,
- * a checkbox's `true` or `false`, a quantity's expression such as `'4 in'`, and a text's text.
+ * a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text.
  */
 export interface Configuration {
   /** The inputs, in the order of the configuration panel. */
@@ -547,8 +548,8 @@ export type NewInput = { name: string; ref?: string } & (
   | { options: string[] }
   | { type: 'checkbox'; default?: boolean }
   | { type: 'text'; default?: string }
-  | { type: 'length'; default: number; min: number; max: number; units?: 'millimeter' | 'centimeter' | 'meter' | 'inch' | 'foot' | 'yard' }
-  | { type: 'angle'; default: number; min: number; max: number; units?: 'degree' | 'radian' }
+  | { type: 'length'; default: number; min: number; max: number; units?: Units['length'] }
+  | { type: 'angle'; default: number; min: number; max: number; units?: Units['angle'] }
   | { type: 'integer' | 'real'; default: number; min: number; max: number }
 );
 
@@ -738,6 +739,13 @@ export interface ExportedFile {
 }
 
 /**
+ * What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of
+ * this document, a tab in a version of another document, or standard content; the part, for a Part
+ * Studio; and its `configuration`, a `ConfigurationValue` for each input.
+ */
+export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
+
+/**
  * One change to the Assembly. An instance, mate or mate connector is named by its id, as
  * `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
  *
@@ -746,6 +754,11 @@ export interface ExportedFile {
  *   `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a
  *   version of another document, by the ids in its address, as Onshape's Insert dialog inserts from
  *   other documents, or a component of Onshape's standard content, inserted whole.
+ * - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does:
+ *   `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so
+ *   a longer bolt or another motor stays mated. With `all`, every instance of the same part in the
+ *   same configuration is replaced too. A mate on a face or edge the new part does not have is left
+ *   failing, so the step is taken back.
  * - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a
  *   fastened mate between two origins brings them together, whatever their `at`. To keep a gap,
  *   mate onto a connector placed there, or give the mate an offset with `edit`.
@@ -803,9 +816,15 @@ export interface ExportedFile {
  * such as material, keep the component's defaults. Its lengths are lists too, so a number names
  * the option written as that number, such as `{ Length: 3 }`. A name Onshape does not offer at any level is
  * refused before anything is made, with the names it does offer.
+ *
+ * A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so
+ * forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard
+ * content. When it answers that this account has asked too much, cadflow waits as long as Onshape
+ * asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
  */
 export type AssemblyChange =
-  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: ConfigurationValue }; ref?: string } }
+  | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } }
+  | { replace: string; with: InsertSource; all?: boolean }
   | { suppress: string }
   | { unsuppress: string }
   | { group: { holds: string[]; name?: string; ref?: string } }
@@ -2115,7 +2134,7 @@ export interface AssemblyTools {
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, or Onshape has not yet checked an instance's versions. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.

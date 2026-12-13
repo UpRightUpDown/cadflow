@@ -26,8 +26,11 @@ export interface StandardContent {
   type: string;
   component: string;
 }
+// What an insert or a replacement brings in: a tab and part, in a configuration.
+type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: Record<string, ConfigurationValue> };
 export type PlannedAssemblyChange =
-  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, ConfigurationValue> } }
+  | { insert: InsertSource & { ref?: string; at: Point; onto?: PlannedConnector } }
+  | { replace: string; with: InsertSource; all?: boolean }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
@@ -66,10 +69,10 @@ const from = z.union([insertFrom, z.strictObject({ standard: name, category: nam
 });
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
+const source = { from, part: name.optional(), configuration: configuration.optional() };
 const kinds = {
-  insert: z.strictObject({
-    insert: z.strictObject({ from, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: configuration.optional() }),
-  }),
+  insert: z.strictObject({ insert: z.strictObject({ ...source, ref: id.optional(), at: point.optional(), onto: connector.optional() }) }),
+  replace: z.strictObject({ replace: id, with: z.strictObject(source), all: z.boolean().optional() }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   group: z.strictObject({ group: z.strictObject({ holds: z.array(id).min(2).max(100), name: name.optional(), ref: id.optional() }) }),
@@ -125,6 +128,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
     if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
     return { insert: { ...rest, at: metres(at ?? [0, 0, 0]), ...(onto ? { onto } : {}) } };
   }
+  if ('replace' in c && typeof c.with.from === 'object' && 'standard' in c.with.from && c.with.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
   if ('mate' in c) {
     const [first, second] = c.mate.between;
     if (JSON.stringify(first) === JSON.stringify(second)) throw new Unplannable(': a mate joins two different connectors.');
