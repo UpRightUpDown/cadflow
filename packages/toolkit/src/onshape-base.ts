@@ -235,10 +235,10 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
     }
     return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
   };
-  /** The answer when one of `needs` is off, or null. */
-  const offAnswer = (name: string, needs: string[]): ToolkitAnswer | null => {
+  /** Refuses `name` with not-available when one of `needs` is off. */
+  const need = (name: string, needs: string[]) => {
     const missing = needs.find((piece) => off.has(piece) || options.fail.includes(piece));
-    return missing ? { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } } : null;
+    if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
   };
 
   return {
@@ -301,15 +301,14 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
           }
         });
     },
-    offAnswer,
+    need,
     /** Runs a toolkit function by name. Never throws. */
     call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
       const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const given = (typeof args === 'object' && args !== null ? args : {}) as Any;
       try {
-        const missing = offAnswer(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
-        if (missing) return missing;
+        need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
           return { error: { code: 'wrong-place', message: `${name} works only in ${fn.places.map((p) => placeNames[p]).join(' or ')}, and the tab on screen is ${placeNames[here!]}.` } };
