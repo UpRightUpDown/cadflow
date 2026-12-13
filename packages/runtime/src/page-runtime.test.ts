@@ -36,7 +36,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen'], drawing?: PageHost['drawing']) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
-  const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
+  const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
   const host: PageHost = {
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
@@ -48,10 +48,10 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
       if (make === onshapeShapes) return { selfTest: () => [], call: (name: string, args: unknown) => (name === 'view.endEffects' ? { value: {} } : page.call(name, args)) };
       return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport || make === onshapeImport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
-    world: async (id, name, api, scripts) => {
+    world: async (id, name, api, scripts, policy) => {
       if (worldsWait) await worldsWait();
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
-      worlds.push({ id, name, context });
+      worlds.push({ id, name, policy, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
     run: async (id, { code, url }) => {
@@ -93,6 +93,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   needs: [],
   commands: [],
   panels: [],
+  policy: "default-src 'none'",
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -109,6 +110,7 @@ describe('startPage', () => {
     expect(new Set(page.worlds.map((w) => w.id)).size).toBe(2);
     expect(page.worlds[1]?.context.seen).toBe('undefined');
   });
+
 
   it('runs a command the package handed over, with what it gives back, and names what failed', async () => {
     const page = tab();

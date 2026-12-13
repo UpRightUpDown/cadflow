@@ -94,6 +94,19 @@ describe('Commands for outside programs', () => {
     expect(commands.forPerson('outside.allow')).toBe(true);
   });
 
+  // A handler that hangs while a change waits for the person is held, and would hold their answer with it.
+  it("runs a command only the person runs without packages' handlers, which cannot hold up or stop their answer", async () => {
+    const commands = new Commands();
+    const chained: string[] = [];
+    commands.setChain((event) => (chained.push(event.command), new Promise(() => {})));
+    let ran = 0;
+    commands.register({ id: 'outside.allow', title: 'Allow the change', person: true, run: () => ++ran });
+    commands.register({ id: 'acme.go', title: 'Go', run: () => 'went' });
+    expect(await commands.run('outside.allow', { source: 'shell' })).toEqual({ value: 1 });
+    void commands.run('acme.go', { source: 'key' });
+    expect(chained).toEqual(['acme.go']);
+  });
+
   it("runs the person's command as theirs, even where a program's call left its context", async () => {
     const commands = new Commands();
     let seen: readonly string[] = [];

@@ -14,6 +14,7 @@ import { OperationError } from './operations.ts';
 import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { within } from './host-runtime.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
+import { worldPolicy } from './world-policy.ts';
 import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
@@ -717,7 +718,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels, policy: worldPolicy(m.asks ?? { network: [], onshape: false }) }];
     });
   }
 

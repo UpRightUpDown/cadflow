@@ -20,6 +20,7 @@ const pkg = (id: string): PagePackage => ({
     { id: `${id}.side`, title: 'Side', place: 'side' },
     { id: `${id}.float`, title: 'Float', place: 'float', corner: 'top-left' },
   ],
+  policy: "default-src 'none'",
 });
 
 // A page with a 3D view at (0, 0) to (800, 600), or the one given, and what the screen did to it.
