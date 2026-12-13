@@ -2107,7 +2107,7 @@ await cadflow.files.remove('old.txt');
 ### cadflow.net.fetch
 
 ```ts
-fetch<Options extends FetchOptions>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : FetchAnswer>;
+fetch<Options extends FetchOptions = {}>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : 'as' extends keyof Options ? ('base64' extends Options['as'] ? FetchAnswer | FetchBytes : FetchAnswer) : FetchAnswer>;
 ```
 
 Sends a request over http or https to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.

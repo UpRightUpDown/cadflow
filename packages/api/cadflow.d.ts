@@ -1390,7 +1390,7 @@ export interface Network {
    * const answer = await cadflow.net.fetch('https://example.com/');
    * cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
    */
-  fetch<Options extends FetchOptions>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : FetchAnswer>;
+  fetch<Options extends FetchOptions = {}>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : 'as' extends keyof Options ? ('base64' extends Options['as'] ? FetchAnswer | FetchBytes : FetchAnswer) : FetchAnswer>;
 }
 
 /** Programs, in host code. Your host code runs only the programs your manifest's `asks` names in `programs`. */
