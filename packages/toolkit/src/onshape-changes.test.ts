@@ -1504,6 +1504,10 @@ describe('onshapeChanges', () => {
       expect(failed).toEqual({ error: { code: 'no-parts', message: 'No parts to mate.' } });
       expect(page.features()).toEqual([]);
       expect(page.lists.undoStrings).toEqual([]);
+      const again = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts(plan([block[0]])).more });
+      expect(again).toEqual({ error: { code: 'invalid-args', message: 'Change 1 of this part gives the ref sketch, which an earlier part gave already.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
     });
 
     it('stops at once when asked while it waits for the next part', async () => {

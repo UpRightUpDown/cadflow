@@ -2906,6 +2906,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       answered = whole;
       const next = await nextPart(part, offset);
       if (next === null) break;
+      // A ref names one thing for the whole step, as it does within one part.
+      for (const [at, change] of (next as object[]).entries()) {
+        const ref = (Object.values(change)[0] as { ref?: unknown } | undefined)?.ref;
+        if (typeof ref === 'string' && Object.hasOwn(whole.refs, ref)) throw fail('invalid-args', `Change ${at + 1} of this part gives the ref ${ref}, which an earlier part gave already.`);
+      }
       // The next part is planned as the first was, from the model as the step and the reads left it.
       const missing = broken(`${kind}.change`, extrasFor(kind, next));
       if (missing && 'error' in missing) throw fail(missing.error.code, missing.error.message);

@@ -676,6 +676,9 @@ export function startPage(host: PageHost): void {
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     // Pinning and ending effects are the page runtime's own, and stopping a step the person's, through the main process.
     if (name === 'onshape.pin' || name === 'view.endEffects' || name === 'step.stop') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
+    const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
+      inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
     // A view effect is its caller's, to end when the caller stops.
     if (name === 'view.highlight' || name === 'view.isolate') {
       withEffects.add(pkg.id);
@@ -691,7 +694,7 @@ export function startPage(host: PageHost): void {
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
@@ -699,12 +702,12 @@ export function startPage(host: PageHost): void {
       if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
       const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
       const given = isJsonObject(args) ? args : {};
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
+      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
     }
     // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
     if (name === 'onshape.undo' || name === 'onshape.redo') {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+      return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     // What a caller holds in the view is theirs, and is taken back when they stop.
     if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
@@ -782,33 +785,40 @@ export function startPage(host: PageHost): void {
         if (finished) resolve(ending(finished));
         else toolkitWaits = resolve;
       });
-    let ended = false;
+    let ended: ToolkitAnswer | undefined;
+    // The step's failure, which answers the call at once, though the function may never return.
+    let failedWith: ((answer: ToolkitAnswer) => void) | undefined;
+    const failed = new Promise<ToolkitAnswer>((resolve) => (failedWith = resolve));
+    let sending = false;
     const part = (given: unknown): ToolkitAnswer | Promise<ToolkitAnswer> => {
       if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
-      if (packageWaits) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
-      return chained(
-        given,
-        (planned) =>
-          new Promise<ToolkitAnswer>((resolve) => {
-            packageWaits = resolve;
-            if (whole) {
-              const waiting = toolkitWaits;
-              toolkitWaits = undefined;
-              waiting?.({ plan: planned });
-              return;
-            }
-            whole = toToolkit(planned, more).then((answer) => {
-              ended = true;
-              // A part still waiting gets the step's failure.
-              const waiting = packageWaits;
-              packageWaits = undefined;
-              waiting?.(answer);
-              return answer;
-            });
-          }),
-      );
+      if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
+      sending = true;
+      const sent = chained(given, (planned) => {
+        // The step may have ended while a handler held this part.
+        if (ended) return Promise.resolve('error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
+        return new Promise<ToolkitAnswer>((resolve) => {
+          packageWaits = resolve;
+          if (whole) {
+            const waiting = toolkitWaits;
+            toolkitWaits = undefined;
+            waiting?.({ plan: planned });
+            return;
+          }
+          whole = toToolkit(planned, more).then((answer) => {
+            ended = answer;
+            if ('error' in answer) failedWith?.(answer);
+            // A part still waiting gets the step's failure.
+            const waiting = packageWaits;
+            packageWaits = undefined;
+            waiting?.(answer);
+            return answer;
+          });
+        });
+      });
+      return Promise.resolve(sent).finally(() => (sending = false));
     };
-    return Promise.resolve()
+    const fromFunction = Promise.resolve()
       .then(() => (run as (send: typeof part) => Promise<FunctionAnswer>)(part))
       .then(async (answer): Promise<ToolkitAnswer> => {
         finished = answer;
@@ -818,8 +828,8 @@ export function startPage(host: PageHost): void {
         if (!whole) return ending(answer) ?? { value: { added: [], refs: {} } };
         const result = await whole;
         return 'value' in result ? { value: jsonCopy(result.value) } : result;
-      })
-      .finally(() => inParts.delete(pkg.id));
+      });
+    return Promise.race([fromFunction, failed]).finally(() => inParts.delete(pkg.id));
   }
 
   // Committing one of Onshape's commands makes its feature without a dialog, as a step of

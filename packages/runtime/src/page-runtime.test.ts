@@ -888,12 +888,42 @@ describe('startPage', () => {
           `cadflow.partStudio.change(async (step) => {
             await step.change([{ add: { type: 'extrude' } }]);
             const inner = await cadflow.partStudio.change([{ add: { type: 'extrude' } }]).catch((e) => e.code);
-            cadflow.log('inner', inner);
+            const undo = await cadflow.onshape.undo().catch((e) => e.code);
+            cadflow.log('inner', inner, undo);
             throw Object.assign(new Error('No parts to mate.'), { code: 'no-parts' });
           })`,
         );
         expect(await out).toEqual({ code: 'no-parts', message: 'No parts to mate.' });
-        expect(page.of('log').map((m) => m.message)).toEqual(['inner busy']);
+        expect(page.of('log').map((m) => m.message)).toEqual(['inner busy busy']);
+      });
+
+      it('answers a stop at once while a handler holds the next part, and that part gets the stop', async () => {
+        let stop: (answer: unknown) => void = () => {};
+        const page = tab({
+          element: () => 'e1',
+          call: ((name: string, args: { more: (result: unknown) => Promise<unknown> }) => {
+            if (name !== 'partStudio.change') return { value: null };
+            void args.more({ added: ['F1'], refs: {} });
+            return new Promise((resolve) => (stop = resolve));
+          }) as never,
+        });
+        // Not awaited: the answer comes only once the step is stopped.
+        void run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            await step.change([{ add: { type: 'extrude' } }]);
+            const second = await step.change([{ add: { type: 'extrude' } }]).catch((e) => e.code);
+            cadflow.log('second', second);
+          })`,
+          "cadflow.events.on('model.changing', async (event, next) => { globalThis.seen = (globalThis.seen ?? 0) + 1; if (globalThis.seen === 2) await new Promise((resolve) => (globalThis.release = resolve)); return next(); });",
+        );
+        const handlers = page.worlds.find((w) => w.name === 'globex.b')!.context as { release?: () => void };
+        await vi.waitFor(() => expect(handlers.release).toBeDefined());
+        const out = page.worlds.find((w) => w.name === 'acme.a')!.context.out as Promise<unknown>;
+        stop({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+        expect(await out).toEqual({ code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' });
+        handlers.release!();
+        await vi.waitFor(() => expect(page.of('log').map((m) => m.message)).toEqual(['second cancelled']));
       });
 
       it('answers nothing added, and sends nothing, when the function sends no part', async () => {
