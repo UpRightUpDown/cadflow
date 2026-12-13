@@ -55,3 +55,4 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 - Changed: `packages.eval` answers what the code threw in `error`, with the error's `code` and `message`, as `functions.call` answers a function's own error. It fails with `failed` only when cadflow could not finish the code.
 - Changed: `command.finished` tells a package what outside programs are told of a command that failed inside cadflow: that it failed, without cadflow's own message.
 - Changed: a package's reference from `packages.docs` lists every error cadflow gives a call, as `cadflow.functions.call` does.
+- New: `cadflow.view.picture` answers a PNG of the 3D view, in base64 as `data`, from a camera of its own, with only some parts or instances (the items `view.highlight` takes) and fitted to them. The person's view never shows a change. Outside programs call it through `functions.call` as `cadflow.view.picture`.

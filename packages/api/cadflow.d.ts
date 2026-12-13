@@ -50,6 +50,36 @@ export interface Camera {
   height: number | null;
 }
 
+/** What `view.picture` draws. Left out, the picture is the view as the person sees it. */
+export interface PictureOptions {
+  /**
+   * Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture
+   * looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the
+   * view's own camera.
+   */
+  camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
+  /**
+   * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out,
+   * everything the view shows.
+   */
+  items?: ViewItem[];
+  /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */
+  fit?: boolean;
+}
+
+/** A picture of the 3D view. */
+export interface Picture {
+  /** The file type of `data`. */
+  format: 'png';
+  /** The picture as a PNG file, in base64. Where nothing is drawn it is see-through. */
+  data: string;
+  /** Its width in pixels, the view's own. */
+  width: number;
+  /** Its height in pixels, the view's own. */
+  height: number;
+}
+
 /** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
 export interface SectionPlane {
   /** A point on the plane, in millimetres. */
@@ -908,6 +938,7 @@ export interface Commands {
    * manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
+   * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.commands.handle('acme.count', async () => {
@@ -1213,6 +1244,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.highlight': { args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } };
   /** The same as `cadflow.view.isolate(items, options)`. */
   'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } };
+  /** The same as `cadflow.view.picture(options)`. */
+  'cadflow.view.picture': { args: PictureOptions; result: Picture };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -2350,6 +2383,22 @@ export interface ViewTools {
    * await cadflow.view.isolate([]);
    */
   isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
+  /**
+   * Takes a picture of the model as the view draws it, from a camera of its own and with only some
+   * parts or instances, and leaves the view as it is: the person never sees the picture's camera or
+   * the parts it leaves out. It shows the view's render mode, section, looks and highlights, and
+   * leaves out Onshape's view cube. Nothing is sent to Onshape.
+   * @places partStudio, assembly
+   * @throws invalid-args A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find how its view draws a picture.
+   * @throws failed The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
+   * cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
+   */
+  picture(options?: PictureOptions): Promise<Picture>;
 }
 
 /** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and selecting never changes the model. */
@@ -2647,16 +2696,30 @@ export interface Components {
   readonly Switch: Component<SwitchProps>;
 }
 
-/** A corner of the 3D view, for a floating panel. */
-export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+/**
+ * Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view
+ * as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your
+ * manifest and drawn with `screen.panel`.
+ */
+export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
 
 /**
- * Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a
- * panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs
- * when the person closes it. `point` is a label pinned to a point in the model, which follows the
- * view as it turns, and `pointer` a label by the pointer over the view.
+ * A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its
+ * close button, work on it too.
  */
-export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+export interface Panel {
+  /**
+   * Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it
+   * while another answer of `screen.panel` for the same id shows it fails with `invalid-args`.
+   */
+  readonly show: () => void;
+  /** Takes it away, without calling `onClose`. Closing it twice does nothing. */
+  readonly close: () => void;
+  /** Calls your function again and draws what it answers, while it shows. */
+  readonly render: () => void;
+  /** Whether it shows now. */
+  readonly shown: boolean;
+}
 
 /** Something `screen.show` put on screen. */
 export interface Shown {
@@ -2791,24 +2854,42 @@ export interface ScreenTools {
   /** A Lucide icon by its name, such as `ruler` or `panel-right`, 16 pixels by default. An unknown name draws an empty space. */
   readonly Icon: Component<{ name: string; size?: number }>;
   /**
-   * Shows `node` in a place on screen and answers a handle to draw it again, move it or close it.
-   * Panels beside the document stack in one column, and the document makes room for it. What you
-   * show goes when your package is turned off, and when its tab loads again.
+   * Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or
+   * close it. What you show goes when your package is turned off, and when its tab loads again.
    * @places onshape
-   * @throws invalid-args The place is not one of these, a panel has no title, or a point is not three numbers.
+   * @throws invalid-args The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const { React, ui } = cadflow.screen;
-   * const h = React.createElement;
-   * const panel = cadflow.screen.show({ place: 'side', title: 'Acme' }, h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')));
    * const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
    * label.move([10, 0, 0]);
-   * panel.render(h('p', null, 'Done.'));
+   * label.render('Moved');
    * label.close();
-   * panel.close();
    */
   show(where: Where, node: ScreenNode): Shown;
+  /**
+   * Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its
+   * title and close button; a `side` panel stacks in the column beside the document, which makes
+   * room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as
+   * acme.panel.show, calls `draw` and shows what it answers; its close command and close button take
+   * it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
+   * @places onshape
+   * @throws invalid-args Your manifest declares no panel with that id, or `draw` or `onClose` is not a function.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // manifest.json: "panels": [{ "id": "acme.panel", "title": "Acme", "place": "side" }]
+   * const { React, ui } = cadflow.screen;
+   * const h = React.createElement;
+   * let done = false;
+   * const panel = cadflow.screen.panel('acme.panel', () => h('div', { className: 'flex flex-col gap-2' }, h('p', null, done ? 'Done.' : 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')), {
+   *   onClose: () => cadflow.log('Acme closed.'),
+   * });
+   * panel.show();
+   * done = true;
+   * panel.render();
+   */
+  panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
   /**
    * Shows a progress note at the bottom of the 3D view, with a Cancel button when you give
    * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your
