@@ -401,7 +401,8 @@ Opens another workspace of the open document in this tab, by its name or id, as 
 - `not-allowed`: The person cannot read this document's workspaces.
 - `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
 - `rejected`: Onshape refused to list the workspaces. The message says why.
-- `failed`: Onshape opened another workspace, or did not list or open the workspaces in time. The message names the workspace that is open.
+- `failed`: Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
+- `wrong-place`: Another document opened in the tab while its workspaces were read. Nothing is opened.
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -2890,8 +2891,8 @@ Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and
 
 | Field | Type | Meaning |
 |---|---|---|
-| `documentId` | `string` | The document's id. |
-| `versionId` | `string` | The version's id, or `''` when it follows a tab of this workspace. |
+| `documentId` | `string` | The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. |
+| `versionId` | `string` | The version's id, or `''` when it follows a tab of a workspace, or the address is not read. |
 | `elementId` | `string` | The tab's id. |
 | `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version or another document, whose tabs `documents.contents` names, and for a tab this workspace no longer has. |
 | `partId` | `string` | The part's id, or `''` for an Assembly. |

@@ -322,20 +322,20 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   }
 
   // Onshape answers every workspace at once, as a list; deleted ones it lists by another call.
-  async function workspacesOf(): Promise<{ id: string; name: string }[]> {
-    const documentId = (use('documentModel') as Model).get('documentId');
+  async function workspacesOf(documentId: unknown): Promise<{ id: string; name: string }[]> {
     const answer = await served(() => call(use('workspaceList'), 'query', { documentId, offset: 0 }), "this document's workspaces");
-    if (!Array.isArray(answer)) throw fail('not-available', "document.workspaces is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.");
+    if (!Array.isArray(answer)) throw fail('not-available', "Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.");
     return answer.map((workspace: Any) => ({ id: String(workspace.id), name: String(workspace.name) }));
   }
 
   async function switchWorkspace(args: Any): Promise<unknown> {
     if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
-    const open = (use('documentModel') as Model).get('workspaceId');
-    if (args.workspace === open) return { workspaceId: open };
-    const workspaces = await workspacesOf();
+    const asked = use('documentModel') as Model;
+    if (args.workspace === asked.get('workspaceId')) return { workspaceId: args.workspace };
+    const workspaces = await workspacesOf(asked.get('documentId'));
     const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
     const before = use('documentModel') as Model;
+    if (before.get('documentId') !== asked.get('documentId')) throw fail('wrong-place', 'Another document opened in this tab while its workspaces were read, so nothing was opened.');
     if (before.get('workspaceId') === workspace) return { workspaceId: workspace };
     const navigation = use('navigation');
     // What it answers is not waited on: the workspace it opens is checked below.
@@ -349,7 +349,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         return false;
       }
     };
-    if (!(await until(opened, showsWithin))) throw fail('failed', 'Onshape did not open the workspace in time.');
+    if (!(await until(opened, showsWithin))) throw fail('failed', `Onshape did not open the workspace ${args.workspace} in time.`);
     const landed = (use('documentModel') as Model).get('workspaceId');
     // A workspace Onshape cannot open opens the one the account last opened in it instead.
     if (landed !== workspace) {
@@ -437,14 +437,14 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // The names of this workspace's tabs, by id. They are extra: without them a source has its ids.
   const tabNames = () => {
     const model = use('documentModel') as Model & { getElements?: () => { get(key: string): unknown }[] };
-    return new Map(typeof model.getElements === 'function' ? model.getElements().map((tab) => [String(tab.get('elementId')), String(tab.get('name'))]) : []);
+    return new Map(typeof model.getElements === 'function' ? model.getElements().map((tab) => [String(tab.get('elementId')), String(tab.get('name') ?? '')]) : []);
   };
   // A row's part, from the address Onshape keeps its metadata at: its document, workspace or
-  // version, maybe a point in its history, tab, id and configuration. Standard content's address
-  // has a segment of its own before the part. An address of another shape still gives the tab and part.
+  // version or point in its history, tab, id and configuration. Standard content's address has a
+  // segment of its own before the part. An address of another shape still gives the tab and part.
   const rowOf = (row: Row, names = tabNames()) => {
     const href = String(row.metadataUpdateHref ?? '');
-    const [, documentId = '', at = '', atId = ''] = /\/d\/([^/]+)\/([wv])\/([^/]+)\/(?:m\/[^/]+\/)?e\//.exec(href) ?? [];
+    const [, documentId = '', at = '', atId = ''] = /\/d\/([^/]+)\/([wvm])\/([^/]+)\/(?:m\/[^/]+\/)?e\//.exec(href) ?? [];
     const [, elementId = '', partId = ''] = /\/e\/([^/]+)(?:\/c\/[^/]+)?\/p\/([^/?]+)/.exec(href) ?? [];
     const configuration = new URL(href, 'https://onshape').searchParams.get('configuration') ?? '';
     const cell = row.columnIdToCell?.[partNumber] as { parameter?: { value?: unknown } } | undefined;
@@ -1007,7 +1007,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
-    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: workspacesOf },
+    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: () => workspacesOf((use('documentModel') as Model).get('documentId')) },
     'document.switchWorkspace': { needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
         const names = tabNames();

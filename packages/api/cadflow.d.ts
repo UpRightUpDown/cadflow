@@ -203,9 +203,9 @@ export interface DocumentWorkspace {
  * document, Onshape may name the version in a row's source and not in an instance's.
  */
 export interface PartSource {
-  /** The document's id. */
+  /** The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. */
   documentId: string;
-  /** The version's id, or `''` when it follows a tab of this workspace. */
+  /** The version's id, or `''` when it follows a tab of a workspace, or the address is not read. */
   versionId: string;
   /** The tab's id. */
   elementId: string;
@@ -1961,7 +1961,8 @@ export interface DocumentTools {
    * @throws not-allowed The person cannot read this document's workspaces.
    * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
    * @throws rejected Onshape refused to list the workspaces. The message says why.
-   * @throws failed Onshape opened another workspace, or did not list or open the workspaces in time. The message names the workspace that is open.
+   * @throws failed Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
+   * @throws wrong-place Another document opened in the tab while its workspaces were read. Nothing is opened.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
