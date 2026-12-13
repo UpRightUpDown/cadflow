@@ -272,7 +272,7 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 - `setOccurrenceAlphaModifier(occurrence, alpha)` keeps an alpha for an occurrence, which still takes clicks unless it is also hidden from picks. In a Part Studio it draws no differently: an opaque body stays opaque. The alpha is lost on a rebuild and when another element is shown.
 - `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [02_onshape.md](02_onshape.md)).
 
-### Drawing in the scene
+### Shapes and copies in the scene
 
 - **Interface elements**: `new btTs.graphics.camera.UIElement(viewer)`, then `updateMeshIncrement(name, '', mesh, nodeProperties)`, `setTransform`, `show`, `hide` and `remove`. Meshes come from `createLine`, `createLines`, `createPoint`, `createTriangles`, `createCircle`, `createArrow`, or `new MeshIncrement(primitiveType, points, indices, id)`. Their colour and width are the mesh's `colors` and `primitiveSizes`, not the material's (see [02_onshape.md](02_onshape.md)). Picks and depth reads do not see them. `Object.keys(viewer.uiElements).length` finds leaks.
 - **A copy of a loaded part** draws the part's own GPU ranges at an occurrence of the page's own, as `view.addShapes` does (see [02_onshape.md](02_onshape.md)). Nothing is copied and it costs little a frame. With a null style it draws black; give the range's own style. The shared body node serves every element of the document, so such a copy outlives a switch to another element.
