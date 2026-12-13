@@ -2111,7 +2111,9 @@ describe('onshapeChanges in an Assembly', () => {
     expect((held('w', 'tabMateConnectorsQuery').queries as Fields[]).map((q) => q.inferenceType)).toEqual([2, 2]);
     expect(page.writes().filter((name) => name.endsWith('CreateMateConnector'))).toHaveLength(3);
     expect(await step(page, [{ edit: refs.t!, settings: { limits: null } }])).toEqual({ error: { code: 'invalid-args', message: 'Cam is a tangent mate, which has no limits setting.' } });
-    expect(await step(page, [{ edit: refs.w!, settings: { flip: true } }])).toEqual({ error: { code: 'invalid-args', message: 'Width 3 is a width mate, which has no flip setting.' } });
+    expect(await step(page, [{ edit: refs.w!, settings: { flip: true } }])).toEqual({ error: { code: 'invalid-args', message: 'Width 3 is a width mate, which has no settings to edit: delete it and make it again with other sides.' } });
+    expect(await step(page, [{ edit: refs.w!, parameters: { flipped: true } }])).toEqual({ error: { code: 'invalid-args', message: 'Width 3 is a width mate, which has no settings to edit: delete it and make it again with other sides.' } });
+    expect(await step(page, [{ edit: refs.t!, parameters: { autoExtend: false } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('such as { settings: { flip: true } }') } });
   });
 
   it('starts limits it turns on from none, and checks an end given alone against the one it keeps', async () => {

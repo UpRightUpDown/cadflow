@@ -479,10 +479,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     return found.tables.get(elementId) ?? [];
   }
-  function send(message: Msg): Promise<unknown> {
-    // A call written while the socket is closed is never answered, so it is not written at all.
+  // A message written while the socket is closed is lost or never answered, so it is not written at all.
+  function refuseClosed(): void {
     const raw = (use('connection') as Any).connection as Any | undefined;
-    if (has(raw, 'isClosed') && call(raw, 'isClosed') === true) return Promise.reject(fail('failed', "Onshape's connection to the document is closed for the moment, so cadflow sent nothing more. Try again once it is back."));
+    if (has(raw, 'isClosed') && call(raw, 'isClosed') === true) throw fail('failed', "Onshape's connection to the document is closed for the moment, so cadflow sent nothing more. Try again once it is back.");
+  }
+  function send(message: Msg): Promise<unknown> {
+    try {
+      refuseClosed();
+    } catch (error) {
+      return Promise.reject(error);
+    }
     sending.add(message);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(fail('failed', 'Onshape did not answer in time. The change may still be made: look at the feature list.')), answerWithin);
@@ -516,6 +523,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Sends a message Onshape's own dialogs send with no answer, such as the start of an edit.
   function post(message: Msg): void {
+    refuseClosed();
     sending.add(message);
     call(use('connection'), 'send', message);
   }
@@ -1759,10 +1767,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // The kinds of feature `edit` sets by settings only.
   const settingsKinds = ['mate', 'geometryMate', 'mateConnector', 'widthMate'];
+  // What an edit of each kind of feature looks like, for the message that refuses its parameters.
+  const settingExamples: Record<string, string> = { mate: '{ settings: { offset: [0, 0, 10] } }', mateConnector: '{ settings: { offset: [0, 0, 10] } }', geometryMate: '{ settings: { flip: true } }' };
+  const unsettable = (name: string) => new RangeError(`${name} is a width mate, which has no settings to edit: delete it and make it again with other sides.`);
   const featureWords: Record<string, string> = { mate: 'a mate', geometryMate: 'a tangent mate', mateConnector: 'a mate connector', widthMate: 'a width mate', mateRelation: 'a mate relation', mateGroup: 'a group' };
   // Refuses settings a feature does not have, as Onshape's dialog offers them: `type` is the kind
   // of mate the mate is or becomes.
   function checkSettings(featureType: string, type: string | undefined, s: PlannedSettings, what: string): void {
+    if (featureType === 'widthMate') throw unsettable(what);
     const given = (Object.keys(s) as (keyof PlannedSettings)[]).filter((key) => s[key] !== undefined);
     const extra = given.find((key) => !(settingsOf[featureType] ?? []).includes(key));
     if (extra) throw new RangeError(`${what} is ${featureWords[featureType] ?? featureType}, which has no ${extra} setting.`);
@@ -2740,7 +2752,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const queries = settings ? settingQueries(settings) : {};
         // Settings reach everything a mate or mate connector has, in plain words.
         const settingsOnly = (name: string, featureType: string) => {
-          if (!settings && settingsKinds.includes(featureType)) throw new RangeError(`${name} is ${featureWords[featureType]}: give its settings, such as { settings: { offset: [0, 0, 10] } }, not Onshape's parameters.`);
+          if (featureType === 'widthMate') throw unsettable(name);
+          if (!settings && settingsKinds.includes(featureType)) throw new RangeError(`${name} is ${featureWords[featureType]}: give its settings, such as ${settingExamples[featureType]}, not Onshape's parameters.`);
         };
         const wantedOf = (node: Msg, parameters = node.parameters as Msg[]) => {
           if (settings) return applySettings(String(node.featureType), parameters, settings, String(featureOf(id()).name_), queries);

@@ -910,7 +910,7 @@ export interface ImportResult {
  *   too. A relation is edited by its `parameters`, Onshape's ids for them, such as
  *   a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad),
  *   not an expression with variables. A mate or mate connector given `parameters` is refused, since
- *   its settings reach all it has.
+ *   its settings reach all it has. A width mate has no settings to edit: make it again to change it.
  * - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance.
  * - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it.
  *   With `into` it puts an instance or mate last in a folder, and with `after` right after another
