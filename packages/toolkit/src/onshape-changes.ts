@@ -2542,7 +2542,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // cannot work out, which Onshape checks.
   const unitSizes: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048, yd: 0.9144, deg: Math.PI / 180, rad: 1 };
   const valueIn = (expression: string, units: string): number | null => {
-    const found = /^\s*(-?\d+(?:\.\d+)?|-?\.\d+)\s*([a-z]*)\s*$/i.exec(expression);
+    const found = /^\s*(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(expression);
     if (!found) return null;
     const n = Number(found[1]);
     const from = found[2]!.toLowerCase();
@@ -3992,7 +3992,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       Promise.all(
         changes.map(async (change) => {
           if (!('edit' in change)) return change;
-          const found = nodeOf(known.get(change.edit)?.featureId ?? change.edit);
+          // The feature by its ref, its id, or the one name it shows, as preparing the edit finds it.
+          const byName = features().filter((n) => shownName(n) === change.edit);
+          const found = nodeOf(known.get(change.edit)?.featureId ?? change.edit) ?? (byName.length === 1 ? byName[0] : undefined);
           if (!found) return change;
           const held = (found.get('featureMsg') as Msg).parameters as Msg[];
           const parameters = { ...change.parameters };
@@ -4143,6 +4145,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         let started: Started | null = null;
         let versionBefore = '';
+        let halted: unknown;
         try {
           try {
             started = await pending.start();
@@ -4151,8 +4154,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
             throw error;
           }
-          // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
+          // Reading what a change needs can wait on Onshape: the tab on screen may have changed, or the
+          // person asked to stop, meanwhile.
           still();
+          if (started && stopAsked) throw (halted = stopped(index, total));
           // A change the model already shows sends nothing, and is done all the same.
           if (!started) {
             progress(index + 1, total);
@@ -4161,6 +4166,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           versionBefore = modelVersion();
           await started.send(still);
         } catch (error) {
+          if (error === halted) throw error;
           // Onshape can refuse a change and still put it in its undo list, as it does a mate value it
           // cannot apply, and sends the list before its answer: that entry is taken back with the step.
           if (started && sure && !foreign() && aligned(lists.undoStrings, [...made, started.description], before)) {

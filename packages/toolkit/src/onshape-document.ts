@@ -755,13 +755,13 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         const parameterId = input.parameterId;
         if (kind === 'Enum') return make('bsedit.GBTMParameterEnum', { parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' });
         if (kind === 'Quantity') {
-          if (!Number.isFinite(range.defaultValue)) throw shapeless();
+          if (!Number.isFinite(range.defaultValue)) throw fail('not-available', `Onshape gave ${String(input.parameterName)} in ${name} without its default, so cadflow cannot ask for its parts in the default configuration.`);
           const units = range.units ?? '';
           return make('bsedit.GBTMParameterQuantity', { parameterId, units, isInteger: input.quantityType === 1, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
         }
         if (kind === 'Boolean' || kind === 'String') return make(`bsedit.GBTMParameter${kind}`, { parameterId, value: input.defaultValue });
-        // A kind of input cadflow does not know, or a number without its default, could be encoded wrong.
-        throw shapeless();
+        // A kind of input cadflow does not know could be encoded wrong.
+        throw fail('not-available', `${String(input.parameterName)} in ${name} is a kind of input cadflow does not know (${kind}), so it cannot ask for its parts.`);
       });
       const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
       const configuration = await bounded(encoded, `It read nothing of ${what}.`);

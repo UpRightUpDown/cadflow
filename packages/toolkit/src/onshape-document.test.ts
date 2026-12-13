@@ -894,10 +894,10 @@ describe('documents.contents', () => {
 
   it('reads nothing rather than encode a kind of input it does not know, or a number without its default', async () => {
     const { root, asked } = otherDocuments({ colour: true });
-    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Tint in') } });
     expect(asked.filter((a) => a.name === 'encode').map((a) => a.args[1])).not.toContain('p3');
     const noDefault = otherDocuments({ noDefault: true });
-    expect(await otherCall(noDefault.root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await otherCall(noDefault.root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape gave Length in') } });
   });
 
   it('refuses ids that are not ids before asking Onshape', async () => {

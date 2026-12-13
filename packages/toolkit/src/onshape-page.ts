@@ -999,12 +999,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const shownType = type === 'quantity' ? ({ 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' } as Record<number, string>)[input.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length') : type;
           return { id: input.parameterId, name: input.parameterName, type: shownType, ...about };
         });
-        // The plain configuration gives each value as text, and leaves out an input at its default.
+        // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
+        // leaves out an input at its default. A value in another form would be read wrong.
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};
         const values = Object.fromEntries(
           inputs.map((i) => {
-            const shown = set[i.id];
-            if (typeof shown !== 'string') return [i.id, i.default];
+            const shown = Object.hasOwn(set, i.id) ? set[i.id] : undefined;
+            if (shown === undefined) return [i.id, i.default];
+            if (typeof shown !== 'string' || (i.type === 'checkbox' && shown !== 'true' && shown !== 'false')) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
             return [i.id, i.type === 'checkbox' ? shown === 'true' : shown];
           }),
         );

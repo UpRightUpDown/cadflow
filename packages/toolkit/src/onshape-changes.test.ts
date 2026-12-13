@@ -1499,6 +1499,10 @@ describe('onshapeChanges', () => {
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_other: 'Large' } } }])).toMatchObject({ error: { code: 'not-found', message: "importDerived's partStudio has no configuration input named List_other. Its configuration inputs are Size, Width, Hollow, Mark." } });
     // By the other Part Studio's names for its inputs and options, read as the Insert dialog reads them.
     expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toHaveProperty('value');
+    // The feature by its name too.
+    expect(await run([{ edit: 'Derived 1', parameters: { partStudio: { Size: 'Large' } } }])).toHaveProperty('value');
+    expect(entry()).toMatchObject({ value: 'Large' });
+    expect(await run([{ edit: 'Derived 1', parameters: { partStudio: { Size: 'Small' } } }])).toHaveProperty('value');
     expect(entry()).toMatchObject({ value: 'Small' });
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
     expect(await run([{ edit: 'FD', parameters: { partStudio: 'Large' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining("by its inputs' ids") } });
@@ -1540,6 +1544,8 @@ describe('onshapeChanges', () => {
     expect(await run([{ addInput: { name: 'Count', type: 'integer', default: 1, min: 1, max: 10 } }, { addInput: { name: 'Ratio', type: 'real', default: 0, min: 0, max: 1 } }])).toHaveProperty('value');
     expect(await run([{ configuration: { Count: 1e-7 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: 1e21 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
+    expect(await run([{ configuration: { Count: '1e+2' } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Count takes 1 to 10, and 1e+2 is not between them.' } });
+    expect(await run([{ configuration: { Ratio: '5e-1' } }])).toHaveProperty('value');
     expect(await run([{ configuration: { Ratio: -0.0000000005 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Ratio takes') } });
     expect(await run([{ configuration: { Ratio: '-0.0000000005' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Ratio takes') } });
     page.sent.length = 0;
@@ -1648,6 +1654,8 @@ describe('onshapeChanges', () => {
     expect(await run([{ edit: 'FD', parameters: { partStudio: { Mark: '#Mark' } } }])).toHaveProperty('value');
     expect(entries().at(-1)).toEqual(['String', 'Mark', '#Mark']);
     // Text held as an expression is set as text again, even text that reads as a number.
+    expect(await run([{ passThrough: 'Mark', to: 'FD' }])).toHaveProperty('value');
+    expect(entries().at(-1)).toEqual(['Quantity', 'Mark', '#Mark']);
     expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: 25, Hollow: true, Mark: '1234' } } }])).toHaveProperty('value');
     expect(entries()).toEqual([['Enum', 'List_src', 'Small'], ['Quantity', 'Width', '25 mm'], ['Boolean', 'Hollow', true], ['String', 'Mark', '1234']]);
   });
@@ -1664,6 +1672,16 @@ describe('onshapeChanges', () => {
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
     expect((entry() as { getMessageName(): string }).getMessageName()).toBe('bsedit.GBTMParameterEnum');
     expect(entry()).toMatchObject({ value: 'Large' });
+  });
+
+  it('sends no pass-through once the person stops the step while Onshape matches the inputs', async () => {
+    const stop = { now: () => {} };
+    const page = studio({ derived: true, beforeSend: (name) => name === 'ui.configuration.GBTUiGetConfigurationInputReferences' && stop.now() });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    stop.now = () => void changes.call('step.stop', {});
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } }, { passThrough: 'size', to: 'FD' }]) });
+    expect(answer).toMatchObject({ error: { code: 'cancelled', message: expect.stringContaining('Stopped after') } });
+    expect(page.sent).not.toContain('ui.configuration.GBTUiConfigurePassThroughParameters');
   });
 
   it("refuses to pass an input through that Onshape cannot match, or to a feature with no Part Studio reference, and takes the step back", async () => {

@@ -199,6 +199,12 @@ describe('onshapePage', () => {
         values: { List_size: 'Large_1', holes: true, Length: '150 mm', Note: 'A' },
       },
     });
+    // A value in a form other than text, or a checkbox's other than 'true' or 'false', would be read wrong.
+    for (const odd of [true, 'yes']) {
+      configuration.values.holes = odd;
+      expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    }
+    configuration.values.holes = 'true';
     // A number with no default, or a kind cadflow does not know, would be read wrong.
     const length = configuration.inputs[2]!.gbtConfigurationParameter as unknown as { rangeAndDefault: { defaultValue?: number } };
     delete length.rangeAndDefault.defaultValue;
