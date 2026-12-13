@@ -750,7 +750,7 @@ With `elementId`, the step goes to that Part Studio, from any tab of the documen
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a sketch's font is not one Onshape offers, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
 - `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
@@ -2519,10 +2519,10 @@ Lines, circles, rectangles, arcs, points and ellipses have an `id` that constrai
 
 Splines, slots and text are drawn by Onshape's own sketch tools, which add the constraints they add when you draw them, and name what they draw themselves, so these take no `id`. `partStudio.sketch` reads the names Onshape gave them.
 
-- A spline runs through its points, at least 2, with the end slopes Onshape's spline tool gives it. A closed one goes through at least 3. - A slot of `width` goes round a line or arc of the same sketch, named by its id. The path is often a construction line. - Text fills the box between two opposite corners, in a font Onshape offers, such as `OpenSans-Regular.ttf`, the one it uses unless you give another.
+- A spline runs through its points, at least 2, with the end slopes Onshape's spline tool gives it. A closed one goes through at least 3. - A slot of `width` goes round a line or arc of the same sketch, named by its id. The path is often a construction line. - Text starts `at` its lower left corner and is `height` tall, as wide as its letters make it, in a font Onshape offers, such as `OpenSans-Regular.ttf`, the one it uses unless you give another. A font Onshape does not offer is refused, and the message lists the ones it does.
 
 ```ts
-export type SketchEntity = | { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] } | { arc: string; center: [number, number]; from: [number, number]; to: [number, number]; radius?: number; clockwise?: boolean; construction?: boolean } | { point: string; at: [number, number]; construction?: boolean } | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean } | { spline: [number, number][]; closed?: boolean; construction?: boolean } | { slot: string; width: number; construction?: boolean } | { text: string; from: [number, number]; to: [number, number]; font?: string; construction?: boolean };
+export type SketchEntity = | { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] } | { arc: string; center: [number, number]; from: [number, number]; to: [number, number]; radius?: number; clockwise?: boolean; construction?: boolean } | { point: string; at: [number, number]; construction?: boolean } | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean } | { spline: [number, number][]; closed?: boolean; construction?: boolean } | { slot: string; width: number; construction?: boolean } | { text: string; at: [number, number]; height: number; font?: string; construction?: boolean };
 ```
 
 ### SketchConstraint

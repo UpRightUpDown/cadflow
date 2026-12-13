@@ -53,7 +53,9 @@ Splines, slots and text are drawn by Onshape's own sketch tools, as if you drew 
 |---|---|
 | Spline through points | `{ spline: [[0, 0], [10, 10], [20, 0]] }`, with `closed: true` to close it |
 | Slot round a line or arc of the sketch | `{ slot: 'a', width: 6 }` |
-| Text in a box | `{ text: 'cadflow', from: [0, -20], to: [40, -10], font: 'OpenSans-Regular.ttf' }` |
+| Text from its lower left corner, as wide as its letters | `{ text: 'cadflow', at: [0, -20], height: 10, font: 'OpenSans-Regular.ttf' }` |
+
+A font Onshape does not offer is refused with `invalid-args`, and the message lists the fonts it does.
 
 Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`, `equal`, `concentric` and `tangent` take two names, and `horizontal`, `vertical` and `fix` take one. Dimensions take a `value` with its unit: `length` of a line, `radius` and `diameter` of a circle or arc, and `distance` between two names, at the shortest or only across (`direction: 'horizontal'`) or up (`'vertical'`).
 

@@ -48,6 +48,8 @@ const defaults: Record<string, () => Fields> = {
   'diff.GBTTreeEditInsertion': () => ({ location: location(), newNode: null }),
   'diff.GBTTreeEditChange': () => ({ oldNode: { nodeId: '' }, newNode: null }),
   'diff.GBTTreeEditMove': () => ({ source: { nodeId: '' }, destination: location() }),
+  // As Onshape's: an empty expression, which it takes over the text unless the message leaves it out.
+  'ui.sketch.GBTUiSketchAddTextRectangleCall': () => ({ expression: { parameterId: '' } }),
   'diff.GBTTreeEditDeletion': () => ({ node: { nodeId: '' } }),
   'bsedit.GBTMParameterQueryList': () => ({ queries: [] }),
   'ui.GBTUiPartProperty': () => ({ partQuery: { transientId: [] }, name: '', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } }),
@@ -82,7 +84,7 @@ const names = [
   'ui.sketch.GBTUiSketchAddSplineCall',
   'ui.sketch.GBTUiSketchSlotCurvesCall',
   'ui.sketch.GBTUiSketchSlotData',
-  'ui.sketch.GBTUiSketchAddTextRectangleCall',
+  'ui.sketch.GBTUiGetSketchFontsCall',
   'bsedit.GBTMParameterString',
   'bsedit.GBTMParameterEnum',
   'bsedit.GBTMParameterQuantity',
@@ -307,6 +309,9 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       case 'ui.GBTUiCancel':
         pending = null;
         return;
+      // Onshape lists its fonts for an open sketch only.
+      case 'ui.sketch.GBTUiGetSketchFontsCall':
+        return { fontNames: pending ? ['Orbitron-Bold.ttf', 'OpenSans-Regular.ttf'] : [] };
       // Onshape's sketch tools draw into the open sketch. Its spline tool refuses a spline whose end
       // slopes are not its fit's, as it refuses one with none.
       case 'ui.sketch.GBTUiSketchAddSplineCall':
@@ -716,11 +721,11 @@ describe('onshapeChanges', () => {
         { ellipse: 'e', center: [20, 0], radius: 8, minorRadius: 4 },
         { spline: [[0, 0], [10, 10], [20, 0]] },
         { slot: 'path', width: 6 },
-        { text: 'cadflow', from: [40, -10], to: [0, -20] },
+        { text: 'cadflow', at: [0, -20], height: 10 },
       ],
     };
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch }]) })).toHaveProperty('value');
-    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiSketchAddSplineCall', 'ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.GBTUiCommit']);
+    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiGetSketchFontsCall', 'ui.sketch.GBTUiSketchAddSplineCall', 'ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.GBTUiCommit']);
     expect(page.lists.undoStrings).toEqual(['Insert feature : Sketch (Acme)']);
     const drawn = page.now()[0] as Feature & { entities: Fields[]; drawn: Fields[] };
     expect(drawn.entities.map((e) => e.entityId)).toEqual(['path', 'a', 'p', 'e']);
@@ -728,15 +733,22 @@ describe('onshapeChanges', () => {
     expect(drawn.entities[3]).toMatchObject({ geometry: { radius: 0.008, minorRadius: 0.004, xCenter: 0.02, xDir: 1, yDir: 0 } });
     expect(drawn.drawn[0]).toMatchObject({ x: [0, 0.01, 0.02], y: [0, 0.01, 0], isClosed: false, inferenceId: ['', '', ''] });
     expect(drawn.drawn[1]).toMatchObject({ diameter: 0.006, isConstruction: false });
-    expect(drawn.drawn[2]).toMatchObject({ text: 'cadflow', firstX: 0, firstY: -0.02, oppositeX: 0.04, oppositeY: -0.01, fontName: 'OpenSans-Regular.ttf' });
+    expect(drawn.drawn[2]).toMatchObject({ text: 'cadflow', firstX: 0, firstY: -0.02, oppositeX: 0.01, oppositeY: -0.01, fontName: 'OpenSans-Regular.ttf' });
+    // Onshape takes an expression the message carries over its text.
+    expect(drawn.drawn[2]!.expression).toBeUndefined();
   });
 
-  it('closes a new sketch that a sketch tool refused, and lands nothing', async () => {
+  it('closes a new sketch that a sketch tool refused, or with a font Onshape does not have, and lands nothing', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ text: 'refused', from: [0, 0], to: [10, 5] }] } }]) });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ text: 'refused', at: [0, 0], height: 5 }] } }]) });
     expect(answer).toEqual({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused the text "refused": Could not create spline through selected points.') } });
     expect(page.sent.at(-1)).toBe('ui.GBTUiCancel');
+    expect(page.features()).toEqual([]);
+    // Onshape would draw text in a font it does not have in another one.
+    const unknown = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ text: 'FRC', at: [0, 0], height: 5, font: 'Nope-Regular.ttf' }] } }]) });
+    expect(unknown).toEqual({ error: { code: 'invalid-args', message: 'Change 1: Onshape has no font Nope-Regular.ttf. Its fonts are OpenSans-Regular.ttf, Orbitron-Bold.ttf.' } });
+    expect(page.sent.slice(-3)).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiGetSketchFontsCall', 'ui.GBTUiCancel']);
     expect(page.features()).toEqual([]);
   });
 

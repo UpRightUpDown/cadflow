@@ -336,8 +336,9 @@ export interface Configuration {
  *   it. A closed one goes through at least 3.
  * - A slot of `width` goes round a line or arc of the same sketch, named by its id. The path is
  *   often a construction line.
- * - Text fills the box between two opposite corners, in a font Onshape offers, such as
- *   `OpenSans-Regular.ttf`, the one it uses unless you give another.
+ * - Text starts `at` its lower left corner and is `height` tall, as wide as its letters make it,
+ *   in a font Onshape offers, such as `OpenSans-Regular.ttf`, the one it uses unless you give
+ *   another. A font Onshape does not offer is refused, and the message lists the ones it does.
  */
 export type SketchEntity =
   | { line: string; from: [number, number]; to: [number, number]; construction?: boolean }
@@ -348,7 +349,7 @@ export type SketchEntity =
   | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean }
   | { spline: [number, number][]; closed?: boolean; construction?: boolean }
   | { slot: string; width: number; construction?: boolean }
-  | { text: string; from: [number, number]; to: [number, number]; font?: string; construction?: boolean };
+  | { text: string; at: [number, number]; height: number; font?: string; construction?: boolean };
 
 /**
  * A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's
@@ -1915,7 +1916,7 @@ export interface PartStudioTools {
    * to another meanwhile. Onshape's address and the window's title follow it for that moment; packages
    * get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a sketch's font is not one Onshape offers, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.

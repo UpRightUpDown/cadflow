@@ -124,7 +124,7 @@ describe('planChanges', () => {
             { line: 'path', from: [0, 20], to: [30, 20], construction: true },
             { spline: [[0, 0], [10, 10], [20, 0]] },
             { slot: 'path', width: 6 },
-            { text: 'cadflow', from: [0, -20], to: [40, -10] },
+            { text: 'cadflow', at: [0, -20], height: 10 },
           ],
           constraints: [{ coincident: ['a.end', 'p'] }, { concentric: ['a', 'e'] }],
         },
@@ -144,7 +144,7 @@ describe('planChanges', () => {
     expect(sketch.tools).toEqual([
       { spline: [[0, 0], [0.01, 0.01], [0.02, 0]], closed: false, construction: false },
       { slot: 'path', width: 0.006, construction: false },
-      { text: 'cadflow', from: [0, -0.02], to: [0.04, -0.01], font: 'OpenSans-Regular.ttf', construction: false },
+      { text: 'cadflow', at: [0, -0.02], height: 0.01, font: 'OpenSans-Regular.ttf', construction: false },
     ]);
     expect(sketch.constraints).toEqual([
       { id: 'cadflow.c1', type: 'COINCIDENT', first: 'a.end', second: 'p' },
@@ -162,7 +162,7 @@ describe('planChanges', () => {
     expect(failure([{ point: 'p', at: [0, 0] }, { slot: 'p', width: 2 }])).toContain('A slot goes around p, which is no line or arc of the sketch');
     expect(failure([{ spline: [[0, 0]] }])).toContain('A spline goes through at least 2 points');
     expect(failure([{ spline: [[0, 0], [1, 1]], closed: true }])).toContain('A closed spline goes through at least 3 points');
-    expect(failure([{ text: 'cadflow', from: [0, 0], to: [10, 0] }])).toContain('no width or no height');
+    expect(failure([{ text: 'cadflow', at: [0, 0], height: 0 }])).toMatch(/height/);
   });
 
   it('plans circles, constraints and dimensions with the names Onshape gives their parts', () => {

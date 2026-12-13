@@ -156,7 +156,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     replicates: ['assembly.GBTAssemblyReplicate', 'assembly.GBTMAssemblyReplicateFeature'],
     mateValues: ['assembly.GBTUiAssemblySetMateValuesRequest', 'assembly.GBTAssemblyMateValue', 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest'],
     sketchShapes: ['bsedit.GBTMSketchPoint', 'bsedit.GBTCurveGeometryEllipse'],
-    sketchTools: ['ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchSlotData', 'ui.sketch.GBTUiSketchAddTextRectangleCall'],
+    sketchTools: ['ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchSlotData', 'ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.sketch.GBTUiGetSketchFontsCall'],
   };
   const classesFor = (piece: string) => {
     const found = findClasses();
@@ -1206,7 +1206,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // A feature made as Onshape's toolbar makes one, added at the end of the feature list.
     // A new sketch's tools draw into it between the two, as they do while the person has it open.
-    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: { message: Msg; what: string }[] = []): Prepared[] => {
+    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: SketchTool[] = []): Prepared[] => {
       const featureId = String(feature.featureId);
       known.set(featureId, { featureId, type });
       if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
@@ -1222,9 +1222,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             add.editDescription = add.constructEditMessage('Insert feature', '');
             await send(add);
             try {
-              for (const { message, what } of tools) {
-                const error = ((await send(message)) as { sketchError?: { statusType?: unknown; statusMsg?: unknown } } | null)?.sketchError;
+              for (const { message, what, check } of tools) {
+                const answer = await send(message);
+                const error = (answer as { sketchError?: { statusType?: unknown; statusMsg?: unknown } } | null)?.sketchError;
                 if (typeof error?.statusType === 'number' && error.statusType >= 3) throw fail('rejected', `Onshape refused the ${what}: ${String(error.statusMsg)}`);
+                check?.(answer);
               }
               await send(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: this.description }));
             } catch (error) {
@@ -1500,7 +1502,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Fills a new sketch: its plane, its entities, and its constraints and dimensions. Answers what
   // Onshape's own sketch tools draw into it once it is open, each with what it is for an error.
-  function sketch(feature: Msg, planned: Extract<PlannedChange, { sketch: unknown }>['sketch'], geometry: (given: unknown[]) => Msg[], elementId: string): { message: Msg; what: string }[] {
+  function sketch(feature: Msg, planned: Extract<PlannedChange, { sketch: unknown }>['sketch'], geometry: (given: unknown[]) => Msg[], elementId: string): SketchTool[] {
     const plane = (feature.parameters as Msg[]).find((p) => p.parameterId === 'sketchPlane');
     if (!plane) throw shapeless();
     plane.queries = geometry([planned.plane]);
@@ -1544,7 +1546,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         geometry: make('bsedit.GBTCurveGeometryCircle', { radius: e.radius, xCenter: e.x, yCenter: e.y, xDir: 1, yDir: 0, clockwise: false }),
       });
     });
-    const tools = planned.tools.map((t) => {
+    const tools = planned.tools.map((t): SketchTool => {
       if ('spline' in t) {
         // The slopes at the ends, worked out from Onshape's fit as its spline tool works them out.
         const fitted = (use('splineFit') as SplineFit)(t.spline, { closed: t.closed });
@@ -1576,17 +1578,21 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const slots = [make('ui.sketch.GBTUiSketchSlotData', { curveId: t.slot, deterministicId: '' })];
         return { what: `slot around ${t.slot}`, message: make('ui.sketch.GBTUiSketchSlotCurvesCall', { elementId, slots, diameter: t.width, isConstruction: t.construction, labelX: x, labelY: y }) };
       }
+      // The tool's box sets where the text starts and how tall it is; its letters set its width. The
+      // message's expression is for text an expression gives, and Onshape takes it over the text
+      // unless it is left out, as the tool's dialog leaves it.
       return {
         what: `text ${JSON.stringify(t.text)}`,
         message: make('ui.sketch.GBTUiSketchAddTextRectangleCall', {
           elementId,
-          firstX: t.from[0],
-          firstY: t.from[1],
-          oppositeX: t.to[0],
-          oppositeY: t.to[1],
+          firstX: t.at[0],
+          firstY: t.at[1],
+          oppositeX: t.at[0] + t.height,
+          oppositeY: t.at[1] + t.height,
           isConstruction: t.construction,
           fontName: t.font,
           text: t.text,
+          expression: undefined,
           mirrorHorizontal: false,
           mirrorVertical: false,
         }),
@@ -1604,8 +1610,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           ...(c.value === undefined ? [] : [make('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: c.value })]),
         ],
       }),
-    );    return tools;
+    );    // Onshape draws text in a font it does not have in another one, so a font is checked first
+    // against the ones its text dialog offers, which it lists only for an open sketch.
+    const fonts = [...new Set(planned.tools.flatMap((t) => ('text' in t ? [t.font] : [])))];
+    const offered: SketchTool = {
+      what: 'list of fonts',
+      message: make('ui.sketch.GBTUiGetSketchFontsCall', { elementId }),
+      check(answer) {
+        const names = (answer as { fontNames?: unknown } | null)?.fontNames;
+        if (!Array.isArray(names)) throw shapeless();
+        const missing = names.length > 0 && fonts.find((font) => !names.includes(font));
+        if (missing) throw fail('invalid-args', `Onshape has no font ${missing}. Its fonts are ${(names as string[]).toSorted().join(', ')}.`);
+      },
+    };
+    return fonts.length > 0 ? [offered, ...tools] : tools;
   }
+  type SketchTool = { message: Msg; what: string; check?: (answer: unknown) => void };
 
   // The Assembly on screen: its tree, by path, and Onshape's own ways to name and delete what is in it.
   type TreeNode = { [key: string]: unknown; name_?: unknown; nodeId?: unknown; hasRegenError?: unknown; regenErrorMsg?: unknown; suppressed?: unknown; featureType?: unknown };

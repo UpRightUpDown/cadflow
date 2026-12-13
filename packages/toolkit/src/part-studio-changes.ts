@@ -34,7 +34,7 @@ type PlannedEntity =
 type PlannedTool =
   | { spline: [number, number][]; closed: boolean; construction: boolean }
   | { slot: string; width: number; construction: boolean }
-  | { text: string; from: [number, number]; to: [number, number]; font: string; construction: boolean };
+  | { text: string; at: [number, number]; height: number; font: string; construction: boolean };
 /** A constraint by Onshape's name for its type, between the entities or points it names. */
 interface PlannedConstraint {
   id: string;
@@ -108,7 +108,7 @@ const entity = z.union([
   z.strictObject({ ellipse: id, center: point, radius: z.number().finite().positive(), minorRadius: z.number().finite().positive(), angle: z.number().finite().optional(), construction: z.boolean().optional() }),
   z.strictObject({ spline: z.array(point).min(2, 'A spline goes through at least 2 points.').max(100), closed: z.boolean().optional(), construction: z.boolean().optional() }),
   z.strictObject({ slot: id, width: z.number().finite().positive(), construction: z.boolean().optional() }),
-  z.strictObject({ text: z.string().min(1).max(500), from: point, to: point, font: z.string().regex(/^[\w -]+\.(ttf|otf)$/, 'a font file name Onshape offers, such as OpenSans-Regular.ttf').optional(), construction: z.boolean().optional() }),
+  z.strictObject({ text: z.string().min(1).max(500), at: point, height: z.number().finite().positive(), font: z.string().regex(/^[\w -]+\.(ttf|otf)$/, 'a font file name Onshape offers, such as OpenSans-Regular.ttf').optional(), construction: z.boolean().optional() }),
 ]);
 const pair = z.tuple([id, id]);
 const constraint = z.union([
@@ -245,12 +245,7 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
       if ((e.closed ?? false) && e.spline.length < 3) throw about('A closed spline goes through at least 3 points.');
       tools.push({ spline: e.spline.map(at), closed: e.closed ?? false, construction });
     } else if ('slot' in e) tools.push({ slot: e.slot, width: metres(e.width), construction });
-    else if ('text' in e) {
-      if (e.from[0] === e.to[0] || e.from[1] === e.to[1]) throw about(`The box of text ${JSON.stringify(e.text)} has no width or no height.`);
-      // Onshape's text tool reads its box from the lower left corner to the upper right.
-      const [from, to] = [at([Math.min(e.from[0], e.to[0]), Math.min(e.from[1], e.to[1])]), at([Math.max(e.from[0], e.to[0]), Math.max(e.from[1], e.to[1])])];
-      tools.push({ text: e.text, from, to, font: e.font ?? 'OpenSans-Regular.ttf', construction });
-    } else {
+    else if ('text' in e) tools.push({ text: e.text, at: at(e.at), height: metres(e.height), font: e.font ?? 'OpenSans-Regular.ttf', construction }); else {
       // Four lines round the rectangle, joined at the corners, as Onshape's own rectangle tool draws it.
       const [x1, x2] = [Math.min(e.from[0], e.to[0]), Math.max(e.from[0], e.to[0])];
       const [y1, y2] = [Math.min(e.from[1], e.to[1]), Math.max(e.from[1], e.to[1])];
