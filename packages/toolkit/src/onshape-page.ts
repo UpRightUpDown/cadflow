@@ -133,7 +133,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // The Assembly's tree, by path: an instance at the top by its id, a mate or mate connector by
-    // `mateList.` and its feature id, and a mate's own connectors under it.
+    // `mateList.`, the folders of the mate list it is in and its feature id, and a mate's own
+    // connectors under it.
     assemblyTree: {
       places: ['assembly'],
       find: () => {
@@ -379,6 +380,29 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     );
   // Onshape's kinds of sketch constraint, by the number its messages carry.
   const constraintNames = ['none', 'coincident', 'parallel', 'vertical', 'horizontal', 'perpendicular', 'concentric', 'mirror', 'midpoint', 'tangent', 'equal', 'length', 'distance', 'angle', 'radius', 'normal', 'fix', 'projected', 'offset', 'circularPattern', 'pierce', 'linearPattern', 'majorDiameter', 'minorDiameter', 'quadrant', 'diameter', 'silhouetted', 'centerlineDimension', 'intersected', 'rho', 'equalCurvature', 'bezierDegree', 'freeze', 'equalCurvatureG3'];
+
+  // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
+  // document, version and Feature Studio of one from another document, and in this document the
+  // Feature Studio's own name. Its namespace stays inside the toolkit; onshape-changes.ts finds it
+  // again from this name.
+  // A Part Studio's spec set, by the Part Studio a call started on, so a wait never reads another tab's.
+  const specSet = (elementId: string) =>
+    (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+  const studioName = (namespace: string, elementId: string, linked?: unknown) => {
+    if (linked === undefined) {
+      // Without Onshape's spec manager, a Feature Studio of this document is still named by its tab.
+      let set: unknown;
+      try {
+        set = specSet(elementId);
+      } catch {}
+      linked = (Array.isArray(set) ? (set as { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[]) : []).find((s) => s.gbtSpec?.namespace === namespace)?.gbtSpec?.linkedLocationName;
+    }
+    if (typeof linked === 'string' && linked.trim()) return linked.trim();
+    const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
+    const document = use('documentModel') as { getElements?: () => unknown[] };
+    const tab = (typeof document.getElements === 'function' ? document.getElements() : []).find((e) => get(e, 'elementId') === studio);
+    return tab ? String(get(tab, 'name')) : namespace;
+  };
 
   // Geometry, from what the 3D view keeps of each part it drew: nothing is asked of Onshape's server.
   // Onshape keeps metres in the part's own frame; the api speaks millimetres in the tab's frame.
@@ -795,16 +819,30 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       run: () =>
         (use('featureList') as unknown[]).filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder')).map(listed),
     },
-    // Onshape's own features only: a custom feature's parameters are its Feature Studio's to describe.
     'partStudio.feature': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureList'],
       run: (args) => {
         const node = featureNode(args.id);
-        if (get(node, 'namespace')) throw new RangeError(`${String(args.id)} is a custom feature, from a Feature Studio, and cadflow reads only Onshape's own features.`);
-        const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
-        if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
-        return { ...listed(node), parameters: valuesOf(message.parameters as Msg[]) };
+        const elementId = String(get(use('activeElement'), 'elementId'));
+        const namespace = String(get(node, 'namespace') ?? '');
+        // Read when it answers, so an edit made while it waited shows.
+        const read = () => {
+          const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
+          if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
+          return { ...listed(node), from: namespace ? studioName(namespace, elementId) : null, parameters: valuesOf(message.parameters as Msg[]) };
+        };
+        if (!namespace) return read();
+        // A custom feature's Feature Studio is named by the specs Onshape loads a while after the
+        // Part Studio shows. Without its spec manager there is nothing to wait for.
+        const loaded = () => {
+          try {
+            return Array.isArray(specSet(elementId));
+          } catch {
+            return true;
+          }
+        };
+        return settle(loaded, null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(read);
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
@@ -880,7 +918,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureList'],
       run: () =>
         (use('featureList') as unknown[])
-          .filter((node) => get(node, 'featureType') === 'assignVariable')
+          // A custom feature can share the type, but only Onshape's own has no namespace.
+          .filter((node) => get(node, 'featureType') === 'assignVariable' && !get(node, 'namespace'))
           .map((node) => {
             const parameters = ((get(node, 'featureMsg') as { parameters?: unknown } | undefined)?.parameters ?? []) as { parameterId: string; value?: unknown; expression?: unknown }[];
             const holding = (id: string) => parameters.find((p) => p.parameterId === id);
@@ -918,7 +957,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return { inputs, values };
       },
     },
-    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
+    // The kinds of feature the Part Studio offers, Onshape's own and custom ones, with the parameters a
+    // change sets and the kind of value each takes.
     'partStudio.featureTypes': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureSpecs'],
@@ -935,16 +975,18 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
           };
         };
-        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
+        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; linkedLocationName?: string; parameters: Spec[] } }[];
         const elementId = String(get(use('activeElement'), 'elementId'));
-        const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+        const specs = () => specSet(elementId) as Specs | undefined;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
-          // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
           specs()!
             .map((s) => s.gbtSpec!)
-            .filter((g) => g && g.namespace === '')
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+            .filter(Boolean)
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace ? studioName(g.namespace, elementId, g.linkedLocationName ?? '') : null, parameters: g.parameters.map(parameter) }))
+            // Onshape's own first, so the first of a type is the one a change adds when given no from,
+            // as long as no other Feature Studio has that type without one of Onshape's.
+            .toSorted((a, b) => Number(a.from !== null) - Number(b.from !== null)),
         );
       },
     },
@@ -1176,6 +1218,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         // An instance's or pattern's suppression is the first of the tree node's common flags; its
         // status.suppressed stays false.
         const flagged = (node: TreeNode) => node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
+        // A row hidden with its eye has the second.
+        const hidden = (node: TreeNode | undefined) => ((node?.commonFlags ?? 0) & 2) === 2;
         const state = (node: TreeNode, suppressed = node.status?.suppressed === true) => {
           const message = node.status?.statusMsg;
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
@@ -1235,32 +1279,77 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
               .map(([inner]) => inner.split('.').at(-1)!),
           }));
-        const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
-        // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
-        const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;
+        // What the mate list holds sits under `mateList.`, in its own folders.
+        const inMateFolders = (path: string) => {
+          const steps = path.split('.');
+          return steps[0] === 'mateList' && steps.length > 1 && steps.slice(1, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 2).join('.'))) === 'Folder');
+        };
+        const mateParent = (path: string) => (path.split('.').length > 2 ? path.split('.').at(-2)! : null);
+        // In the order of the mate list: each folder where it sits, its contents after it, each level
+        // in the order Onshape numbers it, then as the tree holds it.
+        const held = new Map(top.map(([path], i) => [path, i]));
+        const place = (path: string) =>
+          path
+            .split('.')
+            .slice(1)
+            .flatMap((_, i, steps) => {
+              const at = `mateList.${steps.slice(0, i + 1).join('.')}`;
+              return [tree.get(at)?.indexInParent ?? 0, held.get(at) ?? 0];
+            });
+        const before = (x: number[], y: number[]): number => (x.length === 0 || y.length === 0 ? x.length - y.length : x[0]! - y[0]! || before(x.slice(1), y.slice(1)));
+        const features = top
+          .filter(([path]) => inMateFolders(path))
+          .map(([path, node]) => [path.split('.').at(-1)!, node, path] as const)
+          .toSorted(([, , x], [, , y]) => before(place(x), place(y)));
+        const pathOf = new Map(features.map(([id, , path]) => [id, path]));
+        // Each of a mate's connectors is its own, under it; one made in the Assembly; or a part's own,
+        // as the instance's id, a dot and the connector's feature id.
+        const owner = (mate: string, connector: string) => {
+          const at = pathOf.get(connector);
+          const found = tree.get(`${pathOf.get(mate)}.${connector}`) ?? (at === undefined ? undefined : tree.get(at));
+          if (found) return found.occurrences?.[0] ?? null;
+          return connector.includes('.') ? connector.split('.')[0]! : null;
+        };
         // Onshape's names for kinds, such as PIN_SLOT, in the api's words, such as pinSlot.
         const camel = (type: string | undefined) =>
           String(type ?? '')
             .toLowerCase()
             .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
+        // A tangent mate holds faces, not connectors, and its tree node names its instances. A kind
+        // the api does not name, such as one Onshape adds later, reads as other.
+        const mateTypes: Record<string, string> = { geometryMate: 'tangent', widthMate: 'width' };
+        const known = ['fastened', 'revolute', 'slider', 'cylindrical', 'pinSlot', 'planar', 'ball', 'parallel'];
+        const kindOf = (type: string | undefined) => mateTypes[String(type)] ?? (known.includes(camel(type)) ? camel(type) : 'other');
         const mates = features
           .filter(([, node]) => kind(node) === 'Mate')
-          .map(([id, node]) => ({
+          .map(([id, node, path]) => ({
             id,
             name: String(node.displayName ?? ''),
-            type: camel(node.mateType),
+            type: kindOf(node.mateType),
             ...state(node),
-            instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+            instances: node.mateType === 'geometryMate' ? [...(node.occurrences ?? [])] : (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+            folder: mateParent(path),
+            hidden: hidden(node),
           }));
-        const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
+        const connectors = features
+          .filter(([, node]) => kind(node) === 'MateConnector')
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path), hidden: hidden(node) }));
         const relations = features
           .filter(([, node]) => kind(node) === 'MateRelation')
-          .map(([id, node]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node) }));
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node), folder: mateParent(path) }));
+        const mateFolders = features
+          .filter(([, node]) => kind(node) === 'Folder')
+          .map(([id, node, path]) => ({
+            id,
+            name: String(node.displayName ?? ''),
+            folder: mateParent(path),
+            holds: features.filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1).map(([inner]) => inner),
+          }));
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
           .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
-        return { instances, mates, connectors, relations, folders, patterns };
+        return { origin: { hidden: hidden(tree.get('Origin')) }, instances, mates, connectors, relations, folders, mateFolders, patterns };
       },
     },
     'view.turnTo': {
