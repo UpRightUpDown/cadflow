@@ -635,6 +635,19 @@ describe('view.highlight in a colour', () => {
     expect(shown()).toContain(`${lilac} JJD`);
   });
 
+  it('gives a colour back when Onshape refuses the first draw in it, and answers the error', () => {
+    const { view, manager, lent, shown } = effectsPage();
+    const handle = manager.handleSelectionListHighlights;
+    manager.handleSelectionListHighlights = () => {
+      throw new Error('The view manager is gone.');
+    };
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: lilac })).toMatchObject({ error: {} });
+    expect(lent()).toEqual([]);
+    manager.handleSelectionListHighlights = handle;
+    view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: lilac });
+    expect(shown()).toEqual([`${lilac} JHD`]);
+  });
+
   it("draws Onshape's own lists of a lent kind again when cadflow gives the kind back", () => {
     const { view, profileInspector, redrawn, lent } = effectsPage();
     profileInspector.add([{ id: 'JHC', suppressInteriorHighlight: false, getIdForCollection: () => 'JHC' }]);

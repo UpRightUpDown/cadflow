@@ -15,21 +15,31 @@ cadflow.commands.handle('acme.notes.copy', copyDetails);
 
 function Notes() {
   const [text, setText] = React.useState(note);
-  const [copied, setCopied] = React.useState(false);
+  // null, 'copied', or what went wrong.
+  const [copied, setCopied] = React.useState(null);
   const copy = async () => {
-    await copyDetails();
-    setCopied(true);
+    try {
+      await copyDetails();
+      setCopied('copied');
+    } catch (error) {
+      setCopied(`Could not copy: ${error.message}`);
+    }
   };
   const change = (event) => {
     note = event.target.value;
     setText(note);
-    setCopied(false);
+    setCopied(null);
   };
   return h(
     'div',
     { className: 'flex flex-col gap-2' },
     h(ui.Textarea, { value: text, onChange: change, placeholder: 'A note on this tab', 'aria-label': 'Note' }),
-    h('div', { className: 'flex items-center justify-end' }, h(ui.Button, { variant: 'outline', size: 'sm', onClick: copy }, copied ? 'Copied' : 'Copy details')),
+    h(
+      'div',
+      { className: 'flex items-center justify-end gap-2' },
+      copied && copied !== 'copied' ? h('p', { role: 'alert', className: 'm-0 min-w-0 flex-1 text-xs text-destructive' }, copied) : null,
+      h(ui.Button, { variant: 'outline', size: 'sm', onClick: copy }, copied === 'copied' ? 'Copied' : 'Copy details'),
+    ),
   );
 }
 

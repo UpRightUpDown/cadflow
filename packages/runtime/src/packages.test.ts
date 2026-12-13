@@ -503,6 +503,12 @@ describe('Packages', () => {
       const after = tab.sent.slice(tab.sent.findLastIndex((m) => m.type === 'panelPlaces'));
       expect(after[0]).toEqual({ type: 'panelPlaces', panels: kept });
       expect(after.some((m) => m.type === 'packages')).toBe(true);
+      // A place that cannot be written is said, and no tab hears of it.
+      const told = other.sent.length;
+      packages.pages.setPanelPlaces({ list: () => kept, set: () => { throw new Error('EPERM: the file is read-only'); } });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.timer', place: { ...place, x: 30 } });
+      expect(packages.pages.notice).toMatchObject({ tone: 'warning', text: expect.stringContaining('could not keep where you put Timer') });
+      expect(other.sent.length).toBe(told);
     });
 
     it("copies a package's text only for a package the tab runs", () => {

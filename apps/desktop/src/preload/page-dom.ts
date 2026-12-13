@@ -63,6 +63,9 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       height: place.height === undefined ? '' : `${Math.min(place.height, room.height)}px`,
       maxWidth: `${place.width === undefined ? room.width / 2 : room.width}px`,
       maxHeight: `${room.height}px`,
+      // A column, so the frame inside shrinks to the cap and its body scrolls.
+      display: 'flex',
+      flexDirection: 'column',
     });
     // So a panel kept from a wider window still fits in this one.
     const x = Math.max(0, Math.min(place.x, room.width - element.offsetWidth));
@@ -158,7 +161,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       }
       if (!host.place) return;
       delete host.place;
-      for (const name of ['position', 'left', 'right', 'top', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight'] as const) host.element.style[name] = '';
+      for (const name of ['position', 'left', 'right', 'top', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight', 'display', 'flexDirection'] as const) host.element.style[name] = '';
     },
     theme(next) {
       theme = next;

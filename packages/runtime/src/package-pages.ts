@@ -490,7 +490,13 @@ export class PackagePages {
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         // Only a float panel the package declares.
         if (!this.#source().find((p) => p.id === message.package)?.panels.some((p) => p.id === message.panel && p.place === 'float')) return;
-        this.#panelPlaces.set({ panel: message.panel, place: message.place });
+        try {
+          this.#panelPlaces.set({ panel: message.panel, place: message.place });
+        } catch (error) {
+          const title = this.#source().find((p) => p.id === message.package)?.panels.find((p) => p.id === message.panel)?.title ?? message.panel;
+          this.say(`cadflow could not keep where you put ${title}: ${(error as Error).message}. Move it again to try once more.`, 'warning');
+          return;
+        }
         this.panelsChanged();
         return;
       case 'copy':

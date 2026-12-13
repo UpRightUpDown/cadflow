@@ -896,6 +896,17 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     resources.invalidateHighlightTexture();
   }
 
+  // Lets go of a kind when Onshape's view manager cannot be reached: its colour still goes back if it can.
+  function forget(kind: string): void {
+    const entry = drawn.get(kind);
+    drawn.delete(kind);
+    try {
+      if (entry?.color != null) paint(kind, null);
+    } catch {
+      // Onshape's colours are out of reach too.
+    }
+  }
+
   // Takes a kind back from cadflow: its list goes, and a lent kind gets Onshape's colour again.
   function giveBack(kit: Highlights, kind: string): void {
     const entry = drawn.get(kind);
@@ -938,15 +949,19 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     for (const [kind, inKind] of desired) {
       const color = [...kinds].find(([, k]) => k === kind)![0];
       let entry = drawn.get(kind);
-      // The comment's own blue is never painted, so a highlight with no colour needs nothing more.
-      if (color !== null && entry?.color !== color) paint(kind, color);
+      const made = !entry;
       if (!entry) {
-        const list = new kit.selections.SelectionList(listNameOf(kind));
-        entry = { list, color };
+        entry = { list: new kit.selections.SelectionList(listNameOf(kind)), color: null };
         drawn.set(kind, entry);
-        asComment(kit, kind, () => kit.manager.handleSelectionListHighlights(listNameOf(kind), list, kind));
       }
-      entry.color = color;
+      // Known as lent before it is painted, so a failure from here on still gives the colour back.
+      // The comment's own blue is never painted, so a highlight with no colour needs nothing more.
+      if (color !== null && entry.color !== color) {
+        entry.color = color;
+        paint(kind, color);
+      }
+      const list = entry.list;
+      if (made) asComment(kit, kind, () => kit.manager.handleSelectionListHighlights(listNameOf(kind), list, kind));
       const current = entry.list;
       // Entry by entry: an entry whose look changes goes and comes back.
       const gone = current.models.filter((s) => inKind.get(s.getIdForCollection())?.suppressInteriorHighlight !== s.suppressInteriorHighlight);
@@ -978,7 +993,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
           try {
             giveBack(kit, kind);
           } catch {
-            drawn.delete(kind);
+            forget(kind);
           }
         }
       });
@@ -1159,7 +1174,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         giveBack(use('highlights') as Highlights, kind);
       } catch {
         // Onshape made its view manager anew.
-        drawn.delete(kind);
+        forget(kind);
       }
     }
     // Onshape ends an isolate when the tab changes, but keeps a registered highlight list.
@@ -1182,7 +1197,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         drawHighlights(use('highlights') as Highlights);
       } catch {
         // Onshape made its view manager anew, and what cadflow drew went with it.
-        drawn.clear();
+        for (const kind of drawn.keys()) forget(kind);
         watchedResets = new WeakSet();
       }
     }
@@ -1231,6 +1246,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         } catch (error) {
           if (previous) highlighted.set(owner, previous);
           else highlighted.delete(owner);
+          // What the failed draw changed, such as a kind it recoloured, goes back to what is held.
+          try {
+            drawHighlights(kit);
+          } catch {
+            // The next call draws again.
+          }
           throw error;
         }
         return { items: groups.flatMap((group) => group.items) };
