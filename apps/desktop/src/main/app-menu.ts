@@ -18,6 +18,8 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
       'keys.open',
       'packages.open',
       separator,
+      'app.forgetOnshapeLogin',
+      separator,
       { role: 'services' },
       separator,
       { role: 'hide' },
