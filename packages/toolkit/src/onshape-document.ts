@@ -332,7 +332,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   async function switchWorkspace(args: Any): Promise<unknown> {
     if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
     const asked = use('documentModel') as Model;
-    if (args.workspace === asked.get('workspaceId')) return { workspaceId: args.workspace };
+    // The open workspace needs no list, when it is the one the switch was asked from.
+    if (args.workspace === asked.get('workspaceId') && (args.from == null || args.from === args.workspace)) return { workspaceId: args.workspace };
     const workspaces = await workspacesOf(asked.get('documentId'), 'document.switchWorkspace');
     const before = use('documentModel') as Model;
     // `from` is the workspace open when the package asked, which may be before its turn came.

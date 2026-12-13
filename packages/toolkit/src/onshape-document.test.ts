@@ -258,6 +258,8 @@ describe('document.switchWorkspace', () => {
   it('refuses a switch asked for in another document, though this one has a workspace by that name', async () => {
     const { root, visits } = page();
     expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    // Even when the document now open is at the workspace asked for.
+    expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[0], from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: workspaces[0] })).toEqual({ value: { workspaceId: workspaces[1] } });
     expect(visits).toEqual([`d1/${workspaces[1]}`]);
   });
