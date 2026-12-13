@@ -58,7 +58,7 @@ function chime(): Buffer {
 
 // A run someone watches shows the computer's notification instead of logging it.
 const unseen = !process.env.CADFLOW_APP && process.env.CADFLOW_SHOW_WINDOW !== '1';
-const app = await launchApp({ devtools: true, files: { 'packages/acme.breaks/manifest.json': JSON.stringify(manifest), 'packages/acme.breaks/host.js': host } });
+const app = await launchApp({ files: { 'packages/acme.breaks/manifest.json': JSON.stringify(manifest), 'packages/acme.breaks/host.js': host } });
 const { client } = app;
 try {
   writeFileSync(join(app.userFolder, 'packages', 'acme.breaks', 'chime.wav'), chime());
