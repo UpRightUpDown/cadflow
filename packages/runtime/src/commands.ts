@@ -2,6 +2,7 @@ import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts
 import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
+import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
 import { OperationError } from './operations.ts';
 
 /** A named action. Packages add theirs the same way. */
@@ -19,6 +20,11 @@ interface CommandSpec {
    * while, and the person may switch tabs meanwhile; the command still acts on what they meant.
    */
   capture?: () => unknown;
+  /**
+   * Only the person runs it, from a key or the shell: outside control is refused, as for approving
+   * its own changes. Its chain may stop it but not change its arguments, so what the person chose holds.
+   */
+  person?: boolean;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
 }
@@ -62,6 +68,11 @@ export class Commands {
     return this.#specs.has(id);
   }
 
+  /** Whether only the person may run the command, so only they may bind a key to it. */
+  forPerson(id: string): boolean {
+    return this.#specs.get(id)?.person === true;
+  }
+
   suggested(): SuggestedBinding[] {
     return [...this.#specs.values()].flatMap((spec) =>
       (spec.keys ?? []).map((keys) => ({ command: spec.id, keys, ...(spec.package ? { package: spec.package } : {}) })),
@@ -88,18 +99,25 @@ export class Commands {
    * Runs a command, whoever asked, through its chain, so a package can act before it, change its
    * arguments or stop it. Answers what it gave back, and the package that stopped it if one did.
    */
-  async run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+  run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+    // A key or the shell is the person, whatever a program's call left behind where it reached cadflow.
+    return options.source === 'outside' ? this.#run(id, options) : onBehalfOf([], () => this.#run(id, options));
+  }
+
+  async #run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+    if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
     if (!(spec.available?.() ?? true)) throw new OperationError('not-available', `${spec.title} cannot run now.`);
     const event: CommandEvent = { command: id, args: options.args ?? {}, source: options.source };
     const captured = spec.capture?.();
-    // The command may have gone while the chain ran, as when a handler turned its package off.
-    const final = async (passed: CommandEvent) => {
+    // The command may have gone while the chain ran, as when a handler turned its package off. A
+    // tab's answer ends the chain, so the command runs for whoever asked for it, not for that answer.
+    const final = forTheSameCaller(async (passed: CommandEvent) => {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-      return await now.run(passed.args, captured);
-    };
+      return await now.run(spec.person ? event.args : passed.args, captured);
+    });
     const done = { command: id, source: options.source };
     try {
       const outcome = await this.#chain(event, final);

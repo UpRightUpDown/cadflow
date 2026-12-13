@@ -1,4 +1,5 @@
-import type { Frame, PagePackage, PageMessage } from '@cadflow/contracts/page';
+import { panelCommands } from '@cadflow/contracts/package';
+import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@cadflow/contracts/page';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
 import type { Corner, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
@@ -33,6 +34,8 @@ export interface PageDom {
   layout(view: Rect | null, top: number): void;
   /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
   at(id: string, x: number, y: number, shown: boolean): void;
+  /** Puts a floating panel's host where the person left it in the view, or back in its corner's stack. */
+  float(id: string, place: PanelPlace | null): void;
   theme(theme: Theme): void;
   /** Hears key and pointer input before the page does; `fn` answers true to keep an event from the page. */
   input(fn: (event: DomInput) => boolean): () => void;
@@ -55,6 +58,9 @@ interface Host {
   at?: Point;
   /** For a point: the tab of the document it is in, so it shows only there. */
   element?: string | null;
+  /** For a panel: its id, and what its close button does. */
+  panel?: string;
+  close?: () => void;
 }
 
 interface Entries {
@@ -80,6 +86,8 @@ const fail = (code: string, message: string): ToolkitAnswer => ({ error: { code,
 const ok: ToolkitAnswer = { value: undefined };
 const isText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 const iconName = /^[a-z0-9-]{1,60}$/;
+const maxCss = 100_000;
+const notPanel = (pkg: PagePackage, id: unknown) => fail('invalid-args', `${String(id)} is not one of ${pkg.id}'s panels. Declare it in the manifest's panels.`);
 
 /**
  * The packages' interfaces in one tab: where each host element goes, who holds
@@ -89,9 +97,15 @@ const iconName = /^[a-z0-9-]{1,60}$/;
 export class PageScreen {
   readonly #hosts = new Map<string, Host>();
   readonly #off = new Set<string>();
+  // The code that shows each declared panel, as its package's world handed it over.
+  readonly #panels = new Map<string, { pkg: string; show: () => void }>();
   // What each package asked for in Onshape's toolbar and menu, kept to apply once the toolkit is ready.
   readonly #ui = { toolbar: new Map<string, Entries>(), menu: new Map<string, Entries>() };
   readonly #topRows = new Set<string>();
+  // Each package's stylesheet, kept to put in once the toolkit is ready.
+  readonly #styles = new Map<string, string>();
+  // Where the person left floating panels, by panel id.
+  #placed = new Map<string, PanelPlace>();
   #holder: Holder | null = null;
   #view: Rect | null = null;
   #theme: Theme = 'light';
@@ -133,7 +147,32 @@ export class PageScreen {
       !alive() ? fail('off', `${pkg.name} is turned off.`) : this.#off.has(pkg.id) ? fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`) : !this.#dom ? fail('not-available', 'This page has no screen.') : null;
     const own = (command: unknown) => typeof command === 'string' && pkg.commands.some((c) => c.id === command);
     return {
-      place: (spec) => gone() ?? { value: this.#place(pkg.id, spec) },
+      place: (spec, close) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        if (spec?.place === 'panel' && !pkg.panels.some((p) => p.id === spec.id)) return notPanel(pkg, spec.id);
+        if (spec?.place === 'panel' && [...this.#hosts.values()].some((host) => host.panel === spec.id)) return fail('invalid-args', `${spec.id} is already open.`);
+        return { value: this.#place(pkg, spec, typeof close === 'function' ? close : undefined) };
+      },
+      panel: (id, show) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        const declared = pkg.panels.find((p) => p.id === id);
+        if (!declared) return notPanel(pkg, id);
+        if (typeof show !== 'function') return fail('invalid-args', 'Give panel the code that draws it.');
+        this.#panels.set(id, { pkg: pkg.id, show });
+        return { value: { title: declared.title, place: declared.place } };
+      },
+      moveFloat: (id, box, how) => {
+        const host = this.#hosts.get(id);
+        if (host?.pkg !== pkg.id || host.panel === undefined || host.slot === 'side' || !isBox(box)) return;
+        const view = this.#kit()?.rects().view;
+        if (!view) return;
+        const place = placeIn(view, box, how?.sized === true ? null : this.#placed.get(host.panel));
+        this.#placed.set(host.panel, place);
+        this.#dom?.float(id, place);
+        if (how?.done === true) this.#send({ type: 'panelPlaced', package: pkg.id, panel: host.panel, place });
+      },
       move: (id, at) => {
         const host = this.#hosts.get(id);
         if (host?.pkg !== pkg.id || host.slot !== 'point') return;
@@ -142,6 +181,10 @@ export class PageScreen {
       },
       remove: (id) => {
         if (this.#hosts.get(id)?.pkg === pkg.id) this.#remove(id);
+      },
+      close: (id) => {
+        const host = this.#hosts.get(id);
+        if (host?.pkg === pkg.id && host.panel) this.#closePanel(pkg, id);
       },
       take: (handler, overView = true) => gone() ?? this.#take(pkg, handler, overView !== false),
       release: () => {
@@ -170,6 +213,15 @@ export class PageScreen {
       },
       toolbar: (items) => gone() ?? this.#onshapeUi(pkg, 'toolbar', items, own),
       menu: (items) => gone() ?? this.#onshapeUi(pkg, 'menu', items, own),
+      css: (text) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        if (typeof text !== 'string' || text.length > maxCss) return fail('invalid-args', `Give css the text of a stylesheet, at most ${maxCss} characters.`);
+        if (text === '') this.#styles.delete(pkg.id);
+        else this.#styles.set(pkg.id, text);
+        this.#kit()?.css(pkg.id, text);
+        return ok;
+      },
       failed: (message, stack) => {
         if (!alive() || this.#off.has(pkg.id)) return;
         this.#off.add(pkg.id);
@@ -182,14 +234,59 @@ export class PageScreen {
     };
   }
 
+  /** Where the person left floating panels, from every tab. A panel not in the list goes back to its corner. */
+  setPanelPlaces(panels: PlacedPanel[]): void {
+    this.#placed = new Map(panels.map((p) => [p.panel, p.place]));
+    for (const [id, host] of this.#hosts) if (host.panel !== undefined && host.slot !== 'side') this.#dom?.float(id, this.#placed.get(host.panel) ?? null);
+  }
+
+  // The close command and the close button both end here: the package hears of it through onClose.
+  #closePanel(pkg: PagePackage, id: string): void {
+    const host = this.#hosts.get(id)!;
+    try {
+      host.close?.();
+    } catch (error) {
+      // The package's onClose threw, or its world is gone; the panel still goes.
+      const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel;
+      this.#send({ type: 'log', package: pkg.id, level: 'error', message: `${title} closed, but what ${pkg.name} runs as it closes failed: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
+    }
+    this.#remove(id);
+  }
+
+  /**
+   * Runs a panel's show or close command, or answers null for a command that is no panel's. Showing
+   * runs the package's own code; closing does what the panel's close button does.
+   */
+  panelCommand(pkg: PagePackage, command: string): ToolkitAnswer | null {
+    const declared = pkg.panels.find((p) => panelCommands(p.id).includes(command as never));
+    if (!declared) return null;
+    const open = [...this.#hosts].find(([, host]) => host.panel === declared.id);
+    if (command.endsWith('.close')) {
+      if (open) this.#closePanel(pkg, open[0]);
+      return ok;
+    }
+    if (open) return ok;
+    if (this.#off.has(pkg.id)) return fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`);
+    const drawn = this.#panels.get(declared.id);
+    if (!drawn) return fail('no-handler', `${declared.id} has no code in this tab: the package did not hand it to cadflow.screen.panel.`);
+    try {
+      drawn.show();
+    } catch (error) {
+      return fail('failed', `${pkg.name} could not show ${declared.title}: ${String((error as Error)?.message ?? error)}`);
+    }
+    return ok;
+  }
+
   /** Takes away everything of a package: it stopped, or its interface failed. */
   stop(pkg: string): void {
+    for (const [id, panel] of this.#panels) if (panel.pkg === pkg) this.#panels.delete(id);
     for (const [id, host] of this.#hosts) if (host.pkg === pkg) this.#remove(id);
     if (this.#holder?.pkg === pkg) this.#release(false);
     for (const where of ['toolbar', 'menu'] as const) {
       if (this.#ui[where].delete(pkg)) this.#apply(where, pkg);
     }
     if (this.#topRows.delete(pkg)) this.#send({ type: 'topRow', package: pkg, item: null });
+    if (this.#styles.delete(pkg)) this.#kit()?.css(pkg, '');
   }
 
   /** Ends a package's hold on the keyboard and pointer as Esc does: its question answers nothing, its pick is cancelled. */
@@ -210,6 +307,7 @@ export class PageScreen {
     this.#makeRoom();
     this.#watch();
     for (const where of ['toolbar', 'menu'] as const) for (const pkg of this.#ui[where].keys()) this.#apply(where, pkg);
+    for (const [pkg, text] of this.#styles) this.#kit()?.css(pkg, text);
   }
 
   #apply(where: 'toolbar' | 'menu', pkg: string): void {
@@ -220,15 +318,25 @@ export class PageScreen {
     kit[where](pkg, entries?.made ?? [], entries?.run ?? (() => {}));
   }
 
-  #place(pkg: string, spec: PlaceSpec): string {
-    const slot: Slot = spec.place === 'float' ? spec.corner : spec.place;
+  #place(pkg: PagePackage, spec: PlaceSpec, close: (() => void) | undefined): string {
+    const panel = spec.place === 'panel' ? pkg.panels.find((p) => p.id === spec.id)! : null;
+    const slot: Slot = panel ? (panel.place === 'float' ? (panel.corner ?? 'bottom-right') : 'side') : (spec.place as Exclude<Slot, Corner | 'side'>);
     const id = this.#dom!.host(slot);
-    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}) });
+    this.#hosts.set(id, { pkg: pkg.id, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}), ...(panel ? { panel: panel.id, ...(close ? { close } : {}) } : {}) });
+    const placed = panel?.place === 'float' ? this.#placed.get(panel.id) : undefined;
+    if (placed) this.#dom!.float(id, placed);
     this.#dom!.theme(this.#theme);
-    if (spec.place === 'side') this.#makeRoom();
+    if (slot === 'side') this.#makeRoom();
+    if (panel) this.#tellPanels(pkg.id);
     this.#watch();
     this.#refresh();
     return id;
+  }
+
+  // The main process offers a panel's show or close command by whether it is open here.
+  #tellPanels(pkg: string): void {
+    const open = [...this.#hosts.values()].flatMap((host) => (host.pkg === pkg && host.panel ? [host.panel] : []));
+    this.#send({ type: 'panels', package: pkg, open });
   }
 
   #remove(id: string): void {
@@ -237,6 +345,7 @@ export class PageScreen {
     this.#hosts.delete(id);
     this.#dom?.remove(id);
     if (host.slot === 'side') this.#makeRoom();
+    if (host.panel) this.#tellPanels(host.pkg);
     this.#watch();
   }
 
@@ -419,6 +528,37 @@ export class PageScreen {
     this.#apply(where, pkg.id);
     return ok;
   }
+}
+
+const isBox = (box: unknown): box is { left: number; top: number; width: number; height: number } =>
+  typeof box === 'object' && box !== null && ['left', 'top', 'width', 'height'].every((k) => Number.isFinite((box as Record<string, unknown>)[k]));
+
+/**
+ * Where a panel dropped at `box`, in the page's pixels, stays: inside the view, measured from the
+ * view's nearest corner, so it keeps to that corner as the window changes size. A panel the person
+ * did not size keeps the size they gave it before, if any.
+ */
+function placeIn(view: Rect, box: { left: number; top: number; width: number; height: number }, before: PanelPlace | null | undefined): PanelPlace {
+  // Whole pixels, as the view's size may not be: Windows' display scaling and the page's zoom give fractions.
+  const room = { width: Math.floor(view.width), height: Math.floor(view.height) };
+  const sized = before === null;
+  // A panel being sized stops at the view's edge, where it stands; a panel being moved stops at the edge too.
+  // Within the view, which may have shrunk since the drag began.
+  const fromLeft = Math.min(Math.max(box.left - view.left, 0), room.width);
+  const fromTop = Math.min(Math.max(box.top - view.top, 0), room.height);
+  const width = Math.round(Math.min(Math.max(box.width, 0), sized ? room.width - fromLeft : room.width));
+  const height = Math.round(Math.min(Math.max(box.height, 0), sized ? room.height - fromTop : room.height));
+  const left = Math.max(0, Math.round(Math.min(fromLeft, room.width - width)));
+  const top = Math.max(0, Math.round(Math.min(fromTop, room.height - height)));
+  const leftSide = left + width / 2 < room.width / 2;
+  const topSide = top + height / 2 < room.height / 2;
+  const size = sized ? { width, height } : before?.width !== undefined && before.height !== undefined ? { width: before.width, height: before.height } : {};
+  return {
+    corner: `${topSide ? 'top' : 'bottom'}-${leftSide ? 'left' : 'right'}` as const,
+    x: leftSide ? left : Math.max(0, room.width - left - width),
+    y: topSide ? top : Math.max(0, room.height - top - height),
+    ...size,
+  };
 }
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
