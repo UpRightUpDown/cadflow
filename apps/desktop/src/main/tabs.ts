@@ -102,6 +102,11 @@ export class Tabs {
     return this.#active;
   }
 
+  /** The tab keys act on: one in a window of its own while that window has the focus, else the one on screen. */
+  get focusedId(): number | null {
+    return [...this.#entries.values()].find((entry) => entry.window?.isFocused())?.id ?? this.#active;
+  }
+
   /** A tab's page, or the one on screen without an id. */
   contentsOf(id?: number): WebContents | null {
     const entry = this.#target(id);
@@ -193,7 +198,8 @@ export class Tabs {
 
   /** Moves a tab from its own window back into the strip, after the tab on screen; without an id, the window last in front. */
   toStrip(id?: number): Tab {
-    const target = id ?? this.#lastWindowed ?? [...this.#entries.values()].find((entry) => entry.window)?.id;
+    const last = this.#lastWindowed === null ? undefined : this.#entries.get(this.#lastWindowed);
+    const target = id ?? (last?.window ? last.id : [...this.#entries.values()].find((entry) => entry.window)?.id);
     const entry = target === undefined ? undefined : this.#entries.get(target);
     if (!entry?.window) throw new OperationError('not-available', id === undefined ? 'No tab is in a window of its own.' : 'That tab is not in a window of its own.');
     this.#places.delete(pageOf(this.#address(entry)));
@@ -256,7 +262,7 @@ export class Tabs {
   }
 
   move(id: number, index: number): Tab[] {
-    this.#entry(id);
+    if (this.#entry(id).window) throw new OperationError('not-available', 'That tab is in a window of its own: move it back to the strip first.');
     this.#order.splice(this.#order.indexOf(id), 1);
     this.#order.splice(Math.min(index, this.#order.length), 0, id);
     this.#options.onChange();
@@ -271,6 +277,8 @@ export class Tabs {
 
   navigate(id: number | undefined, url: string): Tab {
     const entry = this.#target(id);
+    // A window of its own is for a package's page; a tab leaving its package comes back to the strip.
+    if (entry.window && !isPackageTab(url)) this.toStrip(entry.id);
     entry.url = url;
     // A page goes between Onshape and a package's tab only by a fresh page, in the other session.
     if (entry.view && Boolean(entry.packaged) !== isPackageTab(url)) this.#drop(entry);
@@ -298,8 +306,8 @@ export class Tabs {
     this.contentsOf(id)?.reload();
   }
 
-  stop(): void {
-    this.activeContents()?.stop();
+  stop(id?: number): void {
+    (id === undefined ? this.activeContents() : this.contentsOf(id))?.stop();
   }
 
   async capture(id?: number): Promise<{ png: string; width: number; height: number }> {
@@ -460,8 +468,11 @@ export class Tabs {
   // any web page there; anything else goes nowhere. No package code from the Onshape tabs runs in it.
   #attachPackageTab(entry: Entry, view: WebContentsView): void {
     const contents = view.webContents;
+    // From a window of its own, the main window comes forward to show it.
     const elsewhere = (url: string) => {
-      if (/^https?:/.test(url)) void this.open(url);
+      if (!/^https?:/.test(url)) return;
+      void this.open(url);
+      if (entry.window) this.#options.raise(this.#window);
     };
     contents.setWindowOpenHandler(({ url }) => {
       elsewhere(url);

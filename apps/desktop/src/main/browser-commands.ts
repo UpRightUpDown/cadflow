@@ -35,12 +35,13 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   const { shell, settings, updates } = browser;
   const tabs = () => shell().tabs;
   const hasTab = () => tabs().activeContents() !== null;
-  const page = () => tabs().list().find((tab) => tab.active);
+  // The tab keys and the palette act on: one in a window of its own while it has the focus.
+  const page = () => tabs().list().find((tab) => tab.id === tabs().focusedId);
   const index = () => tabs().list().findIndex((tab) => tab.active);
   const add = commands.register.bind(commands);
   // Closing, reloading and going back or forward act on the tab on screen when they were asked
   // for, even if a package's chain ran long and the person switched tabs meanwhile.
-  const asked = () => tabs().activeId;
+  const asked = () => tabs().focusedId;
   const still = (id: unknown): number => {
     if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
     return id;
@@ -90,7 +91,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, capture: asked, run: (_args, id) => tabs().back(still(id)) });
   add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, capture: asked, run: (_args, id) => tabs().forward(still(id)) });
   add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, capture: asked, run: (_args, id) => tabs().reload(still(id)) });
-  add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, run: () => tabs().stop() });
+  add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, run: () => tabs().stop(tabs().focusedId ?? undefined) });
   add({ id: 'address.focus', title: 'Go to an address or search', keys: ['Mod+L'], available: () => !shell().hidden, run: () => shell().focusAddress() });
   add({ id: 'palette.open', title: 'Show all commands', keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });
   add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });

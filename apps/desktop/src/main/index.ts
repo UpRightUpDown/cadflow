@@ -269,7 +269,16 @@ function updateMenu(list: ShellState['commands'], installed: ShellState['package
 let lastSaved = '';
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
+// Quitting closes every window, a package's own first on macOS: the tabs are saved as they were
+// before, not as each window closing leaves them.
+let quitting = false;
+app.on('before-quit', () => {
+  if (shell) saveSession(shell);
+  quitting = true;
+});
+
 function saveSession(window: ShellWindow): void {
+  if (quitting) return;
   const { tabs, active, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
   const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places });

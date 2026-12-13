@@ -206,6 +206,9 @@ export class ShellWindow {
     if (screen === this.#screen && search === this.#search) return;
     this.#search = screen === null ? '' : search;
     this.#screen = screen;
+    // Asked for from a package's window, as by its keys, the screen comes forward with this window.
+    const focused = BrowserWindow.getFocusedWindow();
+    if (screen !== null && focused !== null && focused !== this.window) this.window.focus();
     this.#showOverlay();
     this.#onChange();
   }

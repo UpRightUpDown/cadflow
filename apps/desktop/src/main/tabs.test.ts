@@ -34,12 +34,14 @@ const { Tabs } = await import('./tabs.ts');
 
 let minimised = false;
 // The windows of their own that package tabs moved to, with the place each was asked for.
-const windows: (EventEmitter & { bounds?: object; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
+const windows: (EventEmitter & { bounds?: object; views: unknown[]; destroyed: boolean; focused: boolean; destroy: () => void })[] = [];
 function packageWindow(bounds?: object) {
   const window = Object.assign(new EventEmitter(), {
     bounds,
     views: [] as unknown[],
     destroyed: false,
+    focused: false,
+    isFocused: () => window.focused,
     contentView: { addChildView: (view: unknown) => window.views.push(view), removeChildView: (view: unknown) => window.views.splice(window.views.indexOf(view), 1) },
     getContentBounds: () => ({ x: 5, y: 5, width: 400, height: 300 }),
     isMinimized: () => false,
@@ -232,6 +234,49 @@ describe("a package's tab in a window of its own", () => {
     again.restore(saved.tabs, saved.active, saved.places);
     expect(again.count).toBe(1);
     expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
+  });
+});
+
+describe('a tab in a window of its own, asked for by id', () => {
+  const parts = 'cadflow-package://acme/tabs/parts.html';
+
+  it('is the tab keys act on while its window has the focus', async () => {
+    const strip = tabs();
+    const page = await strip.open('https://cad.onshape.com/');
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    expect(strip.focusedId).toBe(page.id);
+    windows.at(-1)!.focused = true;
+    expect(strip.focusedId).toBe(tab.id);
+  });
+
+  it('cannot be moved in the strip', async () => {
+    const strip = tabs();
+    await strip.open('https://cad.onshape.com/');
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    expect(() => strip.move(tab.id, 0)).toThrow(expect.objectContaining({ code: 'not-available' }));
+    expect(strip.list().map((each) => each.id)).toHaveLength(2);
+  });
+
+  it('comes back to the strip to go to a web page', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    strip.navigate(tab.id, 'https://cad.onshape.com/');
+    expect(windows.at(-1)!.destroyed).toBe(true);
+    expect(strip.list()).toMatchObject([{ id: tab.id, active: true }]);
+    expect(strip.list()[0]!.window).toBeUndefined();
+  });
+
+  it('moves back the window still open when the one last in front has gone', async () => {
+    const strip = tabs();
+    const a = await strip.show(parts);
+    strip.toWindow(a.id);
+    const b = await strip.show('cadflow-package://acme/tabs/report.html');
+    strip.toWindow(b.id);
+    strip.toStrip(b.id);
+    expect(strip.toStrip().id).toBe(a.id);
   });
 });
 
