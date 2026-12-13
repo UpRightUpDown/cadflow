@@ -2,14 +2,17 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { eventsRead } from '@cadflow/contracts/events';
 import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog } from '@cadflow/contracts/package-dev';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { readZip } from '@cadflow/runtime/zip';
 import { main } from './cli.ts';
+import { Programs } from './programs.ts';
 import { startControlServer, type ControlServer } from './server.ts';
 
 const servers: ControlServer[] = [];
@@ -84,6 +87,36 @@ describe('the cadflow command line', () => {
     const folder = await running();
     expect((await cli('tabs', 'open', 'https://example.org', '--user-folder', folder)).out).toContain('https://example.org');
     expect((await cli('logs', '--user-folder', folder)).out).toBe('2026-12-06T10:00:00.000Z info cadflow: started\n');
+  });
+
+  it('prints the events asked for, and follows them until cadflow closes', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+    const operations = new Operations();
+    const events = new OutsideEvents({ onWatch: () => {}, now: () => new Date('2026-12-12T10:00:00Z') });
+    let reads = 0;
+    operations.handle(eventsRead, (args) => (reads++, events.read(args)));
+    const server = await startControlServer({ operations, userFolder, log: () => {} });
+    servers.push(server);
+    events.add('tab.opened', { url: 'https://cad.onshape.com/' }, 2);
+    events.add('command.finished', { command: 'palette.open', source: 'key' });
+
+    const named = await cli('events', '--name', 'tab.opened,tab.closed', '--user-folder', userFolder);
+    expect(named.out).toBe('2026-12-12T10:00:00.000Z tab.opened tab 2 {"url":"https://cad.onshape.com/"}\n');
+    const wrong = await cli('events', '--name', 'tab.exploded', '--user-folder', userFolder);
+    expect(wrong.code).toBe(2);
+    expect(wrong.err).toContain('tab.exploded');
+
+    const before = reads;
+    const following = cli('events', '--follow', '--json', '--user-folder', userFolder);
+    // Its first read answers what happened so far; its second waits for what happens next.
+    await vi.waitFor(() => expect(reads).toBe(before + 2));
+    events.add('tab.closed', {}, 2);
+    await vi.waitFor(() => expect(reads).toBe(before + 3));
+    await server.close();
+    events.close();
+    const followed = await following;
+    expect(followed.code).toBe(0);
+    expect(followed.out.trim().split('\n').map((line) => (JSON.parse(line) as { name: string }).name)).toEqual(['tab.opened', 'command.finished', 'tab.closed']);
   });
 
   it('exits with a failing code and the error when an operation fails', async () => {
@@ -302,5 +335,52 @@ describe('the cadflow command line', () => {
     const { out, err } = await cli('dev', working, '--follow', '--user-folder', userFolder);
     expect(err).not.toContain('There is no package');
     expect(out).toContain('page.js threw at start');
+  });
+
+  describe('pairing', () => {
+    async function pairing() {
+      const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+      const operations = new Operations();
+      operations.handle(tabsList, () => ({ tabs: [page] }));
+      operations.handle(tabsOpen, ({ url }) => ({ tab: { ...page, id: 2, url } }));
+      const programs = new Programs(userFolder);
+      servers.push(await startControlServer({ operations, userFolder, programs, log: () => {} }));
+      return { userFolder, programs };
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('asks to pair, waits for the person and prints the token', async () => {
+      const { userFolder, programs } = await pairing();
+      programs.subscribe(() => programs.waiting && programs.approve());
+      const { code, out, err } = await cli('pair', 'My script', '--access', 'read', '--user-folder', userFolder);
+      expect(code).toBe(0);
+      expect(err).toContain('Programs screen');
+      expect(programs.list()).toEqual([expect.objectContaining({ name: 'My script', access: 'read' })]);
+      const token = out.trim();
+      expect(programs.find(token)).toMatchObject({ access: 'read' });
+
+      // With the token, the command line calls as that program.
+      vi.stubEnv('CADFLOW_TOKEN', token);
+      expect((await cli('tabs', 'list', '--user-folder', userFolder)).code).toBe(0);
+      const refused = await cli('tabs', 'open', 'https://example.org', '--user-folder', userFolder, '--json');
+      expect(refused.code).toBe(1);
+      expect(JSON.parse(refused.err).error.code).toBe('not-allowed');
+    });
+
+    it('says when the person turns it away', async () => {
+      const { userFolder, programs } = await pairing();
+      programs.subscribe(() => programs.waiting && programs.decline());
+      const { code, err } = await cli('pair', 'My script', '--user-folder', userFolder);
+      expect(code).toBe(1);
+      expect(err).toContain('turned it away');
+    });
+
+    it('refuses an access level it does not know', async () => {
+      const { userFolder } = await pairing();
+      expect((await cli('pair', 'My script', '--access', 'root', '--user-folder', userFolder)).code).toBe(2);
+    });
   });
 });

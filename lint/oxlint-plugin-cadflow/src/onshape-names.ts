@@ -24,6 +24,8 @@ const known = [
   'retrieveViewportAsImage',
   'markHighlightedAssemblyTreeItems',
   'markInstanceItemOutOfDate',
+  'externalOutOfDateReferenceData',
+  'versionIdAndElementIdToVersionInfo',
   'assemblyTreeBuildObservable',
   'assemblyFeatureSpecSet',
   'partStudioElementIdToFeatureSpecSet',

@@ -203,7 +203,7 @@ cadflow.commands.handle('acme.addSize', async () => {
 });
 ```
 
-In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables and `cadflow.variableStudio.setVariable(name, expression)` sets one, as typing in its table does, with Onshape's own undo entry. `cadflow.document.addVariableStudio()` adds a Variable Studio to the document, and the change `{ useVariableStudio: '<name or id>' }` makes a Part Studio use every variable in it.
+In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables and `cadflow.variableStudio.setVariable(name, expression)` sets one, as typing in its table does, with Onshape's own undo entry. `cadflow.variableStudio.addVariable(name, expression, type)` adds one, a length unless you give another type, and `cadflow.variableStudio.deleteVariable(name)` deletes one, each as its table does. `cadflow.document.addVariableStudio()` adds a Variable Studio to the document, and the change `{ useVariableStudio: '<name or id>' }` makes a Part Studio use every variable in it.
 
 ## Parts: names, materials and colours
 
@@ -222,7 +222,7 @@ cadflow.commands.handle('acme.bracket', async () => {
 });
 ```
 
-A material is one of your own, `{ name, density }` with the density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's, `{ from: '<part id>' }`, which keeps the library it came from. Onshape's material libraries are read over its REST API, which cadflow does not use, so a package cannot pick a library material by name. A part's number and description are set over the same REST API, so cadflow neither reads nor sets them. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+A material is one of your own, `{ name, density }` with the density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's, `{ from: '<part id>' }`, which keeps the library it came from. A package cannot pick a library material by name, and cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
 
 ## Folders
 
@@ -249,6 +249,20 @@ cadflow.commands.handle('acme.pairFolder', async () => {
   ]);
   await cadflow.assembly.change([{ unpack: refs.pair }]);
   return refs;
+});
+```
+
+## Change a tab that is not on screen
+
+Give a step the `elementId` of a Part Studio or Assembly of the document, and it goes there from whichever tab is on screen. Onshape shows that tab for the step, then goes back to the tab the person was on. Each tab keeps its own undo list, so the step's Ctrl+Z is in its own tab. A feature, sketch or mate dialog open in the Part Studio or Assembly on screen makes the step throw `busy`, since leaving the tab would close it. `model.changing` runs before Onshape shows the tab, so a handler that reads the model reads the tab the person is on. While the step is away, a read by another package sees the tab the step went to. This command remembers the first Part Studio it runs in, and from then on draws a circle there, from whichever tab you are in:
+
+```ts
+let home = '';
+cadflow.commands.handle('acme.circleAtHome', async () => {
+  const info = await cadflow.document.info();
+  if (!home && info.place === 'partStudio') home = info.elementId;
+  if (!home) return;
+  await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'c', center: [0, 0], radius: 10 }] } }], { elementId: home });
 });
 ```
 

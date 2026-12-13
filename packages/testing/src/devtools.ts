@@ -118,6 +118,49 @@ export class Page {
   }
 }
 
+/** The page of the cadflow started on `profile` whose address passes `match`, once there is one. */
+export async function findPage(profile: string, what: string, match: (url: string) => boolean): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor(what, async () => (await pages(port)).find((each) => match(each.url)));
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
+/** The page of a tab already open at `url`, for input only a person gives, such as a click in the 3D view. */
+export async function tabAt(profile: string, url: string): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor(`a tab at ${url}`, async () => (await pages(port)).find((t) => t.url.startsWith(url)));
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
+/** The page already open at an address starting with `address`, for reading what outside control does not offer. */
+export async function openedPage(profile: string, address: string): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor(`a page at ${address}`, async () => (await pages(port)).find((t) => t.url.startsWith(address)), 10_000);
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
+/** The page that draws the shell's screens, of the cadflow started on `profile` with `devtoolsArgs`. */
+export async function overlayPage(profile: string): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor('the overlay page', async () => (await pages(port)).find((t) => t.url.endsWith('#overlay')));
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
+/** Presses the button with this text the way a person's mouse does, through real input. */
+export async function pressButton(page: Page, text: string): Promise<void> {
+  const at = await waitFor(`the ${text} button`, () =>
+    page.read<{ x: number; y: number } | null>(`(() => {
+      const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)});
+      if (!button) return null;
+      const box = button.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`),
+  );
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+  }
+}
+
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
 export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
   const port = await devtoolsPort(profile);

@@ -1,8 +1,11 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import { typedSignIn } from '@cadflow/contracts/page';
+import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
+import type { Tab } from '@cadflow/contracts/operations';
+import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
@@ -11,22 +14,27 @@ import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
+import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands } from './browser-commands.ts';
+import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { IdleWatch } from './idle.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
+import { bookmarklet, linkIn, readLink, registerLinkScheme } from './links.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
+import { tabEvents } from './tab-events.ts';
 import { loginStore, signInTab } from './sign-in.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
@@ -41,6 +49,15 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(0);
   process.exit(0);
 }
+
+// A cadflow link cadflow was started with, opened once the window is up. Windows and Linux pass it
+// as an argument; macOS sends it as an event, which can come before the window is ready.
+let waitingLink = linkIn(process.argv);
+let started = false;
+app.on('open-url', (event, link) => {
+  event.preventDefault();
+  linkArrived(link);
+});
 
 // A run started by an agent keeps its window off screen (see ShellWindow); a person's own start
 // never does.
@@ -66,12 +83,24 @@ process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.s
 const encrypting = cookiesToEncrypt(app.getPath('userData'), app.isPackaged, (message) => log.write('warn', 'cadflow', message));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
-// macOS keeps its menu bar, where every command belongs.
-if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+// macOS gets its menu bar from the commands, built with the window (see updateMenu).
+const mac = process.platform === 'darwin';
+if (!mac) Menu.setApplicationMenu(null);
 
 const commands = new Commands();
+// What happened, for outside control to read. Tabs watch the model and selection only while a program reads them.
+const outsideEvents = new OutsideEvents({
+  onWatch: (names) => {
+    packages.pages.watchOutside(names.filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name)));
+    watchIdle();
+  },
+});
+commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
 // The person counts as idle after five minutes with no input anywhere on the computer.
 const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
+// Looked for while a package listens or an outside program reads it.
+const watchIdle = () =>
+  idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active') || outsideEvents.watching().some((name) => name === 'person.idle' || name === 'person.active'));
 const settings = new Settings(browserSettings, join(folder, 'settings.json'));
 // Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
 const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
@@ -86,7 +115,7 @@ const packages = new Packages({
   keymap,
   log: (level, source, message) => log.write(level, source, message),
   onChange: () => {
-    idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active'));
+    watchIdle();
     push();
   },
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
@@ -101,6 +130,15 @@ const packages = new Packages({
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
+// A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
+// is kept until the page is gone, since a closing tab leaves the list before its page detaches.
+const tabOfPage = new Map<number, number>();
+packages.pages.setOutside((name, event, page) => {
+  const tabs = shell?.tabs;
+  const live = page === undefined ? undefined : tabs?.list().find((t) => tabs.contentsOf(t.id)?.id === page)?.id;
+  if (page !== undefined && live !== undefined) tabOfPage.set(page, live);
+  outsideEvents.add(name, event, page === undefined ? undefined : (live ?? tabOfPage.get(page)));
+});
 const installs = new PackageInstalls({
   userFolder: folder,
   packages,
@@ -122,6 +160,14 @@ function github(): GitHub {
   }
 }
 const tour = new Tour(() => push());
+// The person sees a program asking to pair as it asks.
+const programs = new Programs(folder);
+let pairingShown = false;
+programs.subscribe(() => {
+  if (programs.waiting && !pairingShown) shell?.setScreen('programs');
+  pairingShown = programs.waiting !== null;
+  push();
+});
 // Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
 let tourAnchor: TourAnchor | null = null;
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
@@ -139,15 +185,19 @@ const updates = new Updates({
   onChange: () => push(),
   packaged: app.isPackaged,
   env: process.env,
+  home: app.getPath('home'),
   configDir: app.getPath('userData'),
   platform: process.platform,
+  version: app.getVersion(),
   openPage: (url) => void desktop.openExternal(url),
 });
 // Packages are looked for on the same schedule as cadflow itself, so one setting turns both off.
-const checkAll = async () => {
-  await Promise.all([updates.check(), installs.checkUpdates().then(() => {})]);
+const checkAll = async ({ asked = false }: { asked?: boolean } = {}) => {
+  const [result] = await Promise.all([updates.check({ asked }), installs.checkUpdates()]);
+  return result;
 };
 const schedule = new UpdateSchedule(checkAll);
+powerMonitor.on('resume', () => schedule.woke());
 
 const problems = () => [...settings.problems, ...keymap.problems, ...packages.problems];
 
@@ -165,6 +215,8 @@ function state(window: ShellWindow): ShellState {
     bindings: keymap.bindings,
     packages: packages.list(),
     installs: installs.waiting,
+    programs: programs.list(),
+    pairing: programs.waiting,
     notice: packages.notice,
     tour: tour.step,
     tourAnchor,
@@ -182,8 +234,25 @@ function push(): void {
     if (!shell || shell.window.isDestroyed()) return;
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
-    shell.push(state(shell));
+    const now = state(shell);
+    shell.push(now);
+    updateMenu(now.commands, now.packages);
   });
+}
+
+// The menu shows which commands can run and their keys, so it is built again when either changes.
+let lastMenu = '';
+let menuCommands: ShellState['commands'] = [];
+let menuPackages: ShellState['packages'] = [];
+function updateMenu(list: ShellState['commands'], installed: ShellState['packages']): void {
+  if (!mac) return;
+  const names = new Map(installed.map((p) => [p.id, p.name]));
+  const text = JSON.stringify([list, [...names]]);
+  if (text === lastMenu) return;
+  lastMenu = text;
+  menuCommands = list;
+  menuPackages = installed;
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(list, (id) => runCommand(id, 'shell'), names)));
 }
 
 // What to reopen next run, written whenever it changes, so a crash loses nothing.
@@ -203,18 +272,25 @@ function saveSession(window: ShellWindow): void {
   }
 }
 
+// A key or a menu item runs a command with nobody waiting on the answer, so a failure is shown here.
+function runCommand(id: string, source: 'key' | 'shell'): void {
+  void commands.run(id, { source }).catch((error: unknown) => {
+    log.write('warn', 'cadflow', `${id}: ${String(error)}`);
+    // A package's failing command has said so already; this is for failures that did not.
+    if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
+  });
+}
+
 const keys = new KeyInput({
   dispatcher: () => keymap.dispatcher,
-  run: (id) =>
-    void commands.run(id, { source: 'key' }).catch((error: unknown) => {
-      log.write('warn', 'cadflow', `${id}: ${String(error)}`);
-      // A package's failing command has said so already; this is for failures that did not.
-      if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
-    }),
+  run: (id) => runCommand(id, 'key'),
   // A key whose command cannot run here, such as a package's outside its place, reaches the page.
   available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,
 });
+
+// The tabs as last listed, so a change to them can be told to outside control as events.
+let listed: Tab[] = [];
 
 function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
@@ -273,12 +349,16 @@ function openWindow(): ShellWindow {
       signBackIn.attach(id, signInTab(contents));
       contents.once('destroyed', () => {
         packages.pages.detach(id);
+        tabOfPage.delete(id);
         signBackIn.detach(id);
       });
     },
     onChange: () => {
       push();
       if (shell === opened) saveSession(opened);
+      const now = opened.tabs.list();
+      for (const event of tabEvents(listed, now)) outsideEvents.add(event.name, event.data, event.tab);
+      listed = now;
     },
     // No address: one can carry private details, and the log is kept for days.
     onPageClosed: () => log.write('info', 'cadflow', 'A page closed its own tab.'),
@@ -289,7 +369,10 @@ function openWindow(): ShellWindow {
   else void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
-    if (shell === opened) shell = null;
+    if (shell !== opened) return;
+    shell = null;
+    // macOS keeps running with no window; its menu then offers only what can run without one.
+    updateMenu(withoutWindow(menuCommands), menuPackages);
   });
   return opened;
 }
@@ -304,8 +387,15 @@ const browser = {
   updates,
   packages,
   installs,
+  programs,
   checkAll,
+  say: (text: string) => packages.pages.say(text, 'info'),
   tour,
+  signBackIn,
+  copyBookmarklet: () => {
+    clipboard.writeText(bookmarklet);
+    packages.pages.say('Bookmarklet copied. Paste it as a bookmark’s address.', 'info');
+  },
   chooseFolder: async (title = 'Choose a package folder') => {
     const window = (shell ?? openWindow()).window;
     const picked = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
@@ -315,6 +405,7 @@ const browser = {
 registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
+operations.handle(eventsRead, (args) => outsideEvents.read(args));
 
 // A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
@@ -325,6 +416,7 @@ function fileChanged(): void {
   push();
 }
 settings.onChange((ids) => {
+  for (const id of ids) outsideEvents.add('setting.changed', { id, value: settings.get(id) });
   log.write('info', 'settings', `Changed: ${ids.join(', ')}.`);
   if (ids.includes('shell.hidden')) shell?.setHidden(settings.get('shell.hidden') === true);
   if (ids.includes('updates.mode')) schedule.setMode(settings.get('updates.mode') as UpdateMode);
@@ -347,6 +439,11 @@ const packageWatcher = packages.watch(fileChanged);
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
   packages.pages.receive(event.sender.id, message);
+});
+ipcMain.on(channels.awake, (event, message: unknown) => {
+  const awake = tabAwake.safeParse(message);
+  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !awake.success) return;
+  keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.signIn, (event, message: unknown) => {
   const login = typedSignIn.safeParse(message);
@@ -381,11 +478,15 @@ void app.whenReady().then(async () => {
   session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url, details.statusCode, details.webContentsId));
   openWindow();
   if (firstRun) tour.start();
+  if (app.isPackaged) registerLinkScheme(app, (message) => log.write('warn', 'cadflow', message));
+  started = true;
+  if (waitingLink) openLink(waitingLink);
   schedule.setMode(settings.get('updates.mode') as UpdateMode);
   try {
     control = await startControlServer({
       operations,
       userFolder: folder,
+      programs,
       log: (level, message) => log.write(level, 'control', message),
     });
   } catch (error) {
@@ -394,7 +495,20 @@ void app.whenReady().then(async () => {
   }
 });
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, args) => linkArrived(linkIn(args)));
+
+// A start or link that comes before the first window waits for it, and brings nothing forward: the
+// window comes up as its own start asked, on screen or off.
+function linkArrived(link: string | undefined): void {
+  if (!started) {
+    waitingLink = link ?? waitingLink;
+    return;
+  }
+  bringForward();
+  if (link) openLink(link);
+}
+
+function bringForward(): void {
   // A person starting cadflow on a profile an unseen run holds gets that window as their own.
   const wasUnseen = unseen;
   unseen = false;
@@ -406,7 +520,19 @@ app.on('second-instance', () => {
     window.center();
   }
   window.focus();
-});
+}
+
+/** Opens the Onshape page a cadflow link names in a new tab, or says why it did not. */
+function openLink(link: string): void {
+  const read = readLink(link);
+  if ('problem' in read) {
+    log.write('info', 'cadflow', `A cadflow link was refused: ${read.problem}`);
+    return packages.pages.say(read.problem, 'warning');
+  }
+  // The page goes on screen, not under the palette or a screen left open.
+  browser.shell().setScreen(null);
+  void browser.shell().tabs.open(read.url).catch((error: unknown) => log.write('warn', 'cadflow', `A cadflow link did not open: ${String(error)}`));
+}
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) openWindow();
@@ -428,6 +554,8 @@ app.on('will-quit', (event) => {
   packageWatcher?.close();
   packages.closeWatchers();
   packages.hosts.stopAll();
+  // A program waiting for the next event is answered now, so closing does not wait on it.
+  outsideEvents.close();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();
     closed = true;

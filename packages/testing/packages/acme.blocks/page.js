@@ -94,4 +94,19 @@ cadflow.commands.handle('acme.blocks.misorder', async (args) => {
   }
 });
 
+// A part from a version of a document, which an outside program names by Onshape's ids.
+cadflow.commands.handle('acme.blocks.insert', async (args) => {
+  try {
+    const { refs } = await cadflow.partStudio.change([{ insert: { from: args.from, part: args.part, configuration: args.configuration, ref: 'part' } }]);
+    return { id: refs.part };
+  } catch (error) {
+    return failure(error);
+  }
+});
+
+cadflow.commands.handle('acme.blocks.delete', async (args) => {
+  await cadflow.partStudio.change([{ delete: args.id }]);
+  return { deleted: args.id };
+});
+
 cadflow.commands.handle('acme.blocks.list', async () => (await cadflow.partStudio.features()).map((feature) => `${feature.name}: ${feature.state}`));

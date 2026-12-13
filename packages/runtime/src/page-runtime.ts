@@ -1,12 +1,16 @@
+import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
+import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
+import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
-import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -18,12 +22,16 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
+  // The screen's first: it would also fit the shapes of the ones that only self-test and call.
+  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
+  // Before the others: an OnshapeView would also fit their shapes.
+  toolkit(make: typeof onshapeView, fail: string[]): OnshapeView;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
-  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
+  toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -33,6 +41,11 @@ export interface PageHost {
    * code, Lucide's icons by name, and the page's DOM. A page without it gives packages no screen.
    */
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
+  /**
+   * Keeps the tab awake while a step or one of Onshape's commands waits on Onshape, and lets it
+   * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
+   */
+  awake?(on: boolean): void;
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
@@ -170,6 +183,8 @@ const bootstrap = `(() => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;
   };
+  // A step goes to the tab on screen, or to the tab given.
+  const step = (name, changes, options) => toolkit(name, options && options.elementId !== undefined ? { changes, elementId: options.elementId } : { changes });
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
@@ -218,21 +233,43 @@ const bootstrap = `(() => {
     events: Object.freeze({ on, emit }),
     document: Object.freeze({
       info: () => toolkit('document.info'),
+      name: () => toolkit('document.name'),
       units: () => toolkit('document.units'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
+      featureStudios: () => toolkit('document.featureStudios'),
     }),
-    variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
+    documents: Object.freeze({
+      find: (options) => toolkit('documents.find', options === undefined ? {} : options),
+      versions: (document) => toolkit('documents.versions', { document }),
+      contents: (document, version) => toolkit('documents.contents', { document, version }),
+    }),
+    variableStudio: Object.freeze({
+      variables: () => toolkit('variableStudio.variables'),
+      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
+      addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
+      deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
+    }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
+      mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
-      change: (changes) => toolkit('assembly.change', { changes }),
+      measure: (entities) => toolkit('assembly.measure', { entities }),
+      massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
+      change: (changes, options) => step('assembly.change', changes, options),
+      export: (options) => toolkit('assembly.export', options),
     }),
-    view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    view: Object.freeze({
+      turnTo: (view) => toolkit('view.turnTo', { view }),
+      fit: () => toolkit('view.fit'),
+      highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
+      isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+    }),
+    selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
@@ -428,13 +465,23 @@ export function startPage(host: PageHost): void {
 
   // Onshape's page is watched only for the events someone listens for, and only where they happen.
   const watches = new Map<Watch, () => void>();
+  // What an outside program reads that only this page sees; the main process says while it does.
+  let outsideReads: WatchedOutside[] = [];
   // What is under the pointer: the latest Onshape said, and the latest packages were told.
   let pointerOver: string | null = null;
   let pointerTold: string | null = null;
   let pointerFrame = false;
   function emitWatched(kind: Watch, data: unknown): void {
-    if (kind === 'selection') return listeners.emit('selection.changed', { ids: (data as { ids: string[] }).ids });
-    if (kind === 'model') return listeners.emit('model.changed', { elementId: (data as { elementId: string }).elementId });
+    if (kind === 'selection') {
+      const event = { ids: (data as { ids: string[] }).ids };
+      if (outsideReads.includes('selection.changed')) host.send({ type: 'watched', name: 'selection.changed', event });
+      return listeners.emit('selection.changed', event);
+    }
+    if (kind === 'model') {
+      const event = { elementId: (data as { elementId: string }).elementId };
+      if (outsideReads.includes('model.changed')) host.send({ type: 'watched', name: 'model.changed', event });
+      return listeners.emit('model.changed', event);
+    }
     // At most once a frame, and only when what is under the pointer changed.
     pointerOver = (data as { over: string | null }).over;
     if (pointerFrame) return;
@@ -450,7 +497,7 @@ export function startPage(host: PageHost): void {
   }
   function watch(restart = false): void {
     for (const [name, kind] of Object.entries(watched) as [EventName, Watch][]) {
-      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && listeners.listens(name);
+      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && (listeners.listens(name) || (outsideReads as EventName[]).includes(name));
       const stop = watches.get(kind);
       if (stop && (!wanted || restart)) {
         watches.delete(kind);
@@ -473,8 +520,11 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
+  // A step to another tab has Onshape show that tab for the step and then go back. That is no move
+  // of the person's: no place.changed, no self-test of that tab, and what packages watch is kept.
+  let visiting = 0;
   function check(): void {
-    if (!toolkit) return;
+    if (!toolkit || visiting > 0) return;
     const now = toolkit.place();
     const shown = toolkit.element();
     if (now !== place) {
@@ -485,11 +535,15 @@ export function startPage(host: PageHost): void {
       listeners.emit('place.changed', { place, previous });
       watch(true);
       screen.placeChanged();
+      // An effect names items of the tab it was shown in. Coming from no place, an effect is one
+      // made in this tab already, before the place was looked at again.
+      if (previous !== 'none') endEffects();
     } else if (shown !== element) {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;
       watch(true);
       screen.placeChanged();
+      endEffects();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
@@ -535,10 +589,19 @@ export function startPage(host: PageHost): void {
     tick();
   }
 
+  // The callers whose view effects may show: each ends with its caller, and all of them with the tab.
+  const withEffects = new Set<string>();
+  function endEffects(): void {
+    if (withEffects.size === 0) return;
+    withEffects.clear();
+    toolkit?.call('view.endEffects', {});
+  }
+
   function stop(run: Running): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
+    if (withEffects.delete(run.pkg.id)) toolkit?.call('view.endEffects', { owner: run.pkg.id });
     run.handlers.clear();
     run.functions.clear();
     listeners.forget(run.pkg.id);
@@ -572,9 +635,17 @@ export function startPage(host: PageHost): void {
   let turn: Promise<unknown> = Promise.resolve();
   // A package turned off or restarted while its call waited its turn sends nothing.
   const alive = (pkg: ToolkitCaller) => pkg === outside || (running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true);
+  // Out of sight, a throttled page reads Onshape's answers seconds late and its waits stretch from
+  // milliseconds to seconds, so a step that went on as the person switched tabs failed. While any
+  // call is in turn the tab stays awake.
+  let inFlight = 0;
   const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
+    if (inFlight++ === 0) host.awake?.(true);
     const next = turn.then(fn);
     turn = next.catch(() => {});
+    void turn.then(() => {
+      if (--inFlight === 0) host.awake?.(false);
+    });
     return next;
   };
   // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
@@ -583,15 +654,21 @@ export function startPage(host: PageHost): void {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
-    if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    if (name === 'onshape.pin' || name === 'view.endEffects') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A view effect is its caller's, to end when the caller stops.
+    if (name === 'view.highlight' || name === 'view.isolate') {
+      withEffects.add(pkg.id);
+      return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
+    }
     // A change of units or workspace waits for any step before it, and the next waits for it.
     // Units, part numbers, variables and new tabs go to the workspace open when they were asked for, or nowhere.
-    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', 'variableStudio.setVariable'].includes(name)) {
+    const studioWrites = ['variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable'];
+    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
         ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
         // A part number or variable also goes only to the tab on screen when it was asked for.
-        ...(name === 'assembly.setPartNumber' || name === 'variableStudio.setVariable' ? { elementId: toolkit.element() } : {}),
+        ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
@@ -623,10 +700,25 @@ export function startPage(host: PageHost): void {
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
     const workspaceId = workspaceNow();
+    // The tab the step goes to, when it is given.
+    const tab = (args as { elementId?: unknown } | null)?.elementId;
+    const visit = tab !== undefined && tab !== elementId;
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name }) : off(pkg.name))).then((answer) => {
+      inTurn(async () => {
+        if (!alive(pkg)) return off(pkg.name);
+        if (visit) visiting++;
+        try {
+          return await toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name, ...(tab === undefined ? {} : { tab }) });
+        } finally {
+          // Onshape may have set up what is watched anew as it went back.
+          if (visit && --visiting === 0) {
+            watch(true);
+            check();
+          }
+        }
+      }).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
@@ -985,13 +1077,19 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDocument(
-            withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-            host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withExport(
+            withView(
+              withDocument(
+                withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+                host.toolkit(onshapeDocument, message.toolkit.fail),
+              ),
+              host.toolkit(onshapeView, message.toolkit.fail),
+            ),
+            host.toolkit(onshapeExport, message.toolkit.fail),
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
-          toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };
+          toolkit = withScreen(page, kit);
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
@@ -1011,7 +1109,7 @@ export function startPage(host: PageHost): void {
         const was = run.settings;
         run.settings = { ...message.values };
         for (const [id, value] of Object.entries(run.settings)) {
-          if (was[id] !== value) listeners.emit('setting.changed', { id, value }, run.pkg.id);
+          if (!sameValue(was[id], value)) listeners.emit('setting.changed', { id, value }, run.pkg.id);
         }
         break;
       }
@@ -1058,6 +1156,10 @@ export function startPage(host: PageHost): void {
         break;
       case 'navigated':
         if (toolkit) watchPlace();
+        break;
+      case 'outside':
+        outsideReads = message.events;
+        watch();
         break;
     }
   });

@@ -17,6 +17,8 @@
     { "id": "acme.pairs.remove", "title": "Delete the last pair", "places": ["assembly"] },
     { "id": "acme.pairs.badMate", "title": "Mate a part to itself", "places": ["assembly"] },
     { "id": "acme.pairs.stuckMove", "title": "Fix the last pair's base, then move it", "places": ["assembly"] },
+    { "id": "acme.pairs.insert", "title": "Insert a part from a version of another document", "places": ["assembly"] },
+    { "id": "acme.pairs.delete", "title": "Delete an instance", "places": ["assembly"] },
     { "id": "acme.pairs.tree", "title": "List the instances and mates", "places": ["assembly"] }
   ],
   "settings": [

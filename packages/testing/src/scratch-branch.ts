@@ -26,9 +26,8 @@ export function inWorkspace(url: string, workspace: string): string {
   return `https://cad.onshape.com/documents/${document}/w/${workspace}/e/${element}`;
 }
 
-// Test tooling names this one Onshape service itself: making a branch is no command a person has,
-// so the toolkit offers none. When Onshape renames it, makeBranch fails at a run's start and says so.
-// oxlint-disable-next-line cadflow/onshape-only-in-toolkit
+// When Onshape renames this service, makeBranch fails at a run's start and says so.
+// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- making a branch is no command a person has, so the toolkit offers none
 const services = 'window.btTs?.injector?.DocumentPropertyService';
 
 // Runs `body` in the page with Onshape's document services as `p` and a `get` that waits on one of
@@ -47,22 +46,22 @@ async function ready(page: Page): Promise<void> {
 
 /**
  * Makes a branch of the scratch document whose tab `url` names, for this run alone, from its
- * "Scenario start" version, and answers with its workspace id.
+ * "Scenario start" version, and answers with its workspace id and that version's id.
  */
-export function makeBranch(client: ControlClient, profile: string, url: string, name: string): Promise<string> {
+export function makeBranch(client: ControlClient, profile: string, url: string, name: string): Promise<{ workspace: string; version: string }> {
   const { document } = parseAddress(url);
   return onOnshape(client, profile, async (page) => {
     await ready(page);
-    const made = await withServices<{ id?: string; missing?: boolean }>(page, `
+    const made = await withServices<{ id?: string; version?: string; missing?: boolean }>(page, `
       const versions = await get(p.DocumentVersionResource.query({ documentId: given.document, offset: 0 }));
       const start = (versions.items ?? versions).filter((v) => v.name === given.version).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1);
       if (!start) return { missing: true };
       const made = await get(p.DocumentWorkspaceResource.create({}, { documentId: given.document, versionId: start.id, name: given.name, description: '' }));
-      return { id: made.id };
+      return { id: made.id, version: start.id };
     `, { document, version: startVersion, name });
     if (made.missing) throw new Error(`The scratch document has no version named "${startVersion}" to branch from. Make one in Onshape from a workspace as scenarios expect to find it.`);
     if (!/^[0-9a-f]{24}$/.test(made.id ?? '')) throw new Error(`Onshape answered the new branch with no workspace id: ${JSON.stringify(made)}.`);
-    return made.id!;
+    return { workspace: made.id!, version: made.version! };
   }, url);
 }
 

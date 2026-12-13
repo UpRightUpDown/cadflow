@@ -3,6 +3,7 @@ import { defineOperation } from './operation.ts';
 import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo } from './package.ts';
 import { topRowItem } from './page.ts';
+import { pairingInfo, programInfo } from './programs.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
@@ -36,7 +37,7 @@ const row = z.object({
   inText: z.boolean().describe('Whether it runs in text boxes'),
 });
 
-const settingValue = z.union([z.boolean(), z.string()]);
+const settingValue = z.union([z.boolean(), z.string(), z.number(), z.array(z.string())]);
 export type SettingValue = z.infer<typeof settingValue>;
 
 const settingInfo = z.object({
@@ -44,8 +45,19 @@ const settingInfo = z.object({
   title: z.string(),
   description: z.string(),
   group: z.string(),
-  type: z.enum(['boolean', 'choice', 'text', 'folder']).describe('folder: a full path the person chooses, or empty while none is chosen'),
+  type: z
+    .enum(['boolean', 'choice', 'choices', 'text', 'number', 'key', 'colour', 'list', 'folder'])
+    .describe('choices: any number of the options. key: keys as the Keys screen writes them. colour: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen'),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  step: z.number().optional(),
+  unit: z.string().optional(),
+  section: z.string().optional().describe('A heading inside its group'),
+  when: z
+    .object({ setting: z.string(), is: z.union([z.boolean(), z.string(), z.number()]) })
+    .optional()
+    .describe('Shown on the Settings screen only while that setting has this value, or holds it among several'),
   default: settingValue,
   value: settingValue,
   changed: z.boolean().describe('Whether the value differs from the default'),
@@ -53,7 +65,7 @@ const settingInfo = z.object({
 });
 export type SettingInfo = z.infer<typeof settingInfo>;
 
-const screen = z.enum(['palette', 'keys', 'settings', 'packages']);
+const screen = z.enum(['palette', 'keys', 'settings', 'packages', 'programs']);
 export type Screen = z.infer<typeof screen>;
 
 /** The first-run tour's steps, in order: a welcome, four the person does, and a last one that says so. */
@@ -66,9 +78,11 @@ export const tourAnchor = z.object({ step: tourStep, x: z.number(), width: z.num
 export type TourAnchor = z.infer<typeof tourAnchor>;
 
 const updateState = z.object({
-  state: z.enum(['idle', 'checking', 'downloading', 'ready']),
+  state: z.enum(['idle', 'checking', 'available', 'downloading', 'ready', 'failed']),
   version: z.string().optional(),
-  install: z.enum(['restart', 'download']).optional().describe('How a ready update is put in: by restarting, or from its release page'),
+  percent: z.number().int().min(0).max(100).optional().describe('How much of the update has downloaded'),
+  install: z.enum(['restart', 'download']).optional().describe('How the update is put in: by restarting cadflow, or from its release page'),
+  failed: z.enum(['check', 'download', 'install']).optional().describe('What failed: a check someone asked for, the download, or the install'),
 });
 export type UpdateState = z.infer<typeof updateState>;
 
@@ -86,6 +100,8 @@ export const shellState = z.object({
   bindings: z.array(binding),
   packages: z.array(packageInfo),
   installs: z.array(packageInfo).describe('Packages waiting for the person to review and agree to install'),
+  programs: z.array(programInfo).describe('The outside programs the person paired'),
+  pairing: pairingInfo.nullable().describe('The program waiting for the person to approve it, if one is'),
   notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
   tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
   tourAnchor: tourAnchor.nullable().describe("Where the control the tour's step points at sits, or null when the step points at none"),
@@ -237,7 +253,7 @@ export const keysChange = defineOperation({
 
 export const shellShow = defineOperation({
   name: 'shell.show',
-  description: 'Show the palette, or the keys, settings or packages screen, or close the one open with null.',
+  description: 'Show the palette, or the keys, settings, packages or programs screen, or close the one open with null.',
   access: 'act',
   args: z.object({
     screen: screen.nullable(),

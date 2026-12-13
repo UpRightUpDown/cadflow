@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { inTurn, onshapeCookies, readSession, writeSession } from './onshape-session.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inTurn, onshapeCookies, readSession, renewOnce, writeSession } from './onshape-session.ts';
 
 const base = { path: '/', secure: true, httpOnly: true };
+// Stands in for a sign-in or renewal that takes its time.
+// oxlint-disable-next-line cadflow/no-wait-in-tests -- a fake taking its time, not the test waiting.
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('onshapeCookies', () => {
@@ -58,10 +60,28 @@ describe('signing the kept profile in', () => {
       seen.push('first ends');
       throw new Error('Onshape refused');
     });
-    await sleep(100);
+    await vi.waitFor(() => expect(seen).toEqual(['first starts']));
     const second = inTurn(folder, async () => void seen.push('second starts'));
     await expect(first).rejects.toThrow('Onshape refused');
     await second;
     expect(seen).toEqual(['first starts', 'first ends', 'second starts']);
+  });
+
+  it('renews an ended session once: a run that found it ended joins a renewal that finished since', async () => {
+    writeSession([{ ...base, name: 'on', value: 'ended', domain: 'cad.onshape.com' }], folder);
+    const ended = readFileSync(join(folder, 'cookies.json'), 'utf8');
+    let renewals = 0;
+    const renew = async () => {
+      renewals += 1;
+      await sleep(200);
+      writeSession([{ ...base, name: 'on', value: `renewed ${renewals}`, domain: 'cad.onshape.com' }], folder);
+    };
+    // Both runs found the session ended; the first renews it before the second asks for its turn.
+    await renewOnce(folder, ended, renew);
+    await renewOnce(folder, ended, renew);
+    expect(renewals).toBe(1);
+    // A run that finds the renewed session ended too renews it again.
+    await renewOnce(folder, readFileSync(join(folder, 'cookies.json'), 'utf8'), renew);
+    expect(renewals).toBe(2);
   });
 });

@@ -1,5 +1,5 @@
-// The document's own settings: its units and which of its workspaces is open, its Variable Studios,
-// and an Assembly's Bill of Materials. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+// The document's own settings: its name, its units and which of its workspaces is open, its Variable Studios,
+// an Assembly's Bill of Materials, and what Onshape's server measures; and other documents, read as Onshape's Insert dialog reads them. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeDocument` runs in the page's own world, copied there as text: it must
 // use nothing from outside its own body. It is a function of its own so that a piece only it needs
@@ -11,9 +11,12 @@ export interface OnshapeDocument {
   /** Looks for every piece the document's settings need, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `document.units`, `document.setUnits`, `document.switchWorkspace`,
-   * `document.addVariableStudio`, `variableStudio.variables`, `variableStudio.setVariable`,
-   * `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
+   * Runs `document.name`, `document.units`, `document.setUnits`, `document.switchWorkspace`,
+   * `document.addVariableStudio`, `document.featureStudios`, `variableStudio.variables`,
+   * `variableStudio.setVariable`, `variableStudio.addVariable`, `variableStudio.deleteVariable`,
+   * `assembly.billOfMaterials`, `assembly.setPartNumber`, `partStudio.measure`, `assembly.measure`,
+   * `partStudio.massProperties`, `assembly.massProperties`, `documents.find`, `documents.versions`
+   * or `documents.contents`. Any other name answers `unknown-function`.
    * Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
@@ -89,7 +92,16 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit',
     'ui.GBTUiTableChangeCell',
   ];
-  const variableMessages = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableEditCells', 'ui.GBTUiTableChangeCell'];
+  const variableMessages = [
+    'ui.GBTUiVariableTableSubscriptionCall',
+    'ui.GBTUiVariableTableData',
+    'partstudio.GBTUiVariableTableEditCells',
+    'ui.GBTUiTableChangeCell',
+    'partstudio.GBTUiVariableTableAddVariables',
+    'partstudio.GBTUiVariableTableDeleteVariable',
+  ];
+  const measureMessages = ['ui.GBTUiMeasureCall', 'bsedit.GBTMIndividualQuery', 'assembly.GBTMIndividualQueryWithOccurrence'];
+  const massMessages = ['ui.GBTUiMassPropCall', 'ui.assembly.GBTUiAssemblyMassPropCall', 'assembly.GBTOccurrence'];
   const pieces: Record<string, () => unknown> = {
     documentModel: () => {
       const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
@@ -133,11 +145,53 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       for (const name of variableMessages) messageClass(name);
       return elementConnection();
     },
+    // What Onshape's Measure and Mass properties tools ask the server for, over the tab's connection.
+    measure: () => {
+      for (const name of measureMessages) messageClass(name);
+      return elementConnection();
+    },
+    massProperties: () => {
+      for (const name of massMessages) messageClass(name);
+      return elementConnection();
+    },
     // Onshape's own new tab, which its tab bar's Variable Studio button makes.
     newTab: () => {
       const controller = documentController();
       if (!has(controller, 'insertNewVariableStudio')) throw shapeless();
       return controller;
+    },
+    // The services Onshape's Insert dialog lists documents and their versions with.
+    documentServices: () => {
+      const found = (btTs()?.injector as Any | undefined)?.DocumentService as Any | undefined;
+      if (found == null) throw new Missing('Not found.');
+      if (!has(found, 'queryDocumentsForInsertables') || !has(found.DocumentVersionResource, 'query')) throw shapeless();
+      return found;
+    },
+    // The services the Insert dialog reads what a version offers with, in the shapes Onshape's
+    // socket answers in, and its encoding of a Part Studio's configuration.
+    insertables: () => {
+      const injector = btTs()?.injector as Any | undefined;
+      const found = injector?.DocumentInsertableService;
+      if (found == null || injector?.ConfigurationEncodingService == null) throw new Missing('Not found.');
+      if (!has(found, 'getInsertables', 'restResponseToWebsocketResponse') || !has(injector.ConfigurationEncodingService, 'encodeElementBTMConfiguration')) throw shapeless();
+      messageClass('bsedit.GBTMParameterEnum');
+      return { insertables: found, encoding: injector.ConfigurationEncodingService };
+    },
+    // Onshape's search across Feature Studios, which a Feature Studio's Find in all tabs sends on the
+    // document's own connection. It reads every studio, open or not, and changes nothing.
+    featureStudioSearch: () => {
+      messageClass('ui.featurescript.GBTUiFSSearchRequest');
+      const connection = documentController().connection;
+      if (!has(connection, 'callAndPromise')) throw shapeless();
+      return connection;
+    },
+    // Onshape's own record of the open document, kept from its load and renamed with it; its top
+    // bar and the window's title show the name from here.
+    documentProperties: () => {
+      const found = (btTs()?.injector as Any | undefined)?.DocumentPropertyService;
+      if (found == null) throw new Missing('Not found.');
+      if (!has(found, 'getCurrentDocument')) throw shapeless();
+      return found;
     },
     // Onshape's own navigation, which its Versions and history panel uses to open a workspace.
     navigation: () => {
@@ -159,6 +213,20 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const controller = documentController();
     if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
     return controller.elementConnection;
+  }
+  // The 3D view's models, which hold the tab's parts and an Assembly's instances as they are drawn.
+  // Not a piece: a tab with no 3D view must not turn it off for the rest.
+  function modelView(): Any {
+    try {
+      const viewer = has(documentController(), 'getViewer') ? (call(documentController(), 'getViewer') as Any | null) : null;
+      const managers = has(viewer, 'getModelViewManagers') ? call(viewer, 'getModelViewManagers') : null;
+      const manager = has(managers, 'getManager') ? (call(managers, 'getManager') as Any | null) : null;
+      if (typeof manager?.assemblies !== 'object' || manager.assemblies === null) throw new Missing('Not found.');
+      return manager;
+    } catch (error) {
+      if (error instanceof Missing) lastMissing = '3D view';
+      throw error;
+    }
   }
   const off = new Map<string, string>();
   // The piece a lookup last failed on, so an answer can name it.
@@ -287,7 +355,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       }
       answer.then(
         (value) => (clearTimeout(timer), resolve(value)),
-        (error: unknown) => (clearTimeout(timer), reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
+        (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
       );
     });
   const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> => bounded(() => call(connection, 'callAndPromise', message), what);
@@ -410,21 +478,22 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return String(parameter?.expression ?? parameter?.value ?? '');
   };
   const variableOf = (row: Row) => ({ name: row.Id, type: cellText(row, 'variableType').toLowerCase(), expression: cellText(row, 'value'), description: cellText(row, 'description') });
-  async function setVariable(args: Any): Promise<unknown> {
-    const { name, expression, workspaceId, elementId: asked } = args;
-    if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give setVariable the name of a variable without its #, such as width.');
-    if (typeof expression !== 'string' || !expression.trim() || expression.length > 500) throw new RangeError("Give setVariable the variable's expression, such as '40 mm'.");
+  // What every change to a Variable Studio starts from: the studio and workspace asked for, its
+  // table read afresh, and whether they are still the ones on screen. Each wait on Onshape may end
+  // with another tab or workspace open: every write goes only to the studio and workspace asked
+  // for, on the connection read from.
+  async function studioAsked(args: Any) {
+    const { workspaceId, elementId: asked } = args;
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Variable Studio was open when the variable was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
+    // Any other tab on screen now, a Variable Studio or not, is the wrong place.
+    const onScreen = model.getActiveElement() as { get(key: string): unknown } | null;
+    if (!onScreen || String(onScreen.get('elementId')) !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
     const { elementId, name: tabName } = studioId();
-    if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
-    const find = (t: Table) => t.tableRows.find((r) => r.Id === name);
     const read = await pushed(variableTable, elementId);
     const latest = () => read.kept.tables.get(`${variableTable.data} ${elementId}`)!;
-    // Each wait on Onshape may end with another tab or workspace open: every write goes only to the
-    // studio and workspace asked for, on the connection read from.
     const here = () => {
       try {
         return (use('documentModel') as Model).get('workspaceId') === workspaceId && studioId().elementId === elementId && keptFor(use('variableTable') as object) === read.kept;
@@ -432,63 +501,157 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         return false;
       }
     };
-    const row = find(read.table);
-    if (!row) throw new RangeError(`${tabName} has no variable ${name}. Its variables are ${read.table.tableRows.map((r) => r.Id).join(', ') || 'none'}.`);
-    // The Variable feature that defines it, once it was built with `text`: Onshape pushes the table
-    // before the feature rebuilds.
-    const built = (text: string) =>
-      (((use('documentModel') as Model).getActiveElement() as { nodes?: { get(key: string): unknown }[] } | null)?.nodes ?? []).find((n) => {
-        const parameters = (n.get('featureMsg') as { parameters?: { parameterId?: string; value?: unknown; expression?: unknown }[] } | undefined)?.parameters ?? [];
-        // A length variable holds its expression in lengthValue, an angle in angleValue, and so on.
-        const typed = `${String(parameters.find((p) => p.parameterId === 'variableType')?.value).toLowerCase()}Value`;
-        return n.get('featureType') === 'assignVariable' && parameters.some((p) => p.parameterId === 'name' && p.value === name) && parameters.some((p) => p.parameterId === typed && p.expression === text);
-      });
-    const why = (feature: { get(key: string): unknown }) => String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
+    const find = (name: string) => latest().tableRows.find((r) => r.Id === name);
+    const names = () => latest().tableRows.map((r) => r.Id).join(', ') || 'none';
+    // The answer of an edit the table sends, which says whether Onshape took it.
+    const send = async (message: Any, what: string) => {
+      const answer = ((await ask(use('variableTable'), message, what)) ?? {}) as { message?: unknown; allEditsFailed?: unknown };
+      if (answer.allEditsFailed === true) throw fail('rejected', `Onshape refused it: ${String(answer.message || 'nothing was changed')}`);
+      return typeof answer.message === 'string' ? answer.message : '';
+    };
+    // Waits for what the table shows, failing if another tab or workspace opened meanwhile.
+    const showing = async (look: () => boolean, what: string) => {
+      const shows = () => {
+        if (!here()) throw fail('failed', `Another tab or workspace opened before Onshape showed ${what}, so cadflow cannot tell what it is. Read it again with variableStudio.variables.`);
+        return look();
+      };
+      if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${what} in time. Read it again with variableStudio.variables.`);
+    };
+    const edit = (rowId: string, columnId: string, cell: Any) => {
+      if (typeof latest().nodeId !== 'string') throw shapeless();
+      const message = Object.assign(new (messageClass('partstudio.GBTUiVariableTableEditCells'))(), { elementId, referenceId: 'localVariableTable', edit: null });
+      message.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: latest().nodeId, rowId, columnId, cell })];
+      message.editDescription = `Edit table: ${tabName}`;
+      return message;
+    };
+    return { elementId, tabName, here, find, names, send, showing, edit };
+  }
+  type Studio = Awaited<ReturnType<typeof studioAsked>>;
+  // The Variable Feature that sets `name`, once it was built as `type` with `text`: Onshape pushes
+  // the table before the feature rebuilds.
+  const built = (name: string, text: string, type: string) =>
+    (((use('documentModel') as Model).getActiveElement() as { nodes?: { get(key: string): unknown }[] } | null)?.nodes ?? []).find((n) => {
+      const parameters = (n.get('featureMsg') as { parameters?: { parameterId?: string; value?: unknown; expression?: unknown }[] } | undefined)?.parameters ?? [];
+      // A length variable holds its expression in lengthValue, an angle in angleValue, and so on.
+      const typed = `${type.toLowerCase()}Value`;
+      return (
+        n.get('featureType') === 'assignVariable' &&
+        parameters.some((p) => p.parameterId === 'name' && p.value === name) &&
+        parameters.some((p) => p.parameterId === 'variableType' && p.value === type) &&
+        parameters.some((p) => p.parameterId === typed && p.expression === text)
+      );
+    });
+  const why = (feature: { get(key: string): unknown }) => String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
+  // The row's own value cell with an expression, as the table sends a typed cell. Answers the
+  // feature it built, which may fail.
+  async function sendExpression(studio: Studio, name: string, text: string, after: string, code: 'wrong-place' | 'failed') {
+    if (!studio.here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
+    const cell = studio.find(name)?.columnIdToCell?.value;
+    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
+    const changed = cell.clone();
+    changed.parameter.expression = text;
+    const answer = await studio.send(studio.edit(name, 'value', changed), `#${name} may still change: read it again with variableStudio.variables.`);
+    if (answer) throw fail('rejected', `Onshape refused it: ${answer}`);
+    const type = () => cellText(studio.find(name) ?? ({} as Row), 'variableType');
+    await studio.showing(() => {
+      const now = studio.find(name);
+      return now !== undefined && cellText(now, 'value') === text && built(name, text, type()) !== undefined;
+    }, `#${name} as ${text}`);
+    return built(name, text, type())!;
+  }
+  const isName = (name: unknown): name is string => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name);
+  const isExpression = (expression: unknown): expression is string => typeof expression === 'string' && expression.trim() !== '' && expression.length <= 500;
+  async function setVariable(args: Any): Promise<unknown> {
+    const { name, expression } = args;
+    if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give setVariable the name of a variable without its #, such as width.');
+    if (!isExpression(expression)) throw new RangeError("Give setVariable the variable's expression, such as '40 mm'.");
+    const studio = await studioAsked(args);
+    const row = studio.find(name);
+    if (!row) throw new RangeError(`${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
     if (cellText(row, 'value') === expression.trim()) {
       // Already so: nothing is sent, but an expression Onshape cannot build is no success. The
       // feature may still be rebuilding with what the table shows.
       const rebuilt = () => {
-        if (!here()) throw fail('failed', `Another tab or workspace opened while #${name} was read, so cadflow cannot tell whether it builds.`);
-        return built(expression.trim()) !== undefined;
+        if (!studio.here()) throw fail('failed', `Another tab or workspace opened while #${name} was read, so cadflow cannot tell whether it builds.`);
+        return built(name, expression.trim(), cellText(row, 'variableType')) !== undefined;
       };
       if (!(await until(rebuilt, showsWithin))) throw fail('failed', `Onshape did not build #${name} with ${expression.trim()} in time. Read it again with variableStudio.variables.`);
-      const feature = built(expression.trim())!;
+      const feature = built(name, expression.trim(), cellText(row, 'variableType'))!;
       if (feature.get('hasRegenError') === 3) throw fail('rejected', `#${name} is ${expression.trim()} already, and Onshape cannot build it: ${why(feature)}.`);
       return variableOf(row);
     }
-    const cell = row.columnIdToCell?.value;
-    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
-    if (typeof read.table.nodeId !== 'string') throw shapeless();
     const was = cellText(row, 'value');
-    // The row's own cell with an expression, as the table sends a typed cell. Answers the feature it built.
-    const sendExpression = async (text: string, after: string, code: 'wrong-place' | 'failed') => {
-      if (!here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
-      const changed = cell.clone();
-      changed.parameter.expression = text;
-      const edit = Object.assign(new (messageClass('partstudio.GBTUiVariableTableEditCells'))(), { elementId, referenceId: 'localVariableTable', edit: null });
-      edit.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: read.table.nodeId, rowId: name, columnId: 'value', cell: changed })];
-      edit.editDescription = `Edit table: ${tabName}`;
-      const answer = ((await ask(use('variableTable'), edit, `#${name} may still change: read it again with variableStudio.variables.`)) ?? {}) as { message?: unknown; allEditsFailed?: unknown };
-      if (answer.allEditsFailed === true || (typeof answer.message === 'string' && answer.message)) throw fail('rejected', `Onshape refused it: ${String(answer.message || 'the expression was not set')}`);
-      const shows = () => {
-        if (!here()) throw fail('failed', `Another tab or workspace opened before Onshape showed #${name}, so cadflow cannot tell what it is. Read it again with variableStudio.variables.`);
-        const now = find(latest());
-        return now !== undefined && cellText(now, 'value') === text && built(text) !== undefined;
-      };
-      if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show #${name} as ${text} in time. Read it again with variableStudio.variables.`);
-      return built(text)!;
-    };
     // Onshape takes an expression it cannot read and leaves the variable's feature failing: that one
     // is set back to what it was and refused. The setting back is a second entry in the undo list.
-    const feature = await sendExpression(expression.trim(), 'before the variable was sent', 'wrong-place');
+    const feature = await sendExpression(studio, name, expression.trim(), 'before the variable was sent', 'wrong-place');
     if (feature.get('hasRegenError') === 3) {
       // Onshape's reason, read before the setting back rebuilds the feature.
       const reason = why(feature);
-      const back = await sendExpression(was, `before #${name} was set back to ${was}`, 'failed');
+      const back = await sendExpression(studio, name, was, `before #${name} was set back to ${was}`, 'failed');
       const still = back.get('hasRegenError') === 3 ? ` It still fails: ${why(back)}.` : '';
       throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${reason}. It is ${was} again.${still}`);
     }
-    return variableOf(find(latest())!);
+    return variableOf(studio.find(name)!);
+  }
+  // Deletes the Variable feature that sets `name`, as the table's Delete does. Onshape answers the
+  // same for a feature it does not have, so it counts as done only once the row is gone.
+  async function sendDelete(studio: Studio, name: string, after: string, code: 'wrong-place' | 'failed') {
+    const feature = (studio.find(name) as { rowMetadata?: { lastWritingFeatureNodeId?: unknown } } | undefined)?.rowMetadata?.lastWritingFeatureNodeId;
+    if (typeof feature !== 'string' || !feature) throw shapeless();
+    if (!studio.here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
+    const message = Object.assign(new (messageClass('partstudio.GBTUiVariableTableDeleteVariable'))(), { elementId: studio.elementId, referenceId: 'localVariableTable', variableFeatureNodeId: feature, editDescription: `Delete variable ${name}` });
+    const answer = await studio.send(message, `#${name} may still be deleted: read the variables again with variableStudio.variables.`);
+    if (answer) throw fail('rejected', `Onshape refused it: ${answer}`);
+    await studio.showing(() => studio.find(name) === undefined, `#${name} gone`);
+  }
+  const typeNames: Record<string, string> = { length: 'LENGTH', angle: 'ANGLE', number: 'NUMBER', any: 'ANY' };
+  async function addVariable(args: Any): Promise<unknown> {
+    const { name, expression, type = 'length' } = args;
+    if (!isName(name)) throw new RangeError('Give addVariable a name without its #, of letters, digits and _, not starting with a digit, such as width.');
+    if (!isExpression(expression)) throw new RangeError("Give addVariable the variable's expression, such as '40 mm'.");
+    if (typeof type !== 'string' || !Object.hasOwn(typeNames, type)) throw new RangeError(`Give addVariable a type of ${Object.keys(typeNames).join(', ')}, or none for a length.`);
+    const studio = await studioAsked(args);
+    // Onshape renames a new variable whose name is taken: cadflow refuses it instead.
+    if (studio.find(name)) throw new RangeError(`${studio.tabName} has a variable ${name} already: set it with setVariable.`);
+    if (!studio.here()) throw fail('wrong-place', 'Another tab or workspace opened before the variable was sent, so nothing was changed.');
+    // A new row, as typing a name in the table's last row makes: a length with no expression.
+    const add = Object.assign(new (messageClass('partstudio.GBTUiVariableTableAddVariables'))(), { elementId: studio.elementId, referenceId: 'localVariableTable', names: [name], editDescription: `Create variable ${name} from variable table` });
+    const answer = await studio.send(add, `#${name} may still be added: read the variables with variableStudio.variables.`);
+    if (answer) throw fail('failed', `Onshape answered: ${answer} Read the variables again with variableStudio.variables.`);
+    await studio.showing(() => studio.find(name) !== undefined, `#${name}`);
+    // From here a variable Onshape refuses its type or expression, or cannot build, is taken out
+    // again, so a refused add leaves nothing behind.
+    const takeOut = async (reason: string): Promise<never> => {
+      await sendDelete(studio, name, `before #${name} was taken out again`, 'failed');
+      throw fail('rejected', `${reason.replace(/\.?$/, '.')} #${name} was taken out again.`);
+    };
+    let feature: { get(key: string): unknown };
+    try {
+      if (type !== 'length') {
+        const cell = studio.find(name)!.columnIdToCell?.variableType;
+        if (!cell || typeof cell.clone !== 'function') throw shapeless();
+        const changed = cell.clone();
+        changed.parameter.value = typeNames[type];
+        if (!studio.here()) throw fail('failed', `Another tab or workspace opened before #${name} was made ${type}, so nothing more was changed.`);
+        const refused = await studio.send(studio.edit(name, 'variableType', changed), `#${name} may still change: read it again with variableStudio.variables.`);
+        if (refused) throw fail('rejected', `Onshape refused it: ${refused}`);
+        await studio.showing(() => cellText(studio.find(name) ?? ({} as Row), 'variableType') === typeNames[type], `#${name} as ${type}`);
+      }
+      feature = await sendExpression(studio, name, expression.trim(), `before #${name} was given ${expression.trim()}`, 'failed');
+    } catch (error) {
+      if (error instanceof Failure && (error as Failure & { code: string }).code === 'rejected') return takeOut(error.message);
+      throw error;
+    }
+    if (feature.get('hasRegenError') === 3) return takeOut(`Onshape could not use ${expression.trim()} for #${name}: ${why(feature)}.`);
+    return variableOf(studio.find(name)!);
+  }
+  async function deleteVariable(args: Any): Promise<unknown> {
+    const { name } = args;
+    if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give deleteVariable the name of a variable without its #, such as width.');
+    const studio = await studioAsked(args);
+    if (!studio.find(name)) throw new RangeError(`${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
+    await sendDelete(studio, name, 'before the variable was sent', 'wrong-place');
+    return undefined;
   }
   async function addVariableStudio(args: Any): Promise<unknown> {
     const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
@@ -503,7 +666,272 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return { elementId, name: String(made()!.get('name')) };
   }
 
+  // Other documents, read through the services Onshape's Insert dialog uses, which ask Onshape's
+  // server for the person, as their session. Every account's calls share one allowance, so each read
+  // is asked once and never tried again.
+  const isId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{24}$/.test(value);
+  // Onshape's refusal by its status, the same for every service a read asks.
+  const refusal = (error: unknown, what: string) => {
+    const status = (error as { status?: unknown } | null)?.status;
+    const said = (error as { error?: { message?: unknown } } | null)?.error?.message ?? (error instanceof Error ? error.message : undefined);
+    if (status === 429) return fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.');
+    if (status === 403 || status === 404) return fail('not-allowed', `The person cannot open ${what}, or it does not exist.`);
+    return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
+  };
+  const served = (observable: () => unknown, what: string): Promise<unknown> =>
+    bounded(
+      () =>
+        new Promise((resolve, reject) =>
+          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({ next: resolve, error: (error: unknown) => reject(refusal(error, what)) }),
+        ),
+      `It read nothing of ${what}.`,
+    );
+  async function findDocuments(args: Any): Promise<unknown> {
+    if (args.search !== undefined && typeof args.search !== 'string') throw new RangeError('search is the text to look for, such as "bracket".');
+    const limit = args.limit ?? 20;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit is how many documents to answer, from 1 to 100.');
+    const search = typeof args.search === 'string' ? args.search.trim() : '';
+    // The Insert dialog's own query: the documents with something to insert, newest change first.
+    const query: Any = { offset: 0, limit, filter: 0, includeParts: true, includeAssemblies: true, includeNonEmptyPartStudios: true, ...(search ? { q: search } : {}) };
+    const services = use('documentServices') as Any;
+    const answer = (await served(() => call(services, 'queryDocumentsForInsertables', query), 'the list of documents')) as { items?: Any[] };
+    return (answer.items ?? [])
+      .filter((item) => item.resourceType === 'document')
+      .map((item) => {
+        const latest = item.recentVersion as Any | null | undefined;
+        return { id: String(item.id), name: String(item.name), modifiedAt: String(item.modifiedAt), latestVersion: latest ? { id: String(latest.id), name: String(latest.name) } : null };
+      });
+  }
+  async function versionsOf(args: Any): Promise<unknown> {
+    if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
+    const services = use('documentServices') as Any;
+    const answer = (await served(() => call(services.DocumentVersionResource, 'query', { documentId: args.document, offset: 0 }), 'that document')) as Any[] | { items?: Any[] };
+    return (Array.isArray(answer) ? answer : (answer.items ?? [])).map((v) => ({ id: String(v.id), name: String(v.name), createdAt: String(v.createdAt), description: String(v.description ?? '') }));
+  }
+  async function contentsOf(args: Any): Promise<unknown> {
+    if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
+    if (!isId(args.version)) throw new RangeError('version is a version id of that document, 24 letters and digits, as documents.versions answers it.');
+    const { insertables, encoding } = use('insertables') as { insertables: Any; encoding: Any };
+    const filter = { includeParts: true, includeAssemblies: true, includePartStudios: true };
+    const what = 'that version';
+    type Offer = Any & { getMessageName(): string; element?: { elementId?: unknown; name?: unknown }; children?: Offer[] };
+    const read = async (...more: unknown[]) =>
+      ((call(insertables, 'restResponseToWebsocketResponse', await served(() => call(insertables, 'getInsertables', args.document, 'v', args.version, filter, ...more), what)) as { contents?: Offer[] }).contents ?? []);
+    const partsIn = (offers: Offer[]): { id: string; name: string }[] =>
+      offers.flatMap((o) => [...(o.getMessageName() === 'ui.document.GBTUiInsertablePart' ? [{ id: String(o.deterministicId), name: String(o.partName) }] : []), ...partsIn(o.children ?? [])]);
+    const tabs = [];
+    for (const offer of await read()) {
+      const elementId = String(offer.element?.elementId);
+      const name = String(offer.element?.name);
+      const kind = offer.getMessageName();
+      if (kind === 'ui.document.GBTUiInsertableAssembly') tabs.push({ elementId, name, type: 'assembly' });
+      if (kind !== 'ui.document.GBTUiInsertablePartStudio') continue;
+      const inputs = Array.isArray(offer.configurationParameters) ? (offer.configurationParameters as Offer[]) : [];
+      if (inputs.length === 0) {
+        tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(offer.children ?? []) });
+        continue;
+      }
+      // A configured Part Studio offers its parts only for a configuration, so they are asked for in
+      // its default one, built as the Insert dialog builds it. Only lists have a default to build.
+      if (!inputs.every((input) => input.getMessageName() === 'bsedit.GBTMConfigurationParameterEnum')) {
+        tabs.push({ elementId, name, type: 'partStudio', parts: null });
+        continue;
+      }
+      const values = inputs.map((input) => Object.assign(new (messageClass('bsedit.GBTMParameterEnum'))(), { parameterId: input.parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' }));
+      const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
+      const configuration = await bounded(encoded, `It read nothing of ${what}.`);
+      const own = (await read(elementId, configuration)).filter((o) => o.element?.elementId === elementId);
+      tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(own) });
+    }
+    return tabs;
+  }
+
+  // Every Feature Studio's text, from any tab: a search that matches the whole of each studio's text,
+  // so its one match is the text. A studio with no text has no match.
+  async function featureStudios(): Promise<unknown> {
+    const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
+    const connection = use('featureStudioSearch');
+    // The studios there are as the search goes: one added while it waits was not searched.
+    const studios = model.getElements().filter((tab) => tab.get('elementType') === 3);
+    const search = Object.assign(new (messageClass('ui.featurescript.GBTUiFSSearchRequest'))(), { searchString: '[\\s\\S]+', regularExpression: true, caseSensitive: true });
+    const answer = ((await ask(connection, search, 'Read the Feature Studios again.')) ?? {}) as { complete?: unknown; elementIdToMatches?: Record<string, { startIndex?: unknown; endIndex?: unknown; matchingLines?: unknown }[]> };
+    if (answer.complete !== true) throw fail('failed', "Onshape's search did not reach every Feature Studio.");
+    return studios.map((tab) => {
+      const elementId = String(tab.get('elementId'));
+      const name = String(tab.get('name'));
+      const matches = answer.elementIdToMatches?.[elementId] ?? [];
+      if (matches.length === 0) return { elementId, name, text: '' };
+      const [match] = matches;
+      const text = match?.matchingLines;
+      // One match from the start, as long as the text it holds: anything else is part of the text.
+      if (matches.length !== 1 || match?.startIndex !== 0 || typeof text !== 'string' || match.endIndex !== text.length) throw fail('failed', `Onshape's search answered only part of ${name}'s text.`);
+      return { elementId, name, text };
+    });
+  }
+
+  // The record is of the document Onshape loaded last, so it counts only once it is the one open.
+  function documentName(): string {
+    const current = call(use('documentProperties'), 'getCurrentDocument') as { id?: unknown; name?: unknown } | null;
+    if (!current || current.id !== (use('documentModel') as Model).get('documentId')) throw fail('not-available', 'Onshape has not finished opening the document. Ask again in a moment.');
+    if (typeof current.name !== 'string') throw fail('not-available', "document.name is off: Onshape's record of the document holds no name. Onshape itself is fine.");
+    return current.name;
+  }
+
+  // Measurements and mass properties are worked out by Onshape's server, which its Measure and Mass
+  // properties tools ask over the tab's connection. Onshape answers in metres, kilograms and
+  // radians; the api speaks millimetres and degrees. Rounded to 12 figures, so 60 mm reads as 60.
+  const round = (n: number) => Number(n.toPrecision(12));
+  const mm = (metres: number) => round(metres * 1e3);
+  const tabOf = (type: number, name: string) => {
+    const tab = (use('documentModel') as Model).getActiveElement() as ({ get(key: string): unknown } & Any) | null;
+    if (!tab || tab.get('elementType') !== type) throw fail('wrong-place', `This works only in ${name}, and the tab on screen is not one.`);
+    return tab;
+  };
+  const idsOf = (value: unknown, what: string): string[] => {
+    if (!Array.isArray(value) || value.some((v) => typeof v !== 'string' || !v)) throw new RangeError(`Give ${what} as a list of ids.`);
+    return value as string[];
+  };
+  // Onshape's kinds of measurement, by its number for each, and how each is told: a distance in
+  // millimetres from one point to another, a length in millimetres, an angle in degrees or an area.
+  // Positions and the curvature deviation are left out.
+  const measurementKinds: Record<number, [string, 'distance' | 'length' | 'angle' | 'area']> = {
+    2: ['centerDistance', 'distance'],
+    3: ['maxDistance', 'distance'],
+    4: ['minDistance', 'distance'],
+    5: ['perpendicularDistance', 'distance'],
+    6: ['axisPerpendicularDistance', 'distance'],
+    7: ['parallelAxisDistance', 'distance'],
+    8: ['parallelDistance', 'distance'],
+    9: ['centerAxisDistance', 'distance'],
+    10: ['length', 'length'],
+    11: ['diameter', 'length'],
+    12: ['radius', 'length'],
+    13: ['maxRadius', 'length'],
+    14: ['minRadius', 'length'],
+    15: ['angle', 'angle'],
+    16: ['perpendicularPlaneAngle', 'angle'],
+    17: ['perpendicularAxisAngle', 'angle'],
+    18: ['perpendicularLineAngle', 'angle'],
+    19: ['area', 'area'],
+    21: ['tangentAngle', 'angle'],
+    22: ['intersectionAngle', 'angle'],
+  };
+  type Vector = { x: number; y: number; z: number };
+  const point = (v: Vector) => [mm(v.x), mm(v.y), mm(v.z)];
+  // The tab's own queries for what is measured, as its Measure tool builds them from the selection.
+  async function measure(connection: unknown, elementId: string, queries: Any[], asked: string): Promise<unknown> {
+    const message = Object.assign(new (messageClass('ui.GBTUiMeasureCall'))(), { elementId, viewerId: '', entityQueries: queries });
+    // Left as a fresh message makes them, every point reads 0,0,0.
+    message.measurementReference = null;
+    message.customOriginCoordinateSystem = null;
+    const answer = ((await ask(connection, message, 'Measure again.')) ?? {}) as { error?: unknown; measurements?: (Any & { measurementType: number; value: number; startPoint?: Vector; endPoint?: Vector })[] };
+    if (answer.error !== 0) throw fail('rejected', `Onshape cannot measure ${asked}. It measures faces, edges and points, not whole parts.`);
+    const measured = (answer.measurements ?? []).flatMap((m) => {
+      const kind = measurementKinds[m.measurementType];
+      if (!kind) return [];
+      const [type, how] = kind;
+      const value = how === 'angle' ? round((m.value * 180) / Math.PI) : how === 'area' ? round(m.value * 1e6) : mm(m.value);
+      return [how === 'distance' && m.startPoint && m.endPoint ? { type, value, from: point(m.startPoint), to: point(m.endPoint) } : { type, value }];
+    });
+    // Onshape answers nothing for an id it cannot find.
+    if (measured.length === 0) throw fail('rejected', `Onshape measured nothing of ${asked}. Check the ids are of faces, edges or points on screen.`);
+    return measured;
+  }
+  function measurePartStudio(args: Any): Promise<unknown> {
+    const ids = idsOf(args.ids, 'partStudio.measure the faces, edges and points to measure');
+    if (ids.length === 0) throw new RangeError('Give partStudio.measure at least one id.');
+    const elementId = String(tabOf(0, 'a Part Studio').get('elementId'));
+    return measure(use('measure'), elementId, ids.map((id) => Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [id] })), ids.join(', '));
+  }
+  // The instances at the top of the Assembly, as the 3D view draws them: each one's path starts with
+  // it. An Assembly that just opened is drawn a while after its tab shows.
+  async function topInstances(elementId: string): Promise<string[]> {
+    const drawn = () => (modelView().assemblies as Record<string, { occurrences?: Record<string, unknown> }>)[elementId]?.occurrences;
+    if (!(await until(() => drawn() != null, showsWithin))) throw fail('failed', 'Onshape did not show the Assembly in time.');
+    return [...new Set(Object.keys(drawn()!).map((path) => path.split('.')[0]!))].filter(Boolean);
+  }
+  const knownInstances = async (elementId: string, asked: string[]) => {
+    const known = new Set(await topInstances(elementId));
+    const missing = asked.find((id) => !known.has(id));
+    if (missing) throw new RangeError(`The Assembly shows no instance ${missing} at its top. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
+  };
+  async function measureAssembly(args: Any): Promise<unknown> {
+    const entities = args.entities;
+    if (!Array.isArray(entities) || entities.length === 0 || entities.some((e) => typeof (e as Any)?.instance !== 'string' || typeof (e as Any)?.id !== 'string'))
+      throw new RangeError('Give assembly.measure a list of at least one { instance, id }, each a face, edge or point of an instance.');
+    const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
+    // Taken before the wait, so the message goes to this tab even if another shows by then.
+    const connection = use('measure');
+    await knownInstances(elementId, (entities as { instance: string }[]).map((e) => e.instance));
+    const queries = (entities as { instance: string; id: string }[]).map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: [e.instance], deterministicIds: [e.id] }));
+    return measure(connection, elementId, queries, (entities as { instance: string; id: string }[]).map((e) => `${e.id} of ${e.instance}`).join(', '));
+  }
+
+  // Onshape gives each quantity as its value then the least and most it may be, and the inertia as
+  // nine values about the centroid then the least and most of each. With densities and a part with
+  // no material, it has no mass and its centroid is nonsense, so the centroid is then asked for
+  // again without densities, which gives the centre of volume.
+  type MassAnswer = { error?: unknown; massProp: { volume: number[]; surfaceArea: number[]; centroid: number[]; inertia: number[]; mass: number[]; hasMass: boolean }; entitiesMissingMass?: string[] };
+  const nothing = { mass: 0, volume: 0, area: 0, centroid: [0, 0, 0], inertia: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], withoutMaterial: [] };
+  // Both questions go to the tab's own connection, even if another tab shows by then.
+  async function massProperties(connection: unknown, make: (useDensities: boolean) => Any): Promise<unknown> {
+    const get = async (useDensities: boolean) => {
+      const answer = (await ask(connection, make(useDensities), 'Ask for the mass properties again.')) as MassAnswer | undefined;
+      if (!answer || answer.error !== 0 || !answer.massProp) throw fail('rejected', 'Onshape could not work out the mass properties.');
+      return answer;
+    };
+    const first = await get(true);
+    const withoutMaterial = first.entitiesMissingMass ?? [];
+    const hasMass = first.massProp.hasMass && withoutMaterial.length === 0;
+    const { massProp } = hasMass ? first : await get(false);
+    const i = massProp.inertia;
+    // kg·m² to kg·mm².
+    const inertia = (n: number) => round(n * 1e6);
+    return {
+      mass: hasMass ? round(first.massProp.mass[0]!) : null,
+      volume: round(first.massProp.volume[0]! * 1e9),
+      area: round(first.massProp.surfaceArea[0]! * 1e6),
+      centroid: massProp.centroid.slice(0, 3).map(mm),
+      inertia: hasMass ? [[i[0]!, i[1]!, i[2]!], [i[3]!, i[4]!, i[5]!], [i[6]!, i[7]!, i[8]!]].map((row) => row.map(inertia)) : null,
+      withoutMaterial,
+    };
+  }
+  async function partStudioMass(args: Any): Promise<unknown> {
+    const tab = tabOf(0, 'a Part Studio');
+    if (!has(tab, 'getVisibleBodiesParts')) throw shapeless();
+    const elementId = String(tab.get('elementId'));
+    const connection = use('massProperties');
+    // A Part Studio that just opened has no parts until the 3D view shows it.
+    const shown = () => (modelView() as { displayedPartStudio?: { id?: unknown } }).displayedPartStudio?.id === elementId;
+    if (!(await until(shown, showsWithin))) throw fail('failed', 'Onshape did not show the Part Studio in time.');
+    const parts = (call(tab, 'getVisibleBodiesParts') as { id: string }[]).map((p) => p.id);
+    const asked = args.parts === undefined ? parts : idsOf(args.parts, 'partStudio.massProperties the parts');
+    const missing = asked.find((id) => !parts.includes(id));
+    if (missing) throw new RangeError(`The Part Studio has no part ${missing}. Read the parts with partStudio.parts().`);
+    if (asked.length === 0) return nothing;
+    return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
+  }
+  async function assemblyMass(args: Any): Promise<unknown> {
+    const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
+    // Taken before the wait, so the message goes to this tab even if another shows by then.
+    const connection = use('massProperties');
+    const asked = args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances');
+    await knownInstances(elementId, asked);
+    if (asked.length === 0) return nothing;
+    // Onshape leaves suppressed instances out by itself.
+    const occurrences = () => asked.map((id) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path: [id] }));
+    return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.assembly.GBTUiAssemblyMassPropCall'))(), { elementId, occurrences: occurrences(), useDensities }));
+  }
+
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
+    'documents.find': { needs: ['documentServices'], run: findDocuments },
+    'documents.versions': { needs: ['documentServices'], run: versionsOf },
+    'documents.contents': { needs: ['insertables'], run: contentsOf },
+    'document.name': { needs: ['documentModel', 'documentProperties'], run: documentName },
+    'partStudio.measure': { needs: ['documentModel', 'measure'], run: measurePartStudio },
+    'assembly.measure': { needs: ['documentModel', 'measure'], run: measureAssembly },
+    'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
+    'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },
@@ -511,7 +939,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'assembly.setPartNumber': { needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
     'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf) },
     'variableStudio.setVariable': { needs: ['documentModel', 'variableTable'], run: setVariable },
+    'variableStudio.addVariable': { needs: ['documentModel', 'variableTable'], run: addVariable },
+    'variableStudio.deleteVariable': { needs: ['documentModel', 'variableTable'], run: deleteVariable },
     'document.addVariableStudio': { needs: ['documentModel', 'newTab'], run: addVariableStudio },
+    'document.featureStudios': { needs: ['documentModel', 'featureStudioSearch'], run: featureStudios },
   };
 
   return {
@@ -558,7 +989,7 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
     call: (name, args) =>
-      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
+      ['document.name', 'document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'document.featureStudios', 'variableStudio.variables', 'variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber', 'partStudio.measure', 'assembly.measure', 'partStudio.massProperties', 'assembly.massProperties', 'documents.find', 'documents.versions', 'documents.contents'].includes(name)
         ? document.call(name, args)
         : page.call(name, args),
   };
