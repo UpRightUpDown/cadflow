@@ -1,4 +1,7 @@
+import type { Approvals } from '@cadflow/control/approvals';
+import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
+import { documentIdOf } from '@cadflow/runtime/package-pages';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
@@ -22,6 +25,9 @@ export interface Browser {
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
   /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
   copyBookmarklet: () => void;
+  programs: Programs;
+  /** The changes outside programs asked for that wait for the person. */
+  approvals: Approvals;
 }
 
 const mac = process.platform === 'darwin';
@@ -128,4 +134,27 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
 
   add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
+
+  // The person's answer to a change an outside program asked for, and what programs may do in the
+  // document on screen. Only the person runs these, so a program never answers for itself. No key
+  // is suggested, so nothing is allowed by a stray press; the person can bind one.
+  const { approvals, programs } = browser;
+  const waiting = () => approvals.waiting !== null;
+  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, run: () => approvals.answer(true) });
+  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, run: () => approvals.answer(false) });
+  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, run: () => approvals.allowHere() });
+  const here = () => {
+    const contents = tabs().activeContents();
+    const document = contents ? documentIdOf(contents.getURL()) : null;
+    return contents && document ? { page: contents.id, document } : null;
+  };
+  const choosable = () => here() !== null && programs.list().some((p) => p.access === 'act');
+  const choose = (changes: 'read' | 'ask' | 'allow') => () => {
+    const at = here();
+    if (!at) throw new OperationError('not-available', 'The tab on screen is not an Onshape document.');
+    approvals.setHere(at.document, at.page, changes);
+  };
+  add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, run: choose('read') });
+  add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, run: choose('ask') });
+  add({ id: 'outside.allowHere', title: 'Let outside programs change this document', person: true, available: choosable, run: choose('allow') });
 }

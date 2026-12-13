@@ -96,7 +96,7 @@ const noticeShown = 8000;
 const chainWait = 15_000;
 
 /** The document's id in an Onshape document's address, or null. */
-function documentIdOf(url: string): string | null {
+export function documentIdOf(url: string): string | null {
   return isOnshapeDocument(url) ? (/\/documents\/([0-9a-f]{24})/.exec(url)?.[1] ?? null) : null;
 }
 

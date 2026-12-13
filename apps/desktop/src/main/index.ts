@@ -1,10 +1,11 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Tab } from '@cadflow/contracts/operations';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -128,6 +129,8 @@ const packages = new Packages({
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },
+  // A change an outside program asked for waits in its tab for the person's answer.
+  ask: (request, ended) => approvals.ask(request, ended),
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
 // A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
@@ -167,6 +170,15 @@ programs.subscribe(() => {
   if (programs.waiting && !pairingShown) shell?.setScreen('programs');
   pairingShown = programs.waiting !== null;
   push();
+});
+// The changes outside programs asked for that wait for the person, named by the tab they are in.
+const approvals = new Approvals({
+  programs,
+  documentName: (page) => webContents.fromId(page)?.getTitle() || 'this document',
+  onChange: () => {
+    shell?.setAsking(approvals.waiting !== null);
+    push();
+  },
 });
 // Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
 let tourAnchor: TourAnchor | null = null;
@@ -217,6 +229,7 @@ function state(window: ShellWindow): ShellState {
     installs: installs.waiting,
     programs: programs.list(),
     pairing: programs.waiting,
+    approval: approvals.waiting,
     notice: packages.notice,
     tour: tour.step,
     tourAnchor,
@@ -388,6 +401,7 @@ const browser = {
   packages,
   installs,
   programs,
+  approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
   tour,

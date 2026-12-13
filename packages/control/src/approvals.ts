@@ -108,7 +108,8 @@ export class Approvals {
   }
 
   #recheck(): void {
-    for (const entry of [...this.#waiting]) {
+    // Ending one takes it out of the list, so the list is copied first.
+    for (const entry of this.#waiting.slice()) {
       const decided = this.#decide(entry.request);
       if (decided) this.#end(entry, decided);
     }

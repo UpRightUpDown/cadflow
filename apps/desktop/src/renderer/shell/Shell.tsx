@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect } from 'react';
 import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { run, useShellState } from '../bridge.ts';
+import { ApprovalBar } from './ApprovalBar.tsx';
 import { TabStrip } from './TabStrip.tsx';
 import { keysOf, Toolbar } from './Toolbar.tsx';
 
@@ -27,6 +28,7 @@ export function Shell() {
           <Toolbar state={state} tab={tab} />
         </>
       )}
+      {state.approval && <ApprovalBar approval={state.approval} />}
       {state.tabs.length === 0 && (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
           <p className="text-md font-semibold text-foreground">No tabs are open</p>

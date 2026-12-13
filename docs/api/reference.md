@@ -4583,7 +4583,7 @@ Arguments:
 
 - `access` (optional): `"read" | "act" | "full"`. The access to give it, no more than it asked for. Leave it out to give what it asked for.
 
-Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null } }`
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
 
 Errors:
 
@@ -4610,7 +4610,7 @@ List the paired programs, and the program waiting to pair if one is. Access: ful
 
 Arguments: none.
 
-Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
+Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
 
 ### programs.revoke
 
@@ -4626,3 +4626,23 @@ Errors:
 
 - `program-not-found`: No paired program has that id.
 - `not-saved`: programs.json could not be written. The program is unpaired until cadflow closes.
+
+### programs.setChanges
+
+Choose what a program at act access may do to models: read, ask before each change, or allow. With document, only in that document, and null changes forgets the choice there. Only the person can choose, on the Programs screen or the palette. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+- `changes`: `"read" | "ask" | "allow" | null`.
+- `document` (optional): `{ id: string; name: string }`.
+
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
+
+Errors:
+
+- `program-not-found`: No paired program has that id.
+- `not-allowed`: An outside program asked. Only the person can choose.
+- `not-act`: The program does not have act access: one at read access only reads, one at full access changes freely.
+- `invalid-args`: null changes needs a document: a program always has a choice of its own.
+- `not-saved`: programs.json could not be written. Nothing changed.
