@@ -650,7 +650,8 @@ export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit:
     const read = await (mine[0]!.path ? page.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })) }) : page.call('partStudio.geometry', { ids: mine.map(({ id }) => id) }));
     if ('error' in read) return read;
     const answers = read.value as unknown[];
-    return { value: items.map((item) => (onPart(item) ? answers[mine.indexOf(item)] : item)) };
+    // An item the view no longer draws, as when the model changed a moment ago, keeps what the screen read.
+    return { value: items.map((item) => (onPart(item) ? (answers[mine.indexOf(item)] ?? item) : item)) };
   };
   const one = async (given: ToolkitAnswer | Promise<ToolkitAnswer>, fn: (item: unknown) => unknown) => {
     const answer = await given;
