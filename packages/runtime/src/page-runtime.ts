@@ -1045,6 +1045,8 @@ export function startPage(host: PageHost): void {
     if (flags.owner) {
       const given = { ...(isJsonObject(args) ? args : {}), owner: pkg.id };
       return gated(asking, () => described(name, given), () => {
+        // A caller that stopped while the person decided holds nothing.
+        if (!alive(pkg)) return off(pkg.name);
         if (flags.owner === 'effect') withEffects.add(pkg.id);
         return toolkit!.call(name, given);
       });
