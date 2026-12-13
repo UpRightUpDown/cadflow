@@ -292,5 +292,8 @@ export const windowScreenshot = defineOperation({
   access: 'read',
   args: z.object({}),
   result: screenshot,
-  errors: { 'not-on-screen': 'The window is not drawn: it is covered, minimised or on a locked screen.' },
+  errors: {
+    'not-on-screen': 'The window is not drawn: it is covered, minimised or on a locked screen.',
+    'code-on-screen': "A GitHub sign-in code is on screen. Whoever enters it signs the person's GitHub CLI in, so no outside program sees the window until the sign-in ends.",
+  },
 });

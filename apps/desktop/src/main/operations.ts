@@ -62,6 +62,7 @@ import { addressFor, type SearchEngine } from './address.ts';
 import { sayFailure } from './browser-commands.ts';
 import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
+import type { GitHubCli } from '@cadflow/runtime/github-cli';
 
 // The browser's operations. The shell's screens call these same ones over IPC.
 // Who asked a command to run: the shell's own buttons, or an outside program.
@@ -82,6 +83,7 @@ export function registerBrowserOperations(
     installs: PackageInstalls;
     programs: Programs;
     chooseFolder: (title?: string) => Promise<string | null>;
+    gh: Pick<GitHubCli, 'state'>;
   },
 ): void {
   const { shell, log, quit, commands, settings, keymap, packages, installs, programs } = browser;
@@ -112,7 +114,13 @@ export function registerBrowserOperations(
     tab: tabs().navigate(id, addressFor(to, settings.get('search.engine') as SearchEngine)),
   }));
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
-  operations.handle(windowScreenshot, () => windowPicture(shell()));
+  operations.handle(windowScreenshot, (_args, caller) => {
+    const github = browser.gh.state;
+    if (caller.via === 'outside' && github.cli === 'signed-out' && github.code) {
+      throw new OperationError('code-on-screen', 'A GitHub sign-in code is on screen, so the window stays private until the sign-in ends.');
+    }
+    return windowPicture(shell());
+  });
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
     // Outside control answers this before it closes, even while cadflow is already closing.

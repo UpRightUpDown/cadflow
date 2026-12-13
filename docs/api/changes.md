@@ -4,6 +4,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 
 ## Unreleased
 
+- New: `packages.search` also finds private repositories that the GitHub CLI's sign-in can read, for a caller with full access. `window.screenshot` answers `code-on-screen` to an outside program while a GitHub sign-in code shows.
 - New: `cadflow.settings.set` changes one of the package's own settings, except a folder setting. `setting.changed` also follows a change a package makes.
 - New: settings of type `secret`, kept encrypted with the system's key store. Host code reads, sets or clears one with `cadflow.secrets.get` and `cadflow.secrets.set`; page code can only clear one.
 - New: `cadflow.tabs.open` opens an http or https address in a new tab and answers its id.
