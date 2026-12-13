@@ -938,6 +938,7 @@ describe('onshapeChanges in an Assembly', () => {
     const again = await step(page, [{ mirror: { seeds: [first.value.refs.b!], plane: { path: [row!, 'Icopy'], id: 'JHK' }, ref: 'n' } }]);
     if (!('value' in again)) throw new Error(again.error.message);
     expect(plane(again.value.refs.n!)).toMatchObject({ filled: [row, 'Icopy'] });
+    expect(await step(page, [{ mirror: { seeds: [first.value.refs.b!], plane: { instance: row!, id: 'JHK' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('name a copy it made by its path') } });
   });
 
   it('relates mates with a gear and a screw, named, as one step that one undo takes back', async () => {

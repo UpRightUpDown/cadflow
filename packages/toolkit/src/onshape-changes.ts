@@ -1932,7 +1932,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const ownerOf = (given: { instance: string } | { path: string[] }): (() => string[]) => {
       const path = 'path' in given ? given.path : [given.instance];
       const ref = known.get(path[0]!);
-      if (path.length > 1 && (ref ? ref.kind === 'parametric' : isParametric(path[0]!))) return () => [ref ? ref.id! : path[0]!, ...path.slice(1)];
+      if (ref ? ref.kind === 'parametric' : isParametric(path[0]!)) {
+        if (path.length === 1) throw new RangeError(`${path[0]} is a pattern or mirror, not an instance: name a copy it made by its path, [${path[0]}, the copy's instance id], as the selection gives it.`);
+        return () => [ref ? ref.id! : path[0]!, ...path.slice(1)];
+      }
       const top = instance(path[0]!);
       return () => [top(), ...path.slice(1)];
     };
