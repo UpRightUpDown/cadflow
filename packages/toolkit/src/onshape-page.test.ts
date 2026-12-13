@@ -408,6 +408,13 @@ describe('onshapePage', () => {
     expect(read('hole')).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  it("turns the Assembly's geometry reads off when the view keeps no table of its Assemblies", async () => {
+    const { root } = assembly();
+    const manager = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: unknown } } }).getModelViewManagers().getManager();
+    manager.assemblies = null;
+    await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'hole' }] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('reads an Assembly only once the 3D view shows it as it is now', async () => {
     const { root, shown, idToMetaData } = assembly();
     setTimeout(() => (shown.microversionIdAndConfiguration = { microversion: { theId: 'm2' } }), 100);
@@ -505,26 +512,34 @@ describe('onshapePage', () => {
     expect(answer.value.faces[6]).toMatchObject({ id: 'hole', origin: [90, 20, 25], axis: [0, 0, -1] });
     await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
     await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    // An instance mirrored across x: its outline still runs anticlockwise seen from the side the face faces.
+    const occurrences = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: { e1: { occurrences: Record<string, unknown> } } } } }).getModelViewManagers().getManager().assemblies.e1.occurrences;
+    occurrences.R = { partIds: ['JID'], occurrenceData: { occurrence: { path: ['R'] }, transform: { m00: -1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 1, m12: 0, m13: 0, m20: 0, m21: 0, m22: 1, m23: 0 } } };
+    const mirrored = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'R' })) as { value: { faces: { id: string }[] } };
+    expect(mirrored.value.faces[0]).toMatchObject({ id: 'top', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t4', 't3', 't2', 't1'], vertices: ['v001', 'v011', 'v111', 'v101'] }, { edges: ['rimTop'] }] });
     const { root: studioRoot, element } = page();
     Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
     await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
     await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  // The same block as the 3D view draws its faces: each side two triangles, and the hole a strip
-  // between its two rims. The sides are drawn whole, the hole left out, which the reads below allow.
+  // The same block as the 3D view draws its faces: each side two triangles, the top and bottom
+  // fanned from their corners to the hole's rim, and the hole a strip between its two rims.
   function solid() {
     const m = (v: number[]) => v.map((n) => n / 1000);
-    const side = (corners: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: new Float32Array(corners.map(m).flat()), indices: [0, 1, 2, 0, 2, 3], primitiveType: 3 } });
+    const side = (corners: number[][], indices = [0, 1, 2, 0, 2, 3]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: new Float32Array(corners.map(m).flat()), indices, primitiveType: 3 } });
     const ring = (z: number) => Array.from({ length: 37 }, (_, i) => [20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]);
     const strip = ring(25).flatMap((top, i) => [top, ring(0)[i]!]);
+    // Each corner fans over the quarter of the rim facing it, and each side joins two corners to the rim.
+    const fans = [2, 3, 0, 1].flatMap((corner, q) => Array.from({ length: 9 }, (_, i) => [corner, 4 + q * 9 + i, 5 + q * 9 + i]).flat());
+    const cap = (z: number) => side([[0, 0, z], [40, 0, z], [40, 20, z], [0, 20, z], ...ring(z)], [...fans, 1, 2, 4, 2, 3, 13, 3, 0, 22, 0, 1, 31]);
     const idToMetaData: Record<string, unknown> = {
       left: side([[0, 0, 0], [0, 20, 0], [0, 20, 25], [0, 0, 25]]),
       right: side([[40, 0, 0], [40, 20, 0], [40, 20, 25], [40, 0, 25]]),
       front: side([[0, 0, 0], [40, 0, 0], [40, 0, 25], [0, 0, 25]]),
       back: side([[0, 20, 0], [40, 20, 0], [40, 20, 25], [0, 20, 25]]),
-      bottom: side([[0, 0, 0], [40, 0, 0], [40, 20, 0], [0, 20, 0]]),
-      top: side([[0, 0, 25], [40, 0, 25], [40, 20, 25], [0, 20, 25]]),
+      bottom: cap(0),
+      top: cap(25),
       hole: { bodyId: 'JID', geometries: [{ surfaceType: 1 }], meshIncrement: { points: new Float32Array(strip.map(m).flat()), indices: strip.map((_, i) => i), primitiveType: 4 } },
       // A sketch, which no line crosses, and a part not drawn yet.
       sketch: { bodyId: 'JKS', geometries: [{ surfaceType: 0 }], meshIncrement: { points: new Float32Array(m([0, 0, 0, 1000, 0, 0, 0, 1000, 0])), primitiveType: 3 } },
@@ -563,8 +578,14 @@ describe('onshapePage', () => {
     });
     // A line along the top meets it all the way across, and the sides at its edges.
     await expect(along({ through: [-10, 2, 25], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'left', from: 10, to: 10 }, { face: 'top', from: 10, to: 50 }, { face: 'right', from: 50, to: 50 }] } });
-    // A rod narrower than the hole passes through it touching nothing but the faces at its ends.
-    await expect(along({ through: [20, 10, 50], direction: [0, 0, -1], radius: 4 })).resolves.toMatchObject({ value: { hits: [{ face: 'top', from: 25, to: 25 }, { face: 'bottom', from: 50, to: 50 }] } });
+    // Within a tenth of a micrometre of the top counts as along it.
+    await expect(along({ through: [-10, 2, 25.00005], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'top', from: 10, to: 50 }] } });
+    // A rod narrower than the hole passes through it touching nothing.
+    await expect(along({ through: [20, 10, 50], direction: [0, 0, -1], radius: 4 })).resolves.toEqual({ value: { hits: [], unread: ['JKD'] } });
+    // A direction as long as a number can be is the same direction.
+    const huge = await along({ through: [-10, -5, 12.5], direction: [Number.MAX_VALUE, Number.MAX_VALUE, 0] });
+    expect(huge).toEqual(await along({ through: [-10, -5, 12.5], direction: [1, 1, 0] }));
+    expect(huge).toMatchObject({ value: { hits: [{ face: 'left', from: 14.1421 }, { face: 'back', from: 35.3553 }] } });
     expect(along({ through: [0, 0, 0], direction: [0, 0, 0] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(along({ through: [0, 0, 0], direction: [0, 0, 1], radius: -1 })).toMatchObject({ error: { code: 'invalid-args' } });
   });

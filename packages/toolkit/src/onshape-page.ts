@@ -205,7 +205,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const managers = isFunction(viewer, 'getModelViewManagers', 'hasPendingBodiesToLoad') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
         const manager = isFunction(managers, 'getManager') ? (managers as { getManager: () => unknown }).getManager() : null;
         if (manager == null || typeof manager !== 'object') throw new Missing('Not found.');
-        if (!isFunction(manager, 'getPartStudioDataFromOccurrence') || typeof (manager as { assemblies?: unknown }).assemblies !== 'object') throw new Missing('Found, but not in the shape cadflow expects.');
+        if (!isFunction(manager, 'getPartStudioDataFromOccurrence') || typeof (manager as { assemblies?: unknown }).assemblies !== 'object' || (manager as { assemblies?: unknown }).assemblies === null) throw new Missing('Found, but not in the shape cadflow expects.');
         return { viewer, manager };
       },
     },
@@ -376,11 +376,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> } };
   type Occurrence = { partIds?: unknown; occurrenceData?: { occurrence?: unknown; transform?: Record<string, number> } };
   // Where a part's own frame sits in the tab's: an instance's transform, row by row, or none.
-  type Frame = { at: (p: Vec) => Vec; turn: (d: Vec) => Vec };
+  // `mirrored` when the frame turns a part inside out, so that a loop's way round reverses.
+  type Frame = { at: (p: Vec) => Vec; turn: (d: Vec) => Vec; mirrored: boolean };
   const frameOf = (t: Record<string, number> | undefined): Frame => {
-    if (!t) return { at: (p) => p, turn: (d) => d };
+    if (!t) return { at: (p) => p, turn: (d) => d, mirrored: false };
     const turn = (d: Vec) => [0, 1, 2].map((i) => t[`m${i}0`]! * d[0]! + t[`m${i}1`]! * d[1]! + t[`m${i}2`]! * d[2]!);
-    return { at: (p) => turn(p).map((n, i) => n + t[`m${i}3`]!), turn };
+    return { at: (p) => turn(p).map((n, i) => n + t[`m${i}3`]!), turn, mirrored: dot(turn([1, 0, 0]), cross(turn([0, 1, 0]), turn([0, 0, 1]))) < 0 };
   };
   // To a tenth of a micrometre and a millionth of a unit vector: past what Onshape draws from.
   const roundTo = (n: number, scale: number) => Math.round(n * scale) / scale + 0;
@@ -542,9 +543,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     const keysOf = (id: string) => drawn(id).map((p) => `${String(meta[id]!.bodyId)} ${keyOf(p)}`);
     const faceKeys = new Map(ids.face.map((face) => [face, new Set(keysOf(face))]));
     const facesAt = new Map<string, string[]>();
-    for (const [face, keys] of faceKeys) for (const key of keys) facesAt.set(key, [...(facesAt.get(key) ?? []), face]);
+    const add = (map: Map<string, string[]>, key: string, id: string) => (map.get(key) ?? map.set(key, []).get(key)!).push(id);
+    for (const [face, keys] of faceKeys) for (const key of keys) add(facesAt, key, face);
     const verticesAt = new Map<string, string[]>();
-    for (const vertex of ids.vertex) for (const key of new Set(keysOf(vertex))) verticesAt.set(key, [...(verticesAt.get(key) ?? []), vertex]);
+    for (const vertex of ids.vertex) for (const key of new Set(keysOf(vertex))) add(verticesAt, key, vertex);
     // An edge's vertices in the order it is drawn, so a line's run from its start to its end.
     const meets = new Map(
       ids.edge.map((edge) => {
@@ -553,10 +555,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return [edge, { faces, vertices: [...new Set(keys.flatMap((key) => verticesAt.get(key) ?? []))] }];
       }),
     );
+    const edgesOf = new Map<string, string[]>();
+    for (const [edge, { faces }] of meets) for (const face of faces) add(edgesOf, face, edge);
     // A face's loops: its edges joined end to end at shared vertices. An edge that closes on
     // itself, such as a whole circle, is a loop alone.
     const loopsOf = (face: string, normal: Vec | null) => {
-      const mine = ids.edge.filter((edge) => meets.get(edge)!.faces.includes(face));
+      const mine = edgesOf.get(face) ?? [];
       const unused = new Set(mine);
       const loops: { edges: string[]; vertices: string[] }[] = [];
       for (const first of mine) {
@@ -590,7 +594,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         if (loop.edges.length < 2 || loop.vertices.length !== loop.edges.length) return loop;
         const polygon = loop.edges.flatMap((edge, n) => [drawn(loop.vertices[n]!)[0]!, centreOf(drawn(edge))]);
         const turn = polygon.reduce((sum, p, n) => stepAlong(sum, 1, cross(sub(p, polygon[0]!), sub(polygon[(n + 1) % polygon.length]!, polygon[0]!))), [0, 0, 0]);
-        const anticlockwise = dot(turn, normal) > 0;
+        const anticlockwise = dot(turn, normal) > 0 !== frame.mirrored;
         if (anticlockwise === (i === 0)) return loop;
         return { edges: [...loop.edges].reverse(), vertices: [loop.vertices[0]!, ...loop.vertices.slice(1).reverse()] };
       });
@@ -616,8 +620,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     if (!point(through) || !point(direction) || Math.hypot(...(direction as Vec)) === 0 || typeof radius !== 'number' || !(radius >= 0) || !Number.isFinite(radius)) {
       throw new RangeError('line must be { through, direction, radius }: a point in millimetres, a direction that is not zero, and a radius of 0 or more in millimetres, or none.');
     }
-    const size = Math.hypot(...(direction as Vec));
-    return { through: (through as Vec).map((n) => n / 1000), direction: (direction as Vec).map((n) => n / size), radius: radius / 1000 };
+    // Scaled first, so that a direction as long as a number can be still has a length.
+    const scaled = (direction as Vec).map((n) => n / Math.max(...(direction as Vec).map(Math.abs)));
+    const size = Math.hypot(...scaled);
+    return { through: (through as Vec).map((n) => n / 1000), direction: scaled.map((n) => n / size), radius: radius / 1000 };
   };
   // The line in a part's own frame, from the tab's: a part moves without stretching, so distances
   // along the line and from it are the same in both.
@@ -626,12 +632,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     const back = (d: Vec) => [0, 1, 2].map((j) => t[`m0${j}`]! * d[0]! + t[`m1${j}`]! * d[1]! + t[`m2${j}`]! * d[2]!);
     return { ...line, through: back(sub(line.through, [0, 1, 2].map((i) => t[`m${i}3`]!))), direction: back(line.direction) };
   };
-  // Whether the rod around a line passes through a part's box.
+  // Whether the rod around a line passes through a part's box, or within the tenth of a
+  // micrometre runsAlong allows.
   const meetsBox = (line: Line, box: Body['bounds']) => {
     if (!box || !Array.isArray(box.min) || !Array.isArray(box.max)) return true;
     let [low, high] = [-Infinity, Infinity];
+    const pad = line.radius + 1e-7;
     for (let i = 0; i < 3; i++) {
-      const [min, max, o, d] = [box.min[i]! - line.radius, box.max[i]! + line.radius, line.through[i]!, line.direction[i]!];
+      const [min, max, o, d] = [box.min[i]! - pad, box.max[i]! + pad, line.through[i]!, line.direction[i]!];
       if (Math.abs(d) < 1e-12) {
         if (o < min || o > max) return false;
         continue;
@@ -739,7 +747,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const facesByBody = (meta: Record<string, Meta | undefined>) => {
     const faces = new Map<string, string[]>();
     for (const [id, entity] of Object.entries(meta)) {
-      if (entity?.bodyId != null && kindOf(entity) === 'face') faces.set(String(entity.bodyId), [...(faces.get(String(entity.bodyId)) ?? []), id]);
+      if (entity?.bodyId != null && kindOf(entity) === 'face') (faces.get(String(entity.bodyId)) ?? faces.set(String(entity.bodyId), []).get(String(entity.bodyId))!).push(id);
     }
     return faces;
   };

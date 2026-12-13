@@ -1928,9 +1928,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return () => given;
     };
     // A face or edge's instance, by its id or ref, or by its path from the top, whose first step may
-    // be a ref too.
+    // be a ref too. A copy a pattern or mirror made sits under the pattern's id.
     const ownerOf = (given: { instance: string } | { path: string[] }): (() => string[]) => {
       const path = 'path' in given ? given.path : [given.instance];
+      const ref = known.get(path[0]!);
+      if (path.length > 1 && (ref ? ref.kind === 'parametric' : isParametric(path[0]!))) return () => [ref ? ref.id! : path[0]!, ...path.slice(1)];
       const top = instance(path[0]!);
       return () => [top(), ...path.slice(1)];
     };

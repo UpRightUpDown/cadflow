@@ -3073,7 +3073,7 @@ An instance in the Assembly on screen: at its top, in one of its folders, or ins
 | `hidden` | `boolean` | Whether it is hidden in the 3D view. |
 | `suppressed` | `boolean` | Whether it is suppressed. |
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
-| `instances` | `Instance[]` | For an instance of an Assembly, the instances in it, in the order of its instance list. |
+| `instances` | `Instance[]` | For an instance of an Assembly, the instances in it, in the order of its instance list. An instance of a part has none: check that it is there before going through it. |
 
 ### Mate
 

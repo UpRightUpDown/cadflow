@@ -857,7 +857,7 @@ export interface Instance {
   suppressed: boolean;
   /** The id of the folder it is in, or null at the top. */
   folder: string | null;
-  /** For an instance of an Assembly, the instances in it, in the order of its instance list. */
+  /** For an instance of an Assembly, the instances in it, in the order of its instance list. An instance of a part has none: check that it is there before going through it. */
   instances?: Instance[];
 }
 

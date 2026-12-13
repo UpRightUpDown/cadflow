@@ -512,7 +512,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         const inner = (pending?.node.mirrorFeature ?? pending?.node.patternFeature) as Fields | undefined;
         const parameter = (inner?.parameters as Fields[] | undefined)?.find((p) => p.parameterId === message.parameterId);
         if (!parameter) return { error: 'No feature is open for editing.' };
-        parameter.filled = true;
+        parameter.filled = (message.inferenceQuery as Fields | undefined)?.path ?? true;
         return { newFeatureId: `F${++ids}` };
       }
       case 'ui.GBTUiFeatureSuppressionStatus': {
@@ -926,6 +926,18 @@ describe('onshapeChanges in an Assembly', () => {
     const direction = page.state().parametric[refs.row!]!.parameters.find((p) => p.parameterId === 'direction')!;
     expect((direction.queries as Fields[]).map((q) => [q.path, q.deterministicIds])).toEqual([[[refs.a, 'Minner'], ['JHl']]]);
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0', 'Linear pattern 1', 'Mirror 2']);
+  });
+
+  it("mirrors across a face of a pattern's copy, named by the copy's path under the pattern, by its id or its ref", async () => {
+    const page = assembly();
+    const first = await step(page, [...pair.slice(0, 2), { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 2, ref: 'row' } }, { mirror: { seeds: ['b'], plane: { path: ['row', 'Icopy'], id: 'JHK' }, ref: 'm' } }]);
+    if (!('value' in first)) throw new Error(first.error.message);
+    const { row, m } = first.value.refs;
+    const plane = (ref: string) => page.state().parametric[ref]!.parameters.find((p) => p.parameterId === 'mirrorPlane');
+    expect(plane(m!)).toMatchObject({ filled: [row, 'Icopy'] });
+    const again = await step(page, [{ mirror: { seeds: [first.value.refs.b!], plane: { path: [row!, 'Icopy'], id: 'JHK' }, ref: 'n' } }]);
+    if (!('value' in again)) throw new Error(again.error.message);
+    expect(plane(again.value.refs.n!)).toMatchObject({ filled: [row, 'Icopy'] });
   });
 
   it('relates mates with a gear and a screw, named, as one step that one undo takes back', async () => {
