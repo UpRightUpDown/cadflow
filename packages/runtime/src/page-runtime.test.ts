@@ -25,6 +25,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
+  css: () => {},
   ...more,
 });
 
@@ -655,7 +656,7 @@ describe('startPage', () => {
       await page.send({ ...packages([pkg('globex.b', "globalThis.out = cadflow.functions.call('acme.a.parts', { n: 1 });", 1, needsA)]), hosts: [{ id: 'acme.a', name: 'Acme A', functions: [hostFunction] }] } as never);
       const asked = page.of('hostCall')[0]!;
       expect(asked).toEqual({ type: 'hostCall', call: expect.any(Number), package: 'globex.b', function: 'acme.a.parts', args: { n: 1 } });
-      await page.send({ type: 'hostAnswer', call: asked.call, value: ['bolt'] });
+      await page.send({ type: 'answer', call: asked.call, value: ['bolt'] });
       expect(await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>)).toEqual(['bolt']);
     });
 
@@ -1595,6 +1596,52 @@ describe('startPage', () => {
         { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
         { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
       ]);
+    });
+  });
+
+  describe("asking cadflow for its services", () => {
+    // Runs `code` in package acme.a and answers the promise it set as globalThis.out.
+    async function asking(code: string) {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      return { page, out: () => page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown> };
+    }
+
+    it('settles what it asked when it is turned off before the answer comes', async () => {
+      const { page, out } = await asking("try { await cadflow.settings.set('acme.a.on', true); } catch (e) { return e.code; }");
+      const result = out();
+      await page.send(packages([]));
+      expect(await result).toBe('off');
+    });
+
+    it('changes its own setting through the main process, and answers what was saved', async () => {
+      const { page, out } = await asking("return await cadflow.settings.set('acme.a.on', true);");
+      const asked = page.of('service')[0]!;
+      expect(asked).toEqual({ type: 'service', call: expect.any(Number), package: 'acme.a', revision: 1, request: { name: 'settings.set', id: 'acme.a.on', value: true } });
+      await page.send({ type: 'answer', call: asked.call, value: true });
+      expect(await out()).toBe(true);
+    });
+
+    it('opens an address in a new tab and answers its id, or the error the main process gave', async () => {
+      const { page, out } = await asking("const id = await cadflow.tabs.open('https://example.com/'); try { await cadflow.tabs.open('https://example.org/'); } catch (e) { return [id, e.code]; }");
+      const [first] = page.of('service');
+      expect(first!.request).toEqual({ name: 'tabs.open', url: 'https://example.com/' });
+      await page.send({ type: 'answer', call: first!.call, value: 7 });
+      const second = page.of('service')[1]!;
+      await page.send({ type: 'answer', call: second.call, error: { code: 'invalid-args', message: 'No.' } });
+      expect(await out()).toEqual([7, 'invalid-args']);
+    });
+
+    it('refuses a value no setting can hold before it asks', async () => {
+      const { page, out } = await asking("try { await cadflow.settings.set('acme.a.on', { deep: 1 }); } catch (e) { return e.code; }");
+      expect(await out()).toBe('invalid-args');
+      expect(page.of('service')).toEqual([]);
+    });
+
+    it("sends a notice's sound and the computer's notification with it, and refuses options it does not know", async () => {
+      const { page, out } = await asking("cadflow.notify('Break time.', { system: true, sound: 'chime.wav' }); try { cadflow.notify('x', { loud: true }); } catch (e) { return e.code; }");
+      expect(await out()).toBe('invalid-args');
+      expect(page.of('notice')).toEqual([{ type: 'notice', package: 'acme.a', text: 'Break time.', system: true, sound: 'chime.wav' }]);
     });
   });
 });
