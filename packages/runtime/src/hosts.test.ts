@@ -59,6 +59,14 @@ describe('Hosts', () => {
     expect(h.state('acme')).toEqual({ state: 'running', pid: made[0]!.pid });
   });
 
+  // A command whose change for a program the person refused says so, as it does from a tab.
+  it("keeps a command's refused failure, and calls any other failed", async () => {
+    const { h } = hosts();
+    h.sync([spec("cadflow.commands.handle('acme.no', () => { throw Object.assign(new Error('You said no.'), { code: 'refused' }); }); cadflow.commands.handle('acme.odd', () => { throw Object.assign(new Error('Odd.'), { code: 'odd' }); });", { commands: ['acme.no', 'acme.odd'] })]);
+    await expect(h.run('acme', 'acme.no', {})).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('You said no.') });
+    await expect(h.run('acme', 'acme.odd', {})).rejects.toMatchObject({ code: 'failed' });
+  });
+
   it('stops a host with nothing to do, and starts it again on the next call', async () => {
     const { h, made, until } = hosts({ idle: 20 });
     h.sync([spec(answers)]);

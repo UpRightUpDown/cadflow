@@ -159,7 +159,7 @@ export class Hosts {
   /** Runs one of a package's commands in the app place in its host. */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
     const answer = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
-    if ('error' in answer) throw new OperationError('failed', answer.error.message);
+    if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', answer.error.message);
     return answer.value;
   }
 

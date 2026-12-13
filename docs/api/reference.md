@@ -5028,11 +5028,13 @@ Errors:
 
 - `command-not-found`: There is no command with that id.
 - `not-available`: The command cannot run now, or not in the place on screen.
+- `not-allowed`: Only the person can run this command, from a key or the palette.
+- `refused`: The person refused a change the command made, or it may only read; what it did before that stays done.
 - `failed`: The command ran and failed. The message says why.
 
 ### keys.add
 
-Bind keys to a command. The binding is saved to keys.json. Access: act.
+Bind keys to a command. The binding is saved to keys.json. A key runs its command as the person, without asking, so it needs full access. Access: full.
 
 Arguments:
 
@@ -5045,12 +5047,13 @@ Answers: `{}`
 Errors:
 
 - `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
 - `command-not-found`: There is no command with that id.
 - `invalid-keys`: cadflow cannot read those keys.
 
 ### keys.change
 
-Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. Access: act.
+Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. A key runs its command as the person, without asking, so it needs full access. Access: full.
 
 Arguments:
 
@@ -5065,6 +5068,7 @@ Answers: `{}`
 Errors:
 
 - `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
 - `invalid-keys`: cadflow cannot read the new keys.
 - `binding-not-found`: No binding has those keys and that command.
 
@@ -5078,7 +5082,7 @@ Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "c
 
 ### keys.remove
 
-Take a binding away, the person's own or one cadflow suggested. Access: act.
+Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access. Access: full.
 
 Arguments:
 
@@ -5496,7 +5500,7 @@ Arguments:
 
 - `access` (optional): `"read" | "act" | "full"`. The access to give it, no more than it asked for. Leave it out to give what it asked for.
 
-Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null } }`
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
 
 Errors:
 
@@ -5523,7 +5527,7 @@ List the paired programs, and the program waiting to pair if one is. Access: ful
 
 Arguments: none.
 
-Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
+Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
 
 ### programs.revoke
 
@@ -5539,3 +5543,23 @@ Errors:
 
 - `program-not-found`: No paired program has that id.
 - `not-saved`: programs.json could not be written. The program is unpaired until cadflow closes.
+
+### programs.setChanges
+
+Choose what a program at act access may do to models: read, ask before each change, or allow. With document, only in that document, and null changes forgets the choice there. Only the person can choose, on the Programs screen or the palette. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+- `changes`: `"read" | "ask" | "allow" | null`.
+- `document` (optional): `{ id: string; name: string }`.
+
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
+
+Errors:
+
+- `program-not-found`: No paired program has that id.
+- `not-allowed`: An outside program asked. Only the person can choose.
+- `not-act`: The program does not have act access: one at read access only reads, one at full access changes freely.
+- `invalid-args`: null changes needs a document: a program always has a choice of its own.
+- `not-saved`: programs.json could not be written. Nothing changed.

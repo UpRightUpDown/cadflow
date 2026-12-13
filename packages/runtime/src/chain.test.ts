@@ -103,6 +103,38 @@ describe('Listeners', () => {
     expect(times).toEqual([1000]);
   });
 
+  it('does not count the time the person takes to decide against a handler, before or after it starts', async () => {
+    const { listeners, failures, times } = setUp();
+    const order: string[] = [];
+    let answer: () => void = () => {};
+    listeners.add('acme', 'command.running', null, async (_event: unknown, next: () => Promise<unknown>) => {
+      // Its change waits for the person, who takes longer than the handler's own time to answer.
+      await new Promise<void>((resolve) => (answer = resolve));
+      order.push('change');
+      return next();
+    });
+    const ran = listeners.chain('command.running', { command: 'acme.go', args: {} }, async () => void order.push('command'));
+    await vi.advanceTimersByTimeAsync(400);
+    const release = listeners.hold();
+    await vi.advanceTimersByTimeAsync(5000);
+    release();
+    await vi.advanceTimersByTimeAsync(500);
+    answer();
+    await ran;
+    expect(order).toEqual(['change', 'command']);
+    // A handler that starts while the person decides has its whole time once they have.
+    const again = listeners.hold();
+    const later = listeners.chain('command.running', { command: 'acme.go', args: {} }, async () => void order.push('command'));
+    await vi.advanceTimersByTimeAsync(5000);
+    again();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(failures).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await later;
+    expect(failures).toEqual(['acme command.running: it took longer than 1 second']);
+    expect(times).toEqual([1000]);
+  });
+
   it('records a handler once: answered in time, or skipped and not answered when it answers later', async () => {
     const { listeners, failures, answered } = setUp();
     listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => new Promise((resolve) => setTimeout(resolve, 200)).then(() => next()));
