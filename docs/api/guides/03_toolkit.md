@@ -30,6 +30,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.document.featureStudios()` | Answers the text of every Feature Studio in the workspace, open or not | Any Onshape document |
 | `cadflow.variableStudio.variables()` | Answers the variables of the Variable Studio on screen | A Variable Studio |
 | `cadflow.variableStudio.setVariable(name, expression)` | Sets a variable of the Variable Studio on screen, as its table does | A Variable Studio |
+| `cadflow.variableStudio.addVariable(name, expression, type?)` | Adds a variable to the Variable Studio on screen, as its table does | A Variable Studio |
+| `cadflow.variableStudio.deleteVariable(name)` | Deletes a variable of the Variable Studio on screen, as its table does | A Variable Studio |
 | `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
 | `cadflow.selection.items()` | Answers what is selected, each by its kind: face, edge, vertex, point, part, instance, pattern, feature or folder | A Part Studio or an Assembly |

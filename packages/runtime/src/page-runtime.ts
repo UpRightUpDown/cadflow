@@ -239,7 +239,12 @@ const bootstrap = `(() => {
       versions: (document) => toolkit('documents.versions', { document }),
       contents: (document, version) => toolkit('documents.contents', { document, version }),
     }),
-    variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
+    variableStudio: Object.freeze({
+      variables: () => toolkit('variableStudio.variables'),
+      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
+      addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
+      deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
+    }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes, options) => step('partStudio.change', changes, options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
@@ -614,12 +619,13 @@ export function startPage(host: PageHost): void {
     if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A change of units or workspace waits for any step before it, and the next waits for it.
     // Units, part numbers, variables and new tabs go to the workspace open when they were asked for, or nowhere.
-    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', 'variableStudio.setVariable'].includes(name)) {
+    const studioWrites = ['variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable'];
+    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
         ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
         // A part number or variable also goes only to the tab on screen when it was asked for.
-        ...(name === 'assembly.setPartNumber' || name === 'variableStudio.setVariable' ? { elementId: toolkit.element() } : {}),
+        ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
