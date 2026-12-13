@@ -361,7 +361,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> => bounded(() => call(connection, 'callAndPromise', message), what);
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
-    if (!tab || tab.get('elementType') !== 1) throw new RangeError('This works only in an Assembly, and the tab on screen is not one.');
+    if (!tab || tab.get('elementType') !== 1) throw fail('wrong-place', 'This works only in an Assembly, and the tab on screen is not one.');
     return String(tab.get('elementId'));
   };
   async function pushed(kind: { piece: string; data: string; subscribe: string; fields: Any; take(message: Any): Table | undefined; what: string }, elementId: string): Promise<{ table: Table; kept: Kept }> {
@@ -470,7 +470,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   };
   const studioId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
-    if (!tab || tab.get('elementType') !== 8) throw new RangeError('This works only in a Variable Studio, and the tab on screen is not one.');
+    if (!tab || tab.get('elementType') !== 8) throw fail('wrong-place', 'This works only in a Variable Studio, and the tab on screen is not one.');
     return { elementId: String(tab.get('elementId')), name: String(tab.get('name')) };
   };
   const cellText = (row: Row, column: string) => {

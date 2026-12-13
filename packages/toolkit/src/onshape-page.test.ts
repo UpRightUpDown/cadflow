@@ -112,6 +112,7 @@ describe('onshapePage', () => {
   it('knows the place from the tab of the document on screen', () => {
     expect(onshapePage({ fail: [] }, page(0).root).place()).toBe('partStudio');
     expect(onshapePage({ fail: [] }, page(1).root).place()).toBe('assembly');
+    expect(onshapePage({ fail: [] }, page(8).root).place()).toBe('variableStudio');
     expect(onshapePage({ fail: [] }, page(5).root).place()).toBe('onshape');
     expect(onshapePage({ fail: [] }, {}).place()).toBe('none');
   });

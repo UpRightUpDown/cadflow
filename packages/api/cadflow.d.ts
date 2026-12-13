@@ -6,11 +6,11 @@
 // every function @places and an @example that runs in the made-up package acme.
 
 /**
- * A place a function or command works in. `onshape` is any Onshape document. `partStudio` and
- * `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your
+ * A place a function or command works in. `onshape` is any Onshape document. `partStudio`,
+ * `assembly` and `variableStudio` are the kind of tab the document shows. `app` is your host code, which runs in your
  * package's host with or without a document open: a command in the app place runs there.
  */
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio';
 
 /** A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest. */
 export type SettingValue = boolean | string | number | string[];
@@ -1585,8 +1585,6 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
   'cadflow.onshape.run': { args: { id: string; values?: { [id: string]: string | boolean } }; result: { dialog: boolean } };
-  /** The same as `cadflow.onshape.commit(id, values)`. */
-  'cadflow.onshape.commit': { args: { id: string; values?: Parameters }; result: ChangeResult };
   /** The same as `cadflow.onshape.closeDialog()`. */
   'cadflow.onshape.closeDialog': { args: Record<string, never>; result: { closed: boolean } };
   /** The same as `cadflow.onshape.undo()`. */
@@ -2030,8 +2028,8 @@ export interface StudioVariable {
 export interface VariableStudioTools {
   /**
    * Answers the variables of the Variable Studio on screen, as its table lists them.
-   * @places onshape
-   * @throws invalid-args The tab on screen is not a Variable Studio.
+   * @places variableStudio
+   * @throws wrong-place The tab on screen is not a Variable Studio.
    * @throws failed Onshape did not send the variables in time, or refused the call. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot read the variable table.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2045,11 +2043,11 @@ export interface VariableStudioTools {
    * does, and answers it once Onshape shows it and its Variable feature is built with it. It is one
    * entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back. An
    * expression Onshape cannot build is set back and refused, which leaves two entries.
-   * @places onshape
-   * @throws invalid-args The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
+   * @places variableStudio
+   * @throws invalid-args It has no such variable, or the expression is empty.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
-   * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the expression was sent. Nothing was changed.
+   * @throws wrong-place The tab on screen is not a Variable Studio, or another tab or workspace opened before the expression was sent. Nothing was changed.
    * @throws failed Onshape did not answer or show the new expression in time, or another tab or workspace opened after it was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2064,13 +2062,13 @@ export interface VariableStudioTools {
    * with them. Each is an entry in Onshape's undo list: the new row, its type unless it is a length,
    * and its expression. A variable whose type or expression Onshape refuses or cannot build is
    * taken out again and refused.
-   * @places onshape
+   * @places variableStudio
    * @param name Its name without the `#`: letters, digits and `_`, not starting with a digit.
    * @param type What it holds. Left out, a length, as the table makes one.
-   * @throws invalid-args The tab on screen is not a Variable Studio, it has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
+   * @throws invalid-args It has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the variable, or refused or could not build its type or expression and it was taken out again. The message says which.
-   * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the variable was sent. Nothing was changed.
+   * @throws wrong-place The tab on screen is not a Variable Studio, or another tab or workspace opened before the variable was sent. Nothing was changed.
    * @throws failed Onshape did not answer or show the variable in time, or another tab or workspace opened after it was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2083,11 +2081,11 @@ export interface VariableStudioTools {
    * Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does,
    * and answers once the table no longer shows it. It is one entry in Onshape's undo list, named by
    * Onshape, so the person's Ctrl+Z takes it back.
-   * @places onshape
-   * @throws invalid-args The tab on screen is not a Variable Studio, or it has no such variable.
+   * @places variableStudio
+   * @throws invalid-args It has no such variable.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused to delete it.
-   * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the delete was sent. Nothing was changed.
+   * @throws wrong-place The tab on screen is not a Variable Studio, or another tab or workspace opened before the delete was sent. Nothing was changed.
    * @throws failed Onshape did not answer or take the row away in time, or another tab or workspace opened after the delete was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2487,7 +2485,7 @@ export interface AssemblyTools {
    * Answers the rows of the Assembly's Bill of Materials, as its pane lists them: each part in each
    * configuration it is used in, with its part number.
    * @places assembly
-   * @throws invalid-args The tab on screen is not an Assembly.
+   * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Bill of Materials.
    * @throws failed Onshape did not send the Bill of Materials in time, or refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2501,10 +2499,10 @@ export interface AssemblyTools {
    * row's configuration, as typing in the pane does, and answers the row once Onshape shows it. It
    * is not a step: it has no entry in Onshape's undo list, so set the number back to take it back.
    * @places assembly
-   * @throws invalid-args The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
+   * @throws invalid-args The row is not there, or the number is not text of at most 200 characters.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape did not set the part number.
-   * @throws wrong-place No workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
+   * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
    * @throws failed Onshape did not show the new number in time, or another tab or workspace opened before it was shown. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the Bill of Materials.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2999,7 +2997,7 @@ export interface OnshapeCommand {
   id: string;
   /** The name Onshape shows for it, such as `Extrude`. */
   label: string;
-  /** For one of Onshape's own Part Studio features, its kind, which `partStudio.change` adds and `onshape.commit` makes, such as `extrude`. */
+  /** For one of Onshape's own Part Studio features, its kind, which an `add` in `partStudio.change` takes as its `type` to make the feature with no dialog, such as `extrude`. */
   feature?: string;
 }
 
@@ -3047,29 +3045,6 @@ export interface OnshapeTools {
    * if (dialog) await cadflow.onshape.closeDialog();
    */
   run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
-  /**
-   * Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as
-   * one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes
-   * through `model.changing`, and a feature Onshape leaves failing is taken back. `values` are its
-   * parameters as `partStudio.change` takes them, geometry included, and parameters left out keep
-   * the defaults Onshape's dialog starts with.
-   * @places partStudio
-   * @throws command-not-found Onshape offers no command with that id in the tab on screen.
-   * @throws invalid-args The command is not one of Onshape's own Part Studio features, or a value does not fit. The message names it.
-   * @throws cancelled A package's `model.changing` handler stopped the step.
-   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change.
-   * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not a Part Studio, or it changed while cadflow looked the command up or during the step and nothing of it is left.
-   * @throws not-available Onshape's page has changed and cadflow cannot find its commands or what changing needs.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step. The message says what to do.
-   * @throws off Your package was turned off or stopped while its code still ran.
-   * @example
-   * const { refs } = await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, ref: 'square', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } }]);
-   * const { added } = await cadflow.onshape.commit('extrude', { entities: [{ sketchRegions: refs.square }], depth: '5 mm' });
-   * await cadflow.partStudio.change([{ delete: added[0] }, { delete: refs.square }]);
-   */
-  commit(id: string, values?: Parameters): Promise<ChangeResult>;
   /**
    * Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a
    * sketch's or an operation's. It never changes the model. It closes the dialog open when it was
