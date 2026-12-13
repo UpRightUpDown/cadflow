@@ -3,12 +3,17 @@ import { GitHubCli, runProgram, type Run } from './github-cli.ts';
 
 // A GitHub CLI that answers as gh does, signed in as `login` or not at all. `offline` leaves GitHub
 // unreachable, so only what gh keeps on this computer answers. `signIn` holds the login until it resolves.
-function fakeGh(options: { login?: string; signsInAs?: string; offline?: boolean; signIn?: Promise<void> } = {}) {
+// `revoked` keeps a token GitHub refuses, as gh does after the person revokes it on github.com.
+function fakeGh(options: { login?: string; signsInAs?: string; offline?: boolean; revoked?: boolean; signIn?: Promise<void> } = {}) {
   let login = options.login;
   const run: Run = async (args, { onError } = {}) => {
     const command = args.slice(0, 2).join(' ');
     if (command === 'auth token') return login ? { code: 0, out: 'gho_secret\n' } : { code: 1, out: '' };
-    if (command === 'api user') return login && !options.offline ? { code: 0, out: `${login}\n` } : { code: 1, out: '' };
+    if (command === 'api user') {
+      if (options.revoked) onError?.('gh: Bad credentials (HTTP 401)\n');
+      if (options.offline) onError?.('error connecting to api.github.com\n');
+      return login && !options.offline && !options.revoked ? { code: 0, out: `${login}\n` } : { code: 1, out: '' };
+    }
     if (command === 'auth login') {
       onError?.('\n! One-time code (4A98-51BF) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n');
       await options.signIn;
@@ -35,6 +40,13 @@ describe('the GitHub CLI', () => {
     await gh.refresh();
     expect(gh.state).toEqual({ cli: 'signed-in', login: null });
     expect(await gh.token()).toBe('gho_secret');
+  });
+
+  it('offers to sign in again when GitHub refuses the token gh keeps, and gives no token', async () => {
+    const gh = cli(fakeGh({ login: 'acme', revoked: true }).run);
+    await gh.refresh();
+    expect(gh.state).toEqual({ cli: 'signed-out', code: null });
+    expect(await gh.token()).toBeNull();
   });
 
   it('gives no token when nobody is signed in', async () => {

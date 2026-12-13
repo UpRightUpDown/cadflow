@@ -40,7 +40,8 @@ export class GitHubCli {
   /**
    * Asks gh again who is signed in, as after the person signs in or out of it elsewhere. Signed in
    * means gh gives a token, which every version of gh can say without the network; the name is
-   * asked of GitHub, and left out when it cannot answer.
+   * asked of GitHub, and left out when it cannot answer. A token GitHub refuses, revoked or expired,
+   * is signed out, so the person can sign in again.
    */
   async refresh(): Promise<void> {
     this.#token = null;
@@ -49,8 +50,10 @@ export class GitHubCli {
     if (!answer) return this.#set({ cli: 'missing' });
     const token = answer.code === 0 ? answer.out.trim() : '';
     if (!token) return this.#set({ cli: 'signed-out', code: this.#signingIn && this.#state.cli === 'signed-out' ? this.#state.code : null });
-    this.#token = { value: Promise.resolve(token), until: Date.now() + tokenKept };
-    const user = await this.#run(['api', 'user', '--jq', '.login']);
+    let refused = false;
+    const user = await this.#run(['api', 'user', '--jq', '.login'], { onError: (text) => (refused ||= /\bHTTP 401\b/.test(text)) });
+    this.#token = { value: Promise.resolve(refused ? null : token), until: Date.now() + tokenKept };
+    if (refused) return this.#set({ cli: 'signed-out', code: null });
     this.#set({ cli: 'signed-in', login: (user?.code === 0 && user.out.trim()) || null });
   }
 
