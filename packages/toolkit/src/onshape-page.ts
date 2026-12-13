@@ -226,7 +226,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // What says which feature the open dialog edits. The dialog itself is in the page only while
-    // open, so the self-test cannot look for it.
+    // open, so the self-test cannot look for it. onshape-commands.ts looks up the same controller
+    // as its `dialogs`: each toolkit function is copied into the page whole, so they cannot share.
     featureDialogs: {
       places: ['partStudio', 'assembly'],
       find: () => {
@@ -914,29 +915,33 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         }
         if (kind === 'dialog') {
           type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown };
-          const controller = use('featureDialogs') as { getActiveFeatureController: () => { featureModel?: Feature } | null };
+          type Controller = { getActiveFeatureController: () => { featureModel?: Feature } | null };
           type Dialog = { querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }> };
+          use('featureDialogs');
           const doc = any.document as unknown as { querySelector: (selector: string) => Dialog | null; documentElement: unknown };
+          const rowsOf = (dialog: Dialog) => [...dialog.querySelectorAll('.os-parameter-list-item[data-parameter-id]')].map((row) => row.getAttribute('data-parameter-id')).filter((id) => typeof id === 'string');
           // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
           // moment later, and takes it out as it closes. It redraws the rows as the person works,
           // which is the same dialog. A dialog is told once, when its rows first show.
           // shortcut: a dialog with no parameters is never told; none has been met.
-          let told = doc.querySelector('#feature-dialog');
+          const open = doc.querySelector('#feature-dialog');
+          let told = open && rowsOf(open).length > 0 ? open : null;
           const observer = new (any.MutationObserver as unknown as new (fn: () => void) => { observe: (target: unknown, options: object) => void; disconnect: () => void })(() => {
             const now = doc.querySelector('#feature-dialog');
             if (!now || now === told) return;
-            const parameters = [...now.querySelectorAll('.os-parameter-list-item[data-parameter-id]')].map((row) => row.getAttribute('data-parameter-id')).filter((id) => typeof id === 'string');
+            const parameters = rowsOf(now);
             if (parameters.length === 0) return;
-            told = now;
             try {
-              const feature = controller.getActiveFeatureController()?.featureModel;
+              // Looked up each time: Onshape makes a new document controller when the workspace changes.
+              const feature = (use('featureDialogs') as Controller).getActiveFeatureController()?.featureModel;
               const type = feature?.getFeatureType();
               const featureId = feature?.getFeatureId();
               if (typeof type !== 'string' || typeof featureId !== 'string') return;
+              told = now;
               last = undefined;
               tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true, parameters });
             } catch {
-              // A dialog of another kind, or one Onshape changed: it is not told.
+              // Onshape is still making the dialog's feature, or changed: the next change looks again.
             }
           });
           observer.observe(doc.documentElement, { childList: true, subtree: true });

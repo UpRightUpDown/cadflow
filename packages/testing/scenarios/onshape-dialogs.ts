@@ -27,7 +27,9 @@ try {
     cadflow.events.on('dialog.opened', (event) => {
       globalThis.heard.push(event);
       if (event.feature !== 'extrude') return;
-      const depth = document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');
+      // After Depth, or after the last row when Onshape has filled in a value that took Depth away first.
+      const rows = document.querySelectorAll('#feature-dialog .os-parameter-list-item[data-parameter-id]');
+      const depth = document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item') ?? rows[rows.length - 1];
       const row = document.createElement('div');
       row.dataset.acme = 'supplier';
       row.textContent = 'Supplier: Misumi';
@@ -55,7 +57,9 @@ try {
   assert.equal(looks.colour, 'rgb(217, 119, 6)', "Acme's stylesheet did not colour the labels.");
   await app.screenshot('dialog');
 
-  // Onshape redraws the rows when the end type changes: Depth goes, and the row stays.
+  // Onshape redraws the rows when the end type changes: Depth goes, and the row stays. Whether the
+  // row went in before the value did depends on which comes first; either way it stays in the
+  // redrawn dialog. Research with real input saw a row after Depth stay as Depth went.
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   await evaluate("return await cadflow.onshape.run('extrude', { endBound: 'Through all' });");
   await drawn();
@@ -83,7 +87,12 @@ try {
   assert.ok(mate[0].parameters.includes('mateType'), `The mate dialog's rows were not told: ${mate[0].parameters.join(', ')}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
 
-  // Turning the package off takes its stylesheet away; the tab loads again without it.
+  // Empty text takes the stylesheet away; turning the package off does too, and the tab loads again without it.
+  const style = "return document.querySelectorAll('style[data-cadflow-style=\"acme.measure\"]').length;";
+  assert.equal(await evaluate(style), 1, "Acme's stylesheet is not in the page.");
+  await evaluate("cadflow.screen.css(''); return null;");
+  assert.equal(await evaluate(style), 0, "Empty text did not take Acme's stylesheet away.");
+  await evaluate("cadflow.screen.css('#feature-dialog .os-param-label { color: #d97706 !important; }'); return null;");
   const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
   await logLine(client, 'globex.panel: Started in a tab', off);
