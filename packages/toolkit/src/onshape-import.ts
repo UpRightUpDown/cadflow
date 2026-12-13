@@ -218,7 +218,7 @@ export function onshapeImport(options: { fail: string[] }, root: unknown = globa
     // An import that ends without its tabs holds the next one until they come, or for the same time again.
     const hold = (until: Promise<unknown>) => {
       lingers = true;
-      lingering = until.catch(() => undefined).finally(cleanUp);
+      lingering = until.catch(() => undefined).finally(cleanUp).catch(() => undefined);
     };
     // The tab the notification links to reaches the page a moment later; the rest come with it.
     const arrives = async (link: string | undefined) => {
