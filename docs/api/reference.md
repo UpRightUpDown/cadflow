@@ -1479,7 +1479,7 @@ if (part !== undefined) {
 highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
 ```
 
-Highlights items in the 3D view in Onshape's own highlight, in place of your package's last highlight. It is the blue Onshape uses for a comment's items, or the `color` you give. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlight shows beside the others'. An empty list clears yours. Answers the items shown.
+Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. Each colour is a highlight of its own: a call takes the place of your last highlight in the same colour, and an empty list clears it, so your other colours stay. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlights show beside the others'. Answers the items shown.
 
 **Works in:** a Part Studio, an Assembly.
 
@@ -1498,6 +1498,7 @@ const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
 await cadflow.view.highlight([part.id], { color: '#9b6fe6' });
+await cadflow.view.highlight([], { color: '#9b6fe6' });
 await cadflow.view.highlight([]);
 ```
 
@@ -3371,7 +3372,7 @@ export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 ### Where
 
-Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs when the person closes it. The person moves a `float` panel by its title and sizes it from its lower right corner, and cadflow shows your panel of that title where they last left it, in every tab, until they choose Put panels back. `point` is a label pinned to a point in the model, which follows the view as it turns, and `pointer` a label by the pointer over the view.
+Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs when the person closes it. The person moves a `float` panel by its title and sizes it from its lower right corner, or with the arrow keys on its title, and cadflow shows your panel of that title where they last left it, in every tab, until they choose Put panels back. `point` is a label pinned to a point in the model, which follows the view as it turns, and `pointer` a label by the pointer over the view.
 
 ```ts
 export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };

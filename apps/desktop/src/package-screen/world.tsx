@@ -128,6 +128,8 @@ function makeScreen(raw: ScreenRaw) {
         // The title's own buttons, such as close, stay buttons.
         if (event.button !== 0 || (event.target as Element).closest('button')) return;
         event.preventDefault();
+        // Pressed, the title takes the focus, so the arrow keys move the panel next.
+        (event.currentTarget as HTMLElement).focus();
         event.currentTarget.setPointerCapture(event.pointerId);
         const { left, top, width, height } = host.getBoundingClientRect();
         ref.current = { x: event.clientX, y: event.clientY, start: { left, top, width, height }, box: null };
@@ -149,6 +151,23 @@ function makeScreen(raw: ScreenRaw) {
     };
   }
 
+  // Arrow keys on a focused title move the panel a step, and with Shift size it, for anyone not
+  // using a mouse. Onshape gets none of these keys.
+  const keyStep = 16;
+  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  function keyMover({ host, moved }: Move) {
+    return (event: React.KeyboardEvent) => {
+      const way = arrows[event.key];
+      if (!way || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const { left, top, width, height } = host.getBoundingClientRect();
+      const [dx, dy] = [way[0] * keyStep, way[1] * keyStep];
+      if (event.shiftKey) moved({ left, top, width: Math.max(smallest.width, width + dx), height: Math.max(smallest.height, height + dy) }, { done: true, sized: true });
+      else moved({ left: left + dx, top: top + dy, width, height }, { done: true, sized: false });
+    };
+  }
+
   function Frame({ title, onClose, move, children }: { title: string; onClose: () => void; move?: Move | undefined; children: Node }) {
     return move ? (
       <Movable title={title} onClose={onClose} move={move}>
@@ -162,15 +181,16 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   function Movable({ move, ...rest }: { title: string; onClose: () => void; move: Move; children: Node }) {
-    const header = useDrag(move, false);
+    const drag = useDrag(move, false);
     const grip = useDrag(move, true);
+    const header = { ...drag, onKeyDown: keyMover(move), tabIndex: 0, role: 'group', 'aria-label': `${rest.title}: arrow keys move the panel, Shift and arrow keys size it` };
     return <Panel {...rest} header={header} grip={grip} />;
   }
 
-  function Panel({ title, onClose, header, grip, children }: { title: string; onClose: () => void; header?: ReturnType<typeof useDrag>; grip?: ReturnType<typeof useDrag>; children: Node }) {
+  function Panel({ title, onClose, header, grip, children }: { title: string; onClose: () => void; header?: React.HTMLAttributes<HTMLElement>; grip?: ReturnType<typeof useDrag>; children: Node }) {
     return (
       <section className="screen-enter relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
-        <header className={`flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3 ${header ? 'cursor-grab touch-none select-none active:cursor-grabbing' : ''}`} {...header}>
+        <header className={`flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3 ${header ? 'cursor-grab touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing' : ''}`} {...header}>
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
           <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} title="Close" onClick={onClose}>

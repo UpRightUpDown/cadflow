@@ -29,7 +29,7 @@ cadflow.commands.handle('acme.panel', () => {
 });
 ```
 
-cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. `float` puts a panel with a title over a corner of the 3D view instead.
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. `float` puts a panel with a title over a corner of the 3D view instead. The person moves a floating panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it, and it stays where they put it, kept by your package and the panel's title, until they run Put panels back. Give a panel the same title each time to keep its place.
 
 The handle `show` answers draws again with `render`, and `close` takes it away. Everything you show goes when your package is turned off.
 
@@ -98,6 +98,18 @@ The components come styled; pick a variant and a size, and do not restyle them. 
 - `items-start`, `items-center`, `items-end`, `justify-start`, `justify-center`, `justify-end`, `justify-between`
 - `w-full`, `h-full`, `min-w-0`, `truncate`, `border-t`, `border-b`, `border-border`, `rounded-md`
 - `text-2xs`, `text-xs`, `text-sm`, `text-md`, `text-lg`, `font-medium`, `font-semibold`, `font-mono`, `tabular-nums`, `text-muted-foreground`, `text-destructive`, `text-warning`
+
+For a drag inside your own content, plain elements take `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerCancel`. Call `event.currentTarget.setPointerCapture(event.pointerId)` on the press, so the moves still come once the pointer leaves the element.
+
+## Copy to the clipboard
+
+`cadflow.clipboard.writeText` puts text on the system's clipboard, for the person to paste elsewhere. Reading the clipboard is not offered:
+
+```ts
+const info = await cadflow.document.info();
+await cadflow.clipboard.writeText(`${info.elementName}: ${info.documentId}`);
+cadflow.notify('Copied.');
+```
 
 ## When a component fails
 

@@ -23,7 +23,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - [Change the model](guides/08_changing-the-model.md): Add a sketch and a feature; Sketches; Features and their parameters; Change features; Variables; Build on the face the person picked; When Onshape refuses a step; Change an Assembly; Configurations; Parts: names, materials and colours; Folders; Change a tab that is not on screen; Change or stop another package's step; Check it.
 - [Release a package](guides/09_releasing.md): What a release holds; Make the files; Publish the release; How people get it; How updates reach people; Keep people's settings; Try a release before you publish it.
 - [Work outside the page](guides/10_hosts.md): Ask for what the host needs; Write host code; How a host lives.
-- [Show an interface](guides/11_screen.md): Show a panel beside the document; Label a point in the model; Ask the person to pick; Take the keyboard and pointer; Messages; Add to Onshape's toolbar and menu, and the top row; Lay out your interface; When a component fails; Write JSX.
+- [Show an interface](guides/11_screen.md): Show a panel beside the document; Label a point in the model; Ask the person to pick; Take the keyboard and pointer; Messages; Add to Onshape's toolbar and menu, and the top row; Lay out your interface; Copy to the clipboard; When a component fails; Write JSX.
 - [Build a whole tool](guides/12_a-whole-tool.md): The manifest; The page code; Step 1: ask for the face; Step 2: make the change; Try it.
 
 ## Reference
@@ -87,7 +87,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.view.graphics`: Answers the graphics values the view is drawn with.
 - `cadflow.view.setGraphics`: Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with.
 - `cadflow.view.setPartLook`: Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it.
-- `cadflow.view.highlight`: Highlights items in the 3D view in Onshape's own highlight, in place of your package's last highlight.
+- `cadflow.view.highlight`: Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give.
 - `cadflow.view.isolate`: Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open.
 - `cadflow.selection.items`: Answers what is selected, in the order it was selected, each by its kind.
 - `cadflow.selection.pointer`: Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page.
