@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onshapeView } from './onshape-view.ts';
+import { pageWorld } from './onshape-base.ts';
+import { viewKit } from './onshape-view.ts';
+
+const onshapeView = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  viewKit(world);
+  return world;
+};
 
 // Plain objects with the shapes the view's functions look for. They test cadflow's own rules: what
 // it holds, puts back and never saves. Whether Onshape's page has these shapes is checked against
@@ -458,7 +465,7 @@ describe('onshapeView', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView({ fail: [] }, root);
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'highlights', 'highlightColors', 'occurrencePaths', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
       expect(await view.call(name, { owner: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
     }
@@ -493,7 +500,7 @@ describe('onshapeView', () => {
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(onshapeView({ fail: [] }, page(2).root).selfTest()).toEqual([]);
+    expect(onshapeView({ fail: [] }, page(2).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
   });
 
   it('turns off only the functions whose piece is missing', () => {
@@ -1029,13 +1036,13 @@ describe('the view without btTs', () => {
     const view = onshapeView({ fail: [] }, {});
     // Before the self-test, as while a document still loads, the tab is no place yet.
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'highlights', 'highlightColors', 'occurrencePaths', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
     expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(effectsPage(2).view.selfTest()).toEqual([]);
+    expect(effectsPage(2).view.selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
   });
 });
 

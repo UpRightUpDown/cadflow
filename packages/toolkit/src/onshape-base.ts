@@ -238,6 +238,8 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
   return {
     root: any,
     options,
+    /** The pieces turned off until the page loads again, with why: by the self-test, or by a kit that found one failing. */
+    off,
     add,
     use,
     found,
