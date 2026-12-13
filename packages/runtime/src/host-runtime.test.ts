@@ -99,6 +99,29 @@ describe('host code', () => {
     expect(h.posted).toContainEqual({ type: 'notice', text: 'Done.' });
   });
 
+  it("sends a notice's sound and the computer's notification with it, and refuses options it does not know", async () => {
+    const h = host(go("cadflow.notify('Break time.', { system: true, sound: 'chime.wav' }); try { cadflow.notify('x', { loud: true }); } catch (e) { return e.code; }"));
+    expect(await h.call()).toEqual({ value: 'invalid-args' });
+    expect(h.posted.filter((m) => m.type === 'notice')).toEqual([{ type: 'notice', text: 'Break time.', system: true, sound: 'chime.wav' }]);
+  });
+
+  it('asks cadflow to change its own setting and to open a tab, and gets the answers', async () => {
+    const h = host(go("return [await cadflow.settings.set('acme.on', true), await cadflow.tabs.open('https://example.com/')];"));
+    const answer = h.call();
+    const set = await h.next((m) => m.type === 'service');
+    expect(set).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'settings.set', id: 'acme.on', value: true } });
+    h.send({ type: 'answer', call: (set as { call: number }).call, value: true });
+    const open = await h.next((m) => m.type === 'service' && m.request.name === 'tabs.open');
+    h.send({ type: 'answer', call: (open as { call: number }).call, value: 3 });
+    expect(await answer).toEqual({ value: [true, 3] });
+  });
+
+  it('refuses a setting value that is not one, without asking cadflow', async () => {
+    const h = host(go("try { await cadflow.settings.set('acme.on', { deep: 1 }); } catch (e) { return e.code; }"));
+    expect(await h.call()).toEqual({ value: 'invalid-args' });
+    expect(h.posted.some((m) => m.type === 'service')).toBe(false);
+  });
+
   it('answers a ping, so cadflow knows it has not hung', async () => {
     const h = host('');
     h.send({ type: 'ping' });

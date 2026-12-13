@@ -1,6 +1,6 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
-import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
+import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
@@ -71,7 +71,9 @@ interface RawApi {
   call(id: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** Sends one of the package's own events. A before-event's `final` does what it is about. */
   emit(name: string, data: unknown, final?: (event: unknown) => Promise<FunctionAnswer>): ToolkitAnswer | Promise<ToolkitAnswer>;
-  notify(text: string): ToolkitAnswer;
+  notify(text: string, options: unknown): ToolkitAnswer;
+  /** Asks cadflow itself for something, such as to change one of the package's settings, through the main process. */
+  service(request: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   log(text: string): void;
   failed(message: string, stack: string): void;
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
@@ -254,6 +256,7 @@ const bootstrap = `(() => {
     return toolkit(name, { ...where, run: answering((give) => parts(Object.freeze({ change: (more) => Promise.resolve().then(() => give(more)).then(unwrap) }))) });
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
+  const service = (request) => Promise.resolve().then(() => raw.service(request)).then(unwrap);
   // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
@@ -294,6 +297,7 @@ const bootstrap = `(() => {
     ? makeScreen(raw.screen)
     : Object.freeze(Object.fromEntries([
       'ask',
+      'css',
       'menu',
       'panel',
       'pick',
@@ -309,9 +313,11 @@ const bootstrap = `(() => {
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       change: (changes, options) => step('assembly.change', changes, options),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
+      connector: (connector) => toolkit('assembly.connector', { connector }),
       export: (options) => toolkit('assembly.export', options),
       geometry: (items) => toolkit('assembly.geometry', { items }),
       massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
+      mate: (mate) => toolkit('assembly.mate', { mate }),
       mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
       measure: (entities) => toolkit('assembly.measure', { entities }),
       partGeometry: (instance) => toolkit('assembly.partGeometry', instance),
@@ -352,7 +358,7 @@ const bootstrap = `(() => {
     net: Object.freeze({
       fetch: hostOnly('net.fetch'),
     }),
-    notify: (text) => { unwrap(raw.notify(String(text))); },
+    notify: (text, options) => { unwrap(raw.notify(String(text), options === undefined ? {} : options)); },
     onshape: Object.freeze({
       closeDialog: () => toolkit('onshape.closeDialog'),
       commands: () => toolkit('onshape.commands'),
@@ -389,6 +395,10 @@ const bootstrap = `(() => {
     }),
     settings: Object.freeze({
       get: (id) => unwrap(raw.setting(String(id))),
+      set: (id, value) => service({ name: 'settings.set', id: String(id), value }),
+    }),
+    tabs: Object.freeze({
+      open: (url) => service({ name: 'tabs.open', url: String(url) }),
     }),
     variableStudio: Object.freeze({
       addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
@@ -442,7 +452,7 @@ const traceBatch = 200;
 const since = (start: number) => Math.round((performance.now() - start) * 10) / 10;
 
 // The events that come from watching Onshape's page, and what each watches.
-const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model' };
+const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model', 'dialog.opened': 'dialog' };
 
 // A plain object, from any world: its prototype is an Object.prototype, or it has none.
 const isJsonObject = (value: unknown): value is JsonObject => {
@@ -583,12 +593,19 @@ export function startPage(host: PageHost): void {
   let nextListener = 1;
   // The packages whose hosts run, and the host functions this page's packages called that wait for an answer.
   let hosts: RunningHost[] = [];
-  const hostCalls = new Map<number, (answer: FunctionAnswer) => void>();
+  const hostCalls = new Map<number, { pkg: PagePackage; resolve: (answer: FunctionAnswer) => void }>();
   let nextHostCall = 1;
+  // What a package asks of cadflow itself goes the same way, and its answer comes back as a host call's does.
+  const askMain = (pkg: PagePackage, request: PackageRequest) =>
+    new Promise<FunctionAnswer>((resolve) => {
+      const call = nextHostCall++;
+      hostCalls.set(call, { pkg, resolve });
+      host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request });
+    });
   const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
-      hostCalls.set(call, resolve);
+      hostCalls.set(call, { pkg, resolve });
       host.send({ type: 'hostCall', call, package: pkg.id, function: id, args });
     });
   // The chains waiting on the main process to run what they are about.
@@ -617,6 +634,10 @@ export function startPage(host: PageHost): void {
       const event = { elementId: (data as { elementId: string }).elementId };
       if (outsideReads.includes('model.changed')) host.send({ type: 'watched', name: 'model.changed', event });
       return listeners.emit('model.changed', event);
+    }
+    if (kind === 'dialog') {
+      const { feature, featureId, isNew, parameters } = data as { feature: string; featureId: string; isNew: boolean; parameters: string[] };
+      return listeners.emit('dialog.opened', { feature, featureId, isNew, parameters: [...parameters] });
     }
     // At most once a frame, and only when what is under the pointer changed.
     pointerOver = (data as { over: string | null }).over;
@@ -750,6 +771,12 @@ export function startPage(host: PageHost): void {
       } catch {
         // Clearing up is best effort; the bridge is already cut.
       }
+    }
+    // What it asked of cadflow or a host and still waits on ends as code that was stopped.
+    for (const [call, asked] of hostCalls) {
+      if (asked.pkg !== run.pkg) continue;
+      hostCalls.delete(call);
+      asked.resolve(off(run.pkg.name));
     }
     for (const [call, asked] of evaluating) {
       if (asked.pkg !== run.pkg.id) continue;
@@ -1137,10 +1164,18 @@ export function startPage(host: PageHost): void {
         if (!run.alive) return off(pkg.name);
         return called('sent', name, () => emit(pkg, name, data, final));
       },
-      notify(text) {
+      notify(text, options) {
         if (!run.alive) return off(pkg.name);
-        host.send({ type: 'notice', package: pkg.id, text });
+        const given = noticeOptions.safeParse(jsonCopy(options));
+        if (!given.success) return { error: { code: 'invalid-args', message: `notify takes { system, sound }: ${given.error.issues[0]?.message ?? 'they do not fit'}.` } };
+        host.send({ type: 'notice', package: pkg.id, text, ...given.data });
         return { value: undefined };
+      },
+      service(request) {
+        if (!run.alive) return off(pkg.name);
+        const asked = packageRequest.safeParse(jsonCopy(request));
+        if (!asked.success) return { error: { code: 'invalid-args', message: `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.` } };
+        return called('call', `cadflow.${asked.data.name}`, () => askMain(pkg, asked.data));
       },
       log(text) {
         if (run.alive) host.send({ type: 'log', package: pkg.id, level: 'info', message: text });
@@ -1383,10 +1418,10 @@ export function startPage(host: PageHost): void {
         }
         break;
       }
-      case 'hostAnswer': {
-        const resolve = hostCalls.get(message.call);
+      case 'answer': {
+        const asked = hostCalls.get(message.call);
         hostCalls.delete(message.call);
-        resolve?.(message.error ? { error: message.error } : { value: message.value });
+        asked?.resolve(message.error ? { error: message.error } : { value: message.value });
         break;
       }
       case 'call':

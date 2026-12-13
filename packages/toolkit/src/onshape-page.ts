@@ -12,8 +12,8 @@ export interface ToolkitCheck {
   message?: string;
 }
 export type ToolkitAnswer = { value: unknown } | { error: { code: string; message: string } };
-/** What can be watched in Onshape's page: the selection, what is under the pointer, and the model's version. */
-export type Watch = 'selection' | 'pointer' | 'model';
+/** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
+export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';
 
 export interface OnshapePage {
   /** Whether a document is open with its tab on screen, so the self-test can run. */
@@ -133,7 +133,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // The Assembly's tree, by path: an instance at the top by its id, a mate or mate connector by
-    // `mateList.` and its feature id, and a mate's own connectors under it.
+    // `mateList.`, the folders of the mate list it is in and its feature id, and a mate's own
+    // connectors under it.
     assemblyTree: {
       places: ['assembly'],
       find: () => {
@@ -236,6 +237,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const viewer = use('viewer');
         if (!isFunction(viewer, 'zoomFit')) throw new Missing('Not found on the viewer.');
         return viewer;
+      },
+    },
+    // What says which feature the open dialog edits. The dialog itself is in the page only while
+    // open, so the self-test cannot look for it. onshape-commands.ts looks up the same controller
+    // as its `dialogs`: each toolkit function is copied into the page whole, so they cannot share.
+    featureDialogs: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const found = ((((any.btTs as Any | undefined)?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined;
+        const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
+        if (controller == null) throw new Missing('Not found.');
+        if (!isFunction(controller, 'getActiveFeatureController')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return controller;
       },
     },
   };
@@ -1224,33 +1238,77 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
               .map(([inner]) => inner.split('.').at(-1)!),
           }));
-        const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
-        // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
-        const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;
+        // What the mate list holds sits under `mateList.`, in its own folders.
+        const inMateFolders = (path: string) => {
+          const steps = path.split('.');
+          return steps[0] === 'mateList' && steps.length > 1 && steps.slice(1, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 2).join('.'))) === 'Folder');
+        };
+        const mateParent = (path: string) => (path.split('.').length > 2 ? path.split('.').at(-2)! : null);
+        // In the order of the mate list: each folder where it sits, its contents after it, each level
+        // in the order Onshape numbers it, then as the tree holds it.
+        const held = new Map(top.map(([path], i) => [path, i]));
+        const place = (path: string) =>
+          path
+            .split('.')
+            .slice(1)
+            .flatMap((_, i, steps) => {
+              const at = `mateList.${steps.slice(0, i + 1).join('.')}`;
+              return [tree.get(at)?.indexInParent ?? 0, held.get(at) ?? 0];
+            });
+        const before = (x: number[], y: number[]): number => (x.length === 0 || y.length === 0 ? x.length - y.length : x[0]! - y[0]! || before(x.slice(1), y.slice(1)));
+        const features = top
+          .filter(([path]) => inMateFolders(path))
+          .map(([path, node]) => [path.split('.').at(-1)!, node, path] as const)
+          .toSorted(([, , x], [, , y]) => before(place(x), place(y)));
+        const pathOf = new Map(features.map(([id, , path]) => [id, path]));
+        // Each of a mate's connectors is its own, under it; one made in the Assembly; or a part's own,
+        // as the instance's id, a dot and the connector's feature id.
+        const owner = (mate: string, connector: string) => {
+          const at = pathOf.get(connector);
+          const found = tree.get(`${pathOf.get(mate)}.${connector}`) ?? (at === undefined ? undefined : tree.get(at));
+          if (found) return found.occurrences?.[0] ?? null;
+          return connector.includes('.') ? connector.split('.')[0]! : null;
+        };
         // Onshape's names for kinds, such as PIN_SLOT, in the api's words, such as pinSlot.
         const camel = (type: string | undefined) =>
           String(type ?? '')
             .toLowerCase()
             .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
+        // A tangent mate holds faces, not connectors, and its tree node names its instances. A kind
+        // the api does not name, such as one Onshape adds later, reads as other.
+        const mateTypes: Record<string, string> = { geometryMate: 'tangent', widthMate: 'width' };
+        const known = ['fastened', 'revolute', 'slider', 'cylindrical', 'pinSlot', 'planar', 'ball', 'parallel'];
+        const kindOf = (type: string | undefined) => mateTypes[String(type)] ?? (known.includes(camel(type)) ? camel(type) : 'other');
         const mates = features
           .filter(([, node]) => kind(node) === 'Mate')
-          .map(([id, node]) => ({
+          .map(([id, node, path]) => ({
             id,
             name: String(node.displayName ?? ''),
-            type: camel(node.mateType),
+            type: kindOf(node.mateType),
             ...state(node),
-            instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+            instances: node.mateType === 'geometryMate' ? [...(node.occurrences ?? [])] : (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+            folder: mateParent(path),
             hidden: hidden(node),
           }));
-        const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), hidden: hidden(node) }));
+        const connectors = features
+          .filter(([, node]) => kind(node) === 'MateConnector')
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path), hidden: hidden(node) }));
         const relations = features
           .filter(([, node]) => kind(node) === 'MateRelation')
-          .map(([id, node]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node) }));
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node), folder: mateParent(path) }));
+        const mateFolders = features
+          .filter(([, node]) => kind(node) === 'Folder')
+          .map(([id, node, path]) => ({
+            id,
+            name: String(node.displayName ?? ''),
+            folder: mateParent(path),
+            holds: features.filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1).map(([inner]) => inner),
+          }));
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
           .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
-        return { origin: { hidden: hidden(tree.get('Origin')) }, instances, mates, connectors, relations, folders, patterns };
+        return { origin: { hidden: hidden(tree.get('Origin')) }, instances, mates, connectors, relations, folders, mateFolders, patterns };
       },
     },
     'view.turnTo': {
@@ -1317,12 +1375,15 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.
+      // A stopped watch tells nothing more, even what it queued; nor does a told dialog that has gone.
       let last: string | undefined;
-      const tell = (data: unknown) => {
+      let watching = true;
+      const tell = (data: unknown, still = () => true) => {
         const key = JSON.stringify(data);
         if (key === last) return;
         last = key;
         setTimeout(() => {
+          if (!watching || !still()) return;
           try {
             fn(data);
           } catch {
@@ -1339,7 +1400,47 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             tell({ elementId });
           };
           element.on('change:microversionId', changed);
-          return () => element.off('change:microversionId', changed);
+          return () => {
+            watching = false;
+            element.off('change:microversionId', changed);
+          };
+        }
+        if (kind === 'dialog') {
+          type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown };
+          type Controller = { getActiveFeatureController: () => { featureModel?: Feature } | null };
+          type Dialog = { querySelectorAll: (selector: string) => Iterable<{ getAttribute: (name: string) => string | null }> };
+          use('featureDialogs');
+          const doc = any.document as unknown as { querySelector: (selector: string) => Dialog | null; documentElement: unknown };
+          const rowsOf = (dialog: Dialog) => [...dialog.querySelectorAll('.os-parameter-list-item[data-parameter-id]')].map((row) => row.getAttribute('data-parameter-id')).filter((id) => typeof id === 'string');
+          // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
+          // moment later, and takes it out as it closes. It redraws the rows as the person works,
+          // which is the same dialog. A dialog is told once, when its rows first show.
+          // shortcut: a dialog with no parameters is never told; none has been met.
+          const open = doc.querySelector('#feature-dialog');
+          let told = open && rowsOf(open).length > 0 ? open : null;
+          const observer = new (any.MutationObserver as unknown as new (fn: () => void) => { observe: (target: unknown, options: object) => void; disconnect: () => void })(() => {
+            const now = doc.querySelector('#feature-dialog');
+            if (!now || now === told) return;
+            const parameters = rowsOf(now);
+            if (parameters.length === 0) return;
+            try {
+              // Looked up each time: Onshape makes a new document controller when the workspace changes.
+              const feature = (use('featureDialogs') as Controller).getActiveFeatureController()?.featureModel;
+              const type = feature?.getFeatureType();
+              const featureId = feature?.getFeatureId();
+              if (typeof type !== 'string' || typeof featureId !== 'string') return;
+              told = now;
+              last = undefined;
+              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true, parameters }, () => doc.querySelector('#feature-dialog') === now);
+            } catch {
+              // Onshape is still making the dialog's feature, or changed: the next change looks again.
+            }
+          });
+          observer.observe(doc.documentElement, { childList: true, subtree: true });
+          return () => {
+            watching = false;
+            observer.disconnect();
+          };
         }
         const piece = kind === 'selection' ? 'selection' : 'pointer';
         const read = () => {
@@ -1354,7 +1455,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             // The list went while Onshape changed it; the next change reads the new one.
           }
         });
-        return () => subscription.unsubscribe();
+        return () => {
+          watching = false;
+          subscription.unsubscribe();
+        };
       } catch {
         return null;
       }

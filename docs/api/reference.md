@@ -64,6 +64,55 @@ const view = cadflow.settings.get('acme.view');
 cadflow.log(`The view to turn to is ${view}.`);
 ```
 
+### cadflow.settings.set
+
+```ts
+set(id: string, value: SettingValue): Promise<SettingValue>;
+```
+
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` is sent to every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no setting with that id.
+- `invalid-value`: The value is not one the setting takes.
+- `not-allowed`: The setting is a folder setting.
+- `not-saved`: `settings.json` could not be written. The message says why.
+- `invalid-args`: The value is not true or false, a number, a text or a list of texts.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
+cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+```
+
+### cadflow.tabs.open
+
+```ts
+open(url: string): Promise<number>;
+```
+
+Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. An Onshape document's address opens the document, with your package's code in it.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The address cannot be read, or is not http or https.
+- `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const tab = await cadflow.tabs.open('https://example.com/quote');
+cadflow.log(`The quote opened in tab ${tab}.`);
+```
+
 ### cadflow.events.on
 
 ```ts
@@ -892,7 +941,7 @@ cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
 tree(): Promise<AssemblyTree>;
 ```
 
-Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
+Answers what is in the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance and mate lists.
 
 **Works in:** an Assembly.
 
@@ -948,6 +997,61 @@ for (const instance of tree.instances) {
   const { values } = await cadflow.assembly.configuration(instance.id);
   cadflow.log(`${instance.name}: ${JSON.stringify(values)}`);
 }
+```
+
+### cadflow.assembly.mate
+
+```ts
+mate(mate: string): Promise<MateDetails>;
+```
+
+Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them, so a package can read what it set. A side or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to `assembly.change` takes the id again.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `mate` is not the id of a mate in the Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = (await cadflow.assembly.tree()).mates;
+if (first) {
+  const mate = await cadflow.assembly.mate(first.id);
+  if ('limits' in mate) cadflow.log(`${mate.name}: limits ${JSON.stringify(mate.limits)}`);
+}
+```
+
+### cadflow.assembly.connector
+
+```ts
+connector(connector: string): Promise<ConnectorDetails>;
+```
+
+Answers where a mate connector made in the Assembly on screen sits and its settings, in the shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to `assembly.change` takes the id again.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `connector` is not the id of a mate connector made in the Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = (await cadflow.assembly.tree()).connectors;
+if (first) cadflow.log(JSON.stringify((await cadflow.assembly.connector(first.id)).on));
 ```
 
 ### cadflow.assembly.mateValues
@@ -1217,7 +1321,7 @@ const { refs } = await cadflow.assembly.change([
   { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } },
   { mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'base' }], ref: 'joint' } },
 ]);
-await cadflow.assembly.change([{ edit: refs.joint, parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } }]);
+await cadflow.assembly.change([{ edit: refs.joint, settings: { offset: [0, 0, 25] } }]);
 cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
 await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
 ```
@@ -2244,6 +2348,29 @@ cadflow.screen.menu([{ command: 'acme.count' }]);
 cadflow.screen.menu([]);
 ```
 
+### cadflow.screen.css
+
+```ts
+css(text: string): void;
+```
+
+Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your package is turned off. The CSS names Onshape's page as it is today, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The CSS is not text, or longer than 100,000 characters.
+- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+cadflow.screen.css('');
+```
+
 ### cadflow.files.dataFolder
 
 ```ts
@@ -2415,21 +2542,23 @@ cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 ### cadflow.notify
 
 ```ts
-notify(text: string): void;
+notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
 
 **Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
+- `invalid-args`: The options are not `system` and `sound` as `NoticeOptions` says.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
 cadflow.notify('Acme is ready.');
+cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
 ```
 
 ### cadflow.log
@@ -2959,10 +3088,10 @@ export type Point = [number, number, number];
 
 ### MateType
 
-The kinds of mate `assembly.change` makes.
+The kinds of mate `assembly.change` makes between two connectors. Tangent and width mates take other sides: see `AssemblyChange`.
 
 ```ts
-export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'planar' | 'parallel';
+export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'pinSlot' | 'planar' | 'ball' | 'parallel';
 ```
 
 ### RelationType
@@ -2984,13 +3113,79 @@ Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along
 | `z` | `number` | Along the mate's z axis, in millimetres. |
 | `angle` | `number` | About the mate's z axis, in degrees. |
 
-### Connector
+### InferredPoint
 
-Where a mate attaches: an instance's own origin, by the instance's id or ref, or a mate connector in the Assembly, by its id or ref.
+A point Onshape infers on a face, edge or vertex of an instance, as its mate and mate connector dialogs offer them. A connector there has its z along the face's normal or the edge's axis.
+
+- `center`: the centre of a round edge, such as a hole's rim. - `centroid`: the middle of a flat face. - `point`: a vertex, or the tip of a conical face, such as where a chamfer's sides would meet. - `midpoint`: the middle of a straight edge. - `axisTop`, `axisMiddle` and `axisBottom`: the ends and middle of a round face's axis, such as a bore's. - `loopCenter`: the centre of a hole's loop of straight edges in a flat face, such as a square hole's. Give the face as `id` and one edge of the loop as `second`. A round hole's is `center` on its rim. - `virtualSharp`: on a flat face, the corner a rounded edge cut off, where the straight edges either side of it would meet. Give the face as `id` and the rounded edge as `second`.
 
 ```ts
-export type Connector = { origin: string } | { connector: string };
+export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axisTop' | 'axisMiddle' | 'axisBottom' | 'loopCenter' | 'virtualSharp';
 ```
+
+### Connector
+
+Where a mate or mate connector attaches, as Onshape's own mate dialog lets you pick it. An instance is named by its id or by the ref an earlier change in the step gave it.
+
+- `{ origin }`: an instance's own origin. - `{ instance, id, at }`: a point Onshape infers on a face, edge or vertex of an instance, by Onshape's id of it, as `selection.changed` gives it. It follows the face or edge when the part changes, as a bolt mated to a hole's rim moves with the hole. - `{ instance, partConnector }`: a mate connector of the part's own, by the id of its feature in the part's Part Studio, which `partStudio.features()` there gives with its name. An Assembly holds a part's connectors by id only, so cadflow cannot find one by name from there. - `{ assemblyOrigin }`: the Assembly's own origin, with the connector's z along its x, y or z axis. - `{ connector }`: a mate connector made in the Assembly, by its id or ref.
+
+```ts
+export type Connector = | { origin: string } | { instance: string; id: string; at: InferredPoint; second?: string } | { instance: string; partConnector: string } | { assemblyOrigin: 'x' | 'y' | 'z' } | { connector: string };
+```
+
+### Rotation
+
+A turn about one of a connector's or mate's own axes, in degrees.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `axis` | `'x' \| 'y' \| 'z'` | The axis it turns about. |
+| `angle` | `number` | How far, in degrees. |
+
+### ConnectorSettings
+
+How a mate connector is turned and moved from where it sits, as the settings of Onshape's mate connector dialog. A setting left out stays as it is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `offset` | `Point` | Moves it along its own x, y and z, in millimetres. |
+| `rotation` | `Rotation \| null` | Turns it about one of its own axes. `null` turns it back, as a read gives for one not turned. |
+| `flip` | `boolean` | Turns its z axis round, as Flip primary axis does. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where its x axis points, as Reorient secondary axis sets it: along `+x`, `+y`, `-x` or `-y` of where it sits. |
+| `align` | `{ primary?: InstanceEntity; secondary?: InstanceEntity } \| null` | Lines its z axis up with `primary` and its x axis with `secondary`, faces or edges of instances, as Realign does. In an edit, an axis left out stays as it is. `null` takes that away. |
+| `between` | `InstanceEntity \| null` | Puts it halfway between where it sits and this face, as the dialog's Between entities does. `null` takes that away. |
+
+### MateLimit
+
+The least and most a mate may move along or about one axis, in millimetres or degrees. An end left out or `null` is no limit that way, except in an edit to a mate whose limits are already on, where an end left out stays as it is. An end given alone is checked against the one it keeps.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `min` | `number \| null` | The least, or `null` for none. |
+| `max` | `number \| null` | The most, or `null` for none. |
+
+### MateSettings
+
+The settings of a mate between two connectors, as Onshape's mate dialog has them. A setting left out stays as it is. Onshape offers each only on the kinds of mate it fits, and a setting a kind does not have is refused before anything is sent:
+
+- `offset` along x and y: fastened and slider; along z: fastened, revolute, planar and pin slot. - `rotation`: fastened, slider, revolute, planar and pin slot, but never about an axis the mate turns freely about, such as a revolute's z: Onshape leaves such a mate failing. An edit to a mate already turned so, such as one made by hand, goes through. - `limits`: `x` on a pin slot, planar or parallel; `y` on a planar or parallel; `z` on a slider, cylindrical or parallel; `angle` on a revolute, cylindrical, pin slot, planar or parallel; `cone`, the most a ball tilts, on a ball.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `flip` | `boolean` | Turns the first side round, as Flip primary axis does. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where the first side's x axis points against the second's, as Reorient secondary axis sets it. |
+| `offset` | `Point` | Moves the first side from the second along the mate's own x, y and z, in millimetres. |
+| `rotation` | `Rotation \| null` | Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. |
+| `limits` | `{ x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } \| null` | How far the mate may move, in millimetres and degrees. `null` takes its limits away. |
+
+### TangentSettings
+
+The settings of a tangent mate. A setting left out stays as it is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `flip` | `boolean` | Turns which side of the face or edge the other touches, as Flip primary axis does. |
+| `propagate` | `boolean` | Carries the touch on across faces tangent to the one given, as Tangent propagation does. |
 
 ### InstanceEntity
 
@@ -3136,7 +3331,7 @@ What an import made.
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
 
-- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide something from this view alone, use `view.setPartLook`. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
+- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a version of another document, by the ids in its address, as Onshape's Insert dialog inserts from other documents, or a component of Onshape's standard content, inserted whole. - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does: `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so a longer bolt or another motor stays mated. With `all`, every instance of the same part in the same configuration is replaced too. A mate on a face or edge the new part does not have is left failing, so the step is taken back. - `mate` joins two connectors with a mate of a kind, with the settings of `MateSettings`, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. A connector can sit anywhere `Connector` names, so a bolt mated to the centre of a hole's rim follows the hole when the part changes. - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair. - `connector` makes a mate connector where `on` names: an instance's origin, by the instance's id or ref, or anywhere `Connector` names, another connector too, turned and moved by the settings of `ConnectorSettings`. - `edit` sets a mate's or mate connector's `settings`, as the mate or connector dialog does, such as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type` too. A relation is edited by its `parameters`, Onshape's ids for them, such as a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. A mate or mate connector given `parameters` is refused, since its settings reach all it has. A width mate has no settings to edit: make it again to change it. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts an instance or mate last in a folder, and with `after` right after another instance, mate or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, or one in the mate list holding mates, mate connectors and relations, and `unpack` takes a folder away, leaving what it held where it was. A folder holds things of one list only. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide something from this view alone, use `view.setPartLook`. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance. - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another, `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The second mate moves against the first, as meshed gears turn, and a screw moves back as it turns forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename` and `edit`, and `assembly.tree` lists it in `relations`. - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate` must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins and connectors, and Onshape refuses to replicate from it. - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does, and Onshape moves instances to solve it. Values left out stay as they are. - `update` moves an instance that is `outOfDate` to the newest version of the document it comes from, as the Reference manager's selective update does. An instance already at the newest version is left as it is. One that follows a tab of this workspace, standard content, or one from a revision is refused.
 
 A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
 
@@ -3147,7 +3342,7 @@ Standard content takes its `configuration` by the dialog's names or Onshape's id
 A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard content. When it answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
 
 ```ts
-export type AssemblyChange = | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } } | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: string } }; all?: boolean } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
+export type AssemblyChange = | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } } | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: string } }; all?: boolean } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } & MateSettings } | { mate: { type: 'tangent'; between: [InstanceEntity, InstanceEntity]; name?: string; ref?: string } & TangentSettings } | { mate: { type: 'width'; tab: [Connector, Connector]; width: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string | Connector; name?: string; ref?: string } & ConnectorSettings } | { edit: string; parameters: Parameters } | { edit: string; settings: (MateSettings & { type?: MateType }) | TangentSettings | ConnectorSettings } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
 ### Instance
@@ -3177,11 +3372,12 @@ A mate in the Assembly on screen.
 |---|---|---|
 | `id` | `string` | Its feature id, which stays the same when it is renamed. |
 | `name` | `string` | The name shown in the mate list, such as `Fastened 1`. |
-| `type` | `string` | Its kind, such as `fastened` or `pinSlot`. |
+| `type` | `MateType \| 'tangent' \| 'width' \| 'other'` | Its kind, or `other` for a kind of Onshape's that cadflow does not name. |
 | `state` | `FeatureState` | Whether it solved, with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
 | `instances` | `(string \| null)[]` | The ids of the instances each of its two connectors sits on, or null where Onshape does not say. |
 | `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
 ### MateConnector
 
@@ -3191,10 +3387,11 @@ A mate connector at the top of the Assembly on screen.
 |---|---|---|
 | `id` | `string` | Its feature id, which stays the same when it is renamed. |
 | `name` | `string` | The name shown in the mate list, such as `Mate connector 1`. |
-| `instance` | `string \| null` | The id of the instance it sits on, or null where Onshape does not say. |
+| `instance` | `string \| null` | The id of the instance it sits on, or null on the Assembly's origin or where Onshape does not say. |
 | `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
 | `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
 ### MateRelation
 
@@ -3208,10 +3405,11 @@ A mate relation in the Assembly on screen.
 | `mates` | `string[]` | The ids of the mates it ties together. |
 | `state` | `FeatureState` | Whether it solved, with a warning, failed or is suppressed. |
 | `message` | `string` | Onshape's message about it, if it has one. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
 ### AssemblyTree
 
-What `assembly.tree` answers: what is at the top of the Assembly.
+What `assembly.tree` answers: what is in the Assembly, at the top and in folders.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -3221,7 +3419,48 @@ What `assembly.tree` answers: what is at the top of the Assembly.
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 | `relations` | `MateRelation[]` | The mate relations, in the order of the mate list. |
 | `folders` | `Folder[]` | The folders of the instance list. |
+| `mateFolders` | `Folder[]` | The folders of the mate list. |
 | `patterns` | `AssemblyPattern[]` | The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. |
+
+### EntityRead
+
+A face or edge of an instance as `assembly.mate` and `assembly.connector` read it back: the instance's id, or for one inside a sub-assembly its path from the top. Onshape answers no id for the face or edge, so only its instance is known.
+
+```ts
+export type EntityRead = { instance: string } | { path: string[] };
+```
+
+### ConnectorRead
+
+Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as Onshape answers no id for the face, edge or vertex.
+
+```ts
+export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint };
+```
+
+### MateDetails
+
+What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes them. A side Onshape holds in a way cadflow does not name is null.
+
+```ts
+export type MateDetails = | ({ id: string; name: string; type: MateType; between: [ConnectorRead | null, ConnectorRead | null] } & Required<Pick<MateSettings, 'flip' | 'reorient' | 'offset'>> & { rotation: Rotation | null; limits: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null }) | ({ id: string; name: string; type: 'tangent'; between: [EntityRead | null, EntityRead | null] } & Required<TangentSettings>) | { id: string; name: string; type: 'width'; tab: [ConnectorRead | null, ConnectorRead | null]; width: [ConnectorRead | null, ConnectorRead | null] };
+```
+
+### ConnectorDetails
+
+What `assembly.connector` answers: where a mate connector made in the Assembly sits, and its settings.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its feature id. |
+| `name` | `string` | Its name. |
+| `on` | `ConnectorRead \| null` | Where it sits, or null where Onshape holds it in a way cadflow does not name. |
+| `offset` | `Point` | How far it is moved along its own axes, in millimetres. |
+| `rotation` | `Rotation \| null` | How it is turned, or null when it is not. |
+| `flip` | `boolean` | Whether its z axis is turned round. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where its x axis points. |
+| `align` | `{ primary?: EntityRead; secondary?: EntityRead } \| null` | The faces or edges its axes are lined up with, or null when they are not. |
+| `between` | `EntityRead \| null` | The face it sits halfway to, or null. |
 
 ### AssemblyPattern
 
@@ -3241,6 +3480,15 @@ A step about to be sent to Onshape, as `model.changing` carries it: the changes,
 ```ts
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 ```
+
+### NoticeOptions
+
+How a notice reaches the person besides cadflow's shell.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
+| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. |
 
 ### CommandEvent
 
@@ -3277,7 +3525,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
-| `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
+| `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
 | `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
 | `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
@@ -3285,6 +3533,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
 | `model.changing` | `ModelChangingEvent` | Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
+| `dialog.opened` | `{ feature: string; featureId: string; isNew: boolean; parameters: string[] }` | After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the rows it shows as it opens, such as `depth`, which change as the person works. A dialog with no rows is not told. Your code may add to the dialog in Onshape's page, as any script on it can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes the dialog and what you added out of the page as it closes. These names are Onshape's, which it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops coming and the person is told once that part of cadflow is off, but if Onshape renames the dialog, its rows or what the controller says of the feature, the event stops coming and nothing says so. |
 
 ### EventName
 
@@ -3382,6 +3631,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
 | `cadflow.assembly.configuration` | `{ args: { instance: string }; result: Configuration }` | The same as `cadflow.assembly.configuration(instance)`. |
 | `cadflow.assembly.mateValues` | `{ args: { mate: string }; result: MateValues }` | The same as `cadflow.assembly.mateValues(mate)`. |
+| `cadflow.assembly.mate` | `{ args: { mate: string }; result: MateDetails }` | The same as `cadflow.assembly.mate(mate)`. |
+| `cadflow.assembly.connector` | `{ args: { connector: string }; result: ConnectorDetails }` | The same as `cadflow.assembly.connector(connector)`. |
 | `cadflow.assembly.billOfMaterials` | `{ args: Record<string, never>; result: BillOfMaterialsRow[] }` | The same as `cadflow.assembly.billOfMaterials()`. |
 | `cadflow.assembly.setPartNumber` | `{ args: { row: string; partNumber: string }; result: BillOfMaterialsRow }` | The same as `cadflow.assembly.setPartNumber(row, partNumber)`. |
 | `cadflow.assembly.measure` | `{ args: { entities: InstanceEntity[] }; result: Measurement[] }` | The same as `cadflow.assembly.measure(entities)`. |
@@ -4677,7 +4928,7 @@ List every binding with its command, keys, place and source, and any mistakes in
 
 Arguments: none.
 
-Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "cadflow" | "you"; inText: boolean; runs: boolean; runsInText: boolean; clashesWith: string[]; entry?: number; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "cadflow" | "you"; inText: boolean; runs: boolean; runsInText: boolean; clashesWith: string[]; entry?: number; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### keys.remove
 
@@ -4720,7 +4971,7 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### settings.reset
 
@@ -4754,6 +5005,17 @@ Errors:
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
 - `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
+
+### shell.notify
+
+Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `system` (optional): `boolean`. Also the computer's own notification, while cadflow is not in front.
+
+Answers: `{}`
 
 ### shell.show
 
@@ -4843,7 +5105,7 @@ List the packages in the user folder's packages folder, with what each adds and 
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### packages.move
 

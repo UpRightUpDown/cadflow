@@ -177,7 +177,7 @@ export function ColorField({
             collisionPadding={4}
             aria-label="Colour"
             data-pointer={byPointer}
-            className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg border border-border bg-surface p-3 shadow-overlay outline-none data-[pointer=true]:animate-tooltip-in"
+            className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg raised p-3 outline-none data-[pointer=true]:animate-tooltip-in"
           >
             <div
               role="slider"

@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type OutsideAction, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -119,6 +119,8 @@ export class PackagePages {
   readonly packageLog: PackageLog;
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+  readonly #notify: (pkg: string, text: string, options: NoticeOptions) => void;
+  readonly #serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
   #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
@@ -148,6 +150,10 @@ export class PackagePages {
     /** The packages whose hosts can be called, and how a package's page code calls a host function. */
     hosts: () => RunningHost[];
     callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+    /** A package's notice, with what it asked for besides the shell. */
+    notify: (pkg: string, text: string, options: NoticeOptions) => void;
+    /** What a package's page code asks of cadflow itself. */
+    serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
     runCommand: (pkg: string, command: string) => void;
   }) {
@@ -156,6 +162,8 @@ export class PackagePages {
     this.packageLog = options.packageLog;
     this.#hosts = options.hosts;
     this.#callHost = options.callHost;
+    this.#notify = options.notify;
+    this.#serve = options.serve;
     this.#source = options.source;
     this.#on = options.on;
     this.#toolkitFail = options.toolkitFail;
@@ -462,10 +470,12 @@ export class PackagePages {
       case 'log':
         this.#log(message.level, message.package, message.message);
         return;
-      case 'notice':
-        if (current(message.package) === undefined) return;
-        this.say(`${this.#names(message.package)}: ${message.text}`, 'info');
+      case 'notice': {
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        const { text, system, sound } = message;
+        this.#notify(message.package, text, { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) });
         return;
+      }
       case 'watched':
         if (this.#outsideWatch.includes(message.name)) this.#outside(message.name, message.event, id);
         break;
@@ -498,7 +508,19 @@ export class PackagePages {
         const generation = page.generation;
         void this.#callHost(message.package, message.function, message.args).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
-          page.link.send({ type: 'hostAnswer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
+          page.link.send({ type: 'answer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
+        });
+        return;
+      }
+      case 'service': {
+        // Only a package this page runs may ask, as itself, and only in the code it runs now:
+        // code since replaced hears that it was stopped, as it would from the page.
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        if (current(message.package) !== message.revision) return page.link.send({ type: 'answer', call: message.call, error: { code: 'off', message: `${message.package} was stopped while its code still ran.` } });
+        const generation = page.generation;
+        void this.#serve(message.package, message.request).then((answer) => {
+          if (this.#pages.get(id) !== page || page.generation !== generation) return;
+          page.link.send({ type: 'answer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
         });
         return;
       }
@@ -696,7 +718,7 @@ export class PackagePages {
   failureProblems(): Problem[] {
     return this.#source().flatMap((p) => {
       const failed = this.failure(p.id);
-      return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}` }] : [];
+      return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}`, package: p.id }] : [];
     });
   }
 

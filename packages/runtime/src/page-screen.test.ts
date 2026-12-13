@@ -26,6 +26,7 @@ function page() {
   const hosts = new Map<string, string>();
   let input: ((event: DomInput) => boolean) | null = null;
   const toolbars: Record<string, unknown[]> = {};
+  const styles: Record<string, string> = {};
   const runs: ((command: string) => void)[] = [];
   const sent: PageMessage[] = [];
   let next = 1;
@@ -60,11 +61,14 @@ function page() {
       return { value: undefined };
     },
     menu: () => ({ value: undefined }),
+    css: (owner, text) => {
+      styles[owner] = text;
+    },
   };
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, runs, sent, event };
+  return { screen, hosts, toolbars, styles, runs, sent, event };
 }
 
 describe('PageScreen', () => {
@@ -209,6 +213,23 @@ describe('PageScreen', () => {
     screen.stop('acme.a');
     expect(toolbars['acme.a']).toEqual([]);
     expect(sent.at(-1)).toEqual({ type: 'topRow', package: 'acme.a', item: null });
+  });
+});
+
+describe("PageScreen, a package's stylesheet", () => {
+  it("puts a package's CSS in Onshape's page in place of its last, and takes it away when it stops", () => {
+    const { screen, styles } = page();
+    const a = screen.raw(pkg('acme.a'), () => true);
+    expect(a.css(42)).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.css('x'.repeat(100_001))).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
+    expect(a.css('.a { color: blue }')).toEqual({ value: undefined });
+    expect(styles['acme.a']).toBe('.a { color: blue }');
+    screen.stop('acme.a');
+    expect(styles['acme.a']).toBe('');
+    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
+    expect(a.css('')).toEqual({ value: undefined });
+    expect(styles['acme.a']).toBe('');
   });
 });
 

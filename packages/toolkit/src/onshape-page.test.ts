@@ -65,7 +65,7 @@ function page(elementType = 0) {
   const partList = { parts: [] as unknown[], getPartsArray: () => partList.parts };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }) }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }), getActiveFeatureController: () => null }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {} } } } },
@@ -813,6 +813,7 @@ describe('onshapePage', () => {
       { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'featureDialogs', ok: true },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
       error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
@@ -867,7 +868,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'featureDialogs']);
   });
 
   describe('watch', () => {
@@ -923,6 +924,77 @@ describe('onshapePage', () => {
       expect(changes.get('change:microversionId')?.size).toBe(0);
     });
 
+    it('tells of each feature dialog once its rows show, with their parameters, even when the same feature opens again', async () => {
+      const { root } = page();
+      // The dialog Onshape shows, and the feature its active feature controller edits.
+      // Onshape shows a dialog empty, then draws its rows a moment later.
+      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[] } | null = null;
+      let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean } | null = null;
+      const pageChanged = new Set<() => void>();
+      const dom = root as unknown as Record<string, unknown>;
+      dom.document = { ...root.document, documentElement: {}, querySelector: (selector: string) => (selector === '#feature-dialog' ? dialog : null) };
+      dom.MutationObserver = class {
+        constructor(readonly fn: () => void) {}
+        observe() {
+          pageChanged.add(this.fn);
+        }
+        disconnect() {
+          pageChanged.delete(this.fn);
+        }
+      };
+      (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
+      const open = (type: string, id: string, isNew: boolean, rows: string[]) => {
+        const shown = { rows: [] as string[], querySelectorAll: () => shown.rows.map((row) => ({ getAttribute: () => row })) };
+        dialog = shown;
+        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew };
+        for (const fn of pageChanged) fn();
+        shown.rows = rows;
+        for (const fn of pageChanged) fn();
+      };
+      const close = () => {
+        dialog = null;
+        feature = null;
+        for (const fn of pageChanged) fn();
+      };
+      const seen: unknown[] = [];
+      const stop = onshapePage({ fail: [] }, root).watch('dialog', (data) => seen.push(data));
+      open('extrude', 'F9', true, ['depth', 'symmetric']);
+      // Onshape redraws the open dialog's rows as the person works: the same dialog, not a new one.
+      for (const fn of pageChanged) fn();
+      await later();
+      close();
+      open('linearPattern', 'F3', false, ['distance']);
+      await later();
+      close();
+      open('linearPattern', 'F3', false, ['distance']);
+      await later();
+      // A dialog that closes before it is told is not told, nor is one open as watching stops.
+      close();
+      open('sweep', 'F11', true, ['path']);
+      close();
+      await later();
+      open('extrude', 'F12', true, ['depth']);
+      stop?.();
+      await later();
+      close();
+      open('extrude', 'F10', true, ['depth']);
+      await later();
+      expect(seen).toEqual([
+        { feature: 'extrude', featureId: 'F9', isNew: true, parameters: ['depth', 'symmetric'] },
+        { feature: 'linearPattern', featureId: 'F3', isNew: false, parameters: ['distance'] },
+        { feature: 'linearPattern', featureId: 'F3', isNew: false, parameters: ['distance'] },
+      ]);
+      expect(pageChanged.size).toBe(0);
+      // Watching starts again while a dialog is open, as after a step visits another tab: that
+      // dialog was told already.
+      const again: unknown[] = [];
+      onshapePage({ fail: [] }, root).watch('dialog', (data) => again.push(data));
+      for (const fn of pageChanged) fn();
+      await later();
+      expect(again).toEqual([]);
+      expect(onshapePage({ fail: ['featureDialogs'] }, root).watch('dialog', () => {})).toBeNull();
+    });
+
     it('watches nothing when its piece is off, and never lets a watcher that fails reach Onshape', async () => {
       const { root, selected } = page();
       expect(onshapePage({ fail: ['selection'] }, root).watch('selection', () => {})).toBeNull();
@@ -938,7 +1010,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the origin, the instances with those inside sub-assemblies, and the mates, mate connectors and relations at the top of an Assembly', () => {
+  it('reads the origin, the instances with those inside sub-assemblies, and the mates, mate connectors and relations of an Assembly, at the top and in folders', () => {
     const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
@@ -950,9 +1022,9 @@ describe('onshapePage', () => {
       // A suppressed instance, as Onshape's tree has it: in its common flags, not its status.
       // From a version of another document that has a newer version, as Onshape marks it.
       ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
-      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, commonFlags: 2 })],
+      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, indexInParent: 1, commonFlags: 2 })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
-      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
+      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3 })],
       // Standard content, which Onshape never marks out of date.
       ['Me', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Bolt <1>', partOrFeatureId: 'JBD', referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' }, standardContent: true })],
       // From a revision, which Onshape's instance list does not mark from versions either.
@@ -960,7 +1032,16 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
-      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'] })],
+      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2 })],
+      // A folder of the mate list, holding a tangent mate, which names its instances itself, and a
+      // mate onto a part's own connector, named by the instance and the connector's feature. It is
+      // first in the mate list though later in the tree, so its mates come before F1.
+      ['mateList.K1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Joints', indexInParent: 0 })],
+      // A kind of mate the api does not name.
+      ['mateList.W1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Welded 1', mateType: 'WELDED', mateConnectors: ['C1', 'C2'], indexInParent: 4 })],
+      ['mateList.K1.T1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Tangent 1', mateType: 'geometryMate', occurrences: ['Ma', 'Mb'], mateConnectors: [], indexInParent: 1 })],
+      ['mateList.K1.F2', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 2', mateType: 'PIN_SLOT', mateConnectors: ['Mb.Fpc', 'H1'], indexInParent: 0 })],
+      ['mateList.K1.F2.H1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: [] })],
       ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
       // An instance of an Assembly, whose own instances, lists and folders sit under its path.
@@ -1019,9 +1100,15 @@ describe('onshapePage', () => {
           },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
-        mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], hidden: true }],
-        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', hidden: false }],
-        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok' }],
+        mates: [
+          { id: 'F2', name: 'Fastened 2', type: 'pinSlot', state: 'ok', instances: ['Mb', null], folder: 'K1', hidden: false },
+          { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1', hidden: false },
+          { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null, hidden: true },
+          { id: 'W1', name: 'Welded 1', type: 'other', state: 'ok', instances: [null, 'Mb'], folder: null, hidden: false },
+        ],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', folder: null, hidden: false }],
+        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok', folder: null }],
+        mateFolders: [{ id: 'K1', name: 'Joints', folder: null, holds: ['F2', 'T1'] }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });
