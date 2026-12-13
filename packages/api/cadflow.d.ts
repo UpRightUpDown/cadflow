@@ -1353,6 +1353,7 @@ export interface Settings {
    * only its own settings.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
+   * @throws not-available The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const view = cadflow.settings.get('acme.view');
@@ -1361,13 +1362,15 @@ export interface Settings {
   get(id: string): SettingValue;
   /**
    * Changes one of your settings, as the person would on the **Settings** screen, and answers the
-   * value saved. It is saved to `settings.json`, the **Settings** screen shows it, and
-   * `setting.changed` is sent to every tab and your host before this answers. A folder setting
-   * gives your host that folder, so only the person chooses one.
+   * value saved. It is saved to `settings.json` and the **Settings** screen shows it. The change is
+   * sent to every tab and your host before this answers, so the code that asked reads the new
+   * value with `settings.get` as soon as this answers, and every tab hears `setting.changed`. A
+   * folder setting gives your host that folder, so only the person chooses one. A secret is set
+   * with `cadflow.secrets.set`.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws invalid-value The value is not one the setting takes.
-   * @throws not-allowed The setting is a folder setting.
+   * @throws not-allowed The setting is a folder setting or a secret.
    * @throws not-saved `settings.json` could not be written. The message says why.
    * @throws invalid-args The value is not true or false, a number, a text or a list of texts.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -1376,6 +1379,44 @@ export interface Settings {
    * cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
    */
   set(id: string, value: SettingValue): Promise<SettingValue>;
+}
+
+/**
+ * Your package's secrets: an API key or a token the person gives it. A setting of type `secret`
+ * in your manifest is one. cadflow keeps it encrypted with the system's key store, never in
+ * `settings.json`, and only your host reads it back. `cadflow.settings.get` and `setting.changed`
+ * never carry it, and the **Settings** screen shows only whether one is saved. No event follows a
+ * change to a secret, so read it with `cadflow.secrets.get` each time you use it: the person may
+ * have replaced or cleared it since.
+ */
+export interface Secrets {
+  /**
+   * Answers your secret, or null while none is saved.
+   * @places app
+   * @throws setting-not-found Your manifest declares no secret with that id.
+   * @throws not-available Page code called it: only your host reads a secret.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const token = await cadflow.secrets.get('acme.token');
+   * if (!token) cadflow.notify('Acme needs its token: add it on the Settings screen.');
+   */
+  get(id: string): Promise<string | null>;
+  /**
+   * Saves your secret, as host code does with a token it gets from signing in, or clears it with
+   * null. Page code can only clear one, say from a "Sign out" button in your panel: anything typed
+   * in a tab, Onshape's code and every other package's can hear, so the person types a secret on
+   * the **Settings** screen instead.
+   * @places onshape, app
+   * @throws setting-not-found Your manifest declares no secret with that id.
+   * @throws not-allowed Page code gave a value rather than null.
+   * @throws invalid-args The value is not a text of at most 4000 characters, or null.
+   * @throws not-saved The system has no key store, or it would not save the secret. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * await cadflow.secrets.set('acme.token', null);
+   * cadflow.notify('Acme forgot its token.');
+   */
+  set(id: string, value: string | null): Promise<null>;
 }
 
 /** cadflow's tabs. cadflow is a browser, so a page your package wants the person to see opens in a tab of its own. */
@@ -3867,6 +3908,8 @@ export interface Cadflow {
   readonly commands: Commands;
   /** Read and change your package's settings. */
   readonly settings: Settings;
+  /** Keep an API key or a token, encrypted. */
+  readonly secrets: Secrets;
   /** Open a page in a new tab. */
   readonly tabs: Tabs;
   /** Hear what happens, and change or stop what is about to. */

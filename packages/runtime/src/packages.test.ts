@@ -11,6 +11,7 @@ import { onBehalfOf } from './on-behalf.ts';
 import type { Asker } from './package-pages.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
+import { memorySecrets } from './secrets-fake.ts';
 
 const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
 
@@ -39,7 +40,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   writeFileSync(join(folder, 'packages', 'broken', 'manifest.json'), '{ "id": "acme.broken" }');
   if (files.packagesJson !== undefined) writeFileSync(join(folder, 'packages.json'), files.packagesJson);
   const commands = new Commands();
-  const settings = new Settings([], join(folder, 'settings.json'));
+  const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
   settings.load();
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
@@ -1062,10 +1063,14 @@ describe('Packages with hosts', () => {
         errors: { 'no-file': 'There is no such file.' },
       },
       { id: 'acme.parts.stock', description: 'Asks acme.stock.', host: true },
+      { id: 'acme.parts.key', description: 'Reads a secret.', host: true },
       { id: 'acme.parts.label', description: 'Labels the part in the tab.' },
       { id: 'acme.parts.relabel', description: 'Labels the part again, from the host.', host: true },
     ],
-    settings: [{ id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' }],
+    settings: [
+      { id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' },
+      { id: 'acme.parts.token', title: 'Token', type: 'secret' },
+    ],
     needs: [{ id: 'acme.stock' }],
   };
   const partsHost = `
@@ -1076,6 +1081,13 @@ describe('Packages with hosts', () => {
       return cadflow.files.read(folder() + '/' + args.file);
     });
     cadflow.functions.handle('acme.parts.stock', () => cadflow.functions.call('acme.stock.count'));
+    cadflow.functions.handle('acme.parts.key', async () => {
+      const before = await cadflow.secrets.get('acme.parts.token');
+      await cadflow.secrets.set('acme.parts.token', 'tk-' + before);
+      let seen = 'nothing';
+      try { cadflow.settings.get('acme.parts.token'); } catch (e) { seen = e.code; }
+      return { before, after: await cadflow.secrets.get('acme.parts.token'), seen };
+    });
     cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);
     cadflow.commands.handle('acme.parts.mark', () => cadflow.functions.call('acme.parts.label', {}));
     cadflow.functions.handle('acme.parts.relabel', () => cadflow.functions.call('acme.parts.label', {}));`;
@@ -1094,7 +1106,7 @@ describe('Packages with hosts', () => {
     const chosen = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
     writeFileSync(join(chosen, 'bolts.csv'), 'bolt,4');
     const commands = new Commands();
-    const settings = new Settings([], join(folder, 'settings.json'));
+    const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
     settings.load();
     const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
     keymap.load();
@@ -1151,6 +1163,14 @@ describe('Packages with hosts', () => {
     expect(await ask(5, 'acme.stock', 'bolts.csv')).toMatchObject({ error: { code: 'not-needed' } });
     packages.pages.receive(1, { type: 'hostCall', call: 6, package: 'initech.reader', function: 'acme.parts.read', args: {} });
     expect(await tab.answer(6)).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("lets host code read and set its own secret, which host settings never carry", async () => {
+    const { packages, settings } = withHosts();
+    settings.set('acme.parts.token', 'one');
+    packages.allowOutside('acme.parts', true);
+    expect(await packages.callFunction('acme.parts.key', {})).toEqual({ result: { before: 'one', after: 'tk-one', seen: 'not-available' } });
+    expect(settings.secret('acme.parts.token')).toBe('tk-one');
   });
 
   it("says which program a host's call into a tab is for, and none once the program's call is over", async () => {
@@ -1493,6 +1513,7 @@ describe("packages asking cadflow for its services", () => {
     settings: [
       { id: 'acme.switches.on', title: 'On', type: 'boolean', default: false },
       { id: 'acme.switches.where', title: 'Where', type: 'folder' },
+      { id: 'acme.switches.key', title: 'Key', type: 'secret' },
     ],
   };
   function running() {
@@ -1533,6 +1554,23 @@ describe("packages asking cadflow for its services", () => {
     expect(await ask(3, 'acme.switches', { name: 'settings.set', id: 'acme.switches.on', value: 'yes' })).toMatchObject({ error: { code: 'invalid-value' } });
     expect(settings.get('acme.switches.on')).toBe(false);
     expect(settings.get('acme.switches.where')).toBe('');
+  });
+
+  it("keeps a package's own secret from page code, which may only clear it, and sends it to no tab", async () => {
+    const { settings, tab, ask } = running();
+    // Anything typed in a tab, Onshape's code and every package's can hear.
+    expect(await ask(1, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.key', value: 'sk-0' })).toMatchObject({ type: 'answer', call: 1, error: { code: 'not-allowed' } });
+    expect(settings.secret('acme.switches.key')).toBeNull();
+    settings.set('acme.switches.key', 'sk-1');
+    expect(JSON.stringify(tab.sent)).not.toContain('sk-1');
+    expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.switches')?.settings).not.toHaveProperty('acme.switches.key');
+    expect(await ask(2, 'acme.switches', { name: 'secrets.get', id: 'acme.switches.key' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await ask(3, 'acme.views', { name: 'secrets.set', id: 'acme.switches.key', value: 'x' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await ask(4, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.on', value: 'x' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await ask(5, 'acme.switches', { name: 'settings.set', id: 'acme.switches.key', value: 'x' })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(settings.secret('acme.switches.key')).toBe('sk-1');
+    await ask(6, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.key', value: null });
+    expect(settings.secret('acme.switches.key')).toBeNull();
   });
 
   it('opens an http or https address in a new tab and answers its id, and refuses any other', async () => {
