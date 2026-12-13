@@ -529,7 +529,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace || null, parameters: g.parameters.map(parameter) }))
             // Onshape's own first, so the first of a type is the one a change adds when given no from,
             // as long as no other Feature Studio has that type without one of Onshape's.
-            .sort((a, b) => Number(a.from !== null) - Number(b.from !== null)),
+            .toSorted((a, b) => Number(a.from !== null) - Number(b.from !== null)),
         );
       },
     },
