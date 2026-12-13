@@ -61,7 +61,7 @@ Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`,
 
 ## Features and their parameters
 
-`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with.
+`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with. A custom feature from a Feature Studio adds the same way, by its type, once the Part Studio knows it: `featureTypes()` lists those too, each with where it is from, as Onshape's toolbar names it: `FRC tools / V17 / Belt` for a Feature Studio in another document, with its document and version, or the Feature Studio's own name in this one. If it lists the same type from two places, such as two versions, give that `from` as well.
 
 A parameter's value depends on its kind:
 
@@ -303,12 +303,12 @@ cadflow.commands.handle('acme.circleAtHome', async () => {
 
 ## Change or stop another package's step
 
-Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
+Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep. An add whose `from` names a Feature Studio is a custom feature, which can share a type with one of Onshape's own, so the handler leaves those alone:
 
 ```ts
 cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {
   if (event.place !== 'partStudio') return next();
-  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
+  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' && !change.add.from ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
   return next({ ...event, changes });
 });
 ```

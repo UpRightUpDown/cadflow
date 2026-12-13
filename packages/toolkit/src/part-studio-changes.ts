@@ -53,7 +53,7 @@ export interface OtherDocumentTab {
 }
 export type PlannedChange =
   | { insert: { from: string | OtherDocumentTab; part: string; configuration?: Record<string, string>; name?: string; ref?: string } }
-  | { add: { type: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
+  | { add: { type: string; from?: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
   | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; tools: PlannedTool[]; constraints: PlannedConstraint[] } }
   | { edit: string; parameters: Record<string, PlannedValue> }
   | { rename: string; name: string }
@@ -132,7 +132,7 @@ const constraint = z.union([
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
-  add: z.strictObject({ add: z.strictObject({ type: name, name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
+  add: z.strictObject({ add: z.strictObject({ type: name, from: z.string().min(1).max(500).nullable().optional(), name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
   sketch: z.strictObject({
     sketch: z.strictObject({ on: geometry, name: name.optional(), ref: id.optional(), entities: z.array(entity).max(500), constraints: z.array(constraint).max(1000).optional() }),
   }),
@@ -370,7 +370,8 @@ export function planStep<P>(
 
 function planOne(change: unknown): PlannedChange {
   const c = parseChange(kinds, change);
-  if ('add' in c) return { add: { type: c.add.type, ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
+  // A from of null is Onshape's own, as featureTypes gives it.
+  if ('add' in c) return { add: { type: c.add.type, ...(c.add.from !== undefined ? { from: c.add.from ?? '' } : {}), ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };

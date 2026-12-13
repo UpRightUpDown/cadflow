@@ -979,7 +979,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     plan: PlannedChange[],
     elementId: string,
     by: string,
-    known: Map<string, { featureId: string; type: string }>,
+    known: Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder' }>,
     inserts: Map<PlannedChange, Insertable>,
     materials: Map<PlannedChange, LibraryMaterial>,
     kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
@@ -989,26 +989,58 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const label = (text: string) => `${text} (${by})`;
     const flc = use('featureListController');
     const specs = use('featureSpecs');
-    const specFor = (type: string) => {
-      const spec = call(specs, 'getFeatureSpec', type, '') as Any | null;
-      if (!spec || !has(spec, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet.`);
-      return spec;
+    // A custom feature's spec is its Feature Studio's, known by the namespace that names the studio
+    // and its version. The Part Studio knows those on the person's toolbar, in this document's
+    // Feature Studios, and already in its list. A package names one as Onshape names it to people,
+    // as onshape-page.ts reads it.
+    // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
+    // document, version and Feature Studio of one from another document, and in this document the
+    // Feature Studio's own name.
+    const studioName = (namespace: string, linked: unknown) => {
+      if (typeof linked === 'string' && linked.trim()) return linked.trim();
+      const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
+      const tab = (call(documentModel(), 'getElements') as Node[]).find((e) => e.get('elementId') === studio);
+      return tab ? String(tab.get('name')) : namespace;
     };
-    const isFolder = (given: string) => known.get(given)?.type === 'folder' || layout().names.has(given);
+    const knownFrom = (type: string) => {
+      const set = (specs as { partStudioElementIdToFeatureSpecSet?: Record<string, { specs?: { gbtSpec?: { featureType?: unknown; namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet?.[elementId]?.specs;
+      const found = new Map<string, string>();
+      for (const { gbtSpec: g } of Array.isArray(set) ? set : []) {
+        if (g?.featureType !== type || typeof g.namespace !== 'string' || g.namespace === '') continue;
+        found.set(g.namespace, studioName(g.namespace, g.linkedLocationName));
+      }
+      return [...found].map(([namespace, name]) => ({ namespace, name }));
+    };
+    const specFor = (type: string, from?: string) => {
+      const found = (namespace: string) => call(specs, 'getFeatureSpec', type, namespace) as Any | null;
+      // Onshape's spec manager also holds other Part Studios' specs, which this one's server refuses.
+      const places = from === undefined || from === '' ? [] : knownFrom(type).filter((place) => place.name === from);
+      if (places.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${places.length} Feature Studios named ${from}. Rename one in Onshape, then try again.`);
+      let spec = from ? (places[0] ? found(places[0].namespace) : null) : found('');
+      if (!spec && from === undefined) {
+        const all = knownFrom(type);
+        if (all.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${all.length} Feature Studios: ${all.map((place) => place.name).join(', ')}. Say which with from.`);
+        if (all.length === 1) spec = found(all[0]!.namespace);
+      }
+      if (spec && has(spec, 'getBTFeatureSpec')) return spec;
+      if (from) throw new RangeError(`This Part Studio knows no feature of type ${type} from ${from}. partStudio.featureTypes lists the features it knows and where each is from.`);
+      throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet, or a custom feature partStudio.featureTypes lists. A custom feature it does not list goes on your custom features toolbar in Onshape first.`);
+    };
+    const isFolder = (given: string) => known.get(given)?.kind === 'folder' || layout().names.has(given);
     const target = (given: string) => {
       if (isFolder(given)) throw new RangeError(`${given} is a folder. Name a feature, or unpack the folder.`);
       const ref = known.get(given);
-      if (ref?.type === 'input') throw new RangeError(`${given} is a configuration input, not a feature.`);
+      if (ref?.kind === 'input') throw new RangeError(`${given} is a configuration input, not a feature.`);
       if (ref) return ref;
       const node = nodeOf(given);
       if (!node || node.get('isDefaultFeature')) throw new RangeError(`${given} is not a feature in this Part Studio, nor a ref an earlier change in this step gave.`);
-      return { featureId: given, type: String(node.get('featureType')) };
+      return { featureId: given, type: String(node.get('featureType')), from: String(node.get('namespace') ?? '') };
     };
     // A folder, found now and read when it is sent, since a folder this step makes gets its id only
     // once Onshape makes it.
     const folder = (given: string): (() => string) => {
       const ref = known.get(given);
-      if (ref?.type === 'folder') return () => ref.featureId;
+      if (ref?.kind === 'folder') return () => ref.featureId;
       if (ref || !layout().names.has(given)) throw new RangeError(`${given} is not a folder in this Part Studio, nor a ref an earlier change in this step gave to one.`);
       return () => given;
     };
@@ -1066,11 +1098,21 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
 
     // Onshape's own quick edit of a feature's parameters.
-    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>): Prepared => {
-      const spec = specFor(type);
+    // A feature in the list names its Feature Studio by Onshape's namespace.
+    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>, namespace = ''): Prepared => {
+      const custom = namespace ? (call(specs, 'getFeatureSpec', type, namespace) as Any | null) : null;
+      if (namespace && !has(custom, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio does not know the Feature Studio ${featureId} is from, so cadflow cannot check its parameters.`);
+      const spec = custom ?? specFor(type, '');
       // Checked now against a default feature of the type; sent against the feature as it is.
       fillAll((call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[], type, spec, parameters);
       const current = () => (node(featureId).get('featureMsg') as Msg).parameters as Msg[];
+      // A feature made before its type had a parameter can lack it, and a quick edit changes only
+      // what the feature has, so that is refused before the step sends anything. One the step adds
+      // is not there yet, and is made with every parameter its type has.
+      if (nodeOf(featureId)) {
+        const absent = Object.keys(parameters).find((id) => !current().some((p) => String(p.parameterId) === id));
+        if (absent !== undefined) throw new RangeError(`${nameOf(featureId)} was made before its type had the parameter ${absent}, so cadflow cannot set it. Set it in Onshape's dialog for the feature.`);
+      }
       let wanted: Msg[] = [];
       const matches = () => wanted.every((w) => holds(w) === holds(current().find((p) => p.parameterId === w.parameterId)!));
       return {
@@ -1112,7 +1154,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const input = (given: string, list = false): string => {
       const ref = known.get(given);
       // An input this step adds is a list.
-      if (ref?.type === 'input') return ref.featureId;
+      if (ref?.kind === 'input') return ref.featureId;
       const found = inputNow(given);
       if (ref || !found) throw new RangeError(`${given} is not a configuration input of this Part Studio, nor a ref an earlier change in this step gave to one. Read the inputs with partStudio.configuration().`);
       if (list && !Array.isArray(found.gbtConfigurationParameter.options)) throw new RangeError(`${found.getDisplayName()} is not a list input, so it has no options.`);
@@ -1144,8 +1186,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const { name, options, ref } = change.addInput;
         // A list input's id, as Onshape's own panel makes one.
         const id = `List_${randomId(14)}`;
-        known.set(id, { featureId: id, type: 'input' });
-        if (ref) known.set(ref, { featureId: id, type: 'input' });
+        known.set(id, { featureId: id, type: '', kind: 'input' });
+        if (ref) known.set(ref, { featureId: id, type: '', kind: 'input' });
         // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
         // for, the first is added, Default deleted, which makes the first the default, and the rest
         // added after it, so the options stand in the order asked.
@@ -1232,7 +1274,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // a new one is named by its name.
       for (const [id, option] of asked) {
         const added = plannedOptions.get(id) ?? [];
-        const options = known.get(id)?.type === 'input' ? [] : optionsNow(id);
+        const options = known.get(id)?.kind === 'input' ? [] : optionsNow(id);
         if (added.includes(option) || options.some((o) => o.option === option || o.optionName === option)) continue;
         const name = inputNow(id)?.getDisplayName() ?? id;
         throw new RangeError(`${name} has no option ${option}. Its options are ${[...options.map((o) => o.optionName), ...added].join(', ')}.`);
@@ -1327,7 +1369,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const variables = new Map<string, { name: unknown; type: unknown; mode: unknown; parameters: Msg[] }>();
     const keep = (featureId: string, parameters: Msg[]) =>
       variables.set(featureId, { name: holding(parameters, 'name'), type: holding(parameters, 'variableType'), mode: holding(parameters, 'mode'), parameters });
-    for (const n of features()) if (n.get('featureType') === 'assignVariable') keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
+    // Onshape's own Variable feature: a custom feature can have the same type.
+    const isVariable = (type: unknown, from: unknown) => type === 'assignVariable' && !from;
+    for (const n of features()) if (isVariable(n.get('featureType'), n.get('namespace'))) keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
     const variableNamed = (variable: string) => {
       const setting = [...variables].filter(([, v]) => v.name === variable);
       if (setting.length === 0) throw new RangeError(`No Variable feature in this Part Studio sets #${variable}.`);
@@ -1452,9 +1496,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A new sketch's tools draw into it between the two, as they do while the person has it open.
     const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: SketchTool[] = []): Prepared[] => {
       const featureId = String(feature.featureId);
-      known.set(featureId, { featureId, type });
-      if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
-      if (ref) known.set(ref, { featureId, type });
+      const made = { featureId, type, from: String(feature.namespace ?? '') };
+      known.set(featureId, made);
+      if (isVariable(type, made.from)) keep(featureId, feature.parameters as Msg[]);
+      if (ref) known.set(ref, made);
       const adding: Prepared = {
         start: () => ({
           description: label(`Insert feature : ${String(feature.name)}`),
@@ -1481,7 +1526,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
         }),
         landed: () => nodeOf(featureId) !== undefined,
-        ...(type === 'assignVariable' ? { variableOf: featureId } : {}),
+        ...(isVariable(type, made.from) ? { variableOf: featureId } : {}),
       };
       // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
       return name ? [adding, renaming(featureId, name)] : [adding];
@@ -1489,8 +1534,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     const planned = plan.flatMap((change): Prepared | Prepared[] => {
       if ('add' in change || 'sketch' in change) {
-        const { type, name, ref } = 'add' in change ? change.add : { type: 'newSketch', name: change.sketch.name, ref: change.sketch.ref };
-        const spec = specFor(type);
+        const { type, from, name, ref } = 'add' in change ? change.add : { type: 'newSketch', from: undefined, name: change.sketch.name, ref: change.sketch.ref };
+        const spec = specFor(type, from);
         // Onshape's own default feature of that type, with its own new id, as its toolbar makes one.
         const feature = call(flc, 'createBelScriptFeature', spec) as Msg;
         if ('add' in change) {
@@ -1515,10 +1560,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return adding(feature, 'importDerived', change.insert.name, change.insert.ref);
       }
       if ('edit' in change) {
-        const { featureId, type } = target(change.edit);
+        const { featureId, type, from } = target(change.edit);
         // An edit can rename or retype a Variable feature, which a later change in the step names.
         const variable = variables.get(featureId);
-        if (!variable) return editing(featureId, type, change.parameters);
+        if (!variable) return editing(featureId, type, change.parameters, from);
         const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
         variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
         const edited = editing(featureId, type, change.parameters);
@@ -1647,7 +1692,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const { name, holds: held, ref } = change.folder;
         // Checked now; what it holds is found again when it is sent, after the changes before it.
         const located = held.map(locate);
-        const made = { featureId: '', type: 'folder' };
+        const made = { featureId: '', type: '', kind: 'folder' as const };
         if (ref) known.set(ref, made);
         const members = () => located.map((at) => at());
         return {
@@ -3452,7 +3497,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
     }
-    const known = new Map<string, { featureId: string; type: string }>();
+    // What each id and ref of the step names. A configuration input or a folder is kept as its kind,
+    // apart from a feature's type, which a custom feature can choose freely.
+    const known = new Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder' }>();
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
     // Every change is checked and built before the first is sent.
@@ -3524,7 +3571,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (kind === 'assembly') return { added: [...added], refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
       // Only added features are known by more than their id: by their ref, if they have one.
       const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
-      return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
+      return { added: [...new Set([...known.values()].filter((value) => value.kind !== 'input').map((value) => value.featureId))], refs };
     };
     const stopped = (done: number, of: number) => fail('cancelled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
     // A step in parts asks the package's function for its next part with what the last one added,
