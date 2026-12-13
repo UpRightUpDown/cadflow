@@ -22,7 +22,7 @@ interface CommandSpec {
   capture?: () => unknown;
   /**
    * Only the person runs it, from a key or the shell: outside control is refused, as for approving
-   * its own changes. Its chain may stop it but not change its arguments, so what the person chose holds.
+   * its own changes. It runs without packages' handlers, so none can stop, change or hold what the person chose.
    */
   person?: boolean;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
@@ -97,7 +97,8 @@ export class Commands {
 
   /**
    * Runs a command, whoever asked, through its chain, so a package can act before it, change its
-   * arguments or stop it. Answers what it gave back, and the package that stopped it if one did.
+   * arguments or stop it; one only the person runs goes straight to its code. Answers what it gave
+   * back, and the package that stopped it if one did.
    */
   run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
     // A key or the shell is the person, whatever a program's call left behind where it reached cadflow.
@@ -116,11 +117,13 @@ export class Commands {
     const final = forTheSameCaller(async (passed: CommandEvent) => {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-      return await now.run(spec.person ? event.args : passed.args, captured);
+      return await now.run(passed.args, captured);
     });
     const done = { command: id, source: options.source };
     try {
-      const outcome = await this.#chain(event, final);
+      // A command only the person runs answers them, as Allow does: no package's handler stands
+      // between them and it, nor holds it while a change waits for that very answer.
+      const outcome = spec.person ? { value: await final(event) } : await this.#chain(event, final);
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {
