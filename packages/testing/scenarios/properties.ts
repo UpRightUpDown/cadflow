@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
-import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -19,9 +19,8 @@ const app = await launchOnshape({
   },
 });
 const { document, assembly: assemblyUrl } = app;
-const { client } = app;
+const { client, runCommand: run } = app;
 type Part = { id: string; name: string; material: { name: string } | null; color: string | null; opacity: number };
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const features = async () => (await run('acme.blocks.list')) as string[];
 const parts = async () => (await run('acme.finish.parts')) as Part[];
 // Onshape fills the feature list a moment after the self-test, and the scratch document has
@@ -63,7 +62,7 @@ try {
   second = null;
 
   const bad = (await run('acme.finish.badMaterial')) as { code: string; message: string };
-  assert.equal(bad.code, 'invalid-args');
+  assert.equal(bad.code, 'not-found');
   console.log(`  refused: ${bad.message}`);
 
   // A folder around the block's sketch and extrude, then unpacked: they stay where they were.

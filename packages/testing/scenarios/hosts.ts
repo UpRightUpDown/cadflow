@@ -11,7 +11,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall, packagesList } from '@cadflow/contracts/package';
+import { packagesList } from '@cadflow/contracts/package';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { examplePackages, launchApp } from '../src/launcher.ts';
@@ -36,9 +36,8 @@ const app = await launchApp({
   },
   env: { CADFLOW_HOST_IDLE: String(idleSeconds) },
 });
-const { client } = app;
+const { client, call } = app;
 const host = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.host;
-const call = async (id: string, args: Record<string, string> = {}) => (await client.call(functionsCall, { id, args })).result;
 // What a process was started with, as the system says.
 const commandLine = (pid: number) =>
   process.platform === 'win32'

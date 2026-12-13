@@ -12,9 +12,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
-import { openedPage, pressHidden } from '../src/devtools.ts';
+import { findPage, pressHidden } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
@@ -27,20 +26,17 @@ const app = await launchOnshape({
   },
 });
 const { document } = app;
-const { client } = app;
-const run = async (id: string) => (await client.call(commandsRun, { id })).result;
+const { client, runCommand: run, evaluate } = app;
 // Which of a panel's two commands can run now, so which way it is: shut or open.
 const panelIs = async (id: string) => {
   const { commands } = await client.call(commandsList, {});
   const can = (command: string) => commands.find((c) => c.id === command)?.available;
   return can(`${id}.close`) ? 'open' : can(`${id}.show`) ? 'shut' : 'neither';
 };
-const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;
 // The centre of one of cadflow's elements on the page, read in a package's world, which shares the page's DOM.
 const centre = async (selector: string, id = 'acme.measure') =>
   (await evaluate(id, `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`)) as { x: number; y: number } | null;
-// Two frames of the page, so what a package just drew is on screen for a picture.
-const drawn = (id = 'acme.measure') => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+const drawn = (id = 'acme.measure') => app.drawn(id);
 // A package's interface in a slot. The slots go in the order page-dom.ts appends them: the view is
 // the second child of cadflow's layer, and in it the prompt is the seventh, the message the eighth.
 const promptSlot = '[data-cadflow-screens] > :nth-child(2) > :nth-child(7) > [data-cadflow-screen]';
@@ -81,7 +77,7 @@ try {
   // is logged, and the panel still goes.
   await evaluate('acme.measure', "globalThis.failClose = 'Closing failed on purpose.'; return null;");
   const pressing = await logMark(client);
-  const tab = await openedPage(join(app.run, 'profile'), document.split('/w/')[0]!);
+  const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(document.split('/w/')[0]!));
   try {
     await pressHidden(tab, 'button[aria-label="Close Measure"]');
   } finally {

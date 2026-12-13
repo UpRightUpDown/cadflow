@@ -5,14 +5,13 @@
 // suppressed sketch says plainly that Onshape has not built it.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, document } = app;
 // Runs code in Acme views' world and answers what it returns, or the code and message of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result as Record<string, unknown>;
+const evaluate = async (code: string) => (await app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`)) as Record<string, unknown>;
 
 try {
   const mark = await logMark(client);

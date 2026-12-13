@@ -13,7 +13,7 @@ import { commandsRun, settingsList, settingsReset, settingsSet, shellShow } from
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { overlayPage, pressButton, waitFor } from '../src/devtools.ts';
+import { findPage, pressButton, waitFor } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
 
 const keys = {
@@ -44,7 +44,6 @@ const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknow
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({
-    devtools: true,
     env: { CADFLOW_THEME: theme },
     files: { 'packages/acme.keys/manifest.json': JSON.stringify(keys), 'packages/acme.keys/host.js': keysHost, 'packages/initech.peek/manifest.json': JSON.stringify(peek), 'packages/initech.peek/host.js': peekHost },
   });
@@ -52,9 +51,9 @@ for (const theme of ['light', 'dark'] as const) {
   const profile = join(app.run, 'profile');
   const token = async () => (await client.call(settingsList, {})).settings.find((s) => s.id === 'acme.keys.token');
   // Inside the try, so the app closes even if its screens cannot be reached.
-  let opened: Awaited<ReturnType<typeof overlayPage>> | undefined;
+  let opened: Awaited<ReturnType<typeof findPage>> | undefined;
   try {
-    const overlay = await overlayPage(profile);
+    const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
     opened = overlay;
     await client.call(tabsOpen, { url: 'https://example.com/' });
     await client.call(packagesTurnOn, { id: 'acme.keys' });
