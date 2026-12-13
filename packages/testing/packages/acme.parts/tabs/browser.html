@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Parts browser</title>
+    <link rel="stylesheet" href="browser.css" />
+    <script src="browser.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Parts browser</h1>
+      <p id="folder">Reading the parts folder…</p>
+    </header>
+    <table hidden>
+      <thead>
+        <tr><th>Part</th><th class="count">Count</th></tr>
+      </thead>
+      <tbody id="parts"></tbody>
+      <tfoot>
+        <tr><th>In all</th><th class="count" id="total"></th></tr>
+      </tfoot>
+    </table>
+    <p id="problem" hidden></p>
+    <!-- Written in the page, so it must not run. -->
+    <script>
+      document.title = 'Parts browser (inline script ran)';
+    </script>
+  </body>
+</html>
