@@ -15,7 +15,12 @@ export function readPackageTabUrl(url: string): { id: string; path: string } | n
   if (!URL.canParse(url)) return null;
   const parsed = new URL(url);
   if (parsed.protocol !== `${packageTabScheme}:` || !parsed.hostname) return null;
-  return { id: parsed.hostname, path: decodeURIComponent(parsed.pathname.replace(/^\//, '')) };
+  // A link with a stray %, such as 50%off.html, names no file the package can have.
+  try {
+    return { id: parsed.hostname, path: decodeURIComponent(parsed.pathname.replace(/^\//, '')) };
+  } catch {
+    return { id: parsed.hostname, path: '' };
+  }
 }
 
 const json = z.json();

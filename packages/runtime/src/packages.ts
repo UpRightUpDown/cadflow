@@ -615,7 +615,7 @@ export class Packages {
    */
   tabCall(id: string, call: PackageTabCall): PackageTabAnswer | Promise<PackageTabAnswer> {
     const m = this.#find(id)?.entry.manifest;
-    if (!m || !this.#active.has(id)) return failure('off', `${m?.name ?? id} is not running.`);
+    if (!m || !this.#active.has(id)) return failure('package-off', `${m?.name ?? id} is not running.`);
     switch (call.type) {
       case 'setting':
         if (!m.settings.some((s) => s.id === call.id)) return failure('setting-not-found', `${m.name} declares no setting ${call.id}.`);
@@ -713,7 +713,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...m.tabs].map((c) => ({ id: c.id, title: c.title })) }];
     });
   }
 
@@ -1086,7 +1086,11 @@ ${code}
       state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
       // Waiting is about other packages, not a file of this one.
       ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
-      commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
+      commands: [
+        ...(m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
+        // A tab opens from anywhere.
+        ...(m?.tabs ?? []).map((t) => ({ id: t.id, title: t.title, places: ['app' as const], keys: on ? keysOf(t.id) : [] })),
+      ],
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),

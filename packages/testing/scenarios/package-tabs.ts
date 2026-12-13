@@ -32,10 +32,13 @@ try {
   const network = await logLine(client, 'acme.parts browser: the network', mark);
   assert.match(network, /refused/);
   console.log(`  ${network}`);
+  const inline = await logLine(client, 'acme.parts browser: the inline script', mark);
+  assert.match(inline, /did not run/);
+  console.log(`  ${inline}`);
   const browser = (await tabs()).find((tab) => tab.url.startsWith('cadflow-package://'));
   assert.ok(browser, 'the parts browser has a tab');
   assert.equal(browser.url, 'cadflow-package://acme.parts/tabs/browser.html');
-  assert.equal(browser.title, 'Parts browser (3 parts)', 'the script written in the page did not run');
+  assert.equal(browser.title, 'Parts browser (3 parts)');
   assert.equal(browser.active, true);
   await app.screenshot('parts-browser');
   console.log(`  the tab "${browser.title}" opened at ${browser.url}`);

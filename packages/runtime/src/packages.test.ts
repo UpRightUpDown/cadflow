@@ -1021,6 +1021,7 @@ describe('Packages with tabs of their own', () => {
     name: 'Acme tabs',
     version: '1.0.0',
     developer: 'Acme',
+    page: 'page.js',
     settings: [{ id: 'acme.tabs.title', title: 'Title', type: 'text', default: 'Parts' }],
     tabs: [{ id: 'acme.tabs.parts', title: 'Parts browser', page: 'tabs/parts.html' }],
   };
@@ -1048,6 +1049,11 @@ describe('Packages with tabs of their own', () => {
     expect(commands.list([]).find((c) => c.id === 'acme.tabs.parts')).toMatchObject({ title: 'Parts browser', package: 'acme.tabs', available: true });
     await commands.run('acme.tabs.parts', { source: 'outside' });
     expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
+    // Listed with its package's commands, so its page code can offer it, as on a top-row button.
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts', title: 'Parts browser', places: ['app'], keys: [] });
+    const tab = page(packages, 1);
+    tab.load(doc);
+    expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts', title: 'Parts browser' });
     packages.turnOff('acme.tabs');
     expect(commands.has('acme.tabs.parts')).toBe(false);
   });
@@ -1072,7 +1078,7 @@ describe('Packages with tabs of their own', () => {
     await packages.tabCall('acme.tabs', { type: 'log', level: 'info', text: 'opened' });
     expect(logged).toContain('acme.tabs: opened');
     packages.turnOff('acme.tabs');
-    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toMatchObject({ error: { code: 'off' } });
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toMatchObject({ error: { code: 'package-off' } });
   });
 });
 

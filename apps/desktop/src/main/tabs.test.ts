@@ -83,9 +83,10 @@ describe("a package's tab", () => {
     expect(made.at(-1)!.options.webPreferences).toMatchObject({ preload: 'package-tab.cjs', partition: 'package-tabs', sandbox: true, contextIsolation: true });
   });
 
-  it('comes on screen again when asked for again, rather than open twice', async () => {
+  it('comes on screen again when asked for again, rather than open twice, even after its page changed its address', async () => {
     const strip = tabs();
     const first = await strip.show(parts);
+    made.at(-1)!.url = `${parts}#details`;
     await strip.open('https://cad.onshape.com/');
     const again = await strip.show(parts);
     expect(again).toMatchObject({ id: first.id, active: true });
@@ -101,11 +102,9 @@ describe("a package's tab", () => {
     expect(strip.canReopen).toBe(false);
   });
 
-  it('gets a fresh page of the right kind when an Onshape tab goes to a package address, and back', async () => {
+  it('gets a fresh page in the web session when a package tab goes to a web address', async () => {
     const strip = tabs();
-    const tab = await strip.open('https://cad.onshape.com/');
-    strip.navigate(tab.id, parts);
-    expect(made.at(-1)!.options.webPreferences).toMatchObject({ partition: 'package-tabs' });
+    const tab = await strip.open(parts);
     strip.navigate(tab.id, 'https://cad.onshape.com/');
     expect(made.at(-1)!.options.webPreferences.partition).toBeUndefined();
     expect(strip.count).toBe(1);

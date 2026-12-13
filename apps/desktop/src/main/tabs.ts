@@ -28,6 +28,8 @@ interface Entry {
   favicon?: string;
   /** Whether its page is a package's own tab, which lives in the package session with its own preload. */
   packaged?: boolean;
+  /** The address `show` opened it at, which still names it after its page moves on. */
+  shown?: string;
 }
 
 interface TabsOptions {
@@ -112,8 +114,14 @@ export class Tabs {
 
   /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
   async show(url: string): Promise<Tab> {
-    const open = this.#order.find((id) => this.#address(this.#entries.get(id)!) === url);
-    return open === undefined ? this.open(url) : this.switch(open);
+    const open = this.#order.find((id) => {
+      const entry = this.#entries.get(id)!;
+      return entry.shown === url || this.#address(entry) === url;
+    });
+    if (open !== undefined) return this.switch(open);
+    const tab = await this.open(url);
+    this.#entries.get(tab.id)!.shown = url;
+    return tab;
   }
 
   /** Closes, without asking its page and past reopening, each tab whose address fails the test, as when a package stops. */

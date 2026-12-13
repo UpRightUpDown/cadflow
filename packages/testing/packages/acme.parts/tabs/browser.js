@@ -42,3 +42,5 @@ async function tryTheNetwork() {
 
 void show();
 void tryTheNetwork();
+// The page's own inline script would leave a mark if it ran: the tab refuses scripts written in the page.
+cadflow.log(`acme.parts browser: the inline script ${document.documentElement.dataset.inline ? 'ran' : 'did not run'}`);

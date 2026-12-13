@@ -49,7 +49,7 @@ Your page gets a small `cadflow`:
 - `cadflow.notify(text)` shows a notice in cadflow's shell.
 - `cadflow.log(...parts)` writes a line to cadflow's log.
 
-A call that fails throws an error with a `code`, as in page code. `off` means your package stopped while the tab was open.
+A call that fails throws an error with a `code`, as in page code. `package-off` means your package stopped while the tab was open.
 
 ```ts
 const parts = await cadflow.functions.call('acme.parts', {});
