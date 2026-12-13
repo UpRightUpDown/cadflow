@@ -3666,7 +3666,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (ref?.kind === 'parametric' || (!ref && isParametric(given))) throw new RangeError(`${change.hide} is a pattern or mirror. Hide the instances it makes.`);
         const origin = !ref && given === 'origin';
         if (!origin && !ref && !featureNode(given)) throw fail('not-found', `${change.hide} is not an instance, mate or mate connector in this Assembly, nor its origin.`);
-        if (ref ? !(ref.kind === 'connector' || ref.joint) : !origin && !['mate', 'mateConnector'].includes(String(featureNode(given)!.featureType))) {
+        // Every kind of mate, and a mate connector, has an eye in the mate list.
+        const withEye = ['mate', 'geometryMate', 'widthMate', 'mateConnector'];
+        if (ref ? !(ref.kind === 'connector' || withEye.includes(String(ref.feature))) : !origin && !withEye.includes(String(featureNode(given)!.featureType))) {
           throw new RangeError(`${change.hide} is a group, relation or replicate, which has no eye to hide it. Hide a mate, a mate connector or the origin.`);
         }
         // The origin's tree node is Onshape's own, by the feature id its eye sends.
