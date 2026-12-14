@@ -57,6 +57,7 @@ async function setUp() {
   const worlds = new Map<number, Record<string, unknown>>();
   const toolkit: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: { name: 'Part Studio 1' } }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls: {} };
   const host: PageHost = {
+    origin: 'https://cad.onshape.com',
     send: (message) => packages.pages.receive(1, JSON.parse(JSON.stringify(message))),
     onMessage: (fn) => (toPage = fn),
     // The screen's part of the toolkit finds nothing on screen.

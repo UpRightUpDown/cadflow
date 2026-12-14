@@ -36,6 +36,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
   const host: PageHost = {
+    origin: 'https://cad.onshape.com',
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
     toolkit: () => ({
@@ -87,7 +88,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   needs: [],
   commands: [],
   panels: [],
-  policy: "default-src 'none'",
+  asks: { network: [], onshape: false },
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -204,6 +205,7 @@ describe('startPage', () => {
     let listener: (message: MainToPage) => void = () => {};
     let context: { target?: Target } = {};
     startPage({
+      origin: 'https://cad.onshape.com',
       send: () => {},
       onMessage: (fn) => (listener = fn),
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
@@ -218,6 +220,37 @@ describe('startPage', () => {
     expect(context.target?.listeners).toHaveLength(1);
     listener(packages([]));
     expect(context.target?.listeners).toEqual([]);
+  });
+
+  it('refuses an attribute read as style that loads from a site the package did not ask for, and leaves text in other attributes alone', async () => {
+    class Element {
+      attributes: Record<string, string> = {};
+      setAttribute(name: string, value: string) {
+        this.attributes[name] = value;
+      }
+    }
+    let listener: (message: MainToPage) => void = () => {};
+    let context: Record<string, unknown> = {};
+    startPage({
+      origin: 'https://cad.onshape.com',
+      send: () => {},
+      onMessage: (fn) => (listener = fn),
+      toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
+      world: async (_id, _name, api, scripts) => {
+        context = createContext({ __cadflowRaw: api, Element });
+        for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+      },
+      run: async () => {},
+    });
+    listener(packages([pkg('acme.a', '')]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const write = (name: string, value: string) =>
+      runInContext(`try { new Element().setAttribute(${JSON.stringify(name)}, ${JSON.stringify(value)}); 'written'; } catch (error) { error.code + ': ' + error.message; }`, context);
+    expect(write('title', 'Paste url(https://example.com/a.png) here')).toBe('written');
+    expect(write('aria-label', 'image-set("https://example.com/a.png" 1x)')).toBe('written');
+    expect(write('style', 'background: url(https://example.com/a.png)')).toBe("not-allowed: This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com.");
+    expect(write('fill', 'url(https://example.com/a.svg#paint)')).toMatch(/^not-allowed: /);
+    expect(write('background', 'https://example.com/a.png')).toBe("not-allowed: This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com.");
   });
 
   it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {
@@ -244,6 +277,7 @@ describe('startPage', () => {
     let listener: (message: MainToPage) => void = () => {};
     let failFirst: (error: Error) => void = () => {};
     startPage({
+      origin: 'https://cad.onshape.com',
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
@@ -565,6 +599,7 @@ describe('startPage', () => {
       let listener: (message: MainToPage) => void = () => {};
       const root = { document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } };
       startPage({
+        origin: 'https://cad.onshape.com',
         send: (message) => sent.push(message),
         onMessage: (fn) => (listener = fn),
         toolkit: (fail) => onshapeToolkit({ fail }, root),

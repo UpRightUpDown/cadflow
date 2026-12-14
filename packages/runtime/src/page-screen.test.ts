@@ -21,7 +21,7 @@ const pkg = (id: string): PagePackage => ({
     { id: `${id}.side`, title: 'Side', place: 'side' },
     { id: `${id}.float`, title: 'Float', place: 'float', corner: 'top-left' },
   ],
-  policy: "default-src 'none'",
+  asks: { network: [], onshape: false },
 });
 
 // A page with a 3D view at (0, 0) to (800, 600), or the one given, and what the screen did to it.
@@ -87,7 +87,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
     dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
   };
   const working: { programs: string[] } = { programs: [] };
-  const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
+  const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
   return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched, working };
@@ -324,6 +324,18 @@ describe("PageScreen, a package's stylesheet", () => {
     expect(a.css(':--dialog(extrude) :--label { color: red }')).toEqual({ value: undefined });
   });
 
+  it('refuses CSS that loads from a site the manifest does not ask for, and keeps the stylesheet it had', () => {
+    const { screen, styles } = page();
+    const a = screen.raw(pkg('acme.a'), () => true);
+    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
+    expect(a.css('.a { background: url(https://example.com/a.png) }')).toEqual({
+      error: { code: 'not-allowed', message: "This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com." },
+    });
+    expect(styles['acme.a']).toBe('.a { color: red }');
+    const b = screen.raw({ ...pkg('acme.b'), asks: { network: ['example.com'], onshape: false } }, () => true);
+    expect(b.css('.a { background: url(https://example.com/a.png) }')).toEqual({ value: undefined });
+  });
+
   it("puts a package's row in each dialog it asked for as the dialog opens, and takes it away as the dialog goes or the package stops", async () => {
     const { screen, hosts, dialogs, watched } = page();
     const a = screen.raw(pkg('acme.a'), () => true);
@@ -411,7 +423,7 @@ describe('PageScreen, council round 1', () => {
     const rooms: number[] = [];
     let kit: OnshapeScreen | null = null;
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
+    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
     kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
     screen.toolkitReady();
@@ -430,7 +442,7 @@ describe('PageScreen, council round 1', () => {
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } as unknown as OnshapeScreen;
-    const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
+    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.take(() => {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(a.take(() => {}, false)).toEqual({ value: undefined });
@@ -438,7 +450,7 @@ describe('PageScreen, council round 1', () => {
 
   it("ends a package's hold on input as Esc would, and leaves another's alone", () => {
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const screen = new PageScreen({ dom, kit: () => null, hover: () => null, icons: () => null, send: () => {} });
+    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => null, hover: () => null, icons: () => null, send: () => {} });
     const told: ScreenInput[] = [];
     screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e), false);
     screen.endInput('globex.b');
@@ -452,7 +464,7 @@ describe('PageScreen, council round 1', () => {
     const shown: boolean[] = [];
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
-    const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
+    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];
     const a = screen.raw(pkg('acme.a'), () => true);
     a.place({ place: 'point', at: [0, 0, 0] });
