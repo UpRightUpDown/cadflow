@@ -9,12 +9,16 @@ import { findPage, waitFor, type Page } from '../src/devtools.ts';
 import { launchApp, launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-/** The most each may take, in milliseconds, at the median. */
+/**
+ * The most each may take, in milliseconds, at the median: the targets on the Goals page
+ * (apps/docs/src/content/docs/goals.mdoc), so change both together. A command here is a read
+ * through outside control, there and back.
+ */
 const targets = {
-  start: 2500,
-  palette: 50,
-  tabSwitch: 50,
-  command: 50,
+  start: 1000,
+  palette: 32,
+  tabSwitch: 16,
+  command: 10,
 };
 
 const measured: Record<string, number> = {};
