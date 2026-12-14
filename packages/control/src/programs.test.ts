@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -118,6 +118,7 @@ describe('Programs', () => {
     const programs = new Programs(userFolder);
     expect(programs.list()).toEqual([]);
     expect(programs.find('anything')).toBeNull();
+    expect(programs.problems).toEqual([{ file: 'programs.json', line: 1, message: expect.stringMatching(/^digest: .*This program is not paired until you fix it\.$/) }]);
   });
 
   it('tells its listeners of each change', async () => {
@@ -164,8 +165,8 @@ describe('what programs may do to models', () => {
     programs.setChangesIn({ id: doc, name: 'Robot Arm' }, 'allow', [script.id]);
     expect([claude, script].map((p) => programs.changesFor(p.id, doc))).toEqual(['read', 'allow']);
     // programs.json cannot be written: nothing changes, for any of them.
-    rmSync(join(dir, 'programs.json'));
-    mkdirSync(join(dir, 'programs.json'));
+    // A folder where cadflow writes the new file before renaming it keeps the file from being written.
+    mkdirSync(join(dir, `.programs.json.${process.pid}.partial`));
     expect(() => programs.setChangesIn({ id: doc, name: 'Robot Arm' }, 'allow')).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect([claude, script].map((p) => programs.changesFor(p.id, doc))).toEqual(['read', 'allow']);
     expect(told).toBe(2);
@@ -185,5 +186,115 @@ describe('what programs may do to models', () => {
     const digest = 'a'.repeat(64);
     writeFileSync(join(dir, 'programs.json'), JSON.stringify({ programs: [{ id: 'p1', name: 'Old', access: 'act', digest, paired: '2026-12-01T00:00:00Z', lastActed: null }] }));
     expect(new Programs(dir).changesFor('p1', doc)).toBe('ask');
+  });
+});
+
+describe('a programs.json with a mistake', () => {
+  const path = (dir: string) => join(dir, 'programs.json');
+
+  async function paired(names: string[]) {
+    const dir = folder();
+    const programs = new Programs(dir);
+    const tokens: string[] = [];
+    for (const name of names) tokens.push((await pair(programs, name, 'act')).token);
+    return { dir, programs, tokens, text: readFileSync(path(dir), 'utf8') };
+  }
+
+  it('pairs no one while its JSON is broken, says on which line, and pairs them again once it is fixed', async () => {
+    const { dir, tokens, text } = await paired(['Agent']);
+    // The comma after "name" goes missing.
+    const broken = text.replace('"Agent",', '"Agent"');
+    writeFileSync(path(dir), broken);
+    const programs = new Programs(dir);
+    expect(programs.find(tokens[0]!)).toBeNull();
+    expect(programs.list()).toEqual([]);
+    const line = broken.split('\n').findIndex((l) => l.includes('"access"')) + 1;
+    expect(programs.problems).toEqual([{ file: 'programs.json', line, message: 'On this line a comma is missing. No program is paired until you fix it.' }]);
+    let told = 0;
+    programs.subscribe(() => told++);
+    writeFileSync(path(dir), text);
+    programs.load();
+    expect(programs.find(tokens[0]!)).toMatchObject({ access: 'act' });
+    expect(programs.problems).toEqual([]);
+    expect(told).toBe(1);
+    // Read again only when the file changed.
+    programs.load();
+    expect(told).toBe(1);
+  });
+
+  it('never writes over the file while it has a mistake, and pairs once it is fixed', async () => {
+    const { dir, text } = await paired(['Agent']);
+    const broken = text.replace('"Agent",', '"Agent"');
+    writeFileSync(path(dir), broken);
+    const programs = new Programs(dir);
+    const answer = programs.ask({ name: 'Another', access: 'read' });
+    expect(() => programs.approve()).toThrow(expect.objectContaining({ code: 'not-saved', message: expect.stringMatching(/has a mistake on line \d+\. Fix it first\./) }));
+    // It keeps waiting, so the person can pair it once the file is fixed.
+    expect(programs.waiting).toEqual({ name: 'Another', access: 'read' });
+    expect(readFileSync(path(dir), 'utf8')).toBe(broken);
+    writeFileSync(path(dir), text);
+    programs.load();
+    programs.approve();
+    expect(await answer).toMatchObject({ approved: true });
+    expect(programs.list().map((p) => p.name)).toEqual(['Agent', 'Another']);
+  });
+
+  it('pairs no one from a file of the wrong shape', () => {
+    const dir = folder();
+    writeFileSync(path(dir), '[]');
+    const programs = new Programs(dir);
+    expect(programs.problems).toEqual([{ file: 'programs.json', line: 1, message: 'The file must hold { "programs": [ ... ] }. No program is paired until you fix it.' }]);
+    void programs.ask({ name: 'Agent', access: 'read' });
+    expect(() => programs.approve()).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(readFileSync(path(dir), 'utf8')).toBe('[]');
+  });
+
+  it('pairs no one from a file it cannot open, and says why', () => {
+    const dir = folder();
+    mkdirSync(path(dir));
+    expect(new Programs(dir).problems).toEqual([{ file: 'programs.json', message: expect.stringMatching(/^cadflow cannot open it: .*No program is paired until you fix it\.$/) }]);
+  });
+
+  it('leaves out only an entry that cannot be read, and keeps it in the file', async () => {
+    const { dir, tokens, text } = await paired(['One', 'Two']);
+    const broken = text.replace('"access": "act"', '"access": "admin"');
+    writeFileSync(path(dir), broken);
+    const programs = new Programs(dir);
+    expect(programs.find(tokens[0]!)).toBeNull();
+    expect(programs.find(tokens[1]!)).toMatchObject({ access: 'act' });
+    const line = broken.split('\n').findIndex((l) => l === '    {') + 1;
+    expect(programs.problems).toEqual([{ file: 'programs.json', line, message: expect.stringMatching(/^access: .*This program is not paired until you fix it\.$/) }]);
+    const two = programs.list()[0]!;
+    expect(() => programs.setChanges(two.id, 'allow')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    programs.acted(two.id);
+    expect(readFileSync(path(dir), 'utf8')).toBe(broken);
+  });
+
+  it('does not write over a change made since it read the file', async () => {
+    const { dir, programs } = await paired(['Agent']);
+    const edited = readFileSync(path(dir), 'utf8').replace('"Agent",', '"Agent"');
+    writeFileSync(path(dir), edited);
+    void programs.ask({ name: 'Another', access: 'read' });
+    expect(() => programs.approve()).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(readFileSync(path(dir), 'utf8')).toBe(edited);
+    expect(programs.problems).toHaveLength(1);
+  });
+
+  it('keeps a program unpaired that could not be taken out of the file, until cadflow closes', async () => {
+    const { dir, programs, tokens, text } = await paired(['One', 'Two']);
+    const [one, two] = programs.list();
+    // One's entry breaks, so the file cannot be written.
+    writeFileSync(path(dir), text.replace('"access": "act"', '"access": "admin"'));
+    programs.load();
+    expect(() => programs.revoke(two!.id)).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(programs.find(tokens[1]!)).toBeNull();
+    // The person fixes the file, which still holds Two.
+    writeFileSync(path(dir), text);
+    programs.load();
+    expect(programs.find(tokens[0]!)).toMatchObject({ access: 'act' });
+    expect(programs.find(tokens[1]!)).toBeNull();
+    // The next write takes it out of the file.
+    programs.setChanges(one!.id, 'allow');
+    expect(new Programs(dir).find(tokens[1]!)).toBeNull();
   });
 });

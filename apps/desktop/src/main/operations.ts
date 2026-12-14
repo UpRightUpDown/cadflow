@@ -255,7 +255,7 @@ export function registerBrowserOperations(
     keymap.remove(keys, command, source, row);
     return {};
   });
-  operations.handle(programsList, () => ({ programs: programs.list(), waiting: programs.waiting }));
+  operations.handle(programsList, () => ({ programs: programs.list(), waiting: programs.waiting, problems: programs.problems }));
   operations.handle(programsApprove, ({ access }, caller) => {
     // Only the person pairs a program: a program, even a paired one, never lets another in.
     if (caller.via === 'outside') throw new OperationError('not-allowed', 'Only you can approve a program, on the Programs screen.');

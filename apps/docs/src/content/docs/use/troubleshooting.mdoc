@@ -23,9 +23,9 @@ If you moved a package's panels and want them where the package put them, run **
 
 ## A file has a mistake
 
-If `settings.json`, `keys.json` or `packages.json` has a mistake, cadflow still starts, skips what it cannot read and uses the rest. The file and line show at the right end of the address bar, and on the **Settings**, **Keys** or **Packages** screen. Click the warning to open that screen.
+If `settings.json`, `keys.json`, `packages.json` or `programs.json` has a mistake, cadflow still starts, skips what it cannot read and uses the rest. The file and line show at the right end of the address bar, and on the **Settings**, **Keys**, **Packages** or **Programs** screen. Click the warning to open that screen.
 
-If the mistake breaks the file's JSON, such as a missing comma or bracket, the screens cannot save to that file until you fix it. A change you make there fails and says the file has a mistake on that line, and to fix it first. A setting written twice in `settings.json` blocks a change to that setting only, and a wrong value blocks nothing.
+If the mistake breaks the file's JSON, such as a missing comma or bracket, the screens cannot save to that file until you fix it. A change you make there fails and says the file has a mistake on that line, and to fix it first. A setting written twice in `settings.json` blocks a change to that setting only, and a wrong value blocks nothing. `programs.json` is stricter, as [The user folder](/use/user-folder/#programsjson) says: broken JSON pairs no program, and any mistake stops the **Programs** screen saving until you fix it.
 
 Fix the line and save the file. cadflow reads it again within a second, and the warning goes. [The user folder](/use/user-folder/#edit-the-files-by-hand) shows how each file is written, and what to do about a `.lock` file left behind.
 

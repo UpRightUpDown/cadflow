@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -135,8 +135,8 @@ describe('Approvals', () => {
     await asked;
     const approvals = new Approvals({ programs, documentName: async () => 'Robot Arm', onChange: () => {} });
     void approvals.ask({ page: 1, document: doc, programs: [id], what: ['Undo'] });
-    rmSync(join(dir, 'programs.json'));
-    mkdirSync(join(dir, 'programs.json'));
+    // A folder where cadflow writes the new file before renaming it keeps the file from being written.
+    mkdirSync(join(dir, `.programs.json.${process.pid}.partial`));
     await expect(approvals.allowHere(approvals.waiting!.id)).rejects.toMatchObject({ code: 'not-saved' });
     expect(approvals.waiting).toMatchObject({ unsaved: expect.stringContaining('could not be saved') });
   });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
+import { problem } from './operations.ts';
 
 // Paired programs: outside programs the person let in, each with its own token and access level.
 // apps/docs/src/content/docs/contribute/internals/control.mdoc explains pairing.
@@ -49,10 +50,10 @@ const nothingWaiting = { 'nothing-waiting': 'No program is waiting to pair.' };
 
 export const programsList = defineOperation({
   name: 'programs.list',
-  description: 'List the paired programs, and the program waiting to pair if one is.',
+  description: 'List the paired programs, the program waiting to pair if one is, and any mistakes in programs.json.',
   access: 'full',
   args: z.object({}),
-  result: z.object({ programs: z.array(programInfo), waiting: pairingInfo.nullable() }),
+  result: z.object({ programs: z.array(programInfo), waiting: pairingInfo.nullable(), problems: z.array(problem) }),
   errors: {},
 });
 

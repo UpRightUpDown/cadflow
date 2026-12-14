@@ -43,7 +43,8 @@ A paired program has its own token, its own level and a way for the person to ta
 - A program opens a WebSocket at `/pair` without a token, says its name and the level it asks for, and waits. The request opens the Programs screen, where the person pairs it, at that level or lower, or turns it away. The program gets one answer, with its token if paired, and the connection closes. `cadflow pair` does this from the command line.
 - Only the shell approves. A program, paired at full or holding the file's token, can list, turn away and unpair, but never pair another, or a program could pair itself.
 - One request waits at a time, and after the person turns one away no request is taken for a few seconds. A program cannot keep a request on screen.
-- `programs.json` in the user folder keeps each program's name, level, and when it was paired and last acted. It keeps a SHA-256 of the token, never the token. Unpairing closes the program's open connections at once. A broken file pairs nothing, so every paired token fails closed.
+- `programs.json` in the user folder keeps each program's name, level, and when it was paired and last acted. It keeps a SHA-256 of the token, never the token. Unpairing closes the program's open connections at once, and the program stays unpaired until cadflow closes even if the file could not be written.
+- A mistake in `programs.json` fails closed: broken JSON pairs no one, and an entry that fails its schema pairs nobody while the rest stay paired. The mistake shows as the other files' mistakes do. cadflow writes the file only while it has no mistake and still holds the text cadflow last read, so a broken or newer file is never written over, and fixing it brings the pairings back.
 
 Reaching cadflow from another computer is not built. The server listens on 127.0.0.1 only.
 
