@@ -20,7 +20,8 @@ export interface KeyInput {
 // A binding is at most this many presses long.
 const longestSequence = 3;
 
-// Keys are named by where they sit (KeyboardEvent.code), so Shift+1 is "Shift+1" and not "!".
+// The names of keys by where they sit on a US keyboard (KeyboardEvent.code). The punctuation among
+// them is also every mark cadflow names when a key types it.
 const codeNames: Record<string, string> = {
   ArrowLeft: 'Left',
   ArrowRight: 'Right',
@@ -116,13 +117,29 @@ export function formatKeys(chords: readonly Chord[], platform: string): string {
   return chords.map((chord) => formatChord(chord, platform)).join(' ');
 }
 
-/** The chord a key event makes, or null for a modifier pressed alone. */
-export function chordFromInput(input: KeyInput): Chord | null {
+/** What each key types with nothing held, by its `code`, as `navigator.keyboard.getLayoutMap()` gives it. */
+export type KeyboardLayout = ReadonlyMap<string, string>;
+
+// The letter or punctuation mark a key types in the person's layout, if cadflow names it. The
+// press says, unless Shift or Alt (Option on macOS, AltGr on Windows) changed the character; then
+// the layout does.
+function typedName(input: KeyInput, layout: KeyboardLayout | undefined): string | null {
+  const plain = input.key.length === 1 && !input.alt && (!input.shift || /^[a-z]$/i.test(input.key));
+  const typed = plain ? input.key : (layout?.get(input.code) ?? '');
+  if (/^[a-z]$/i.test(typed)) return typed.toUpperCase();
+  return Object.values(codeNames).includes(typed) ? typed : null;
+}
+
+/**
+ * The chord a key event makes, or null for a modifier pressed alone. A key that types a letter or
+ * punctuation mark is named by it, as browsers do; digits, and keys that type something cadflow
+ * has no name for (a Cyrillic letter, say), are named by where they sit on a US keyboard.
+ */
+export function chordFromInput(input: KeyInput, layout?: KeyboardLayout): Chord | null {
   if (modifierCodes.test(input.code) || ['Shift', 'Control', 'Alt', 'Meta'].includes(input.key)) return null;
   let key: string | null;
-  if (/^Key[A-Z]$/.test(input.code)) key = input.code.slice(3);
-  else if (/^Digit[0-9]$/.test(input.code)) key = input.code.slice(5);
-  else key = codeNames[input.code] ?? keyName(input.code) ?? keyName(input.key);
+  if (/^Digit[0-9]$/.test(input.code)) key = input.code.slice(5);
+  else key = typedName(input, layout) ?? codeNames[input.code] ?? (/^Key[A-Z]$/.test(input.code) ? input.code.slice(3) : null) ?? keyName(input.code) ?? keyName(input.key);
   if (key === null) return null;
   return { ctrl: input.ctrl, alt: input.alt, shift: input.shift, meta: input.meta, key };
 }
