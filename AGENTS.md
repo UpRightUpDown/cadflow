@@ -77,7 +77,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 
 ## Read first
 
-Each is in `apps/docs/src/content/docs/contribute/internals/`. Before changing how the layers and processes fit, read `architecture.mdoc`; anything on screen or `packages/ui`, `screen.mdoc`; tests and scenarios, `testing.mdoc`; releases and updates, `release.mdoc`.
+Each is in `apps/docs/src/content/docs/contribute/internals/`. Before changing how the layers and processes fit, read `architecture/`; anything on screen or `packages/ui`, `screen.mdoc`; tests and scenarios, `testing.mdoc`; releases and updates, `release.mdoc`.
 
 Before changing code under `packages/` or `apps/`, check that folder for an `AGENTS.md` and read it.
 

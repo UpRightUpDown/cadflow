@@ -17,7 +17,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'cadflow',
-      description: 'The IDE for CAD. Bend Onshape to your workflow.',
+      description: 'The IDE for CAD.',
       logo: { src: './src/assets/logo.svg', alt: 'cadflow' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
@@ -40,7 +40,7 @@ export default defineConfig({
           {
             label: 'Internals',
             items: [
-              { slug: 'contribute/internals/architecture' },
+              { label: 'Architecture', collapsed: true, items: [{ autogenerate: { directory: 'contribute/internals/architecture' } }] },
               { label: "Onshape's page", collapsed: true, items: [{ autogenerate: { directory: 'contribute/internals/onshape' } }] },
               { slug: 'contribute/internals/control' },
               { slug: 'contribute/internals/screen' },
