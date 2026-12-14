@@ -45,7 +45,7 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 });
 ```
 
-To fail on purpose, throw an error whose `code` is one the manifest lists in `errors`. The codes cadflow gives a call itself, such as `failed` or `package-off`, cannot be listed. The caller gets that code. Any other error reaches the caller as `failed`. The toolkit's own errors keep their codes the same way, so `cadflow.partStudio.features()` failing with `wrong-place` reaches the caller as `wrong-place`, because the manifest above lists it.
+To fail on purpose, throw an error whose `code` is one the manifest lists in `errors`. The codes cadflow gives a call itself, such as `failed` or `package-off`, cannot be listed. The caller gets that code. Any other error reaches the caller as `failed`, except `refused`: when the person refuses a change an outside program asked for, the caller gets `refused` as it is. The toolkit's own errors keep their codes the same way, so `cadflow.partStudio.features()` failing with `wrong-place` reaches the caller as `wrong-place`, because the manifest above lists it.
 
 ## Call a function
 

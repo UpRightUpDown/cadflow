@@ -52,14 +52,43 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 
 A few things to know:
 
-- Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now.
+- Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now, as [Wait for the document](/packages/guides/events/#wait-for-the-document) shows.
 - When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh, then hear `package.changed`.
 - `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. `cadflow.selection.items()` and `cadflow.selection.pointer()` say what kind of thing each is, and where the pointer is in the model. `partStudio.change` takes a face's id to sketch on, or an item's id for a parameter that takes a selection.
 - If Onshape's page has changed so that cadflow cannot watch the selection, the pointer, the model or its dialogs, those events stop coming in that tab, and the shell says that part of the toolkit is off. cadflow checks each dialog as it opens, so `dialog.opened` stops too when Onshape changes the dialogs themselves: see [Add to Onshape's dialogs](/packages/guides/screen/#add-to-onshapes-dialogs).
 
+## Wait for the document
+
+Until Onshape has opened the document in a tab, the toolkit there answers `not-available`. So code that reads the model as it starts waits for `place.changed`. Code that starts after the document opened, as when the person turns your package on, hears no such change, so it also asks `cadflow.document.info()`, which throws `not-available` until the document is open:
+
+```ts
+const count = () =>
+  cadflow.partStudio.features().then(
+    (features) => cadflow.log(`This Part Studio has ${features.length} features.`),
+    (error) => cadflow.log(`Could not count the features: ${error.message}`),
+  );
+
+cadflow.events.on('place.changed', (event) => {
+  if (event.place === 'partStudio') count();
+});
+
+cadflow.document.info().then(
+  (info) => {
+    if (info.place === 'partStudio') count();
+  },
+  (error) => {
+    if (error.code !== 'not-available') cadflow.log(`Could not read the document: ${error.message}`);
+  },
+);
+```
+
+A command needs none of this: cadflow runs it only in its places, once the document is open.
+
 ## Wrap another package's command
 
-Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. The commands that manage packages, such as `packages.turnOff`, skip `command.running`, so no package can keep itself or another on, but your package hears their `command.finished`. You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`, except a command that must be given something, its `takes` there: only `commands.run` runs one.
+Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. The commands that manage packages, such as `packages.turnOff`, skip `command.running`, so no package can keep itself or another on, but your package hears their `command.finished`. The chain runs in the tab on screen, and only when that tab is an Onshape document where packages run. A command run while a web page, one of a package's own tabs or no tab is on screen, such as an `app` command, runs without it: no package hears its `command.running` or its `command.finished`, so none can change or stop it.
+
+You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`, except a command that must be given something, its `takes` there: only `commands.run` runs one.
 
 A before-event's handler gets the event and `next`. Call `next` to let the event go on, and return what it answers. This package notes each time Acme's `acme.turn` runs, and what it answered:
 

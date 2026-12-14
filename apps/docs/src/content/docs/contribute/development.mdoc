@@ -1,6 +1,6 @@
 ---
 title: "Set up for development"
-description: "Run cadflow from source, drive it from outside, check a change, and make and check the package docs."
+description: "Run cadflow from source, drive it from outside, and check a change before you commit."
 ---
 
 ## Before you begin
@@ -42,37 +42,13 @@ To picture the shell in light or dark whatever your system uses, set `CADFLOW_TH
 
 ## Check a change
 
-Run `npm run check:changed` before each commit. It lints, type-checks and tests only what your branch changed against `origin/main`, then runs the checks that look at the whole repo: the API docs, unused code and the size of AGENTS.md. `npm run check` runs everything, as CI does.
+Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints, type-checks and tests only the workspaces your branch changed, or everything when shared config or a lint rule changed. Then it runs the checks that look at the whole repo: the made docs, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. `npm run check` runs everything, as CI does on Linux and Windows.
 
-## Make and check the package docs
+Two of those checks ask for a reason in the code itself:
 
-The package reference pages in `apps/docs/src/content/docs/packages/reference/`, the type pages in `apps/docs/src/content/docs/packages/types/`, `packages/api/llms.txt` and `packages/api/manifest.schema.json` are made by `npm run docs` from these sources:
+- **A lint suppression** names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own colour, which no token holds`.
+- **An export only a sibling PR uses yet** would fail the unused-code check. Tag it `/** @pending #123 the parts tab reads it */`, or, for a whole new file, add it to `ignoreFiles` in `knip.ts` with the PR's number. Once something uses it, the check fails until the tag or the line goes.
 
-- the doc comments in `packages/api/cadflow.d.ts`
-- the manifest's schema in `packages/contracts/src/package.ts`
-- the operations
-- the guides
+## Write the docs
 
-Edit those, never the made files. After you change any of them, run `npm run docs`. It also deletes a made page it no longer makes, such as a renamed type's.
-
-{% aside type="note" title="Run it again after a merge" %}
-A merge never conflicts on the reference pages, the type pages or `llms.txt`: it keeps your branch's copy. So run `npm run docs` after you merge `main`.
-{% /aside %}
-
-`npm run check:docs` fails when an API item has no doc comment or example, when an example does not type-check, or when the made files are out of date.
-
-In a guide, mark a code block to have it checked or run:
-
-| Mark | What happens |
-|---|---|
-| ```` ```json manifest ````, `command` or `setting` | The check validates the block as a manifest, a command or a setting |
-| ```` ```ts host ```` | The `api-examples` scenario runs the block in a host |
-
-Two scenarios run the docs against Onshape:
-
-- `api-examples` runs every example on the scratch document, except those that wait on the person, such as a pick.
-- `worked-example` runs the whole tool in [Build a whole tool](/packages/guides/a-whole-tool/), and answers its pick as a person would.
-
-## Preview the docs site
-
-`npm run docs:dev` serves the docs site on your computer, so you can read a page as it will look before you push it.
+How to add a page, make the package reference and check the site is in [Write the docs](/contribute/docs/).

@@ -9,11 +9,11 @@ The **Settings** screen holds every setting, cadflow's own and those of the pack
 
 ## Open the Settings screen
 
-Run **Open settings** from the palette, or press Ctrl+, (Cmd+, on macOS). On macOS, it is also in the **cadflow** menu.
+Run **Open settings** from the palette, or press Ctrl+, (Cmd+, on macOS). On macOS, it is also in the **cadflow** menu. To close the screen, click its X or press Esc.
 
 ## Find a setting
 
-The screen groups cadflow's own settings by what they change, such as **Tabs** or **Updates**, and each package's settings under the package's name. Type in the search box to find a setting by its name, its description or its group.
+The screen groups cadflow's own settings by what they change, such as **Tabs** or **Updates**, and each package's settings under the package's name. Type in the search box to find a setting by its name, its description, its group or its id.
 
 A package can make one of its settings show only while another of its settings has a certain value, so a setting you are looking for may appear only once you change another.
 
@@ -27,11 +27,13 @@ Each setting has the control that suits its kind:
 | One choice | Select an option in its list. |
 | Several choices | Select or clear a check box for each. |
 | Text or a number | Type in its box, then press Enter or leave the box. Esc puts back the value it had. In a number box, the up and down arrow keys step the number. |
-| A list | Type an item and press Enter to add it. Each item has its own button to remove it. |
+| A list | Type an item and press Enter to add it. An item already in the list is not added again. Each item has its own button to remove it. |
 | Keys | Click **Record keys** or **Change keys**, press the keys, then press Enter, as on the [Keys screen](/use/palette-and-keys/#bind-keys-to-a-command). **Clear keys** takes them away. |
-| A color | Pick it in cadflow's own color picker. |
+| A color | Pick it in cadflow's own color picker, or type its hex code, such as `#e0792f`, in the box beside it. |
 | A folder | Click **Choose…** and pick the folder in your system's dialog. |
 | A secret | Type it in its box, as the next section says. |
+
+If what you type in a number box is not a number, the setting says so. A package can give a number setting a least and a greatest value. cadflow refuses a value outside them, and the arrow keys stop at them.
 
 You never type a folder's path. A package's host can read only a folder you picked, as [Packages](/use/packages/#hosts) says.
 
@@ -53,4 +55,4 @@ A package's settings show under its name while the package is on. When you turn 
 
 The **Settings** screen writes every setting you change, except secrets, to `settings.json` in your user folder, and keeps your comments there. [The user folder](/use/user-folder/#settingsjson) shows how to write the file.
 
-If the file has a mistake, the **Settings** screen shows it at the top, with the file and line, and cadflow uses the rest of the file.
+If the file has a mistake, the **Settings** screen shows it at the top, with the file and line, and cadflow uses the rest of the file. If the mistake breaks the file's JSON, such as a missing comma, no change you make on the screen is saved until you fix it, and the screen says so. A setting written twice blocks a change to that setting only. A wrong value or an unknown setting blocks nothing. [A file has a mistake](/use/troubleshooting/#a-file-has-a-mistake) says what to do.

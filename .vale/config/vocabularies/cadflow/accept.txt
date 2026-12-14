@@ -15,6 +15,7 @@ KWallet
 libsecret
 (?i)lucide
 macrotask
+Markdoc
 microversion
 (?i)initech
 insertables?

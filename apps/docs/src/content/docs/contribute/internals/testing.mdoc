@@ -51,6 +51,19 @@ Lint rule tests run the real oxlint with the plugin over `lint/oxlint-plugin-cad
 
 ## Running live
 
+### Before you begin
+
+A live run needs the Onshape test account and its scratch document, which a maintainer shares with you.
+
+- Set `CADFLOW_SCENARIO_DOCUMENT` and `CADFLOW_SCENARIO_ASSEMBLY` in your shell to the addresses of the scratch document's Part Studio and Assembly. A scenario that works in Onshape stops at once without them; one that needs no Onshape runs anyway.
+- Run `npm run sign-in` once, as [Signing in](#signing-in) says.
+
+### Look without changing
+
+`npm run live -- --user-folder <empty folder> --url <address>` starts the built app signed in on the shared session, to look at something by hand or with `npx cadflow`. It works in the scratch document's main workspace, which everyone's runs share, so a live check only looks. A check that changes the document is a scenario, which gets a branch of its own.
+
+Outside control cannot send the pointer or keys. To check hover, keys or focus, a separate Electron script loads the built shell off screen and sends input through the DevTools protocol. The `test-cadflow` skill in `.agents/skills/` holds the recipe.
+
 ### Signing in
 
 Every live run, a scenario or `npm run live`, starts on an empty profile of its own and is signed in on one shared session of the Onshape test account, so any number run at once with no profile to wait for.

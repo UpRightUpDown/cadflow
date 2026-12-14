@@ -186,11 +186,11 @@ export interface FetchOptions {
 
 /** What a program did, as `programs.run` answers it. */
 export interface ProgramAnswer {
-  /** Its exit code, or null when it was stopped. */
+  /** Its exit code, or null when it was stopped, as after ten minutes. */
   code: number | null;
-  /** What it wrote to its output, read as UTF-8 text. */
+  /** What it wrote to its output, read as UTF-8 text. Only the first 10 MB, counted with `stderr`, is kept: the rest is left out. */
   stdout: string;
-  /** What it wrote to its error output. */
+  /** What it wrote to its error output. Only the first 10 MB, counted with `stdout`, is kept: the rest is left out. */
   stderr: string;
 }
 
@@ -1405,8 +1405,11 @@ export interface Commands {
    * it: page code in the tab on screen, host code in your host. The code gets the command's arguments: those an outside program gave,
    * as changed by any package on the way, or an empty object. What the code returns, as JSON, is
    * the command's answer to outside control. If it throws, the command fails with the error's
-   * message. Handing over the same id again replaces the code. A command that is not in the
-   * manifest never runs.
+   * message. A command in page code that has not answered within 60 seconds fails too: cadflow
+   * does not stop its code, and drops what it returns later. Time the person spends deciding on
+   * an outside program's change does not count. Time spent waiting on `screen.pick` or
+   * `screen.ask` counts, which is a bug. Handing over the same id again
+   * replaces the code. A command that is not in the manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
    * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
@@ -1894,7 +1897,8 @@ export interface Functions {
    * arguments, already checked against the manifest, and who called. What it returns, as JSON, is
    * the answer, and must fit the manifest. To fail on purpose, throw an error whose `code` is one of
    * the function's errors in the manifest: the caller gets that code. Any other error reaches the
-   * caller as `failed`. Handing over the same id again replaces the code.
+   * caller as `failed`, except `refused`, the person refusing a change an outside program asked
+   * for, which reaches the caller as it is. Handing over the same id again replaces the code.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
    * @throws function-not-found Your manifest declares no function with that id.
@@ -1915,7 +1919,9 @@ export interface Functions {
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
    * A function in page code runs in this tab, and one in host code in its package's host. From
    * your own tab's page, a function in page code runs in the Onshape document on screen in
-   * cadflow's main window, and a function of `cadflow` is not available.
+   * cadflow's main window, and a function of `cadflow` is not available. A function in page code
+   * that host code or your own tab calls fails with `failed` if it has not answered within 60
+   * seconds.
    * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in the tab on screen.
    * @throws not-needed The calling package's manifest does not list the package in `needs`.
@@ -1947,7 +1953,8 @@ export interface Functions {
 export interface Files {
   /**
    * Answers the full path of your data folder, `data/<your id>` in the user folder, or null when
-   * your manifest does not ask for `data`. The folder stays when your package updates.
+   * your manifest does not ask for `data`. The folder stays when your package updates, and when
+   * the person removes your package.
    * @places app
    * @throws not-available Page code called it: files exist only in host code.
    * @example
@@ -2054,7 +2061,8 @@ export interface Programs {
   /**
    * Runs a program on the person's computer by its name, as their command line finds it, with the
    * arguments as given and no shell, and answers once it ends. It runs in your data folder, or the
-   * person's home folder. A program that runs for ten minutes is stopped.
+   * person's home folder. A program that runs for ten minutes is stopped. Of its output, only the
+   * first 10 MB is kept.
    * @places app
    * @throws not-allowed Your manifest does not name the program.
    * @throws program-not-found The program is not installed, or not in a folder the PATH names.
@@ -4358,7 +4366,9 @@ export interface Cadflow {
   notify(text: string, options?: NoticeOptions): void;
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
-   * person never sees it. A developer reads it through outside control, with `cadflow logs`.
+   * person never sees it. A developer reads it through outside control, with `cadflow logs`. In
+   * page code, use it rather than `console`, which writes to no log. In host code, `console` writes
+   * here too.
    * @places onshape, app, tab
    * @example
    * cadflow.log('acme counted', 12, 'features');

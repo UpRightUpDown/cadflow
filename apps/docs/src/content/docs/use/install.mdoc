@@ -9,7 +9,7 @@ This page takes you from downloading cadflow to your Onshape documents open in i
 
 ## Download and install
 
-Every version of cadflow is a release on GitHub. Open the [latest release](https://github.com/UpRightUpDown/cadflow/releases/latest) and download the file for your system.
+Every version of cadflow is a release on GitHub. Open the [latest release](https://github.com/UpRightUpDown/cadflow/releases/latest) and download the file for your system. Each release has one build for each system: Windows on a 64-bit Intel or AMD processor, macOS on Apple silicon, and Linux on a 64-bit Intel or AMD processor.
 
 The installers are not signed, so your system warns you about cadflow the first time. Each update cadflow downloads later is checked against the hash its release gives, and refused if it does not match.
 
@@ -42,7 +42,7 @@ To use the `cadflow` command line as well, unpack the AppImage instead, as [The 
 
 cadflow opens one tab at Onshape's documents page. The first time it starts, with nothing yet in your [user folder](/use/user-folder/), a short tour also shows you the tabs, the palette, and the **Keys** and **Packages** screens. [Take the tour](/use/#take-the-tour) says how it works.
 
-Only one cadflow runs at a time. Starting it again brings the open window to the front.
+Starting cadflow again while it runs brings its window to the front, rather than opening a second one. A cadflow that [the command line](/use/command-line/#try-something-on-a-folder-of-its-own) starts on another user folder runs beside yours, with a browser profile of its own.
 
 ## Sign in to Onshape
 
@@ -50,11 +50,13 @@ You sign in on Onshape's own sign-in page, in a cadflow tab, as you would in any
 
 In the first tab, type your email and password on Onshape's sign-in page. Onshape then opens your documents.
 
+An Onshape Enterprise account signs in at its own address, such as `acme.onshape.com`. Packages run there as they do on `cad.onshape.com`. Change the **New tab page** setting to your Enterprise address, as [Open a tab](/use/tabs-and-windows/#open-a-tab) says, so each new tab opens there.
+
 Your sign-in belongs to this computer. cadflow keeps it in its own app data folder, not in the user folder, so copying your user folder to another computer does not sign you in there.
 
 ## Stay signed in
 
-When you sign in by hand and Onshape accepts it, cadflow saves the email and password you typed, encrypted with your system's key store. Later, when Onshape ends your session and a tab lands on its sign-in page, cadflow types the saved login in for you, as a browser's password manager would. The tab goes back to the page it was on, and so does every other tab that was waiting at the sign-in page.
+When you sign in by hand on `cad.onshape.com` and Onshape accepts it, cadflow saves the email and password you typed, encrypted with your system's key store. Later, when Onshape ends your session and a tab lands on its sign-in page, cadflow types the saved login in for you, as a browser's password manager would. The tab goes back to the page it was on, and so does every other tab that was waiting at the sign-in page.
 
 cadflow stops signing you in by itself until you next sign in by hand in any of these cases:
 
@@ -64,9 +66,27 @@ cadflow stops signing you in by itself until you next sign in by hand in any of 
 
 If Onshape asks for anything more than your email and password, cadflow leaves the sign-in page to you, and tries again the next time a tab lands there. Each time cadflow stops or gives up, it writes why in the [log](/use/troubleshooting/#read-the-log).
 
+cadflow signs you back in only on `cad.onshape.com`. On an Enterprise address, you sign in by hand each time Onshape ends your session.
+
 {% aside type="note" %}
 A system with no key store, as on some Linux setups, cannot encrypt the login, so cadflow does not save it there. You sign in by hand each time Onshape ends your session.
 {% /aside %}
+
+## Uninstall cadflow
+
+Uninstalling cadflow leaves your [user folder](/use/user-folder/) and cadflow's app data folder in place, so a later install picks up where you left off. To remove those too, delete them as [Start afresh](/use/troubleshooting/#start-afresh) says.
+
+{% tabs %}
+{% tabitem label="Windows" %}
+cadflow installs for your Windows account only. Uninstall it from **Settings > Apps > Installed apps**, as any app. Uninstalling also takes `cadflow` off your PATH and removes the `cadflow://` link type.
+{% /tabitem %}
+{% tabitem label="macOS" %}
+Drag cadflow from your Applications folder to the Bin. If you added its command line to your PATH, delete that line from `~/.zshrc`.
+{% /tabitem %}
+{% tabitem label="Linux" %}
+Delete the `.AppImage` file, or the unpacked copy if you made one. If you added the command line to your PATH, delete that line from `~/.bashrc`. To remove the `cadflow://` link type, delete `cadflow-links.desktop`, as [Remove the bookmarklet](/use/open-links/#remove-the-bookmarklet) says.
+{% /tabitem %}
+{% /tabs %}
 
 ## Next steps
 

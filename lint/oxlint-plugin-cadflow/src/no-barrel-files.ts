@@ -1,5 +1,9 @@
 import type { Rule } from './rule.ts';
 
+// Every workspace exports each file at its own path ("./*"), so an import names the file that
+// defines what it uses. A file that passes on another's exports hides where a thing lives, and
+// importing it loads every file it passes on.
+
 export const noBarrelFiles: Rule = {
   meta: { type: 'problem', docs: { description: 'Import from the file that defines a thing; no file passes on what another file exports' } },
   create(context): Record<string, (node: never) => void> {

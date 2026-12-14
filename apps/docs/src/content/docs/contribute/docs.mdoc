@@ -1,0 +1,72 @@
+---
+title: "Write the docs"
+description: "Add or change a page, make the package reference from doc comments, record an api change, and check spelling, links and the plain Markdown copy."
+---
+
+The docs are a Starlight site in `apps/docs`, written in Markdoc. What a doc should and should not say is in the documentation rules of [AGENTS.md](https://github.com/UpRightUpDown/cadflow/blob/main/AGENTS.md#documentation-rules). This page is how to write one and check it.
+
+Every page is read in three places: on the site, as plain Markdown at its address with `.md` (which [`llms.txt`](/llms.txt) lists for agents), and, for the **Write a package** pages, inside the app through `cadflow docs`, so an outside program reads the docs of the version it drives. `apps/docs/src/plain-markdown.ts` makes the Markdown copy, and most of the rules below come from it.
+
+## Add a page
+
+1. Put the page in the folder of its section: `use/`, `packages/` or `contribute/`. A page that belongs to every section, as the goals and the glossary do, sits at the top and is linked from each sidebar in `apps/docs/astro.config.ts`.
+2. Give it a `title` and a `description`. The description shows on cards, in search results and in `llms.txt`.
+3. Make it one kind: a tutorial, a how-to guide, reference or an explanation. Link to a page of another kind instead of mixing it in.
+4. Check that the sidebar shows it. Pages in `use/`, `packages/guides/`, `packages/reference/` and the folders under `contribute/internals/` join their sidebar by themselves, in the order of `sidebar.order`, which also orders `llms.txt`. A page placed straight in `contribute/` or `contribute/internals/` shows only once `astro.config.ts` lists it by its slug.
+5. Link it from the overview page of its section, as a card.
+
+## Write a page
+
+- **Links** are site paths that start and end with `/`, such as `/use/packages/#updates`. The site adds its base address, and the app's copy turns a path to a **Write a package** page into that page's file. A relative link, or a full address of the docs site, breaks in one of the three places.
+- **Markdoc tags** each sit on a line of their own. The plain Markdown copy knows `aside`, `steps`, `tabs`, `tabitem`, `cardgrid`, `card`, `linkcard`, `linkbutton`, `section` and `filetree`. A tag it does not know, or a tag inside a line of text, fails the docs tests. To use a new tag, teach `plainMarkdown` its Markdown first.
+- **Pictures** sit beside the page. The Markdown copy shows only the alt text, so the alt text says what the picture shows.
+- **Glossary words** are linked where a page first uses them, with their meaning on hover, straight from the table in the glossary page. Adding a row there changes every page that uses the word. Words the docs also use in an everyday sense, such as "step" or "function", are in the `everyday` set in `apps/docs/src/glossary.ts` and are never linked.
+
+## Make the package reference
+
+The package reference pages in `packages/reference/`, the type pages in `packages/types/`, `packages/api/llms.txt` and `packages/api/manifest.schema.json` are made by `npm run docs` from these sources:
+
+- the doc comments in `packages/api/cadflow.d.ts`
+- the manifest's schema in `packages/contracts/src/package.ts`
+- the operations
+- the guides
+
+Edit those, never the made files. After you change any of them, run `npm run docs`. It also deletes a made page it no longer makes, such as a renamed type's.
+
+{% aside type="note" title="Run it again after a merge" %}
+A merge never conflicts on the reference pages, the type pages or `llms.txt`: it keeps one side's copy, which may miss the other side's change. So run `npm run docs` after you merge or rebase onto `main`. The merge driver is set up by `npm install`.
+{% /aside %}
+
+`npm run check:docs` fails when an api item has no doc comment or example, when an example does not type-check, or when the made files are out of date. Examples are plain JavaScript, because page code is.
+
+In a guide, mark a code block to have it checked or run:
+
+| Mark | What happens |
+|---|---|
+| ```` ```json manifest ````, `command` or `setting` | The check validates the block as a manifest, a command or a setting |
+| ```` ```ts host ```` | The `api-examples` scenario runs the block in a host |
+
+Two scenarios run the docs against Onshape:
+
+- `api-examples` runs every example on the scratch document, except those that wait on the person, such as a pick.
+- `worked-example` runs the whole tool in [Build a whole tool](/packages/guides/a-whole-tool/), and answers its pick as a person would.
+
+## Change the package api
+
+A change to what a package can call or sees touches several places, and the checks catch each one you miss:
+
+1. The doc comment and `@example` in `packages/api/cadflow.d.ts`, the one source for the types and the reference. Keep each declaration a plain shape the docs script can read.
+2. The function's name in the `cadflow` object of the page runtime, the host runtime or both, one name per line and sorted, as `runtime-names.test.ts` checks.
+3. A line under **Unreleased** on [Api changes](/packages/changes/): `New:` or `Changed:`, then what a package must do about it. The release turns that section into its notes, and a release with no section for its version fails. Lines from branches merged at the same time are all kept.
+4. `npm run docs`.
+
+## Check the docs
+
+| Run | What it checks |
+|---|---|
+| `npm run check:prose` | Spelling and repeated words, with Vale, in the docs and the README. Add a real word Vale does not know to `.vale/config/vocabularies/cadflow/accept.txt`. The first run downloads Vale, so it needs the network |
+| `npm run check:docs` | The made reference is current, and every api item has a doc comment and an example that type-checks |
+| `npm run check:site` | Builds the site and fails on any link or `#` anchor that leads nowhere |
+| `npm run docs:dev` | Serves the site on your computer, to read a page as it will look |
+
+`npm run check:changed` runs `check:prose` every time, and `check:site` when anything under `apps/docs`, the design tokens or the icon changed. The docs workflow publishes the site on each push to `main` that changes it.

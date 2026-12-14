@@ -9,8 +9,8 @@ What a program did, as `programs.run` answers it.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `code` | `number \| null` | Its exit code, or null when it was stopped. |
-| `stdout` | `string` | What it wrote to its output, read as UTF-8 text. |
-| `stderr` | `string` | What it wrote to its error output. |
+| `code` | `number \| null` | Its exit code, or null when it was stopped, as after ten minutes. |
+| `stdout` | `string` | What it wrote to its output, read as UTF-8 text. Only the first 10 MB, counted with `stderr`, is kept: the rest is left out. |
+| `stderr` | `string` | What it wrote to its error output. Only the first 10 MB, counted with `stdout`, is kept: the rest is left out. |
 
 **Used by:** [`cadflow.programs.run`](/packages/reference/host/#cadflowprogramsrun).

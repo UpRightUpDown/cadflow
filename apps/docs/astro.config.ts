@@ -7,8 +7,11 @@ import { base, repository, site } from './src/site.ts';
 import { cadflowTheme } from './src/theme/index.ts';
 
 const group = (folder: string, items: NonNullable<StarlightUserConfig['sidebar']>) => ({ label: sections.find((s) => s.base === folder)!.label, items });
-// The glossary belongs to no section: every section's sidebar ends with a link to it.
-const glossary = { label: 'Glossary', link: '/glossary/' };
+// The goals and the glossary belong to no section: every section's sidebar ends with links to them.
+const shared = [
+  { label: 'Goals and principles', link: '/goals/' },
+  { label: 'Glossary', link: '/glossary/' },
+];
 
 export default defineConfig({
   site,
@@ -25,17 +28,18 @@ export default defineConfig({
       lastUpdated: true,
       plugins: [cadflowTheme()],
       sidebar: [
-        group('use', [{ autogenerate: { directory: 'use' } }, glossary]),
+        group('use', [{ autogenerate: { directory: 'use' } }, ...shared]),
         group('packages', [
           { slug: 'packages' },
           { label: 'Guides', items: [{ autogenerate: { directory: 'packages/guides' } }] },
           { label: 'Reference', items: [{ autogenerate: { directory: 'packages/reference' } }] },
           { slug: 'packages/changes' },
-          glossary,
+          ...shared,
         ]),
         group('contribute', [
           { slug: 'contribute' },
           { slug: 'contribute/development' },
+          { slug: 'contribute/docs' },
           { slug: 'contribute/releasing' },
           {
             label: 'Internals',
@@ -48,7 +52,7 @@ export default defineConfig({
               { slug: 'contribute/internals/release' },
             ],
           },
-          glossary,
+          ...shared,
         ]),
       ],
     }),

@@ -2,7 +2,7 @@
 title: "Updates"
 description: "How cadflow finds a new version of itself, how you download and install it, and how to choose when it looks."
 sidebar:
-  order: 9
+  order: 10
 ---
 
 cadflow looks for a new version of itself on GitHub, and of the packages you got from GitHub. It never downloads or installs a new version of itself until you ask.
@@ -33,11 +33,17 @@ To install the update, do the following:
 
 cadflow closes, installs the update without asking anything more, and starts again. If **Reopen tabs at start** is on, your tabs come back as they were.
 
+Quitting cadflow does not install a downloaded update. Only **Restart to update** does.
+
 Before downloading and again before installing, cadflow looks for a newer version, so it never installs one that is already out of date. Each download is checked against the hash its release gives, and refused if it does not match.
 
 ## On macOS
 
 cadflow for macOS is not signed, and macOS installs only a signed update. So on macOS the update button says to get the new version from GitHub, and clicking it opens the release page. Download the `.dmg` there and install it as you did the first time, in [Install and sign in](/use/install/).
+
+## A copy that does not update itself
+
+The unpacked copy of cadflow on Linux, which [The command line](/use/command-line/#put-it-on-your-path) describes, does not update itself. There, **Check for updates** still looks for new versions of your packages, but shows nothing about cadflow, not even that it is up to date. Only the log says that this copy of cadflow does not update itself. Unpack each new version yourself.
 
 ## When an update fails
 
