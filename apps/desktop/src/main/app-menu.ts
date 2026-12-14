@@ -54,7 +54,8 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
   },
   {
     label: 'View',
-    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', separator, 'bars.hide', 'bars.show', 'packages.resetPanels', { role: 'togglefullscreen' }],
+    // Stop what is running sits by Stop loading, where Safari keeps Stop.
+    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', 'app.stop', separator, 'bars.hide', 'bars.show', 'packages.resetPanels', { role: 'togglefullscreen' }],
   },
   {
     label: 'Go',
@@ -65,7 +66,7 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
 ];
 
 // Items that only make sense one at a time are shown only when they can run, not grayed out.
-const onlyWhenAvailable = new Set(['updates.restart', 'updates.download', 'bars.hide', 'bars.show', 'screen.close', 'tour.next', 'tour.back', 'tour.end', 'outside.allow', 'outside.refuse', 'outside.allowAlways']);
+const onlyWhenAvailable = new Set(['updates.restart', 'updates.download', 'bars.hide', 'bars.show', 'screen.close', 'tour.next', 'tour.back', 'tour.end', 'outside.allow', 'outside.refuse', 'outside.allowAlways', 'app.stop']);
 
 /** The first key that is a single press, as Electron writes it; a menu cannot show a sequence. */
 function accelerator(keys: readonly string[]): string | undefined {
