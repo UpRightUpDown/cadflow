@@ -76,8 +76,8 @@
 }
 
 /* The home page: a faint grid in the accent colour behind the hero that fades out down the page,
-   and a large, tight title, after DogLog's home page. The hero is one centred stack at every width,
-   logo over title over tagline, so a wide screen has no empty middle, and the boxes follow close. */
+   and a large, tight title with the logo beside it, after DogLog's home page. The hero's picture is
+   cadflow at work, so the first screen shows what it is; on a wide screen it sits beside the words. */
 .hero::before {
 	content: '';
 	position: absolute;
@@ -93,33 +93,69 @@
 	mask-image: linear-gradient(black 20%, transparent);
 	pointer-events: none;
 }
+.hero {
+	display: grid;
+	align-items: center;
+	gap: 2rem;
+	padding-block: 2rem 2.5rem;
+}
+.hero .stack,
+.hero .copy {
+	flex-direction: column;
+	gap: 1rem;
+}
+.hero .stack {
+	gap: 1.75rem;
+}
 .hero h1 {
-	font-size: clamp(3rem, 1.5rem + 5vw, 5.5rem);
+	display: flex;
+	align-items: center;
+	gap: 0.2em;
+	font-size: clamp(3rem, 1.5rem + 3.5vw, 4.75rem);
 	font-weight: 800;
 	letter-spacing: -0.04em;
 	line-height: 1;
+	color: var(--sl-color-white);
 }
-.hero > img {
-	width: clamp(5rem, 3rem + 5vw, 8rem);
+.hero h1 img {
+	width: 0.9em;
+	height: auto;
 }
 .hero .tagline {
-	font-size: clamp(var(--sl-text-lg), 1rem + 1vw, var(--sl-text-2xl));
+	font-size: clamp(var(--sl-text-xl), 1rem + 1vw, var(--sl-text-2xl));
+	color: var(--sl-color-white);
+}
+.hero .lede {
+	max-width: 40ch;
+	font-size: var(--sl-text-lg);
+	color: var(--sl-color-gray-2);
+}
+.hero .actions {
+	flex-wrap: wrap;
+	gap: 0.75rem;
+}
+.hero > img {
+	order: 2;
+	width: 100%;
+	height: auto;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: var(--cf-radius-lg);
+	box-shadow: 0 1.5rem 3rem -1rem rgb(0 0 0 / 0.5);
 }
 @media (min-width: 50rem) {
 	.hero {
-		grid-template-columns: 100%;
-		gap: 1.5rem;
-		padding-block: clamp(2rem, 1rem + 5vmin, 4.5rem) 2.5rem;
+		grid-template-columns: 5fr 7fr;
+		gap: 3rem;
+		padding-block: clamp(2rem, 1rem + 4vmin, 3.5rem) 2.5rem;
 	}
-	.hero > img {
-		order: 0;
-	}
-	.hero .stack {
-		text-align: center;
-	}
-	.hero .copy {
-		align-items: center;
-	}
+}
+
+/* The social links take the section tabs' grey, so the accent still means only "you are here". */
+.social-icons a {
+	color: var(--sl-color-gray-2);
+}
+.social-icons a:hover {
+	color: var(--sl-color-white);
 }
 
 /* One look for every part: the app's two corner sizes, one border as the only edge, the accent for

@@ -1,6 +1,6 @@
 ---
 // One of the site's sections on the home page: an icon, a title, who it is for, then what the page
-// puts inside, such as a sentence, buttons and a picture or a code sample. Modelled on DogLog's
+// puts inside, such as a sentence, buttons and a picture, a code sample or a list of links. Modelled on DogLog's
 // product boxes. The boxes in one grid line up their rows, so their buttons sit level.
 import { Icon } from '@astrojs/starlight/components';
 import type { ComponentProps } from 'astro/types';
@@ -84,6 +84,28 @@ const { title, subtitle, icon } = Astro.props;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem 1rem;
+	}
+	/* A list of links, boxed like a code sample. */
+	section > :global(ul) {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: var(--cf-radius-lg);
+		overflow: clip;
+	}
+	section > :global(ul li + li) {
+		border-top: 1px solid var(--sl-color-gray-5);
+	}
+	section > :global(ul a) {
+		display: block;
+		padding: 0.625rem 1rem;
+		color: var(--sl-color-white);
+		text-decoration: none;
+	}
+	section > :global(ul a:hover) {
+		color: var(--sl-color-text-accent);
+		background: var(--sl-color-gray-6);
 	}
 	section :global(img) {
 		width: 100%;
