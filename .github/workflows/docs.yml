@@ -4,7 +4,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: ['apps/docs/**', 'packages/ui/src/tokens.css', '.github/workflows/docs.yml']
+    paths: ['apps/docs/**', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:

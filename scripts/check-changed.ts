@@ -54,7 +54,8 @@ ok = script('docs.ts', '--check') && ok;
 ok = script('check-context-budget.ts') && ok;
 ok = npm('check:prose') && ok;
 // The site takes a build, so it is checked only when something it is made from changed.
-if (changed.some((file) => file.startsWith('apps/docs/') || file === 'packages/ui/src/tokens.css')) ok = npm('check:site') && ok;
+const siteSources = ['packages/ui/src/tokens.css', 'build/icon.png', 'scripts/check-site.ts'];
+if (changed.some((file) => file.startsWith('apps/docs/') || siteSources.includes(file))) ok = npm('check:site') && ok;
 ok = runBin('knip', ['--no-progress']) && ok;
 
 process.exit(ok ? 0 : 1);
