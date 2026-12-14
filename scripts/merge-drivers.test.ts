@@ -12,7 +12,7 @@ const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=test', '-c
 const write = (file: string, text: string) => writeFileSync(join(dir, file), text);
 const read = (file: string) => readFileSync(join(dir, file), 'utf8');
 
-// Two files npm run docs makes, and the api changes.
+// Two files npm run docs makes, and the API changes.
 const made = ['apps/docs/src/content/docs/packages/reference/view.mdoc', 'packages/api/llms.txt'];
 const changes = 'apps/docs/src/content/docs/packages/changes.mdoc';
 
@@ -22,7 +22,7 @@ beforeEach(() => {
   copyFileSync(join(import.meta.dirname, '..', '.gitattributes'), join(dir, '.gitattributes'));
   for (const file of [...made, changes]) mkdirSync(join(dir, file, '..'), { recursive: true });
   for (const file of made) write(file, '# Made\n\n- one\n');
-  write(changes, '# Api changes\n\n## Unreleased\n\n- New: one.\n');
+  write(changes, '# API changes\n\n## Unreleased\n\n- New: one.\n');
   git('add', '.');
   git('commit', '-q', '-m', 'base');
   const setup = spawnSync(process.execPath, [join(import.meta.dirname, 'merge-drivers.ts')], { cwd: dir, encoding: 'utf8' });
@@ -35,11 +35,11 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function branches() {
   git('checkout', '-q', '-b', 'other');
   for (const file of made) write(file, '# Made\n\n- one\n- theirs\n');
-  write(changes, '# Api changes\n\n## Unreleased\n\n- New: one.\n- New: theirs.\n');
+  write(changes, '# API changes\n\n## Unreleased\n\n- New: one.\n- New: theirs.\n');
   git('commit', '-q', '-am', 'theirs');
   git('checkout', '-q', 'main');
   for (const file of made) write(file, '# Made\n\n- one\n- ours\n');
-  write(changes, '# Api changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n');
+  write(changes, '# API changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n');
   git('commit', '-q', '-am', 'ours');
 }
 
@@ -50,8 +50,8 @@ it('merges the files npm run docs makes without a conflict, keeping this branch�
   for (const file of made) expect(read(file)).toBe('# Made\n\n- one\n- ours\n');
 }, slow);
 
-it('keeps both branches’ lines in the api changes', () => {
+it('keeps both branches’ lines in the API changes', () => {
   branches();
   expect(git('merge', '-q', '--no-edit', 'other').status).toBe(0);
-  expect(read(changes)).toBe('# Api changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n- New: theirs.\n');
+  expect(read(changes)).toBe('# API changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n- New: theirs.\n');
 }, slow);

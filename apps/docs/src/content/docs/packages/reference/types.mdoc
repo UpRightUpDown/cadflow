@@ -58,7 +58,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 
 | Type | What it is |
 |---|---|
-| [`Point`](/packages/types/point/) | A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y, z]`. |
+| [`Point`](/packages/types/point/) | A point in a Part Studio or an Assembly, in millimeters from its origin: `[x, y, z]`. |
 | [`OnshapeCommand`](/packages/types/onshapecommand/) | One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen. |
 | [`Selected`](/packages/types/selected/) | Something selected in the Part Studio or Assembly on screen, or under the pointer, by its kind, with Onshape's id for it. |
 
@@ -106,7 +106,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`Item`](/packages/types/item/) | A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it, with Onshape's id for it, such as `selection.changed` gives. |
 | [`PartGeometry`](/packages/types/partgeometry/) | Every face, edge and vertex of one part, each an `Item`, with how they meet. |
 | [`Loop`](/packages/types/loop/) | A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. |
-| [`Line`](/packages/types/line/) | A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimetres. |
+| [`Line`](/packages/types/line/) | A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimeters. |
 | [`LineHit`](/packages/types/linehit/) | Where a line, or the rod around it, meets a face of a part. |
 
 ## Variable Studios
@@ -122,12 +122,12 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`PartSource`](/packages/types/partsource/) | Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name when the tab is in this workspace. |
 | [`MateType`](/packages/types/matetype/) | The kinds of mate `assembly.change` makes between two connectors. |
 | [`RelationType`](/packages/types/relationtype/) | The kinds of mate relation `assembly.change` makes. |
-| [`MateValues`](/packages/types/matevalues/) | Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along its own axes, in millimetres, and `angle` about its z axis, in degrees. |
+| [`MateValues`](/packages/types/matevalues/) | Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along its own axes, in millimeters, and `angle` about its z axis, in degrees. |
 | [`InferredPoint`](/packages/types/inferredpoint/) | A point Onshape infers on a face, edge or vertex of an instance, as its mate and mate connector dialogs offer them. |
 | [`Connector`](/packages/types/connector/) | Where a mate or mate connector attaches, as Onshape's own mate dialog lets you pick it. |
 | [`Rotation`](/packages/types/rotation/) | A turn about one of a connector's or mate's own axes, in degrees. |
 | [`ConnectorSettings`](/packages/types/connectorsettings/) | How a mate connector is turned and moved from where it sits, as the settings of Onshape's mate connector dialog. |
-| [`MateLimit`](/packages/types/matelimit/) | The least and most a mate may move along or about one axis, in millimetres or degrees. |
+| [`MateLimit`](/packages/types/matelimit/) | The least and most a mate may move along or about one axis, in millimeters or degrees. |
 | [`MateSettings`](/packages/types/matesettings/) | The settings of a mate between two connectors, as Onshape's mate dialog has them. |
 | [`TangentSettings`](/packages/types/tangentsettings/) | The settings of a tangent mate. |
 | [`InstanceEntity`](/packages/types/instanceentity/) | A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the part. |
@@ -154,7 +154,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 |---|---|
 | [`StandardView`](/packages/types/standardview/) | A standard view of the model. |
 | [`RenderMode`](/packages/types/rendermode/) | How Onshape draws the model, as its view menu's render modes do. |
-| [`Camera`](/packages/types/camera/) | Where the 3D view looks from, in the model's coordinates, in millimetres. |
+| [`Camera`](/packages/types/camera/) | Where the 3D view looks from, in the model's coordinates, in millimeters. |
 | [`PictureOptions`](/packages/types/pictureoptions/) | What `view.picture` draws. |
 | [`Picture`](/packages/types/picture/) | A picture of the 3D view. |
 | [`SectionPlane`](/packages/types/sectionplane/) | A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. |
@@ -165,7 +165,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`HighlightGroup`](/packages/types/highlightgroup/) | Items that `view.highlight` draws in one look, beside groups in other looks. |
 | [`IsolateOptions`](/packages/types/isolateoptions/) | How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. |
 | [`ShapeLook`](/packages/types/shapelook/) | How a shape `view.addShapes` draws looks. |
-| [`Shape`](/packages/types/shape/) | One shape `view.addShapes` draws, in millimetres in its group's own frame: a box, cylinder, cone or sphere, a line or arrow, a copy of a part, or a mesh of triangles, lines and points. |
+| [`Shape`](/packages/types/shape/) | One shape `view.addShapes` draws, in millimeters in its group's own frame: a box, cylinder, cone or sphere, a line or arrow, a copy of a part, or a mesh of triangles, lines and points. |
 | [`Frame`](/packages/types/frame/) | Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own z and x directions. |
 
 ## Interfaces

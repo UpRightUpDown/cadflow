@@ -1,7 +1,7 @@
 {
   // An example package that shows a picture from a site outside Onshape. Its host fetches the
   // picture as base64 from a site its manifest names, and its page code shows it in the document
-  // on screen. Its page code reaches the sites it names too, by https, and nothing else.
+  // on screen. Its page code reaches the sites it names too, over HTTPS, and nothing else.
   "id": "acme.catalogue",
   "name": "Acme catalogue",
   "version": "1.0.0",

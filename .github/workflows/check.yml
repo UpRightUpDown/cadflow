@@ -1,4 +1,4 @@
-# Lint, types, tests, the api docs, the prose, the docs site, the context budget and a build, for every PR and every push to main.
+# Lint, types, tests, the API docs, the prose, the docs site, the context budget and a build, for every PR and every push to main.
 # Linux and Windows only: macOS minutes cost ten times as much on a private repo, and the release
 # workflow builds on macOS.
 name: check

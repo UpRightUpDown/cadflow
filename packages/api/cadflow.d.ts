@@ -34,7 +34,7 @@ export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'fro
  */
 export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
 
-/** Where the 3D view looks from, in the model's coordinates, in millimetres. */
+/** Where the 3D view looks from, in the model's coordinates, in millimeters. */
 export interface Camera {
   /** The point it looks from. */
   eye: Point;
@@ -80,7 +80,7 @@ export interface Picture {
 
 /** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
 export interface SectionPlane {
-  /** A point on the plane, in millimetres. */
+  /** A point on the plane, in millimeters. */
   point: Point;
   /** The direction square to the plane. */
   normal: [number, number, number];
@@ -92,7 +92,7 @@ export interface Graphics {
   ambientOcclusion: number;
   /** How shiny shaded faces are, from 1 to 100 percent. */
   shininess: number;
-  /** The colour of the light's shine, as `#rrggbb`. */
+  /** The color of the light's shine, as `#rrggbb`. */
   specular: string;
   /** How wide a perspective view sees, from 1 to 90 degrees. */
   fieldOfView: number;
@@ -102,7 +102,7 @@ export interface Graphics {
 
 /** How a part looks in the 3D view. What is left out stays as Onshape draws it. */
 export interface PartLook {
-  /** Its colour, as `#rrggbb`. */
+  /** Its color, as `#rrggbb`. */
   color?: string;
   /** How opaque it is, from 0, clear, to 1. */
   opacity?: number;
@@ -471,14 +471,14 @@ export interface Configuration {
 }
 
 /**
- * An entity of a new sketch. Positions are millimetres in the sketch's own plane.
+ * An entity of a new sketch. Positions are millimeters in the sketch's own plane.
  *
  * Lines, circles, rectangles, arcs, points and ellipses have an `id` that constraints use, and their
  * points are named after it: `<id>.start` and `<id>.end` for a line or an arc, `<id>.center` for a
  * circle, an arc or an ellipse. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top`
  * and `<id>.left`, joined at the corners, two horizontal and two vertical.
  *
- * - An arc is centred on `center` and runs from `from` round to the direction of `to`,
+ * - An arc is centered on `center` and runs from `from` round to the direction of `to`,
  *   counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless
  *   `radius` gives another.
  * - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees
@@ -515,8 +515,8 @@ export type SketchConstraint = { coincident: [string, string] } | { parallel: [s
 
 /**
  * An entity of a sketch, as `partStudio.sketch` reads it, where Onshape solved it to. Positions are
- * millimetres in the sketch's own plane, as the 3D view draws them, to a ten-thousandth of a
- * millimetre. A line and a circle read as a new sketch takes them. An arc runs from `from` to `to`,
+ * millimeters in the sketch's own plane, as the 3D view draws them, to a ten-thousandth of a
+ * millimeter. A line and a circle read as a new sketch takes them. An arc runs from `from` to `to`,
  * counter-clockwise unless `clockwise`. A point is a point of its own, not an end of a curve.
  * Ellipses, splines, conics, text and images are `other`, with their kind and no positions.
  */
@@ -555,7 +555,7 @@ export interface SketchRead {
   /** Its name in the feature list. */
   name: string;
   /**
-   * Its plane in the model: where its origin is, in millimetres, and which way its x and y point.
+   * Its plane in the model: where its origin is, in millimeters, and which way its x and y point.
    * A point `[a, b]` of the sketch is at `origin + a * x + b * y`.
    */
   plane: { origin: [number, number, number]; x: [number, number, number]; y: [number, number, number] };
@@ -590,7 +590,7 @@ export interface NewSketch {
  *   as `'Aluminum - 6061'`.
  * - `{ name, library }` picks one from another material library your account has, by the library's
  *   name.
- * - `{ name, density }` makes one of your own, in kilograms per cubic metre, as the dialog's Custom
+ * - `{ name, density }` makes one of your own, in kilograms per cubic meter, as the dialog's Custom
  *   tab does.
  * - `{ from }` copies another part's material, by that part's id.
  *
@@ -609,7 +609,7 @@ export interface PartChange {
   name?: string;
   /** Its material. */
   material?: Material;
-  /** Its colour, as `#rrggbb`. */
+  /** Its color, as `#rrggbb`. */
   color?: string;
   /** How opaque it is, from 0, clear, to 1. */
   opacity?: number;
@@ -644,7 +644,7 @@ export interface NewFolder {
  * - `move` puts a feature after another feature or a whole folder, or first with `after: null`,
  *   or last `into` a folder. After a feature in a folder is in that folder.
  * - `rename` renames a feature or a folder.
- * - `part` sets a part's name, material, colour, opacity and whether it is hidden.
+ * - `part` sets a part's name, material, color, opacity and whether it is hidden.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
  * - `insert` adds a part from another Part Studio of this document, or from
  *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
@@ -704,7 +704,7 @@ export type Change =
  * - a list, with its `options` by name, the first its default;
  * - a `checkbox`, with its `default`, `false` if left out;
  * - `text`, with its `default`, empty if left out;
- * - a `length` or `angle`, with its `default`, `min` and `max` in its `units`, millimetres or
+ * - a `length` or `angle`, with its `default`, `min` and `max` in its `units`, millimeters or
  *   degrees if left out;
  * - an `integer` or a `real` number, with its `default`, `min` and `max`.
  *
@@ -728,10 +728,10 @@ export interface Part {
   name: string;
   /**
    * Its material, or null when it has none. `library` is the library it came from, null for one of
-   * your own, and `density` is in kilograms per cubic metre, null when Onshape keeps it in another unit.
+   * your own, and `density` is in kilograms per cubic meter, null when Onshape keeps it in another unit.
    */
   material: { name: string; library: string | null; density: number | null } | null;
-  /** Its own colour, as `#rrggbb`, or null when Onshape draws it in a colour of its choosing. */
+  /** Its own color, as `#rrggbb`, or null when Onshape draws it in a color of its choosing. */
   color: string | null;
   /** How opaque it is, from 0, clear, to 1. */
   opacity: number;
@@ -788,7 +788,7 @@ export interface ChangeResult {
   refs: { [ref: string]: string };
 }
 
-/** A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y, z]`. */
+/** A point in a Part Studio or an Assembly, in millimeters from its origin: `[x, y, z]`. */
 export type Point = [number, number, number];
 
 /** The kinds of mate `assembly.change` makes between two connectors. Tangent and width mates take other sides: see `AssemblyChange`. */
@@ -799,16 +799,16 @@ export type RelationType = 'gear' | 'rackAndPinion' | 'screw' | 'linear';
 
 /**
  * Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along its own axes, in
- * millimetres, and `angle` about its z axis, in degrees. A slider moves by z, a revolute by angle, a
+ * millimeters, and `angle` about its z axis, in degrees. A slider moves by z, a revolute by angle, a
  * cylindrical by z and angle, a pin slot by x and angle, a planar by x, y and angle, and a parallel
  * by all four. A fastened mate moves by none.
  */
 export interface MateValues {
-  /** Along the mate's x axis, in millimetres. */
+  /** Along the mate's x axis, in millimeters. */
   x?: number;
-  /** Along the mate's y axis, in millimetres. */
+  /** Along the mate's y axis, in millimeters. */
   y?: number;
-  /** Along the mate's z axis, in millimetres. */
+  /** Along the mate's z axis, in millimeters. */
   z?: number;
   /** About the mate's z axis, in degrees. */
   angle?: number;
@@ -818,12 +818,12 @@ export interface MateValues {
  * A point Onshape infers on a face, edge or vertex of an instance, as its mate and mate connector
  * dialogs offer them. A connector there has its z along the face's normal or the edge's axis.
  *
- * - `center`: the centre of a round edge, such as a hole's rim.
+ * - `center`: the center of a round edge, such as a hole's rim.
  * - `centroid`: the middle of a flat face.
  * - `point`: a vertex, or the tip of a conical face, such as where a chamfer's sides would meet.
  * - `midpoint`: the middle of a straight edge.
  * - `axisTop`, `axisMiddle` and `axisBottom`: the ends and middle of a round face's axis, such as a bore's.
- * - `loopCenter`: the centre of a hole's loop of straight edges in a flat face, such as a square
+ * - `loopCenter`: the center of a hole's loop of straight edges in a flat face, such as a square
  *   hole's. Give the face as `id` and one edge of the loop as `second`. A round hole's is `center`
  *   on its rim.
  * - `virtualSharp`: on a flat face, the corner a rounded edge cut off, where the straight edges either
@@ -865,7 +865,7 @@ export interface Rotation {
  * connector dialog. A setting left out stays as it is.
  */
 export interface ConnectorSettings {
-  /** Moves it along its own x, y and z, in millimetres. */
+  /** Moves it along its own x, y and z, in millimeters. */
   offset?: Point;
   /** Turns it about one of its own axes. `null` turns it back, as a read gives for one not turned. */
   rotation?: Rotation | null;
@@ -880,7 +880,7 @@ export interface ConnectorSettings {
 }
 
 /**
- * The least and most a mate may move along or about one axis, in millimetres or degrees. An end
+ * The least and most a mate may move along or about one axis, in millimeters or degrees. An end
  * left out or `null` is no limit that way, except in an edit to a mate whose limits are already on,
  * where an end left out stays as it is. An end given alone is checked against the one it keeps.
  */
@@ -909,11 +909,11 @@ export interface MateSettings {
   flip?: boolean;
   /** Where the first side's x axis points against the second's, as Reorient secondary axis sets it. */
   reorient?: '+x' | '+y' | '-x' | '-y';
-  /** Moves the first side from the second along the mate's own x, y and z, in millimetres. */
+  /** Moves the first side from the second along the mate's own x, y and z, in millimeters. */
   offset?: Point;
   /** Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. */
   rotation?: Rotation | null;
-  /** How far the mate may move, in millimetres and degrees. `null` takes its limits away. */
+  /** How far the mate may move, in millimeters and degrees. `null` takes its limits away. */
   limits?: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null;
 }
 
@@ -936,9 +936,9 @@ export type InstanceEntity = { instance: string; id: string } | { path: string[]
 
 /**
  * One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A
- * distance's `value` is in millimetres, with `from` and `to` the two points it runs between; a
- * length, diameter or radius is in millimetres, an angle in degrees and an area in square
- * millimetres. Which measurements come depends on what is measured: two parallel faces give their
+ * distance's `value` is in millimeters, with `from` and `to` the two points it runs between; a
+ * length, diameter or radius is in millimeters, an angle in degrees and an area in square
+ * millimeters. Which measurements come depends on what is measured: two parallel faces give their
  * minimum, maximum and parallel distances and their areas, two faces at an angle give that angle.
  */
 export type Measurement =
@@ -952,11 +952,11 @@ export type Measurement =
 export interface MassProperties {
   /** The mass in kilograms, or null when a part has no material. */
   mass: number | null;
-  /** The volume in cubic millimetres. */
+  /** The volume in cubic millimeters. */
   volume: number;
-  /** The surface area in square millimetres. */
+  /** The surface area in square millimeters. */
   area: number;
-  /** The centre of mass, in millimetres, or the centre of volume when `mass` is null. */
+  /** The center of mass, in millimeters, or the center of volume when `mass` is null. */
   centroid: Point;
   /** The inertia tensor about the centroid, in kg·mm², as three rows, or null when `mass` is null. */
   inertia: [Point, Point, Point] | null;
@@ -1016,7 +1016,7 @@ export interface ExportOptions {
   format: ExportFormat;
   /** Save the file where the person chooses, as Onshape's dialog downloads it, instead of answering it. */
   save?: boolean;
-  /** An STL file's units, millimetres if left out. Only STL takes units. */
+  /** An STL file's units, millimeters if left out. Only STL takes units. */
   units?: 'millimeter' | 'centimeter' | 'meter' | 'inch' | 'foot';
   /** How finely an STL file follows curves, as the dialog's Resolution sets it: medium if left out. Only STL takes it. */
   resolution?: 'coarse' | 'medium' | 'fine';
@@ -1048,7 +1048,7 @@ export interface FileToImport {
 export interface ImportOptions {
   /** Combine an assembly's parts into a single Part Studio, with no Assembly, as the dialog's "Combine to a single Part Studio" does. */
   singlePartStudio?: boolean;
-  /** A mesh file's units, such as an STL file's, which the file does not say. Millimetres if left out, or metres for OBJ, as the dialog first offers. Only a mesh file takes units. */
+  /** A mesh file's units, such as an STL file's, which the file does not say. Millimeters if left out, or meters for OBJ, as the dialog first offers. Only a mesh file takes units. */
   units?: Units['length'];
   /** Orient the model with its Y axis up, for a file from a program that works that way. */
   yAxisUp?: boolean;
@@ -1111,9 +1111,9 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  * - `mate` joins two connectors with a mate of a kind, with the settings of `MateSettings`, and
  *   Onshape moves instances to solve it: a fastened mate between two origins brings them together,
  *   whatever their `at`. A connector can sit anywhere `Connector` names, so a bolt mated to the
- *   centre of a hole's rim follows the hole when the part changes.
+ *   center of a hole's rim follows the hole when the part changes.
  * - A `tangent` mate holds a face, edge or vertex of one instance touching one of another, with no
- *   connectors, and a `width` mate centres the `tab` pair of connectors between the `width` pair.
+ *   connectors, and a `width` mate centers the `tab` pair of connectors between the `width` pair.
  * - `connector` makes a mate connector where `on` names: an instance's origin, by the instance,
  *   or anywhere `Connector` names, another connector too, turned and moved by the settings
  *   of `ConnectorSettings`.
@@ -1236,7 +1236,7 @@ export interface Instance {
    * `assembly.change` with `update` moves it to the newest version.
    */
   outOfDate: boolean;
-  /** Where its origin is, in millimetres. */
+  /** Where its origin is, in millimeters. */
   position: Point;
   /**
    * Which way its own x, y and z axes point, as unit vectors. With `position` they place every
@@ -1362,7 +1362,7 @@ export interface ConnectorDetails {
   name: string;
   /** Where it sits, or null where Onshape holds it in a way cadflow does not name. */
   on: ConnectorRead | null;
-  /** How far it is moved along its own axes, in millimetres. */
+  /** How far it is moved along its own axes, in millimeters. */
   offset: Point;
   /** How it is turned, or null when it is not. */
   rotation: Rotation | null;
@@ -1519,10 +1519,10 @@ export interface Secrets {
 /** Your package's own tabs, each showing a page you want the person to see. */
 export interface Tabs {
   /**
-   * Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing`
+   * Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id, as `tab.closing`
    * names it. An Onshape document's address opens the document, with your package's code in it.
    * @places onshape, app
-   * @throws invalid-args The address cannot be read, or is not http or https.
+   * @throws invalid-args The address cannot be read, or is not HTTP or HTTPS.
    * @throws not-allowed Ten tabs your package opened are still open. Code that opens a document as
    * your package starts runs again in that document's tab, so it would open another, and another.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2029,11 +2029,11 @@ export interface Files {
 /** The network, in host code. Your host code reaches only the hosts your manifest's `asks` names in `network`. */
 export interface Network {
   /**
-   * Sends a request over http or https to a host your manifest names, and answers what came back.
+   * Sends a request over HTTP or HTTPS to a host your manifest names, and answers what came back.
    * A redirect is followed only to a host your manifest names. It carries no cookies: the person's
    * Onshape session never leaves their tabs.
    * @places app
-   * @throws not-allowed Your manifest does not name the address's host, or the address is not http or https.
+   * @throws not-allowed Your manifest does not name the address's host, or the address is not HTTP or HTTPS.
    * @throws invalid-args The address cannot be read.
    * @throws too-large The answer is larger than 50 MB.
    * @throws failed The request could not be sent, or got no answer within a minute.
@@ -2474,7 +2474,7 @@ export interface PartStudioTools {
   sketch(sketch: string): Promise<SketchRead>;
   /**
    * Answers the parts of the Part Studio on screen, hidden ones too, with each one's name,
-   * material, colour, opacity and whether it is hidden, in the order of its parts list.
+   * material, color, opacity and whether it is hidden, in the order of its parts list.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the parts list.
@@ -2489,7 +2489,7 @@ export interface PartStudioTools {
   /**
    * Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a
    * face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it
-   * starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a
+   * starts and stops, a straight edge's ends and length, a circle's center, axis and radius, and a
    * vertex's point. An id that is not a face, edge or vertex of a part of the Part Studio on screen,
    * such as a default plane's, answers null. cadflow reads them as the 3D view drew them, and waits
    * for the view to show the model as it is now.
@@ -2649,7 +2649,7 @@ export interface PartStudioTools {
    * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Others in
    * the document see each change, and the document's history shows it. Before anything is sent, the step goes through the
    * `model.changing` chain, and every change is checked against Onshape's own description of the
-   * feature, so a misspelt parameter fails with nothing sent.
+   * feature, so a misspelled parameter fails with nothing sent.
    *
    * If Onshape refuses a change, or the step leaves a feature failing that did not fail before,
    * cadflow takes back what the step made, and the call fails with Onshape's own message. It takes
@@ -2728,7 +2728,7 @@ export interface AssemblyTools {
    * const failing = tree.mates.filter((mate) => mate.state === 'error');
    * cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
    * @example
-   * // Two gears mesh only if their axles are parallel and their centres sit in one plane across them.
+   * // Two gears mesh only if their axles are parallel and their centers sit in one plane across them.
    * const all = [...(await cadflow.assembly.tree()).instances];
    * for (let n = 0; n < all.length; n++) all.push(...(all[n]?.instances ?? []));
    * const [a, b] = all.filter((instance) => instance.name.startsWith('Gear'));
@@ -3033,8 +3033,8 @@ export interface HighlightOptions {
   /** Draws only the edges around each item. */
   outline?: boolean;
   /**
-   * The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's
-   * comments. A tab shows at most five colours at once, besides that blue, across every package.
+   * The color to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's
+   * comments. A tab shows at most five colors at once, besides that blue, across every package.
    */
   color?: string;
 }
@@ -3059,12 +3059,12 @@ export interface IsolateOptions {
 }
 
 /**
- * How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a
- * copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a
+ * How a shape `view.addShapes` draws looks. Without a color, a solid or mesh is amber, `#f5a524`, and a
+ * copy keeps its part's colors. A color is for a copy's faces, and its edges keep their own; a
  * see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
  */
 export interface ShapeLook {
-  /** Its colour, as `#rrggbb`. */
+  /** Its color, as `#rrggbb`. */
   color?: string;
   /** How opaque it is, from 0, clear, to 1, the default. */
   opacity?: number;
@@ -3073,7 +3073,7 @@ export interface ShapeLook {
 }
 
 /**
- * One shape `view.addShapes` draws, in millimetres in its group's own frame: a box, cylinder, cone
+ * One shape `view.addShapes` draws, in millimeters in its group's own frame: a box, cylinder, cone
  * or sphere, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
  *
  * - `box` is the box between two opposite corners.
@@ -3107,7 +3107,7 @@ export type Shape =
  * made square.
  */
 export interface Frame {
-  /** Where its origin is in the model, in millimetres. */
+  /** Where its origin is in the model, in millimeters. */
   origin: Point;
   /** Its z direction, `[0, 0, 1]` by default. */
   z?: Point;
@@ -3293,7 +3293,7 @@ export interface ViewTools {
    * The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one
    * for everyone, use `hide` in `assembly.change`.
    * @places partStudio, assembly
-   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right;
+   * @throws invalid-args The look has none of `color`, `opacity` and `hidden`, or one of them is not right;
    * in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw,
    * such as a mate relation.
    * @throws not-found The Part Studio on screen has no part by that name or id, or the Assembly no
@@ -3320,13 +3320,13 @@ export interface ViewTools {
    * Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a
    * comment's items, or the `color` you give. To show items in several looks at once, give a list
    * of groups instead, each with its own `color` and `outline`, and no `options`. Each call takes the place of your
-   * package's last highlight, every colour of it, and an empty list clears it. The person's
-   * selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's
+   * package's last highlight, every color of it, and an empty list clears it. The person's
+   * selection draws over it, and while the pointer is on an item of yours in a color, Onshape's
    * hover shows there instead. Each package's highlight shows beside the others'.
    * @places partStudio, assembly
    * @throws invalid-args An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
-   * @throws busy The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
+   * @throws busy The tab already shows five colors of highlight and yours is not one of them. Nothing of the call shows.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find its highlights.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3558,7 +3558,7 @@ export interface OnshapeTools {
   /**
    * Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features,
    * an Assembly's tools, or a sketch's tools while one is open. In a Drawing, it lists the Drawing's
-   * own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labelled
+   * own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labeled
    * with its id, since the Drawing names them no other way. Onshape's own start with `OS`.
    * @places partStudio, assembly, drawing
    * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Drawing.
@@ -3654,7 +3654,7 @@ export interface ScreenElement {
   readonly type: unknown;
   /** What it was given. */
   readonly props: unknown;
-  /** The key that tells it apart from its neighbours in a list. */
+  /** The key that tells it apart from its neighbors in a list. */
   readonly key: string | null;
 }
 
@@ -3698,7 +3698,7 @@ export type ElementProps = { className?: string; title?: string; src?: string; a
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every
- * other package's. These are the parts most packages use; the rest of React's api is there too.
+ * other package's. These are the parts most packages use; the rest of React's API is there too.
  */
 export interface ReactApi {
   /** Makes an element: a tag name such as `'div'` with its props, or a component with its props, and its children. */
@@ -3723,7 +3723,7 @@ export interface ButtonProps {
   size?: 'default' | 'sm' | 'icon' | 'icon-sm';
   /** Runs when the person clicks the button or presses Enter or Space on it. */
   onClick?: () => void;
-  /** Greys the button out and stops clicks. */
+  /** Grays the button out and stops clicks. */
   disabled?: boolean;
   /** The tooltip. */
   title?: string;
@@ -3739,11 +3739,11 @@ export interface InputProps {
   value?: string;
   /** Runs on each change; read the text from `event.target.value`. */
   onChange?: (event: { target: { value: string } }) => void;
-  /** Grey text shown while the box is empty. */
+  /** Gray text shown while the box is empty. */
   placeholder?: string;
   /** `text` or `number`. */
   type?: 'text' | 'number';
-  /** Greys the box out. */
+  /** Grays the box out. */
   disabled?: boolean;
   /** What a screen reader says the box is for. */
   'aria-label'?: string;
@@ -3755,11 +3755,11 @@ export interface TextareaProps {
   value?: string;
   /** Runs on each change; read the text from `event.target.value`. */
   onChange?: (event: { target: { value: string } }) => void;
-  /** Grey text shown while the box is empty. */
+  /** Gray text shown while the box is empty. */
   placeholder?: string;
   /** How many lines tall it starts. It grows with its text, up to about twelve lines, then scrolls. */
   rows?: number;
-  /** Greys the box out. */
+  /** Grays the box out. */
   disabled?: boolean;
   /** What a screen reader says the box is for. */
   'aria-label'?: string;
@@ -3771,7 +3771,7 @@ export interface SwitchProps {
   checked?: boolean;
   /** Runs when the person turns it on or off. */
   onCheckedChange?: (checked: boolean) => void;
-  /** Greys the switch out. */
+  /** Grays the switch out. */
   disabled?: boolean;
   /** What a screen reader says the switch turns on and off. */
   'aria-label'?: string;
@@ -3785,7 +3785,7 @@ export interface NativeSelectProps {
   onChange?: (event: { target: { value: string } }) => void;
   /** The `option` elements, made with `createElement('option', { value }, label)`. */
   children?: ScreenNode;
-  /** Greys the list out. */
+  /** Grays the list out. */
   disabled?: boolean;
   /** What a screen reader says the list is for. */
   'aria-label'?: string;
@@ -3862,7 +3862,7 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * with Onshape's id for it, such as `selection.changed` gives. The same face, edge or vertex has the
  * same fields however you found it, except that only `screen.pick` adds `at`, and only `partGeometry`
  * adds a face's `loops` and an edge's `faces` and `vertices`. Positions are points in the model,
- * directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not
+ * directions are unit vectors, and a radius or length is in millimeters. A field cadflow does not
  * know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a
  * plane or a sketch is on no part. `feature` is the feature that made it.
  *
@@ -3899,7 +3899,7 @@ export interface PartGeometry {
 /**
  * A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. An
  * edge that closes on itself, such as a whole circle, is a loop alone, with no vertex. A face's
- * largest loop comes first. On a flat face that is its outline, which runs anticlockwise seen from
+ * largest loop comes first. On a flat face that is its outline, which runs counterclockwise seen from
  * the side the face faces, and the loops inside it, its holes and cutouts, run clockwise.
  */
 export interface Loop {
@@ -3911,19 +3911,19 @@ export interface Loop {
 
 /**
  * A line through the model: the point it passes `through` and its `direction`, which need not be a
- * unit vector, in millimetres. With a `radius`, a rod of that radius around the line.
+ * unit vector, in millimeters. With a `radius`, a rod of that radius around the line.
  */
 export interface Line {
   /** A point the line passes through. */
   through: Point;
   /** The way the line runs. */
   direction: Point;
-  /** The rod's radius, in millimetres. None, or 0, for the line alone. */
+  /** The rod's radius, in millimeters. None, or 0, for the line alone. */
   radius?: number;
 }
 
 /**
- * Where a line, or the rod around it, meets a face of a part. `from` and `to` are in millimetres
+ * Where a line, or the rod around it, meets a face of a part. `from` and `to` are in millimeters
  * from the line's point in its direction. The line runs both ways, so a meeting behind the point is
  * less than 0. A
  * line that crosses a face meets it at one point, so `from` and `to` are the same. A line that

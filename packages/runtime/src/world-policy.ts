@@ -3,7 +3,7 @@ import type { PagePackage } from '@cadflow/contracts/page';
 /**
  * The content security policy of a package's world in a tab: where its page code may fetch, open
  * WebSockets and load pictures. Pictures from data: and blob: addresses carry nothing out. Each site
- * is reached by https and wss only, as the page is https; 'self' is Onshape's own site, where requests
+ * is reached over HTTPS and WSS only, as the page is HTTPS; 'self' is Onshape's own site, where requests
  * carry the person's session. It does not govern frames, media, links, new tabs or inline handlers
  * set on the page, so it names none of them, and it binds only code that keeps to it.
  */
@@ -33,7 +33,7 @@ export function styleRefusal(asks: PagePackage['asks'], css: string, origin: str
       continue;
     }
     if (url.protocol === 'data:' || url.protocol === 'blob:') continue;
-    if (url.protocol !== 'https:') return `This style loads ${url.href}, and page code loads only by https.`;
+    if (url.protocol !== 'https:') return `This style loads ${url.href}, and page code loads only over HTTPS.`;
     if (asks.network.includes('*')) continue;
     if (url.origin === new URL(origin).origin) {
       if (asks.onshape) continue;

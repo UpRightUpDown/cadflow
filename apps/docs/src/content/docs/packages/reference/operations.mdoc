@@ -21,7 +21,7 @@ Answers: `{ stoppedBy?: string }`
 
 ## `docs.read`
 
-Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference/view.md or guides/first-package.md; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json. Access: read.
+Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference/view.md or guides/first-package.md; cadflow.d.ts holds the API's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json. Access: read.
 
 Arguments:
 
@@ -245,7 +245,7 @@ Open a page in a new tab and show it. Access: act.
 
 Arguments:
 
-- `url`: `string`. An http or https address.
+- `url`: `string`. An HTTP or HTTPS address.
 
 Answers: `{ tab: { id: number; url: string; title: string; active: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean; favicon?: string; window?: true } }`
 
@@ -317,5 +317,5 @@ Answers: `{ png: string; width: number; height: number }`
 
 Errors:
 
-- `not-on-screen`: The window is not drawn: it is covered, minimised or on a locked screen.
+- `not-on-screen`: The window is not drawn: it is covered, minimized or on a locked screen.
 - `code-on-screen`: A GitHub sign-in code is on screen. Whoever enters it signs the person's GitHub CLI in, so no outside program sees the window until the sign-in ends.

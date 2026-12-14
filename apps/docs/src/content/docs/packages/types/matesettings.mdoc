@@ -13,9 +13,9 @@ The settings of a mate between two connectors, as Onshape's mate dialog has them
 |---|---|---|
 | `flip` | `boolean` | Turns the first side round, as Flip primary axis does. |
 | `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where the first side's x axis points against the second's, as Reorient secondary axis sets it. |
-| `offset` | `Point` | Moves the first side from the second along the mate's own x, y and z, in millimetres. |
+| `offset` | `Point` | Moves the first side from the second along the mate's own x, y and z, in millimeters. |
 | `rotation` | `Rotation \| null` | Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. |
-| `limits` | `{ x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } \| null` | How far the mate may move, in millimetres and degrees. `null` takes its limits away. |
+| `limits` | `{ x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } \| null` | How far the mate may move, in millimeters and degrees. `null` takes its limits away. |
 
 **Types:** [`Point`](/packages/types/point/), [`Rotation`](/packages/types/rotation/), [`MateLimit`](/packages/types/matelimit/).
 

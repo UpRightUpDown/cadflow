@@ -23,7 +23,7 @@ jobs:
         run: |
           v="$(node -p "require('./apps/desktop/package.json').version")"
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but apps/desktop/package.json says $v"; exit 1; }
-      # The notes carry the version's api changes from apps/docs/src/content/docs/packages/changes.mdoc, and fail without them.
+      # The notes carry the version's API changes from apps/docs/src/content/docs/packages/changes.mdoc, and fail without them.
       - name: Write the release notes
         run: node scripts/release-notes.ts "${GITHUB_REF_NAME#v}" > release-notes.md
       # One job makes the draft, so the three upload jobs never race to create it.

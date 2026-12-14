@@ -29,7 +29,7 @@ A feature's `state` is `ok`, `info`, `warning`, `error` or `suppressed`. The def
 
 ## Measure, and read mass properties
 
-`measure` answers what Onshape's Measure tool shows for faces, edges and points, by the ids `selection.changed` and `screen.pick` give: distances with the points they run between, lengths, angles and areas. `massProperties` answers what its Mass properties tool shows. Both are worked out by Onshape's server from the model, in millimetres, kilograms and degrees whatever the document's units. A part with no material has no mass, so `mass` is then null and `withoutMaterial` names it:
+`measure` answers what Onshape's Measure tool shows for faces, edges and points, by the ids `selection.changed` and `screen.pick` give: distances with the points they run between, lengths, angles and areas. `massProperties` answers what its Mass properties tool shows. Both are worked out by Onshape's server from the model, in millimeters, kilograms and degrees whatever the document's units. A part with no material has no mass, so `mass` is then null and `withoutMaterial` names it:
 
 ```ts
 cadflow.commands.handle('acme.weigh', async () => {

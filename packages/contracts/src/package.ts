@@ -140,7 +140,7 @@ const valueOfType = {
   number: z.number(),
   // Any spelling: the runtime reads keys, and writes them short before it keeps or compares them.
   key: z.string(),
-  colour: z.string().regex(/^#[0-9a-f]{6}$/, 'Write a colour as # and six hex digits in lowercase, such as #e0792f'),
+  colour: z.string().regex(/^#[0-9a-f]{6}$/, 'Write a color as # and six hex digits in lowercase, such as #e0792f'),
   list: z.array(z.string().min(1).max(500).describe('One text')).max(200),
   folder: z.string().max(1000),
   secret: z.string().max(4000),
@@ -265,13 +265,13 @@ const manifestSetting = z.discriminatedUnion('type', [
   z
     .object({
       ...settingCommon,
-      type: z.literal('colour').describe('A colour'),
-      default: valueOfType.colour.describe('The colour until the person changes it, such as #e0792f'),
+      type: z.literal('colour').describe('A color'),
+      default: valueOfType.colour.describe('The color until the person changes it, such as #e0792f'),
     })
     .strict()
     .meta({
-      description: 'A colour. Your code reads it as # and six hex digits in lowercase',
-      examples: [{ id: 'acme.highlight', title: 'Highlight colour', type: 'colour', default: '#e0792f' }],
+      description: 'A color. Your code reads it as # and six hex digits in lowercase',
+      examples: [{ id: 'acme.highlight', title: 'Highlight color', type: 'colour', default: '#e0792f' }],
     }),
   z
     .object({
@@ -421,7 +421,7 @@ const manifestAsks = z
       .array(site.describe('A host name, such as api.acme.example, or * for any site'))
       .max(20)
       .default([])
-      .describe('The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each by https. Each is exactly that host; * is any site, Onshape included'),
+      .describe('The sites your code may reach. Host code sends requests to each over HTTP or HTTPS; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each over HTTPS. Each is exactly that host; * is any site, Onshape included'),
     onshape: z.boolean().default(false).describe("Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open"),
     programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
   })

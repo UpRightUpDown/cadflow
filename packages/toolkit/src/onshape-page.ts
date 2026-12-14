@@ -1288,7 +1288,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           if (found) return found.occurrences?.[0] ?? null;
           return connector.includes('.') ? connector.split('.')[0]! : null;
         };
-        // Onshape's names for kinds, such as PIN_SLOT, in the api's words, such as pinSlot.
+        // Onshape's names for kinds, such as PIN_SLOT, in the API's words, such as pinSlot.
         const camel = (type: string | undefined) =>
           String(type ?? '')
             .toLowerCase()

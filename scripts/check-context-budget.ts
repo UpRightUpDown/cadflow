@@ -1,5 +1,5 @@
 // The agent context budget: AGENTS.md may not grow unless a maintainer accepts it. The api's
-// llms.txt is left out: it is made from doc comments and grows with every api a package gets.
+// llms.txt is left out: it is made from doc comments and grows with every API a package gets.
 // CI sets CONTEXT_BUDGET_ACCEPTED when the PR has the "accepted-context-increase" label. Sizes are
 // compared with the same file where this branch left origin/main, so a change that lands on main
 // later is never counted against the branch.

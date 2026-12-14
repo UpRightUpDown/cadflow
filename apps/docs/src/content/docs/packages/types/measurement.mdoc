@@ -5,7 +5,7 @@ description: "One of Onshape's measurements of what `measure` was given, as its 
 editUrl: false
 ---
 
-One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A distance's `value` is in millimetres, with `from` and `to` the two points it runs between; a length, diameter or radius is in millimetres, an angle in degrees and an area in square millimetres. Which measurements come depends on what is measured: two parallel faces give their minimum, maximum and parallel distances and their areas, two faces at an angle give that angle.
+One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A distance's `value` is in millimeters, with `from` and `to` the two points it runs between; a length, diameter or radius is in millimeters, an angle in degrees and an area in square millimeters. Which measurements come depends on what is measured: two parallel faces give their minimum, maximum and parallel distances and their areas, two faces at an angle give that angle.
 
 ```ts
 export type Measurement = | { type: 'minDistance' | 'maxDistance' | 'parallelDistance' | 'perpendicularDistance' | 'centerDistance' | 'axisPerpendicularDistance' | 'parallelAxisDistance' | 'centerAxisDistance'; value: number; from: Point; to: Point } | { type: 'length' | 'diameter' | 'radius' | 'maxRadius' | 'minRadius' | 'area' | 'angle' | 'perpendicularPlaneAngle' | 'perpendicularAxisAngle' | 'perpendicularLineAngle' | 'tangentAngle' | 'intersectionAngle'; value: number };

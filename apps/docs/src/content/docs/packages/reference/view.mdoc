@@ -354,7 +354,7 @@ In an Assembly, `part` is an instance, a mate or a mate connector, by its name o
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The look has none of color, opacity and hidden, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
+- `invalid-args`: The look has none of `color`, `opacity` and `hidden`, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
 - `not-found`: The Part Studio on screen has no part by that name or id, or the Assembly no such item, or several have that name.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts. Giving `null` in an Assembly still takes yours back.
@@ -382,7 +382,7 @@ if (!origin.hidden) {
 highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;
 ```
 
-Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. To show items in several looks at once, give a list of groups instead, each with its own `color` and `outline`, and no `options`. Each call takes the place of your package's last highlight, every colour of it, and an empty list clears it. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlight shows beside the others'.
+Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. To show items in several looks at once, give a list of groups instead, each with its own `color` and `outline`, and no `options`. Each call takes the place of your package's last highlight, every color of it, and an empty list clears it. The person's selection draws over it, and while the pointer is on an item of yours in a color, Onshape's hover shows there instead. Each package's highlight shows beside the others'.
 
 **Works in:** a Part Studio, an Assembly.
 
@@ -392,7 +392,7 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 
 - `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
 - `not-found`: Several parts or instances have the name given. The message gives their ids.
-- `busy`: The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
+- `busy`: The tab already shows five colors of highlight and yours is not one of them. Nothing of the call shows.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
 - `off`: Your package was turned off or stopped while its code still ran.

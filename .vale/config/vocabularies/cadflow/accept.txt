@@ -1,15 +1,14 @@
-(?i)api
+API
 bookmarklet
 bool
 cadflow
 callee
 chamfer
 Esc
+FeatureScript
 gh
 Graebert
-(?i)https?
-(?i)initech
-insertables?
+HTTPS?
 jQuery
 (?i)json
 KWallet
@@ -17,7 +16,8 @@ libsecret
 (?i)lucide
 macrotask
 microversion
-misspelt
+(?i)initech
+insertables?
 Onshape
 oxlint
 Parasolid
@@ -29,9 +29,7 @@ scrollbar
 Segoe
 semibold
 shaders
-subassembly
 subprotocol
-typechecks
 (?i)ui
 undoable
 (?i)unpair(ing)?
@@ -39,5 +37,5 @@ unpartitioned
 unsuppress
 viewport
 Wireframe
-wss
+WSS
 Zod

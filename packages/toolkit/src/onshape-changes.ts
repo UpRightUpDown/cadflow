@@ -3375,7 +3375,7 @@ export function changesKit(world: PageWorld): void {
         const id = joint(change.drive);
         const asked = Object.entries(change.values).map(([dof, value]) => [Number(dof), value!] as const);
         const name = () => String(featureOf(id()).name_);
-        // Only the degrees of freedom the kind of mate moves by, in the api's words for them.
+        // Only the degrees of freedom the kind of mate moves by, in the API's words for them.
         const check = (type: string) => {
           const allowed = freedomsOf[type] ?? [];
           if (asked.every(([dof]) => allowed.includes(dof))) return;
@@ -4354,7 +4354,7 @@ export function changesKit(world: PageWorld): void {
   const inferenceWords: Record<number, string> = { 1: 'point', 2: 'centroid', 3: 'center', 4: 'midpoint', 5: 'axisTop', 6: 'axisMiddle', 7: 'axisBottom', 11: 'loopCenter', 12: 'virtualSharp' };
   const reorientWords: Record<string, string> = { PLUS_X: '+x', PLUS_Y: '+y', MINUS_X: '-x', MINUS_Y: '-y' };
   const rounded = (value: number) => Number(value.toFixed(9));
-  // Where a query attaches, in the api's words. Onshape's answer leaves out the face, edge or vertex
+  // Where a query attaches, in the API's words. Onshape's answer leaves out the face, edge or vertex
   // of a query, so an id is there only when Onshape gives it.
   function placeOf(query: Msg | undefined): unknown {
     if (!query) return null;

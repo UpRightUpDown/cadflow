@@ -12,8 +12,8 @@ sidebar:
 | [`cadflow.partStudio.features`](#cadflowpartstudiofeatures) | Answers the features of the Part Studio on screen, in the order of its feature list. |
 | [`cadflow.partStudio.feature`](#cadflowpartstudiofeature) | Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to. |
 | [`cadflow.partStudio.sketch`](#cadflowpartstudiosketch) | Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions. |
-| [`cadflow.partStudio.parts`](#cadflowpartstudioparts) | Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, colour, opacity and whether it is hidden, in the order of its parts list. |
-| [`cadflow.partStudio.geometry`](#cadflowpartstudiogeometry) | Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a vertex's point. |
+| [`cadflow.partStudio.parts`](#cadflowpartstudioparts) | Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, color, opacity and whether it is hidden, in the order of its parts list. |
+| [`cadflow.partStudio.geometry`](#cadflowpartstudiogeometry) | Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's center, axis and radius, and a vertex's point. |
 | [`cadflow.partStudio.partGeometry`](#cadflowpartstudiopartgeometry) | Answers every face, edge and vertex of a part of the Part Studio on screen, as `geometry` answers each, with how they meet: the faces each edge bounds, and each face's loops of edges in order. |
 | [`cadflow.partStudio.alongLine`](#cadflowpartstudioalongline) | Answers where a line through the model crosses the faces of the parts of the Part Studio on screen, or with a `radius`, where the rod around it passes through them, in order along the line. |
 | [`cadflow.partStudio.folders`](#cadflowpartstudiofolders) | Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds. |
@@ -122,7 +122,7 @@ if (first) {
 parts(): Promise<Part[]>;
 ```
 
-Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, colour, opacity and whether it is hidden, in the order of its parts list.
+Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, color, opacity and whether it is hidden, in the order of its parts list.
 
 **Works in:** a Part Studio.
 
@@ -149,7 +149,7 @@ cadflow.log(`${bare.length} of ${parts.length} parts have no material.`);
 geometry(ids: string[]): Promise<(Item | null)[]>;
 ```
 
-Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a vertex's point. An id that is not a face, edge or vertex of a part of the Part Studio on screen, such as a default plane's, answers null. cadflow reads them as the 3D view drew them, and waits for the view to show the model as it is now.
+Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's center, axis and radius, and a vertex's point. An id that is not a face, edge or vertex of a part of the Part Studio on screen, such as a default plane's, answers null. cadflow reads them as the 3D view drew them, and waits for the view to show the model as it is now.
 
 **Works in:** a Part Studio.
 
@@ -406,7 +406,7 @@ cadflow.log(mass === null ? `${withoutMaterial.length} parts have no material; t
 change(changes: Change[] | ((step: Step<Change>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 ```
 
-Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Others in the document see each change, and the document's history shows it. Before anything is sent, the step goes through the `model.changing` chain, and every change is checked against Onshape's own description of the feature, so a misspelt parameter fails with nothing sent.
+Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Others in the document see each change, and the document's history shows it. Before anything is sent, the step goes through the `model.changing` chain, and every change is checked against Onshape's own description of the feature, so a misspelled parameter fails with nothing sent.
 
 If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back what the step made, and the call fails with Onshape's own message. It takes back only the step's own entries in Onshape's undo list: if you edited the model meanwhile, it takes back nothing and says so. A change the model already shows, such as a rename to the same name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
 

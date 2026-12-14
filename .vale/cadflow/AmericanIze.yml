@@ -1,0 +1,7 @@
+# The -ise forms of the stems that take -ize in American English, such as minimise or normalisation.
+extends: existence
+message: "Use the American -ize spelling, not '%s'."
+level: error
+ignorecase: true
+tokens:
+  - '(?:recogn|organ|minim|maxim|capital|quant|normal|initial|serial|deserial|final|optim|priorit|summar|custom|visual|synchron|standard|categor|author|real|emphas|apolog|critic|util|special|material|memor|local|parameter|sanit|token|random|stabil|general|central|character|harmon|mobil|modern|neutral|penal|personal|polar|rational|symbol|theor|digit|item|scrutin|anonym|raster)is(?:e|es|ed|ing|ation|ations|er|ers)'

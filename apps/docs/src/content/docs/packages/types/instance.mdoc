@@ -14,7 +14,7 @@ An instance in the Assembly on screen: at its top, in one of its folders, or ins
 | `name` | `string` | The name shown in the instance list, such as `Part 1 <1>`. |
 | `source` | `PartSource` | Where it comes from. `assembly.configuration` reads the configuration it is in. |
 | `outOfDate` | `boolean` | Whether it comes from a version of a document that has a newer version, as Onshape's instance list marks it. Onshape checks a moment after the Assembly opens, and false until then. `assembly.change` with `update` moves it to the newest version. |
-| `position` | `Point` | Where its origin is, in millimetres. |
+| `position` | `Point` | Where its origin is, in millimeters. |
 | `axes` | `{ x: Point; y: Point; z: Point }` | Which way its own x, y and z axes point, as unit vectors. With `position` they place every point of its part: a point `p` of the part is at `position + p[0] * x + p[1] * y + p[2] * z`. |
 | `fixed` | `boolean` | Whether it is fixed where it is. |
 | `hidden` | `boolean` | Whether it is hidden in the 3D view. |

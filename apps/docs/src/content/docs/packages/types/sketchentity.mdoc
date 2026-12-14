@@ -5,11 +5,11 @@ description: "An entity of a new sketch."
 editUrl: false
 ---
 
-An entity of a new sketch. Positions are millimetres in the sketch's own plane.
+An entity of a new sketch. Positions are millimeters in the sketch's own plane.
 
 Lines, circles, rectangles, arcs, points and ellipses have an `id` that constraints use, and their points are named after it: `<id>.start` and `<id>.end` for a line or an arc, `<id>.center` for a circle, an arc or an ellipse. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two horizontal and two vertical.
 
-- An arc is centred on `center` and runs from `from` round to the direction of `to`, counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless `radius` gives another. - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees counter-clockwise.
+- An arc is centered on `center` and runs from `from` round to the direction of `to`, counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless `radius` gives another. - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees counter-clockwise.
 
 Splines, slots and text take no `id`: Onshape names what they draw, and adds the constraints its own sketch tools add. `partStudio.sketch` reads the names Onshape gave them.
 

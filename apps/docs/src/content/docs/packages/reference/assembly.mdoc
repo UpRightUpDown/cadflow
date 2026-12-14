@@ -52,7 +52,7 @@ const tree = await cadflow.assembly.tree();
 const failing = tree.mates.filter((mate) => mate.state === 'error');
 cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
 
-// Two gears mesh only if their axles are parallel and their centres sit in one plane across them.
+// Two gears mesh only if their axles are parallel and their centers sit in one plane across them.
 const all = [...(await cadflow.assembly.tree()).instances];
 for (let n = 0; n < all.length; n++) all.push(...(all[n]?.instances ?? []));
 const [a, b] = all.filter((instance) => instance.name.startsWith('Gear'));

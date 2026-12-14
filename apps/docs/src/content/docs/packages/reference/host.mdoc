@@ -15,7 +15,7 @@ sidebar:
 | [`cadflow.files.write`](#cadflowfileswrite) | Writes a file, by path or as the person picked it to save, replacing one that is there and making the folders a path needs. |
 | [`cadflow.files.list`](#cadflowfileslist) | Lists the files and folders in a folder: your data folder, without a path. |
 | [`cadflow.files.remove`](#cadflowfilesremove) | Removes a file, or a folder and everything in it. |
-| [`cadflow.net.fetch`](#cadflownetfetch) | Sends a request over http or https to a host your manifest names, and answers what came back. |
+| [`cadflow.net.fetch`](#cadflownetfetch) | Sends a request over HTTP or HTTPS to a host your manifest names, and answers what came back. |
 | [`cadflow.programs.run`](#cadflowprogramsrun) | Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends. |
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
@@ -180,7 +180,7 @@ fetch(url: string, options?: FetchOptions & { as?: 'text' }): Promise<FetchAnswe
 fetch(url: string, options?: FetchOptions): Promise<FetchAnswer | FetchBytes>;
 ```
 
-Sends a request over http or https to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.
+Sends a request over HTTP or HTTPS to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.
 
 **Works in:** host code.
 
@@ -188,7 +188,7 @@ Sends a request over http or https to a host your manifest names, and answers wh
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `not-allowed`: Your manifest does not name the address's host, or the address is not http or https.
+- `not-allowed`: Your manifest does not name the address's host, or the address is not HTTP or HTTPS.
 - `invalid-args`: The address cannot be read.
 - `too-large`: The answer is larger than 50 MB.
 - `failed`: The request could not be sent, or got no answer within a minute.
