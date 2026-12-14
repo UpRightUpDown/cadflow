@@ -50,8 +50,6 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
       { role: 'pasteAndMatchStyle' },
       { role: 'delete' },
       { role: 'selectAll' },
-      separator,
-      'app.copyBookmarklet',
     ],
   },
   {
