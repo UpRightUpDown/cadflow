@@ -7,7 +7,7 @@ const tokens = new URL('../../../../packages/ui/src/tokens.css', import.meta.url
 
 /**
  * cadflow's Starlight theme, modelled on Team 581's: Source Sans 3 headings, with the colours read
- * from the app's tokens. It adds the section tabs to the header and the sidebar, too.
+ * from the app's tokens. It adds the section tabs to the header and the sidebar, and the home page's hero.
  */
 export function cadflowTheme(): StarlightPlugin {
   return {
@@ -22,6 +22,7 @@ export function cadflowTheme(): StarlightPlugin {
           components: {
             Head: './src/theme/Head.astro',
             Header: './src/components/Header.astro',
+            Hero: './src/components/Hero.astro',
             Sidebar: './src/components/Sidebar.astro',
             ...config.components,
           },

@@ -6,23 +6,34 @@ hero:
   title: cadflow
   tagline: The IDE for CAD.
   image:
-    file: ../../assets/logo.svg
+    file: ../../assets/palette.png
+    alt: cadflow with the command palette open over an Onshape robot assembly
+  actions:
+    - text: Install cadflow
+      link: /use/install/
+      icon: right-arrow
+    - text: Build your first package
+      link: /packages/guides/first-package/
+      icon: right-arrow
+      variant: secondary
 ---
 
 {% cardgrid %}
 {% section title="Use cadflow" subtitle="For working in Onshape" icon="laptop" %}
 Onshape in tabs, as in a browser, where every action is a command: press Ctrl+Shift+P (Cmd+Shift+P on macOS) to run one by name, or bind it to a key. If part of cadflow fails, that part turns itself off and Onshape carries on.
 
-{% linkbutton href="/use/install/" icon="right-arrow" %}Install cadflow{% /linkbutton %}
 {% linkbutton href="/use/" variant="minimal" %}Every page{% /linkbutton %}
 
-![cadflow with the command palette open over an Onshape robot assembly](../../assets/palette.png)
+- [Install and sign in](/use/install/)
+- [The palette and keys](/use/palette-and-keys/)
+- [Tabs and windows](/use/tabs-and-windows/)
+- [Packages](/use/packages/)
+- [Troubleshooting](/use/troubleshooting/)
 {% /section %}
 
 {% section title="Write a package" subtitle="For your own tools" icon="puzzle" %}
 A package adds commands, keys, settings and screens. Its page code reads and changes the model through the toolkit, and a script or an AI agent can run every command from outside.
 
-{% linkbutton href="/packages/guides/first-package/" icon="right-arrow" %}Build your first package{% /linkbutton %}
 {% linkbutton href="/packages/reference/cadflow/" variant="minimal" %}Reference{% /linkbutton %}
 
 ```ts {% title="page.ts" %}

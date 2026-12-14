@@ -1,0 +1,33 @@
+---
+// The home page's hero: the logo beside the title, the tagline, the page's description and the
+// actions, with the hero's picture at its own shape. Starlight's hero squares its picture, which
+// suits a logo but crops a screenshot.
+import { Image } from 'astro:assets';
+import { LinkButton } from '@astrojs/starlight/components';
+import logo from '../assets/logo.svg';
+import { base } from '../site.ts';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, image, actions = [] } = data.hero ?? {};
+const picture = image && 'file' in image ? image : undefined;
+---
+
+<div class="hero">
+	{picture && <Image src={picture.file} alt={picture.alt} widths={[800, 1600]} sizes="(min-width: 50rem) 60vw, 100vw" loading="eager" fetchpriority="high" />}
+	<div class="sl-flex stack">
+		<div class="sl-flex copy">
+			<h1 id="_top" data-page-title><Image src={logo} alt="" loading="eager" />{title}</h1>
+			{tagline && <div class="tagline">{tagline}</div>}
+			{data.description && <p class="lede">{data.description}</p>}
+		</div>
+		{actions.length > 0 && (
+			<div class="sl-flex actions">
+				{actions.map(({ text, link, variant, icon }) => (
+					<LinkButton href={link.startsWith('/') ? base + link : link} variant={variant} icon={icon?.name}>
+						{text}
+					</LinkButton>
+				))}
+			</div>
+		)}
+	</div>
+</div>
