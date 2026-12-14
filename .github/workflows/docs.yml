@@ -18,6 +18,10 @@ concurrency:
 
 jobs:
   deploy:
+    # The Cloudflare secrets live in this environment, which only main may deploy from.
+    environment:
+      name: cadflow.dev
+      url: https://cadflow.dev
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

@@ -28,6 +28,11 @@ describe('brokenLinks', () => {
     expect(brokenLinks(dist, '/cadflow')).toEqual(['use/more.html: /cadflow/gone/', 'use/more.html: /use/']);
   });
 
+  it('checks a site served at the root of its domain', () => {
+    write('index.html', '<h1 id="top">Home</h1><a href="/use/">Use</a><img src="/_astro/logo.svg"><a href="/gone/">gone</a>');
+    expect(brokenLinks(dist, '')).toEqual(['index.html: /gone/']);
+  });
+
   it('finds an anchor that no heading on the page has', () => {
     write('use/more.html', '<a href="/cadflow/use/#install-it">ok</a> <a href="/cadflow/use/#nope">bad</a> <a href="#also-nope">bad</a>');
     expect(brokenLinks(dist, '/cadflow')).toEqual(['use/more.html: /cadflow/use/#nope', 'use/more.html: #also-nope']);
