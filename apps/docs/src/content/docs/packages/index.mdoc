@@ -33,8 +33,7 @@ Every tool in cadflow comes from a package. A package adds commands, keys, setti
 ## Reference
 
 {% cardgrid %}
-{% linkcard title="Page code" href="/packages/reference/page-code/" description="Every function of the cadflow object, where it works, what it throws and an example." /%}
-{% linkcard title="Types" href="/packages/reference/types/" description="The types the functions of the cadflow object take and answer." /%}
+{% linkcard title="The cadflow object" href="/packages/reference/cadflow/" description="Every function a package calls, a page for each area, starting with commands, settings and events." /%}
 {% linkcard title="The manifest" href="/packages/reference/manifest/" description="Every field of a package's manifest.json, with examples." /%}
 {% linkcard title="Outside control operations" href="/packages/reference/operations/" description="Every operation the command line, JSON-RPC and MCP run." /%}
 {% linkcard title="Api changes" href="/packages/changes/" description="What changed in each release, and what a package must do." /%}
@@ -42,6 +41,6 @@ Every tool in cadflow comes from a package. A package adds commands, keys, setti
 
 ## For an agent
 
-[`llms.txt`](https://github.com/UpRightUpDown/cadflow/blob/main/packages/api/llms.txt) says where each part of these docs is. Have your agent read it first.
+[`llms.txt`](/packages/llms.txt) says where each part of these docs is and lists every function. Have your agent read it first. Every page is also plain Markdown at its address with `.md`, and **Copy as Markdown** beside a page's title copies it to paste into a chat.
 
 The running cadflow serves the same docs for its own version: `cadflow docs`, or the `docs.read` operation over JSON-RPC and MCP.

@@ -29,9 +29,9 @@ This file says where each part of the docs is, for one version of cadflow. The r
 
 ## Reference
 
-The reference has every function, type, manifest field and operation, a page for each kind, each under a heading named as below. [changes.md](changes.md) lists what changed in each release.
+The reference has every function, type, manifest field and operation, each under a heading named as below: the functions of the `cadflow` object in pages by area, each with the types they use, then the manifest and the operations. [changes.md](changes.md) lists what changed in each release.
 
-### [Page code](reference/page-code.md)
+### [The cadflow object](reference/cadflow.md)
 
 - `cadflow.commands.handle`: Gives cadflow the code to run for one of your package's commands.
 - `cadflow.commands.run`: Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered.
@@ -44,6 +44,14 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.events.emit`: Sends one of your package's own events, which its manifest declares, to the packages that listen for it in this tab, with the same filters and the same chain as cadflow's events.
 - `cadflow.functions.handle`: Gives cadflow the code for one of the functions your manifest declares.
 - `cadflow.functions.call`: Calls a function by id, and answers what it answered.
+- `cadflow.clipboard.writeText`: Puts text on the system's clipboard in place of what was there, as the person's own copy does, so they can paste it in any program.
+- `cadflow.notify`: Shows the person a short notice in cadflow's shell, after your package's name.
+- `cadflow.log`: Writes a line to cadflow's log under your package's id, with the parts joined by spaces.
+
+Types: `SettingValue`, `Json`, `CommandSource`, `CadflowError`, `ModelChangingEvent`, `NoticeOptions`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`, `Component`, `ElementPointerEvent`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `TextareaProps`, `SwitchProps`, `NativeSelectProps`, `Components`
+
+### [Documents and selection](reference/document.md)
+
 - `cadflow.document.info`: Answers which document, workspace and tab are open, and whether the person can change the document.
 - `cadflow.document.name`: Answers the open document's name, as Onshape's top bar shows it.
 - `cadflow.document.tabs`: Answers the tabs of the open workspace, in the order of the tab bar.
@@ -57,6 +65,21 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.documents.find`: Answers documents the person can open that have something to insert, as the Insert dialog's list shows them: the most recently changed first, or those matching `search` by name.
 - `cadflow.documents.versions`: Answers a document's versions, oldest first.
 - `cadflow.documents.contents`: Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts.
+- `cadflow.selection.items`: Answers what is selected, in the order it was selected, each by its kind.
+- `cadflow.selection.pointer`: Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page.
+- `cadflow.selection.set`: Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would.
+- `cadflow.drawing.selection`: Answers the handles of what is selected in the Drawing on screen.
+- `cadflow.drawing.entities`: Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
+- `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
+- `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
+- `cadflow.onshape.closeDialog`: Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's.
+- `cadflow.onshape.undo`: Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it.
+- `cadflow.onshape.redo`: Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back.
+
+Types: `Place`, `DocumentInfo`, `DocumentTab`, `DocumentWorkspace`, `Units`, `Point`, `FileToImport`, `ImportOptions`, `ImportedTab`, `ImportResult`, `FeatureStudio`, `OtherDocument`, `DocumentVersion`, `VersionPartStudio`, `VersionAssembly`, `VersionTab`, `OnshapeCommand`, `DrawingEntity`, `Selected`
+
+### [Part Studios](reference/part-studio.md)
+
 - `cadflow.partStudio.features`: Answers the features of the Part Studio on screen, in the order of its feature list.
 - `cadflow.partStudio.feature`: Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to.
 - `cadflow.partStudio.sketch`: Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
@@ -72,6 +95,20 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.partStudio.massProperties`: Answers the mass properties of parts of the Part Studio on screen together, by their names or ids as `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool works them out.
 - `cadflow.partStudio.change`: Changes the Part Studio on screen with one step: the changes, in order.
 - `cadflow.partStudio.export`: Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's Export dialog does, in the configuration it shows.
+
+Types: `FeatureState`, `Feature`, `FeatureDetails`, `Geometry`, `FeatureReference`, `ParameterValue`, `ItemValue`, `ConfigurationValue`, `FeatureTypeParameter`, `FeatureType`, `Parameters`, `NewFeature`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `SketchEntityRead`, `SketchConstraintRead`, `SketchRead`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `NewInput`, `Part`, `Folder`, `Step`, `StepOptions`, `ChangeResult`, `Measurement`, `MassProperties`, `OtherDocumentTab`, `PartStudioExportOptions`, `ExportedFile`, `Item`, `PartGeometry`, `Loop`, `Line`, `LineHit`
+
+### [Variable Studios](reference/variable-studio.md)
+
+- `cadflow.variableStudio.variables`: Answers the variables of the Variable Studio on screen, as its table lists them.
+- `cadflow.variableStudio.setVariable`: Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it.
+- `cadflow.variableStudio.addVariable`: Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them.
+- `cadflow.variableStudio.deleteVariable`: Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does, and answers once the table no longer shows it.
+
+Types: `VariableType`
+
+### [Assemblies](reference/assembly.md)
+
 - `cadflow.assembly.tree`: Answers what is in the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance and mate lists.
 - `cadflow.assembly.configuration`: Answers the configuration an instance at the top of the Assembly on screen uses: the configuration inputs of the tab it comes from, and the value each is set to.
 - `cadflow.assembly.mate`: Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them, so a package can read what it set.
@@ -86,10 +123,11 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.assembly.massProperties`: Answers the mass properties of instances at the top of the Assembly on screen together, by their names or ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass properties tool works them out.
 - `cadflow.assembly.change`: Changes the Assembly on screen with one step: the changes, in order.
 - `cadflow.assembly.export`: Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio.
-- `cadflow.variableStudio.variables`: Answers the variables of the Variable Studio on screen, as its table lists them.
-- `cadflow.variableStudio.setVariable`: Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it.
-- `cadflow.variableStudio.addVariable`: Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them.
-- `cadflow.variableStudio.deleteVariable`: Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does, and answers once the table no longer shows it.
+
+Types: `PartSource`, `MateType`, `RelationType`, `MateValues`, `InferredPoint`, `Connector`, `Rotation`, `ConnectorSettings`, `MateLimit`, `MateSettings`, `TangentSettings`, `InstanceEntity`, `BillOfMaterialsRow`, `StandardContent`, `ExportFormat`, `ExportOptions`, `InsertSource`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `MateRelation`, `AssemblyTree`, `EntityRead`, `ConnectorRead`, `MateDetails`, `ConnectorDetails`, `AssemblyPattern`
+
+### [The 3D view](reference/view.md)
+
 - `cadflow.view.turnTo`: Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it.
 - `cadflow.view.fit`: Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 - `cadflow.view.camera`: Answers where the view looks from.
@@ -110,16 +148,11 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.view.updateShapes`: Draws other shapes in place of a group's.
 - `cadflow.view.moveShapes`: Puts a group in another frame, without drawing its shapes again: cheap enough to follow the pointer.
 - `cadflow.view.removeShapes`: Takes a group out of the view.
-- `cadflow.selection.items`: Answers what is selected, in the order it was selected, each by its kind.
-- `cadflow.selection.pointer`: Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page.
-- `cadflow.selection.set`: Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would.
-- `cadflow.drawing.selection`: Answers the handles of what is selected in the Drawing on screen.
-- `cadflow.drawing.entities`: Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
-- `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
-- `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
-- `cadflow.onshape.closeDialog`: Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's.
-- `cadflow.onshape.undo`: Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it.
-- `cadflow.onshape.redo`: Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back.
+
+Types: `StandardView`, `RenderMode`, `Camera`, `PictureOptions`, `Picture`, `SectionPlane`, `Graphics`, `PartLook`, `ViewItem`, `HighlightOptions`, `HighlightGroup`, `IsolateOptions`, `ShapeLook`, `Shape`, `Frame`
+
+### [Interfaces](reference/screen.md)
+
 - `cadflow.screen.show`: Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or close it.
 - `cadflow.screen.panel`: Gives a panel your manifest declares what it draws, and answers the panel.
 - `cadflow.screen.progress`: Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note.
@@ -131,6 +164,11 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.screen.menu`: Adds your commands to the 3D view's right-click menu, in place of those you added before, named by their titles; a click runs one.
 - `cadflow.screen.css`: Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls.
 - `cadflow.screen.dialogRow`: Puts a row of yours in each of Onshape's feature dialogs of the kind `feature` that opens, such as `extrude`, or of any kind in a list, or in every feature dialog without it.
+
+Types: `ScreenElement`, `ScreenNode`, `Where`, `Panel`, `Shown`, `ProgressNote`, `PickKind`, `PickCount`, `ItemOf`, `KeyPress`, `PointerInput`, `TopRowItem`, `OpenDialog`, `DialogRow`, `OnshapeEntry`
+
+### [Files, the network and programs](reference/host.md)
+
 - `cadflow.files.dataFolder`: Answers the full path of your data folder, `data/<your id>` in the user folder, or null when your manifest does not ask for `data`.
 - `cadflow.files.pick`: Asks the person to pick a file in a dialog, titled with your package's name, and answers it, or null when they cancel.
 - `cadflow.files.read`: Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
@@ -139,13 +177,8 @@ The reference has every function, type, manifest field and operation, a page for
 - `cadflow.files.remove`: Removes a file, or a folder and everything in it.
 - `cadflow.net.fetch`: Sends a request over http or https to a host your manifest names, and answers what came back.
 - `cadflow.programs.run`: Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends.
-- `cadflow.clipboard.writeText`: Puts text on the system's clipboard in place of what was there, as the person's own copy does, so they can paste it in any program.
-- `cadflow.notify`: Shows the person a short notice in cadflow's shell, after your package's name.
-- `cadflow.log`: Writes a line to cadflow's log under your package's id, with the parts joined by spaces.
 
-### [Types](reference/types.md)
-
-`Place`, `SettingValue`, `Json`, `CommandSource`, `FeatureState`, `StandardView`, `RenderMode`, `Camera`, `PictureOptions`, `Picture`, `SectionPlane`, `Graphics`, `PartLook`, `CadflowError`, `PickedFile`, `FilePickOptions`, `FileEntry`, `FetchAnswer`, `FetchBytes`, `FetchOptions`, `ProgramAnswer`, `DocumentInfo`, `DocumentTab`, `DocumentWorkspace`, `PartSource`, `Units`, `Feature`, `FeatureDetails`, `Geometry`, `FeatureReference`, `ParameterValue`, `ItemValue`, `ConfigurationValue`, `FeatureTypeParameter`, `FeatureType`, `Parameters`, `NewFeature`, `VariableType`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `SketchEntityRead`, `SketchConstraintRead`, `SketchRead`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `NewInput`, `Part`, `Folder`, `Step`, `StepOptions`, `ChangeResult`, `Point`, `MateType`, `RelationType`, `MateValues`, `InferredPoint`, `Connector`, `Rotation`, `ConnectorSettings`, `MateLimit`, `MateSettings`, `TangentSettings`, `InstanceEntity`, `Measurement`, `MassProperties`, `BillOfMaterialsRow`, `OtherDocumentTab`, `StandardContent`, `ExportFormat`, `ExportOptions`, `PartStudioExportOptions`, `ExportedFile`, `FileToImport`, `ImportOptions`, `ImportedTab`, `ImportResult`, `InsertSource`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `MateRelation`, `AssemblyTree`, `EntityRead`, `ConnectorRead`, `MateDetails`, `ConnectorDetails`, `AssemblyPattern`, `ModelChangingEvent`, `NoticeOptions`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`, `FeatureStudio`, `OtherDocument`, `DocumentVersion`, `VersionPartStudio`, `VersionAssembly`, `VersionTab`, `ViewItem`, `HighlightOptions`, `HighlightGroup`, `IsolateOptions`, `ShapeLook`, `Shape`, `Frame`, `OnshapeCommand`, `DrawingEntity`, `ScreenElement`, `ScreenNode`, `Component`, `ElementPointerEvent`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `TextareaProps`, `SwitchProps`, `NativeSelectProps`, `Components`, `Where`, `Panel`, `Shown`, `ProgressNote`, `PickKind`, `Item`, `PartGeometry`, `Loop`, `Line`, `LineHit`, `PickCount`, `ItemOf`, `Selected`, `KeyPress`, `PointerInput`, `TopRowItem`, `OpenDialog`, `DialogRow`, `OnshapeEntry`
+Types: `PickedFile`, `FilePickOptions`, `FileEntry`, `FetchAnswer`, `FetchBytes`, `FetchOptions`, `ProgramAnswer`
 
 ### [The manifest](reference/manifest.md)
 

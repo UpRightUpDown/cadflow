@@ -1,0 +1,669 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "The 3D view"
+description: "Turn and fit the view, take pictures, section it, change how parts look and draw shapes in it."
+editUrl: false
+sidebar:
+  order: 6
+---
+
+## `cadflow.view.turnTo`
+
+```ts
+turnTo(view: StandardView): Promise<void>;
+```
+
+Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `view` is not one of the standard views.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view.
+- `failed`: Onshape did not show the view in time, as while it still loads the model.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.view.turnTo('top');
+```
+
+## `cadflow.view.fit`
+
+```ts
+fit(): Promise<void>;
+```
+
+Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.view.fit();
+```
+
+## `cadflow.view.camera`
+
+```ts
+camera(): Promise<Camera>;
+```
+
+Answers where the view looks from.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const camera = await cadflow.view.camera();
+cadflow.log(`Looking from ${camera.eye.join(', ')} mm.`);
+```
+
+## `cadflow.view.setCamera`
+
+```ts
+setCamera(camera: Partial<Pick<Camera, 'perspective' | 'height'>> & Pick<Camera, 'eye' | 'direction' | 'up'>): Promise<Camera>;
+```
+
+Turns the view to look from a camera, as a named view does, and answers the camera once Onshape shows it. `up` need not be square to `direction`: the view keeps as much of it as it can. Left out, `perspective` and `height` stay as the view has them. A view that is not in perspective looks the same from anywhere along its direction, and Onshape may move its eye there: the answer says where it is.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A direction is `[0, 0, 0]`, `up` is along `direction`, or a field is not a camera's.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view.
+- `failed`: Onshape did not show the view in time, as while it still loads the model.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const before = await cadflow.view.camera();
+await cadflow.view.setCamera({ eye: [0, -300, 0], direction: [0, 1, 0], up: [0, 0, 1], height: 150 });
+await cadflow.view.setCamera(before);
+```
+
+## `cadflow.view.namedViews`
+
+```ts
+namedViews(): Promise<string[]>;
+```
+
+Answers the names of the tab's named views, as Onshape's Named views dialog lists them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its named views.
+- `failed`: Onshape did not answer in time.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const names = await cadflow.view.namedViews();
+cadflow.log(`This tab has ${names.length} named views.`);
+```
+
+## `cadflow.view.showNamedView`
+
+```ts
+showNamedView(name: string): Promise<void>;
+```
+
+Turns the view to one of the tab's named views, with its section planes, as Onshape's Named views dialog does, and answers once Onshape shows it.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `name` is not text.
+- `not-found`: The tab has no named view by that name.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its named views.
+- `failed`: Onshape did not answer, or show the view, in time.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = await cadflow.view.namedViews();
+if (first !== undefined) await cadflow.view.showNamedView(first);
+```
+
+## `cadflow.view.renderMode`
+
+```ts
+renderMode(): Promise<RenderMode | 'analysis'>;
+```
+
+Answers how Onshape draws the model now. `analysis` means one of its analyses, such as zebra stripes, has the view.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const mode = await cadflow.view.renderMode();
+cadflow.log(`The view is ${mode}.`);
+```
+
+## `cadflow.view.setRenderMode`
+
+```ts
+setRenderMode(mode: RenderMode): Promise<RenderMode>;
+```
+
+Draws the model in a render mode, as Onshape's view menu does, without changing the mode the person set as their default, and answers the mode the view is drawn in.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `mode` is not one of the render modes.
+- `rejected`: Onshape kept its mode, as it does while an analysis such as interference detection is on.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its render modes.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.view.setRenderMode('wireframe');
+await cadflow.view.setRenderMode('shaded');
+```
+
+## `cadflow.view.section`
+
+```ts
+section(): Promise<SectionPlane[]>;
+```
+
+Answers the planes that cut the view, none when it is not cut.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its section view.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const planes = await cadflow.view.section();
+cadflow.log(planes.length === 0 ? 'The view is not cut.' : `${planes.length} planes cut the view.`);
+```
+
+## `cadflow.view.setSection`
+
+```ts
+setSection(planes: SectionPlane[]): Promise<SectionPlane[]>;
+```
+
+Cuts the view with planes, as Onshape's section view does, in place of any before, and answers the planes that cut it then, as `section` does. With none, the view is whole again. Onshape cuts with at most three.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: There are more planes than Onshape takes, or a normal is `[0, 0, 0]`.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its section view.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.view.setSection([{ point: [0, 0, 10], normal: [0, 0, -1] }]);
+await cadflow.view.setSection([]);
+```
+
+## `cadflow.view.graphics`
+
+```ts
+graphics(): Promise<Graphics>;
+```
+
+Answers the graphics values the view is drawn with.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its graphics values.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const graphics = await cadflow.view.graphics();
+cadflow.log(`Edges are ${graphics.lineWidth} px wide.`);
+```
+
+## `cadflow.view.setGraphics`
+
+```ts
+setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
+```
+
+Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with. The person's own preferences stay as they are, and come back when you give `null` or your package turns off. What you set again replaces what you set before; where two packages set the same value, the latest wins.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A value is outside its range, or not one of the graphics values.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its graphics values.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.view.setGraphics({ lineWidth: 2, shininess: 40 });
+await cadflow.view.setGraphics(null);
+```
+
+## `cadflow.view.setPartLook`
+
+```ts
+setPartLook(part: string, look: PartLook | null): Promise<void>;
+```
+
+Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is held for this tab in this workspace, and stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
+
+In an Assembly, `part` is an instance, a mate or a mate connector, by its name or id as `assembly.tree` lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone, use `hide` in `assembly.change`.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The look has none of color, opacity and hidden, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
+- `not-found`: The Part Studio on screen has no part by that name or id, or the Assembly no such item, or several have that name.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts. Giving `null` in an Assembly still takes yours back.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+if (part !== undefined) {
+  await cadflow.view.setPartLook(part.id, { color: '#e63c3c', opacity: 0.4 });
+  await cadflow.view.setPartLook(part.id, null);
+}
+
+const { origin } = await cadflow.assembly.tree();
+if (!origin.hidden) {
+  await cadflow.view.setPartLook('origin', { hidden: true });
+  await cadflow.view.setPartLook('origin', null);
+}
+```
+
+## `cadflow.view.highlight`
+
+```ts
+highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;
+```
+
+Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. To show items in several looks at once, give a list of groups instead, each with its own `color` and `outline`, and no `options`. Each call takes the place of your package's last highlight, every colour of it, and an empty list clears it. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlight shows beside the others'.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
+- `busy`: The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+await cadflow.view.highlight([part.id], { outline: true });
+cadflow.log(`Outlined ${part.name}.`);
+const parts = await cadflow.partStudio.parts();
+await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
+await cadflow.view.highlight([]);
+```
+
+## `cadflow.view.isolate`
+
+```ts
+isolate(items: ViewItem[], options?: IsolateOptions): Promise<void>;
+```
+
+Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open. Give parts in a Part Studio and instances in an Assembly. Each call replaces your last isolate, and an empty list ends it. The person can change the panel's controls or close it, which ends your isolate. What you set of the panel's controls lasts only while your isolate shows and is never saved to the person's account.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
+- `busy`: The person, or another package, is isolating something in this tab.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its isolate.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+await cadflow.view.isolate([part.id], { opacity: 0.3 });
+cadflow.log(`Isolated ${part.name}.`);
+await cadflow.view.isolate([]);
+```
+
+## `cadflow.view.picture`
+
+```ts
+picture(options?: PictureOptions): Promise<Picture>;
+```
+
+Takes a picture of the model as the view draws it, from a camera of its own and with only some parts or instances, and leaves the view as it is: the person never sees the picture's camera or the parts it leaves out. It shows the view's render mode, section, looks and highlights, and leaves out Onshape's view cube. Nothing is sent to Onshape.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find how its view draws a picture.
+- `failed`: The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
+cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
+```
+
+## `cadflow.view.addShapes`
+
+```ts
+addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<{ id: string }>;
+```
+
+Draws shapes in the 3D view and answers their group's id, to change, move or take them away. Onshape draws them with the model, in its camera and depth, so the model hides what is behind them. They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and clicks pass through them to the model. Use them to show what a change will make before it is made, such as a bolt following the pointer before it is placed. Each package's shapes show beside the others'.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A shape is not in a shape this function takes, a point is not three numbers, the shapes hold more than a million points, or a frame's `z` is `[0, 0, 0]` or along its `x`. Nothing of the call shows.
+- `not-found`: A copy names a part or instance the tab on screen does not show.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// A bolt along z, its head at the origin, drawn once and placed by its frame.
+const bolt = [
+  { cylinder: { from: [0, 0, 0], to: [0, 0, -20], radius: 3 }, opacity: 0.6 },
+  { cylinder: { from: [0, 0, 0], to: [0, 0, 4], radius: 5.5, sides: 6 }, opacity: 0.6 },
+];
+const { id } = await cadflow.view.addShapes(bolt, { frame: { origin: [0, 0, 20] } });
+await cadflow.view.moveShapes(id, { origin: [10, 0, 20], z: [0, 0, 1] });
+await cadflow.view.updateShapes(id, bolt.map((shape) => ({ ...shape, color: '#3cb371' })));
+await cadflow.view.removeShapes(id);
+```
+
+## `cadflow.view.updateShapes`
+
+```ts
+updateShapes(id: string, shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<void>;
+```
+
+Draws other shapes in place of a group's. With `frame` the group moves there too; without one it stays where it is.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: The group has ended: it was removed, your package stopped or another tab showed.
+- `invalid-args`: A shape or the frame is not as `addShapes` takes them; the group stays as it was.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { id } = await cadflow.view.addShapes({ sphere: { center: [0, 0, 0], radius: 2 } });
+await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 4 }, color: '#3cb371' });
+await cadflow.view.removeShapes(id);
+```
+
+## `cadflow.view.moveShapes`
+
+```ts
+moveShapes(id: string, frame: Frame): Promise<void>;
+```
+
+Puts a group in another frame, without drawing its shapes again: cheap enough to follow the pointer.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: The group has ended: it was removed, your package stopped or another tab showed.
+- `invalid-args`: The frame is not as `addShapes` takes it.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { id } = await cadflow.view.addShapes({ arrow: { from: [0, 0, 0], to: [0, 0, 10] } });
+await cadflow.view.moveShapes(id, { origin: [5, 0, 0], z: [1, 0, 0] });
+await cadflow.view.removeShapes(id);
+```
+
+## `cadflow.view.removeShapes`
+
+```ts
+removeShapes(id: string): Promise<void>;
+```
+
+Takes a group out of the view. Taking it away twice does nothing.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { id } = await cadflow.view.addShapes({ box: { from: [0, 0, 0], to: [10, 10, 10] } });
+await cadflow.view.removeShapes(id);
+```
+
+## Types
+
+The types these functions take and answer. Page code seldom names them: TypeScript works them out from the functions.
+
+### `StandardView`
+
+A standard view of the model. `top`, `front` and `right` look along the model's Z, Y and X axes.
+
+```ts
+export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'front' | 'right';
+```
+
+### `RenderMode`
+
+How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and no faces; Onshape's menu does not offer it, but its renderer has it.
+
+```ts
+export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
+```
+
+### `Camera`
+
+Where the 3D view looks from, in the model's coordinates, in millimetres.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `eye` | `Point` | The point it looks from. |
+| `direction` | `[number, number, number]` | The direction it looks in. |
+| `up` | `[number, number, number]` | The direction that is up on screen. |
+| `perspective` | `boolean` | Whether the view is in perspective. |
+| `height` | `number \| null` | How much of the model it shows top to bottom, or null in perspective, which shows more the further away. |
+
+### `PictureOptions`
+
+What `view.picture` draws. Left out, the picture is the view as the person sees it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `camera` | `{ eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number }` | Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the view's own camera. |
+| `items` | `ViewItem[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out, everything the view shows. |
+| `fit` | `boolean` | Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. |
+
+### `Picture`
+
+A picture of the 3D view.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | `'png'` | The file type of `data`. |
+| `data` | `string` | The picture as a PNG file, in base64. Where nothing is drawn it is see-through. |
+| `width` | `number` | Its width in pixels, the view's own. |
+| `height` | `number` | Its height in pixels, the view's own. |
+
+### `SectionPlane`
+
+A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `point` | `Point` | A point on the plane, in millimetres. |
+| `normal` | `[number, number, number]` | The direction square to the plane. |
+
+### `Graphics`
+
+The values of Onshape's Graphics preferences, as its dialog shows them.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ambientOcclusion` | `number` | How strong the shading in corners is, from 0 to 100 percent. |
+| `shininess` | `number` | How shiny shaded faces are, from 1 to 100 percent. |
+| `specular` | `string` | The colour of the light's shine, as `#rrggbb`. |
+| `fieldOfView` | `number` | How wide a perspective view sees, from 1 to 90 degrees. |
+| `lineWidth` | `number` | How wide edges are drawn, from 0.1 to 3 pixels. |
+
+### `PartLook`
+
+How a part looks in the 3D view. What is left out stays as Onshape draws it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `color` | `string` | Its colour, as `#rrggbb`. |
+| `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
+| `hidden` | `boolean` | Whether it is hidden. |
+
+### `ViewItem`
+
+Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A text that is no part's or instance's name is read as an id, such as a face's, and one that several have throws `not-found`. The answer gives ids.
+
+```ts
+export type ViewItem = string | InstanceEntity;
+```
+
+### `HighlightOptions`
+
+How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outline` | `boolean` | Draws only the edges around each item. |
+| `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
+
+### `HighlightGroup`
+
+Items that `view.highlight` draws in one look, beside groups in other looks.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | `ViewItem[]` | The items to draw in this group's look. |
+
+### `IsolateOptions`
+
+How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. What you leave out stays as the person last set it in that panel.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `opacity` | `number` | How much of the rest shows, from 0, unseen, to 1, as solid as Onshape's slider allows. |
+| `internal` | `boolean` | Shows the inside of the rest, as the panel's Show internal geometry does. |
+| `selectable` | `boolean` | Lets the person pick the rest, as the panel's Select transparent geometry does. |
+
+### `ShapeLook`
+
+How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `color` | `string` | Its colour, as `#rrggbb`. |
+| `opacity` | `number` | How opaque it is, from 0, clear, to 1, the default. |
+| `width` | `number` | How many pixels wide its lines and points are drawn, from 1 to 20. 2 by default. |
+
+### `Shape`
+
+One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
+
+- `box` is the box between two opposite corners. - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex with 6. It is round by default. - `cone` narrows from `radius` at `from` to `toRadius`, 0 by default, at `to`. - `arrow` is a line with a head at `to`. - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as `assembly.tree` lists it. A sub-assembly's instance is copied with all that is inside it. An instance inside a sub-assembly is copied by its path, as a selected instance's `path` gives it, such as `[subAssemblyId, instanceId]`. It draws it as the model has it, so it follows each rebuild; one deleted since has no copy until it is back. - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
+
+```ts
+export type Shape = | (ShapeLook & { box: { from: Point; to: Point } }) | (ShapeLook & { cylinder: { from: Point; to: Point; radius: number; sides?: number } }) | (ShapeLook & { cone: { from: Point; to: Point; radius: number; toRadius?: number; sides?: number } }) | (ShapeLook & { sphere: { center: Point; radius: number } }) | (ShapeLook & { line: { from: Point; to: Point } }) | (ShapeLook & { arrow: { from: Point; to: Point } }) | (ShapeLook & { copy: string | string[] }) | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
+```
+
+### `Frame`
+
+Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own z and x directions. Its shapes are given in this frame, so a bolt drawn once along z is moved onto a hole by its frame alone. Without one, the group sits at the model's origin, in the model's axes. Without `x`, the model's x is taken, or its y when `z` is along x; an `x` not square to `z` is made square.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `origin` | `Point` | Where its origin is in the model, in millimetres. |
+| `z` | `Point` | Its z direction, `[0, 0, 1]` by default. |
+| `x` | `Point` | Its x direction. |

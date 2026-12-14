@@ -45,17 +45,23 @@ describe('renderReference', () => {
   const page = (slug: string) => pages.find((p) => p.slug === slug)?.text ?? '';
 
   it('splits the reference into pages, each with a title for the site and no edit link', () => {
-    expect(pages.map((p) => p.slug)).toEqual(['page-code', 'types', 'manifest', 'operations']);
-    for (const { text } of pages) expect(text).toMatch(/^---\n# Made by `npm run docs`.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d\n---\n/);
+    expect(pages.map((p) => p.slug)).toEqual(['cadflow', 'document', 'part-studio', 'variable-studio', 'assembly', 'view', 'screen', 'host', 'manifest', 'operations']);
+    for (const { text } of pages) expect(text).toMatch(/^---\n# Made by `npm run docs`.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d+\n---\n/);
   });
 
   it('gives each function its signature, places, errors and example', () => {
-    const text = page('page-code');
+    const text = page('view');
     const turnTo = text.slice(text.indexOf('## `cadflow.view.turnTo`'), text.indexOf('## `cadflow.view.fit`'));
     expect(turnTo).toContain('turnTo(view: StandardView): Promise<void>;');
     expect(turnTo).toContain('**Works in:** a Part Studio, an Assembly.');
     expect(turnTo).toContain('- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.');
     expect(turnTo).toContain("await cadflow.view.turnTo('top');");
+  });
+
+  it('puts each type once, on the page of the functions that use it', () => {
+    const types = pages.flatMap((p) => [...p.text.matchAll(/^### `(\w+)`$/gm)].map(([, name]) => `${p.slug}: ${name}`));
+    expect(new Set(types.map((t) => t.split(': ')[1])).size).toBe(types.length);
+    expect(types).toEqual(expect.arrayContaining(['view: StandardView', 'cadflow: EventMap', 'assembly: MateSettings']));
   });
 
   it('has every manifest field and every operation', () => {
@@ -73,7 +79,7 @@ const guide = [
   '  order: 1',
   '---',
   '',
-  'See [the reference](/packages/reference/page-code/) and [Onshape](https://onshape.com).',
+  'See [the reference](/packages/reference/cadflow/) and [Onshape](https://onshape.com).',
   '',
   '## Build it',
   '',
@@ -128,7 +134,7 @@ describe('renderLlms', () => {
   it('links only to reference pages and guides that exist', () => {
     const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]!);
     const known = ['guides/first.md', ...renderReference(declarations).map((p) => `reference/${p.slug}.md`), 'changes.md'];
-    expect(links).toEqual(expect.arrayContaining(['guides/first.md', 'reference/page-code.md', 'reference/operations.md']));
+    expect(links).toEqual(expect.arrayContaining(['guides/first.md', 'reference/cadflow.md', 'reference/operations.md']));
     expect(links.filter((link) => !known.includes(link) && !guideExists(link))).toEqual([]);
   });
 });
