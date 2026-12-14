@@ -1,11 +1,11 @@
 ---
 # Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
 title: "ConfigurationValue"
-description: "The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name."
+description: "The value a configuration input is set to."
 editUrl: false
 ---
 
-The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name. - `checkbox`: `true` or `false`. - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in the input's own units. - `integer` and `real`: a number, or an expression with no units. - `text`: its text.
+The value a configuration input is set to. Its form depends on the input's type: - `list`: an option, by its id or its name. - `checkbox`: `true` or `false`. - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in the input's own units. - `integer` and `real`: a number, or an expression with no units. - `text`: its text.
 
 ```ts
 export type ConfigurationValue = string | number | boolean;

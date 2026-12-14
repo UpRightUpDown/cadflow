@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Three happen just before something: a command is about to run, a tab is about to close, and a package is about to change the model. A handler for one of those can let it go ahead, change it, or stop it, which is how one package changes what another package, or cadflow itself, does without either knowing about the other.
+An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Three happen just before something: a command is about to run, a tab is about to close, and a package is about to change the model. A handler for one of those can let it go ahead, change it, or stop it, whether another package or cadflow itself started it.
 
 ## Listen for an event
 

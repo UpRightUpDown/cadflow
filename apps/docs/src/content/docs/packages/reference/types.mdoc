@@ -71,9 +71,9 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`FeatureDetails`](/packages/types/featuredetails/) | A feature with its parameters, as `partStudio.feature` reads it. |
 | [`Geometry`](/packages/types/geometry/) | Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, named as `Change` names a feature. |
 | [`FeatureReference`](/packages/types/featurereference/) | A feature in a feature list, such as the features a pattern copies, named as `Change` names a feature. |
-| [`ParameterValue`](/packages/types/parametervalue/) | A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. |
+| [`ParameterValue`](/packages/types/parametervalue/) | A feature parameter's value. |
 | [`ItemValue`](/packages/types/itemvalue/) | A value an array's item holds in one of its parameters: any value but another list of items. |
-| [`ConfigurationValue`](/packages/types/configurationvalue/) | The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name. |
+| [`ConfigurationValue`](/packages/types/configurationvalue/) | The value a configuration input is set to. |
 | [`FeatureTypeParameter`](/packages/types/featuretypeparameter/) | A parameter of a kind of feature, as `partStudio.featureTypes` lists it. |
 | [`FeatureType`](/packages/types/featuretype/) | A kind of feature a Part Studio offers, as its toolbar and dialogs know it. |
 | [`Parameters`](/packages/types/parameters/) | A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude. |
@@ -88,11 +88,11 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`SketchConstraintRead`](/packages/types/sketchconstraintread/) | A constraint or dimension of a sketch, as `partStudio.sketch` reads it. |
 | [`SketchRead`](/packages/types/sketchread/) | A sketch, as `partStudio.sketch` reads it. |
 | [`NewSketch`](/packages/types/newsketch/) | A sketch to add at the end of the feature list. |
-| [`Material`](/packages/types/material/) | A part's material, as Onshape's material dialog sets one: - `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such as `'Aluminum - 6061'`. |
+| [`Material`](/packages/types/material/) | A part's material, as Onshape's material dialog sets one. |
 | [`PartChange`](/packages/types/partchange/) | A part's properties to set. |
 | [`NewFolder`](/packages/types/newfolder/) | A folder in the feature list, around features that sit together in it, and folders in it. |
 | [`Change`](/packages/types/change/) | One change to the Part Studio. |
-| [`NewInput`](/packages/types/newinput/) | A configuration input to add, by its name, with a `ref` a later change can name it by: - a list, with its `options` by name, the first its default; - a `checkbox`, with its `default`, `false` if left out; - `text`, with its `default`, empty if left out; - a `length` or `angle`, with its `default`, `min` and `max` in its `units`, millimetres or degrees if left out; - an `integer` or a `real` number, with its `default`, `min` and `max`. |
+| [`NewInput`](/packages/types/newinput/) | A configuration input to add, by its name, with a `ref` a later change can name it by. |
 | [`Part`](/packages/types/part/) | A part in the Part Studio on screen. |
 | [`Folder`](/packages/types/folder/) | A folder in the feature list, or in the Assembly's instance list. |
 | [`Step`](/packages/types/step/) | What a step in parts gives its function. |
@@ -183,7 +183,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`TextareaProps`](/packages/types/textareaprops/) | A text box for several lines' props. |
 | [`SwitchProps`](/packages/types/switchprops/) | A switch's props. |
 | [`NativeSelectProps`](/packages/types/nativeselectprops/) | A list's props: the system's own select, with `option` elements as its children. |
-| [`Components`](/packages/types/components/) | cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme. |
+| [`Components`](/packages/types/components/) | cadflow's components, the same ones the shell uses, in Onshape's theme. |
 | [`Where`](/packages/types/where/) | Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view as it turns; `pointer` keeps it by the pointer over the view. |
 | [`Panel`](/packages/types/panel/) | A panel your manifest declares, as `screen.panel` answers it. |
 | [`Shown`](/packages/types/shown/) | Something `screen.show` put on screen. |
