@@ -89,15 +89,9 @@ cadflow --user-folder /tmp/acme-run logs --grep acme
 
 Add `--follow` to keep printing new lines as they come.
 
-In page code, use `cadflow.log`: `console` writes to no log cadflow keeps. In host code, `console` writes to cadflow's log as `cadflow.log` does, with `console.warn` and `console.error` at their own levels.
+`console` writes there too, in page code and host code alike: `console.log`, `console.info` and `console.debug` as `cadflow.log` does, and `console.warn` and `console.error` at their own levels.
 
-cadflow logs an error that your handler for a command, an event or a function throws, and one a component of your interface throws as it draws. An error thrown anywhere else in page code reaches no log, as in a timer's callback, a listener you add to the page, or a promise nothing waits on. Catch it there and log it yourself:
-
-```ts
-setTimeout(() => {
-  cadflow.partStudio.features().catch((error) => cadflow.log(`Could not read the features: ${error.message}`));
-}, 1000);
-```
+cadflow logs every error your page code lets through, under your package's id, with its message and where it was thrown: one your handler for a command, an event or a function throws, one a component of your interface throws as it draws, and one thrown anywhere else, as in a timer's callback or a listener you add to the page. A promise that fails with nothing to handle it is logged the same way. Errors from Onshape's own code never go under your package.
 
 ## Find what broke
 

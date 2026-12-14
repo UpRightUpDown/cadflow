@@ -25,6 +25,8 @@ A package's command runs in the tab on screen. The main process sends it there a
 
 The page runtime knows what a package handled and called, because every call crosses it, so it records each with its time and sends the records a few at a time. It sends an error's places in the page code, read from the stack in the package's world, where the error still has one. The main process maps them to the developer's source through the source map, because it already holds the package's files, and the tab, which runs Onshape's code, never reads the disk. It reads a map only from inside the package folder, and keeps each package's log in memory only. Failures also go to cadflow's log, which is kept for days.
 
+The bootstrap also hands the world's `console` and the errors nothing caught to cadflow's log. Chromium sends an `error` or `unhandledrejection` event only to listeners in the world whose code threw, so the bootstrap's listeners hear only their own package's errors: the world names the package, not the stack. Onshape's own errors never reach them.
+
 Code an outside program runs in a package's world goes in as one more script in that world. Its answer comes back through the world's own link to cadflow, since the world's content security policy forbids `eval`, and a script's value is not something to wait on.
 
 ## Events and the chain

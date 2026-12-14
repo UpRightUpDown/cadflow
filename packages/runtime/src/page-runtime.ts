@@ -89,7 +89,9 @@ interface RawApi {
   copy(text: string): ToolkitAnswer;
   /** Why the package may not write this style in the page, or null: see styleRefusal. */
   styles(text: string): string | null;
-  log(text: string): void;
+  log(text: string, level: 'info' | 'warn' | 'error'): void;
+  /** An error the package's code threw, or a promise it left failed, that nothing caught. */
+  uncaught(message: string, stack: string, promise: boolean): void;
   failed(message: string, stack: string): void;
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
   onStop(fn: () => void): void;
@@ -198,6 +200,34 @@ const bootstrap = `(() => {
   // Once stopped, the package's code may still run from a promise already queued; it starts nothing new.
   let stopped = false;
   const g = globalThis;
+  // The package's console writes to cadflow's log as well as the tab's. Nothing here throws into the page.
+  const words = (parts) => parts.map((part) => { try { return String(part); } catch { return Object.prototype.toString.call(part); } }).join(' ');
+  for (const [method, level] of [['log', 'info'], ['info', 'info'], ['debug', 'info'], ['warn', 'warn'], ['error', 'error']]) {
+    const shown = g.console?.[method];
+    if (typeof shown !== 'function') continue;
+    g.console[method] = function (...parts) {
+      try { raw.log(words(parts), level); } catch {}
+      return shown.apply(this, parts);
+    };
+  }
+  // A world hears only the errors its own code threw and the promises its own code left failed,
+  // never Onshape's, so each it hears is the package's. A value with no stack is placed where the
+  // event says it was thrown.
+  const uncaught = (event, promise) => {
+    try {
+      const value = promise ? event.reason : (event.error ?? event.message);
+      let message = 'It failed.';
+      let stack = '';
+      try { message = String(value !== null && typeof value === 'object' && 'message' in value ? value.message : value); } catch {}
+      try { if (value !== null && typeof value === 'object' && typeof value.stack === 'string') stack = value.stack; } catch {}
+      if (!stack && event.filename) stack = event.filename + ':' + event.lineno + ':' + event.colno;
+      raw.uncaught(message, stack, promise);
+    } catch {}
+  };
+  if (typeof g.addEventListener === 'function') {
+    g.addEventListener('error', (event) => uncaught(event, false));
+    g.addEventListener('unhandledrejection', (event) => uncaught(event, true));
+  }
   if (typeof g.setTimeout === 'function') {
     const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
     const timers = new Map();
@@ -491,7 +521,7 @@ const bootstrap = `(() => {
       write: hostOnly('files.write'),
     }),
     functions,
-    log: (...parts) => { raw.log(parts.map(String).join(' ')); },
+    log: (...parts) => { raw.log(words(parts), 'info'); },
     net: Object.freeze({
       fetch: hostOnly('net.fetch'),
     }),
@@ -1518,8 +1548,13 @@ export function startPage(host: PageHost): void {
       styles(text) {
         return styleRefusal(pkg.asks, String(text), host.origin);
       },
-      log(text) {
-        if (run.alive) host.send({ type: 'log', package: pkg.id, level: 'info', message: text });
+      log(text, level) {
+        if (run.alive) host.send({ type: 'log', package: pkg.id, level: level === 'warn' || level === 'error' ? level : 'info', message: String(text) });
+      },
+      uncaught(message, stack, promise) {
+        if (!run.alive) return;
+        const frames = framesOf(String(stack), url, pkg.code);
+        host.send({ type: 'uncaught', package: pkg.id, revision: pkg.revision, message: String(message), ...(promise === true ? { promise } : {}), ...(frames.length > 0 ? { frames } : {}) });
       },
       onStop(fn) {
         run.stops.push(fn);

@@ -45,6 +45,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
   const logged: string[] = [];
+  const levels: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
   const desktop = { opened: [] as string[], closed: [] as number[], alerts: [] as [string, string][], played: [] as string[] };
@@ -53,7 +54,10 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
     commands,
     settings,
     keymap,
-    log: (_level, source, message) => logged.push(`${source}: ${message}`),
+    log: (level, source, message) => {
+      logged.push(`${source}: ${message}`);
+      levels.push(level);
+    },
     onChange: () => changes++,
     toolkitFail: [],
     ...(files.ask ? { ask: files.ask } : {}),
@@ -65,7 +69,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
     },
   });
   packages.load();
-  return { folder, commands, settings, keymap, packages, logged, desktop, changes: () => changes };
+  return { folder, commands, settings, keymap, packages, logged, levels, desktop, changes: () => changes };
 }
 
 function page(packages: Packages, id: number, url = doc) {
@@ -491,6 +495,28 @@ describe('Packages', () => {
     packages.reload('acme.views');
     const next = tab.last('packages')!.packages[0]!;
     expect(next.revision).toBeGreaterThan(revision);
+    expect(packages.list().find((p) => p.id === 'acme.views')?.state).toBe('on');
+  });
+
+  it("logs an error nothing caught in page code, at its places in the developer's source, and only from the running code", () => {
+    const { folder, packages, logged, levels } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const views = join(folder, 'packages', 'views');
+    writeFileSync(join(views, 'page.js'), "setTimeout(() => {\n  throw new Error('late');\n});\n//# sourceMappingURL=page.js.map\n");
+    // Each line of page.js from the same line of src/page.ts.
+    writeFileSync(join(views, 'page.js.map'), JSON.stringify({ version: 3, sources: ['src/page.ts'], names: [], mappings: 'AAAA;AACA;AACA;AACA' }));
+    packages.load();
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    const before = logged.length;
+    packages.pages.receive(1, { type: 'uncaught', package: 'acme.views', revision, message: 'late', frames: [{ line: 2, column: 9 }, { line: 1, column: 12 }] });
+    packages.pages.receive(1, { type: 'uncaught', package: 'acme.views', revision, message: 'refused.', promise: true });
+    packages.pages.receive(1, { type: 'uncaught', package: 'acme.views', revision: revision - 1, message: 'old code' });
+    expect(logged.slice(before)).toEqual([
+      expect.stringMatching(/^acme\.views: Nothing caught this error: late\. At src\/page\.ts:2:\d+, src\/page\.ts:1:\d+\.$/),
+      'acme.views: Nothing handled this rejected promise: refused.',
+    ]);
+    expect(levels.slice(before)).toEqual(['error', 'error']);
     expect(packages.list().find((p) => p.id === 'acme.views')?.state).toBe('on');
   });
 

@@ -4371,9 +4371,9 @@ export interface Cadflow {
   notify(text: string, options?: NoticeOptions): void;
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
-   * person never sees it. A developer reads it through outside control, with `cadflow logs`. In
-   * page code, use it rather than `console`, which writes to no log. In host code, `console` writes
-   * here too.
+   * person never sees it. A developer reads it through outside control, with `cadflow logs`.
+   * `console` writes here too, in page code and host code, with `console.warn` and `console.error`
+   * at their own levels.
    * @places onshape, app, tab
    * @example
    * cadflow.log('acme counted', 12, 'features');
