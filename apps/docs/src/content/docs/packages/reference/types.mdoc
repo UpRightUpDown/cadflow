@@ -81,7 +81,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`NewVariable`](/packages/types/newvariable/) | A variable to add with a Variable feature at the end of the feature list, as Onshape's Variable tool adds one. |
 | [`Variable`](/packages/types/variable/) | A variable set with an expression: by a Variable feature in a Part Studio, or in a Variable Studio's table. |
 | [`ConfigurationInput`](/packages/types/configurationinput/) | A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a number or text, with its default as `Configuration` gives values. |
-| [`Configuration`](/packages/types/configuration/) | A configuration: the inputs, and the value each is set to, by the input's id: a list's option id, a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text. |
+| [`Configuration`](/packages/types/configuration/) | A configuration: the inputs, and the value each is set to. |
 | [`SketchEntity`](/packages/types/sketchentity/) | An entity of a new sketch. |
 | [`SketchConstraint`](/packages/types/sketchconstraint/) | A constraint or dimension in a sketch, naming the entities or points it holds. |
 | [`SketchEntityRead`](/packages/types/sketchentityread/) | An entity of a sketch, as `partStudio.sketch` reads it, where Onshape solved it to. |
@@ -107,7 +107,7 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`PartGeometry`](/packages/types/partgeometry/) | Every face, edge and vertex of one part, each an `Item`, with how they meet. |
 | [`Loop`](/packages/types/loop/) | A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. |
 | [`Line`](/packages/types/line/) | A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimetres. |
-| [`LineHit`](/packages/types/linehit/) | Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part` it is on, and how far along the line the meeting starts and stops, in millimetres from the line's point in its direction: the line runs both ways, so a meeting behind the point is less than 0. |
+| [`LineHit`](/packages/types/linehit/) | Where a line, or the rod around it, meets a face of a part. |
 
 ## Variable Studios
 
@@ -161,11 +161,11 @@ The types the functions take and answer, by the area that uses them. You seldom 
 | [`Graphics`](/packages/types/graphics/) | The values of Onshape's Graphics preferences, as its dialog shows them. |
 | [`PartLook`](/packages/types/partlook/) | How a part looks in the 3D view. |
 | [`ViewItem`](/packages/types/viewitem/) | Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. |
-| [`HighlightOptions`](/packages/types/highlightoptions/) | How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours. |
+| [`HighlightOptions`](/packages/types/highlightoptions/) | How `view.highlight` draws its items. |
 | [`HighlightGroup`](/packages/types/highlightgroup/) | Items that `view.highlight` draws in one look, beside groups in other looks. |
 | [`IsolateOptions`](/packages/types/isolateoptions/) | How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. |
 | [`ShapeLook`](/packages/types/shapelook/) | How a shape `view.addShapes` draws looks. |
-| [`Shape`](/packages/types/shape/) | One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points. |
+| [`Shape`](/packages/types/shape/) | One shape `view.addShapes` draws, in millimetres in its group's own frame: a box, cylinder, cone or sphere, a line or arrow, a copy of a part, or a mesh of triangles, lines and points. |
 | [`Frame`](/packages/types/frame/) | Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own z and x directions. |
 
 ## Interfaces

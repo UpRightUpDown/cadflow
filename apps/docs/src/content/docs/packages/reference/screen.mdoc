@@ -37,7 +37,7 @@ Shows `node` as a label in a place on screen and answers a handle to draw it aga
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
+- `invalid-args`: The place is not `point` or `pointer`, or a point is not three numbers.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -56,7 +56,7 @@ label.close();
 panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
 ```
 
-Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its title and close button; a `side` panel stacks in the column beside the document, which makes room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as acme.panel.show, calls `draw` and shows what it answers; its close command and close button take it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
+Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its title and close button; a `side` panel stacks in the column beside the document, which makes room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as `acme.panel.show`, calls `draw` and shows what it answers; its close command and close button take it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
 
 **Works in:** any Onshape document.
 
@@ -290,7 +290,7 @@ css(text: string): void;
 
 Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your package is turned off. At most 100,000 characters.
 
-Name a feature dialog's parts with cadflow's names, which cadflow puts as Onshape names them and checks on each dialog that opens: `:--dialog` for any feature dialog, `:--dialog(extrude)` for one kind, `:--dialog-title` for its title, `:--row` and `:--row(depth)` for its rows, and `:--label` for their labels. If a dialog is not as cadflow expects, a stylesheet that uses these names comes out of the page and the person is told once that part of cadflow is off. Anything else your CSS names is Onshape's own, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons.
+Name a feature dialog's parts with cadflow's names, which cadflow checks on each dialog that opens: `:--dialog` for any feature dialog, `:--dialog(extrude)` for one kind, `:--dialog-title` for its title, `:--row` and `:--row(depth)` for its rows, and `:--label` for their labels. If a dialog is not as cadflow expects, a stylesheet that uses these names comes out of the page and the person is told once that part of cadflow is off. Anything else your CSS names is Onshape's own, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons.
 
 An address the CSS loads, such as a picture in `url()`, must be on a site your manifest's `asks` names, as for your page code's own pictures.
 
@@ -316,7 +316,7 @@ cadflow.screen.css('');
 dialogRow(options: { feature?: string | string[]; after?: string }, draw: (dialog: OpenDialog) => ScreenNode): DialogRow;
 ```
 
-Puts a row of yours in each of Onshape's feature dialogs of the kind `feature` that opens, such as `extrude`, or of any kind in a list, or in every feature dialog without it. The row goes after the row of the parameter `after`, or after the dialog's last row when it has no such row, below rows of other packages put there before. `draw` gets the dialog and answers what the row shows, drawn with cadflow's components in Onshape's light or dark theme; it runs as each dialog's rows show. A row also shows in a dialog open as you ask for it.
+Puts a row of yours in each of Onshape's feature dialogs of the kind `feature` that opens, such as `extrude`, or of any kind in a list, or in every feature dialog without it. The row goes after the row of the parameter `after`, or after the dialog's last row when it has no such row, below rows of other packages put there before. `draw` gets the dialog and answers what the row shows, drawn with cadflow's components in Onshape's light or dark theme; it runs as each dialog's rows show. A row also shows in a dialog already open when you call this.
 
 Onshape keeps nothing of yours in its feature: keep what the person chooses in the row yourself, by the feature's id, and show it again when the dialog opens for that feature. The row goes with its dialog, when you call `remove`, and when your package is turned off. At most eight rows. cadflow checks each dialog that opens: if one is not as it expects, rows stop showing and the person is told once that part of cadflow is off.
 

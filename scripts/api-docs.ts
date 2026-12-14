@@ -278,7 +278,7 @@ function renderManifest(schema: Schema): string {
   const variants = props.settings?.items?.oneOf ?? props.settings?.items?.anyOf ?? [];
   const common = new Set(Object.keys(variants[0]?.properties ?? {}).filter((name) => variants.every((v) => v.properties?.[name]?.description === variants[0]?.properties?.[name]?.description)));
   const out = [
-    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.",
+    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags most mistakes as you type. cadflow also checks what the schema cannot, such as that the package's id does not start with a word cadflow keeps for itself, like `settings` or `tabs`, that every id the manifest declares starts with the package's id and appears once, and that a setting's default fits its options or limits.",
     '',
     ...fieldTable(schema, ''),
     '## Commands',
@@ -297,8 +297,8 @@ function renderManifest(schema: Schema): string {
     out.push(`### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
     for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
-  // Functions, events, needs and tabs: their fields, and an example of each.
-  for (const [field, title] of [['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs'], ['tabs', 'Tabs']] as const) {
+  // Panels, functions, events, needs and tabs: their fields, and an example of each.
+  for (const [field, title] of [['panels', 'Panels'], ['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs'], ['tabs', 'Tabs']] as const) {
     const entry = props[field]?.items ?? {};
     out.push(`## ${title}`, '', `${entry.description}.`, '', ...fieldTable(entry, `${field}[].`));
     for (const example of entry.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
@@ -306,7 +306,7 @@ function renderManifest(schema: Schema): string {
   out.push(
     '## Value types',
     '',
-    "A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.",
+    "A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema. cadflow refuses a call, an answer or an event whose value does not fit. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.",
     '',
   );
   out.push('## A whole manifest', '', 'The manifest of acme, the made-up package every example uses:', '');
@@ -328,7 +328,7 @@ function renderOperations(operations: OperationDefinition[], page: (typeof opera
   const out = [
     `The operations are on three pages by area: this one, ${others.join(' and ')}.`,
     '',
-    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.',
+    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a paired program needs: `read` only looks, `act` also runs commands and changes tabs and models, and `full` also installs packages and runs development operations. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. Over MCP, a program with act access also gets one tool for each function of the packages the person lets outside programs call. The tool is named by the function\'s id and runs as `functions.call` does.',
     '',
   ];
   for (const operation of operations) {

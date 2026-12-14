@@ -7,7 +7,7 @@ sidebar:
   order: 1
 ---
 
-What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. Each reaches cadflow only through this object, and a function that does not work where it is called throws `not-available`. A package's own tab, which its manifest's `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands, `notify` and `log`.
+What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. A function that does not work where it is called throws `not-available`. A package's own tab, which its manifest's `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands, `notify` and `log`.
 
 | Function | What it does |
 |---|---|
@@ -34,7 +34,7 @@ An example that is a whole `cadflow.commands.handle(...)` call goes straight int
 handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
 ```
 
-Gives cadflow the code to run for one of your package's commands. cadflow runs it in the tab on screen when the person presses the command's key or picks it in the palette, or when an outside program runs it. The code gets the command's arguments: those an outside program gave, as changed by any package on the way, or an empty object. What the code returns, as JSON, is the command's answer to outside control. If it throws, the command fails with the error's message. Handing over the same id again replaces the code. A command that is not in the manifest never runs.
+Gives cadflow the code to run for one of your package's commands. cadflow runs it when the person presses the command's key or picks it in the palette, or when an outside program runs it: page code in the tab on screen, host code in your host. The code gets the command's arguments: those an outside program gave, as changed by any package on the way, or an empty object. What the code returns, as JSON, is the command's answer to outside control. If it throws, the command fails with the error's message. Handing over the same id again replaces the code. A command that is not in the manifest never runs.
 
 **Works in:** any Onshape document, host code.
 
@@ -121,7 +121,7 @@ cadflow.log(`The view to turn to is ${view}.`);
 set(id: string, value: SettingValue): Promise<SettingValue>;
 ```
 
-Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json` and the **Settings** screen shows it. The change is sent to every tab and your host before this answers, so the code that asked reads the new value with `settings.get` as soon as this answers, and every tab hears `setting.changed`. A folder setting gives your host that folder, so only the person chooses one. A secret is set with `cadflow.secrets.set`.
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json` and the **Settings** screen shows it. Once this answers, `settings.get` reads the new value in every tab and your host, and every tab hears `setting.changed`. A folder setting gives your host that folder, so only the person chooses one. A secret is set with `cadflow.secrets.set`.
 
 **Works in:** any Onshape document, host code.
 
@@ -320,7 +320,7 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 ```
 
-Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code. From your own tab's page, a package's function in page code runs in the Onshape document on screen in cadflow's main window, and a function of `cadflow` is not available.
+Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. A function in page code runs in this tab, and one in host code in its package's host. From your own tab's page, a function in page code runs in the Onshape document on screen in cadflow's main window, and a function of `cadflow` is not available.
 
 **Works in:** any Onshape document, host code, your package's own tab.
 
@@ -336,7 +336,7 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `failed`: The function failed, answered something its manifest does not allow, or did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-- `not-available`: The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.
+- `not-available`: The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.
 - `off`: The calling package was turned off or stopped while its code still ran.
 
 **Example:**

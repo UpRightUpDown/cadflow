@@ -66,15 +66,15 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.view.section` | `{ args: Record<string, never>; result: SectionPlane[] }` | The same as `cadflow.view.section()`. |
 | `cadflow.view.setSection` | `{ args: { planes: SectionPlane[] }; result: SectionPlane[] }` | The same as `cadflow.view.setSection(planes)`. |
 | `cadflow.view.graphics` | `{ args: Record<string, never>; result: Graphics }` | The same as `cadflow.view.graphics()`. |
-| `cadflow.view.setGraphics` | `{ args: { graphics: Partial<Graphics> \| null }; result: Graphics }` | The same as `cadflow.view.setGraphics(graphics)`, held for the caller. |
-| `cadflow.view.setPartLook` | `{ args: { part: string; look: PartLook \| null }; result: void }` | The same as `cadflow.view.setPartLook(part, look)`, held for the caller. |
+| `cadflow.view.setGraphics` | `{ args: { graphics: Partial<Graphics> \| null }; result: Graphics }` | The same as `cadflow.view.setGraphics(graphics)`. What it sets ends when the caller stops. |
+| `cadflow.view.setPartLook` | `{ args: { part: string; look: PartLook \| null }; result: void }` | The same as `cadflow.view.setPartLook(part, look)`. What it sets ends when the caller stops. |
 | `cadflow.selection.items` | `{ args: Record<string, never>; result: Selected[] }` | The same as `cadflow.selection.items()`. |
 | `cadflow.selection.pointer` | `{ args: Record<string, never>; result: { item: Selected \| null; at: Point \| null } }` | The same as `cadflow.selection.pointer()`. |
 | `cadflow.selection.set` | `{ args: { ids: string[]; add?: boolean }; result: Selected[] }` | The same as `cadflow.selection.set(ids, { add })`. |
 | `cadflow.view.highlight` | `{ args: { items: ViewItem[] \| HighlightGroup[]; outline?: boolean; color?: string }; result: void }` | The same as `cadflow.view.highlight(items, options)`. |
 | `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void }` | The same as `cadflow.view.isolate(items, options)`. |
 | `cadflow.view.picture` | `{ args: PictureOptions; result: Picture }` | The same as `cadflow.view.picture(options)`. |
-| `cadflow.view.addShapes` | `{ args: { shapes: Shape \| Shape[]; frame?: Frame }; result: { id: string } }` | The same as `cadflow.view.addShapes(shapes, { frame })`. The shapes are the caller's. |
+| `cadflow.view.addShapes` | `{ args: { shapes: Shape \| Shape[]; frame?: Frame }; result: { id: string } }` | The same as `cadflow.view.addShapes(shapes, { frame })`. The shapes end when the caller stops or the tab leaves its place. |
 | `cadflow.view.updateShapes` | `{ args: { id: string; shapes: Shape \| Shape[]; frame?: Frame }; result: void }` | The same as `cadflow.view.updateShapes(id, shapes, { frame })`. |
 | `cadflow.view.moveShapes` | `{ args: { id: string; frame: Frame }; result: void }` | The same as `cadflow.view.moveShapes(id, frame)`. |
 | `cadflow.view.removeShapes` | `{ args: { id: string }; result: void }` | The same as `cadflow.view.removeShapes(id)`. |

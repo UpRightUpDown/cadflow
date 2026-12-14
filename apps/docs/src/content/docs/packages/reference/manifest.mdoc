@@ -7,12 +7,12 @@ sidebar:
   order: 11
 ---
 
-A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.
+A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags most mistakes as you type. cadflow also checks what the schema cannot, such as that the package's id does not start with a word cadflow keeps for itself, like `settings` or `tabs`, that every id the manifest declares starts with the package's id and appears once, and that a setting's default fits its options or limits.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `$schema` | `string` | no | Where your editor finds this file's schema, such as ./manifest.schema.json. cadflow ignores it. |
-| `id` | `string` | yes | The package's id: lowercase words joined by dots, such as acme. Every command and setting id starts with it. |
+| `id` | `string` | yes | The package's id: lowercase words joined by dots, such as acme. Every id the manifest declares starts with it and a dot. |
 | `name` | `string` | yes | The name the person sees, such as Acme. |
 | `version` | `string` | yes | Such as 1.0.0. |
 | `developer` | `string` | yes | Who made it, as the Packages screen shows. |
@@ -36,7 +36,7 @@ A command your code handles with cadflow.commands.handle: your page code, or you
 |---|---|---|---|
 | `commands[].id` | `string` | yes | The command's id: your package's id, a dot, then a name of its own, such as acme.count. |
 | `commands[].title` | `string` | yes | What the palette and the Keys screen show, such as Count the features. |
-| `commands[].places` | `("app" \| "onshape" \| "partStudio" \| "assembly" \| "variableStudio" \| "drawing")[]` | no | Where it works. cadflow offers it and runs its keys only there. app stands alone. Without it: `["onshape"]`. |
+| `commands[].places` | `("app" \| "onshape" \| "partStudio" \| "assembly" \| "variableStudio" \| "drawing")[]` | no | Where it works. cadflow offers it and runs its keys only there. app cannot be listed with another place. Without it: `["onshape"]`. |
 | `commands[].keys` | `string[]` | no | Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them. |
 
 ## Settings
@@ -48,7 +48,7 @@ Each setting has these fields, and the fields of its type below.
 | `settings[].id` | `string` | yes | The setting's id: your package's id, a dot, then a name of its own, such as acme.view. |
 | `settings[].title` | `string` | yes | What the Settings screen shows, such as View to turn to. |
 | `settings[].description` | `string` | no | One or two sentences under the title on the Settings screen. Without it: `""`. |
-| `settings[].was` | `string` | no | The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help. |
+| `settings[].was` | `string` | no | The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. |
 | `settings[].section` | `string` | no | A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together. |
 | `settings[].when` | `{ setting: string; is: boolean \| string \| number }` | no | Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way. |
 
@@ -263,6 +263,26 @@ A secret, such as an API key or a token, which the person types on the Settings 
 }
 ```
 
+## Panels
+
+A panel your page code draws with cadflow.screen.panel. cadflow adds a command to show it and one to close it, which the palette, keys and outside programs run.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `panels[].id` | `string` | yes | The panel's id: your package's id, a dot, then a name of its own, such as acme.panel. Its commands are this id with .show and .close. |
+| `panels[].title` | `string` | yes | The title cadflow draws on the panel, and names its commands with: Show Acme and Close Acme. |
+| `panels[].place` | `"side" \| "float"` | yes | side is a column beside the document, where panels stack; float is over a corner of the 3D view. |
+| `panels[].corner` | `"top-left" \| "top-right" \| "bottom-left" \| "bottom-right"` | no | For a float panel: the corner of the 3D view it sits in. bottom-right unless you name one. |
+| `panels[].keys` | `string[]` | no | Suggested keys for the command that shows it. The person can change them. |
+
+```json
+{
+  "id": "acme.panel",
+  "title": "Acme",
+  "place": "side"
+}
+```
+
 ## Functions
 
 A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle.
@@ -274,7 +294,7 @@ A function other packages can call with cadflow.functions.call. Your page code, 
 | `functions[].args` | `value type` | no | The arguments it takes, as an object type. cadflow refuses a call whose arguments do not fit. Without it, it takes no arguments. |
 | `functions[].result` | `value type` | no | What it answers. cadflow refuses an answer that does not fit. Without it, the answer can be any JSON. |
 | `functions[].errors` | `{ [key: string]: string }` | no | The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed. Without it: `{}`. |
-| `functions[].host` | `boolean` | no | Whether its code is in your host code, which runs in your host. Without it, it is in your page code and runs in the tab. Without it: `false`. |
+| `functions[].host` | `boolean` | no | Whether its code is in your host code. If false, it is in your page code and runs in the tab. Without it: `false`. |
 
 ```json
 {
@@ -379,7 +399,7 @@ A tab of your own: a page from your package folder, apart from Onshape, that ope
 
 ## Value types
 
-A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.
+A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema. cadflow refuses a call, an answer or an event whose value does not fit. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.
 
 ## A whole manifest
 

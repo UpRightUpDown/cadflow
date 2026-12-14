@@ -156,13 +156,13 @@ export const commandsRun = defineOperation({
   access: 'act',
   args: z.object({
     id: z.string(),
-    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. What one of cadflow's own must be given is its takes in commands.list. tabs.close may take a tab's id as id, and closes the tab on screen without one"),
+    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes in commands.list says what to give. tabs.close may take a tab's id as id, and closes the tab on screen without one"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),
     stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
   }),
-  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or it may only read; what it did before that stays done.', failed: 'The command ran and failed. The message says why.' },
+  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.', failed: 'The command ran and failed. The message says why.' },
 });
 
 export const settingsList = defineOperation({
@@ -188,7 +188,7 @@ export const settingsSet = defineOperation({
   errors: {
     ...settingErrors,
     'invalid-value': 'The value does not fit the setting.',
-    'not-allowed': "A folder setting gives a package's host its files, and a secret is the person's to give a package or take away, so an outside program needs full access to set either.",
+    'not-allowed': 'An outside program needs full access to set a folder or a secret setting.',
   },
 });
 
@@ -238,7 +238,7 @@ export const keysAdd = defineOperation({
 
 export const keysRemove = defineOperation({
   name: 'keys.remove',
-  description: "Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access.",
+  description: "Take a binding away, the person's own or one cadflow suggested.",
   access: 'full',
   args: z.object({
     keys: z.string(),
@@ -280,7 +280,7 @@ export const shellShow = defineOperation({
 export const shellNotify = defineOperation({
   name: 'shell.notify',
   description:
-    "Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person.",
+    "Tell the person something, as a package's notify does: a short notice in the shell. With system, also the computer's own notification while cadflow is not in front, and clicking it brings cadflow forward. Use it, for example, when a program waits on the person.",
   access: 'act',
   args: z.object({ text: z.string().min(1).max(300), system: z.boolean().optional().describe("Also the computer's own notification, while cadflow is not in front") }),
   result: z.object({}),

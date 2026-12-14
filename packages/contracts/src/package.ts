@@ -67,7 +67,7 @@ const manifestCommand = z
       .array(place.describe('onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
       .min(1)
       .default(['onshape'])
-      .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
+      .describe('Where it works. cadflow offers it and runs its keys only there. app cannot be listed with another place'),
     keys: suggestedKeys,
   })
   .strict()
@@ -103,7 +103,7 @@ const settingCommon = {
   was: ownId
     .optional()
     .describe(
-      "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+      "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
     ),
   section: z
     .string()
@@ -326,7 +326,7 @@ export const callErrors = {
   'function-not-found': 'The package, or cadflow, offers no function with that id.',
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
-  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.",
+  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
   failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
 };
 /** The errors cadflow also gives a call from a package's code. */
@@ -369,7 +369,7 @@ const manifestFunction = z
       .record(errorCode, z.string().min(1).max(300))
       .default({})
       .describe("The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed"),
-    host: z.boolean().default(false).describe('Whether its code is in your host code, which runs in your host. Without it, it is in your page code and runs in the tab'),
+    host: z.boolean().default(false).describe('Whether its code is in your host code. If false, it is in your page code and runs in the tab'),
   })
   .strict()
   .meta({
@@ -422,7 +422,7 @@ const manifestAsks = z
       .max(20)
       .default([])
       .describe('The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each by https. Each is exactly that host; * is any site, Onshape included'),
-    onshape: z.boolean().default(false).describe("Whether your page code may send Onshape's site requests of its own, as the person, in every document they can open"),
+    onshape: z.boolean().default(false).describe("Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open"),
     programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
   })
   .strict()
@@ -531,7 +531,7 @@ const oneLine = /^[^\n\r\u2028\u2029]*$/;
 export const manifest = z
   .object({
     $schema: z.string().optional().describe("Where your editor finds this file's schema, such as ./manifest.schema.json. cadflow ignores it"),
-    id: packageId.describe("The package's id: lowercase words joined by dots, such as acme. Every command and setting id starts with it"),
+    id: packageId.describe("The package's id: lowercase words joined by dots, such as acme. Every id the manifest declares starts with it and a dot"),
     name: z.string().min(1).max(60).regex(oneLine, 'Keep it on one line').describe('The name the person sees, such as Acme'),
     version: z.string().min(1).max(40).regex(oneLine, 'Keep it on one line').describe('Such as 1.0.0'),
     developer: z.string().min(1).max(60).regex(oneLine, 'Keep it on one line').describe('Who made it, as the Packages screen shows'),
@@ -761,7 +761,7 @@ export const packagesDocs = defineOperation({
 export const functionsCall = defineOperation({
   name: 'functions.call',
   description:
-    "Call a package's function, as another package would, or one of the toolkit's by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back: a page function or the toolkit's in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call a package's functions, on the Packages screen; the toolkit's need no allowing.",
+    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab on screen. A host function runs in the package's host and needs no tab. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
   access: 'act',
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),

@@ -63,7 +63,7 @@ The reference has every function, manifest field and operation, each under a hea
 - `cadflow.document.featureStudios`: Answers the text of every Feature Studio in the workspace, open or not, from any tab of the document, through Onshape's search across Feature Studios.
 - `cadflow.document.import`: Imports a file into the open workspace, as Onshape's Import dialog does: a STEP, Parasolid, IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other file.
 - `cadflow.documents.find`: Answers documents the person can open that have something to insert, as the Insert dialog's list shows them: the most recently changed first, or those matching `search` by name.
-- `cadflow.documents.versions`: Answers a document's versions, oldest first.
+- `cadflow.documents.versions`: Answers a document's versions, oldest first, or `[]` when it has none.
 - `cadflow.documents.contents`: Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts.
 - `cadflow.drawing.selection`: Answers the handles of what is selected in the Drawing on screen.
 - `cadflow.drawing.entities`: Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
@@ -86,7 +86,7 @@ The reference has every function, manifest field and operation, each under a hea
 - `cadflow.partStudio.sketch`: Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
 - `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, colour, opacity and whether it is hidden, in the order of its parts list.
 - `cadflow.partStudio.geometry`: Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a vertex's point.
-- `cadflow.partStudio.partGeometry`: Answers every face, edge and vertex of a part of the Part Studio on screen, by the name the parts list shows or the id `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and each face's loops of edges in order.
+- `cadflow.partStudio.partGeometry`: Answers every face, edge and vertex of a part of the Part Studio on screen, as `geometry` answers each, with how they meet: the faces each edge bounds, and each face's loops of edges in order.
 - `cadflow.partStudio.alongLine`: Answers where a line through the model crosses the faces of the parts of the Part Studio on screen, or with a `radius`, where the rod around it passes through them, in order along the line.
 - `cadflow.partStudio.folders`: Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.
 - `cadflow.partStudio.variables`: Answers the variables the Variable features of the Part Studio on screen set with an expression, in the order of the feature list.
@@ -108,7 +108,7 @@ The reference has every function, manifest field and operation, each under a hea
 
 - `cadflow.assembly.tree`: Answers what is in the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance and mate lists.
 - `cadflow.assembly.configuration`: Answers the configuration an instance at the top of the Assembly on screen uses: the configuration inputs of the tab it comes from, and the value each is set to.
-- `cadflow.assembly.mate`: Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them, so a package can read what it set.
+- `cadflow.assembly.mate`: Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them.
 - `cadflow.assembly.connector`: Answers where a mate connector made in the Assembly on screen sits and its settings, in the shapes `assembly.change` takes them.
 - `cadflow.assembly.mateValues`: Answers where a mate at the top of the Assembly on screen holds its instances: the value of each move it allows, as Onshape shows them on the mate in the 3D view.
 - `cadflow.assembly.billOfMaterials`: Answers the rows of the Assembly's Bill of Materials, as its pane lists them: each part in each configuration it is used in, with its part number.
@@ -135,7 +135,7 @@ The reference has every function, manifest field and operation, each under a hea
 - `cadflow.view.setSection`: Cuts the view with planes, as Onshape's section view does, in place of any before, and answers the planes that cut it then, as `section` does.
 - `cadflow.view.graphics`: Answers the graphics values the view is drawn with.
 - `cadflow.view.setGraphics`: Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with.
-- `cadflow.view.setPartLook`: Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it.
+- `cadflow.view.setPartLook`: Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: the model and the parts list stay as they are, and nobody else sees it.
 - `cadflow.view.highlight`: Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give.
 - `cadflow.view.isolate`: Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open.
 - `cadflow.view.picture`: Takes a picture of the model as the view draws it, from a camera of its own and with only some parts or instances, and leaves the view as it is: the person never sees the picture's camera or the parts it leaves out.
@@ -175,7 +175,7 @@ The reference has every function, manifest field and operation, each under a hea
 
 ### [The manifest](reference/manifest.md)
 
-`Commands`, `Settings`, `boolean`, `choice`, `text`, `number`, `choices`, `key`, `colour`, `list`, `folder`, `secret`, `Functions`, `Events`, `Needs`, `Tabs`, `Value types`, `A whole manifest`
+`Commands`, `Settings`, `boolean`, `choice`, `text`, `number`, `choices`, `key`, `colour`, `list`, `folder`, `secret`, `Panels`, `Functions`, `Events`, `Needs`, `Tabs`, `Value types`, `A whole manifest`
 
 ### [Operations: the app](reference/operations.md)
 

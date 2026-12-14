@@ -55,7 +55,7 @@ export const tabsSwitch = defineOperation({
 
 export const tabsClose = defineOperation({
   name: 'tabs.close',
-  description: "Close a tab. A package in the tab listening for tab.closing can stop it, as to ask the person first.",
+  description: "Close a tab. A package in the tab listening for tab.closing can stop it, such as to ask the person first.",
   access: 'act',
   args: z.object({ id: tabId }),
   result: z.object({ stoppedBy: z.string().optional().describe('The package that kept the tab open, if one did') }),
@@ -103,7 +103,7 @@ export const problem = z.object({
   file: z.string().describe('The file in the user folder, such as settings.json or packages/acme.views/manifest.json'),
   line: z.number().int().positive().optional(),
   message: z.string(),
-  package: z.string().optional().describe('The package it is about, which shows it with its own entry; absent for a mistake in a file of cadflow\'s own, such as packages.json'),
+  package: z.string().optional().describe('The package it is about; absent for a mistake in one of cadflow\'s own files, such as packages.json'),
 });
 export type Problem = z.infer<typeof problem>;
 
@@ -139,7 +139,7 @@ export const logsRead = defineOperation({
 
 export const appQuit = defineOperation({
   name: 'app.quit',
-  description: "Close cadflow by its windows, the way a person would, through the app.quit command, which a package's chain can stop. Answers before it closes.",
+  description: "Close cadflow as closing its window does. It runs the app.quit command, which a package's command.running handler can stop. Answers before cadflow closes.",
   access: 'act',
   args: z.object({}),
   result: z.object({ stoppedBy: z.string().optional().describe('The package that kept cadflow open, if one did') }),
