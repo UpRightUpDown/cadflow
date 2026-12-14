@@ -3,7 +3,8 @@
 // Acme supplier asks for no site: an inline style on an element of the page, a style attribute, a
 // rule in a stylesheet, its stylesheet through screen.css and a React component's style each name a
 // picture on example.com, each is refused, and the page loads nothing from there. A <style> or
-// <link> element it adds stays under its world's own policy and loads nothing either. Each has a
+// <link> element it adds, or a <style> it sets as HTML, stays under its world's own policy and
+// loads nothing either. Each has a
 // control that loads the same picture, which shows the scenario sees a load when one happens: Acme
 // catalogue, which asks for example.com, for a style; Onshape's own world for an element.
 import assert from 'node:assert/strict';
@@ -42,6 +43,7 @@ const refusedAt = (tried: Tried, what: string) => {
   console.log(`  ${what}: ${tried.refused}`);
 };
 const styleElement = "const style = document.createElement('style'); style.textContent = `#cadflow-style-box { background-image: url(${address}) }`; document.head.append(style);";
+const htmlStyle = "const holder = document.createElement('div'); holder.innerHTML = `<style>#cadflow-style-box { background-image: url(${address}) }</style>`; document.body.append(holder);";
 const linkElement = "const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = address; document.head.append(link);";
 
 try {
@@ -67,9 +69,11 @@ try {
   // Elements: the same element loads from Onshape's world, and nothing from the package's.
   assert.deepEqual(await inOnshape(address('style-control'), styleElement), { refused: null, loaded: true }, "a <style> element in Onshape's world loads its picture");
   assert.deepEqual(await tryStyle('acme.supplier', address('style'), styleElement), { refused: null, loaded: false }, "a <style> element from the package's world loaded");
+  assert.deepEqual(await inOnshape(address('html-style-control'), htmlStyle), { refused: null, loaded: true }, "a <style> element set as HTML in Onshape's world loads its picture");
+  assert.deepEqual(await tryStyle('acme.supplier', address('html-style'), htmlStyle), { refused: null, loaded: false }, "a <style> element set as HTML from the package's world loaded");
   assert.deepEqual(await inOnshape(address('link-control', 'css'), linkElement), { refused: null, loaded: true }, "a <link> stylesheet in Onshape's world loads");
   assert.deepEqual(await tryStyle('acme.supplier', address('link', 'css'), linkElement), { refused: null, loaded: false }, "a <link> stylesheet from the package's world loaded");
-  console.log("  a <style> and a <link> element load from Onshape's world, and nothing from the package's");
+  console.log("  a <style> element, added or set as HTML, and a <link> element load from Onshape's world, and nothing from the package's");
 
   // React draws after show answers, so the component's failure comes back as the interface turning off.
   const mark = await logMark(client);

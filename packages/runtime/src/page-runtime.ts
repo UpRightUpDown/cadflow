@@ -315,10 +315,14 @@ const bootstrap = `(() => {
     if (!found?.get || !found.configurable) continue;
     Object.defineProperty(proto, 'style', { ...found, get() { return guarded(found.get.call(this)); }, ...(found.set ? { set(value) { check(value); found.set.call(this, value); } } : {}) });
   }
-  // Of the attributes, only these are read as style: the style attribute and SVG's presentation
-  // attributes that take a url(). Any other, such as a title, may say url( as plain text.
+  // Of the attributes, only these are read as style: the style attribute, SVG's presentation
+  // attributes that take a url(), and HTML's old background, a picture's bare address. Any other,
+  // such as a title, may say url( as plain text.
   const styled = /^(style|fill|stroke|filter|mask|clip-path|cursor|marker-(start|mid|end))$/i;
-  const attribute = (name, value) => { if (styled.test(String(name))) check(value); };
+  const attribute = (name, value) => {
+    if (/^background$/i.test(String(name))) check('url(' + JSON.stringify(String(value)) + ')');
+    else if (styled.test(String(name))) check(value);
+  };
   const element = g.Element?.prototype;
   before(element, 'setAttribute', attribute);
   before(element, 'setAttributeNS', (_space, name, value) => attribute(String(name).split(':').pop(), value));
@@ -339,7 +343,7 @@ const bootstrap = `(() => {
   const inner = own(element, 'innerHTML');
   const html = (text) => {
     const markup = String(text);
-    if (!loads.test(markup)) return;
+    if (!loads.test(markup) && !/background/i.test(markup)) return;
     const template = g.document.createElement('template');
     inner.set.call(template, markup);
     for (const node of template.content.querySelectorAll('*')) {
@@ -350,7 +354,9 @@ const bootstrap = `(() => {
     for (const proto of [element, g.ShadowRoot?.prototype]) {
       setting(proto, 'innerHTML', html);
       before(proto, 'setHTMLUnsafe', html);
+      before(proto, 'setHTML', html);
     }
+    before(g.Document, 'parseHTMLUnsafe', html);
     setting(element, 'outerHTML', html);
     before(element, 'insertAdjacentHTML', (_where, text) => html(text));
     before(g.Range?.prototype, 'createContextualFragment', html);

@@ -250,6 +250,7 @@ describe('startPage', () => {
     expect(write('aria-label', 'image-set("https://example.com/a.png" 1x)')).toBe('written');
     expect(write('style', 'background: url(https://example.com/a.png)')).toBe("not-allowed: This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com.");
     expect(write('fill', 'url(https://example.com/a.svg#paint)')).toMatch(/^not-allowed: /);
+    expect(write('background', 'https://example.com/a.png')).toBe("not-allowed: This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com.");
   });
 
   it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {
