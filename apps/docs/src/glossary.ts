@@ -7,9 +7,9 @@ type Node = InstanceType<typeof Markdoc.Ast.Node>;
 type Schema = NonNullable<NonNullable<AstroMarkdocConfig['tags']>[string]>;
 export type Term = { word: string; meaning: string; id: string };
 
-// Words the docs also use in their everyday sense, such as a step in a procedure or a JavaScript
-// function, where a definition would often be the wrong one.
-const everyday = new Set(['package', 'command', 'event', 'step', 'function', 'setting', 'developer', 'tab', 'release', 'review', 'place', 'shell']);
+// Words the docs also use in their everyday sense, such as a step in a procedure, a JavaScript
+// function or one of Onshape's panels, where a definition would often be the wrong one.
+const everyday = new Set(['package', 'command', 'event', 'step', 'function', 'setting', 'developer', 'tab', 'release', 'review', 'place', 'shell', 'panel']);
 
 /**
  * The tag `markTerms` adds: plain HTML, because Astro imports a tag's component only when the page's

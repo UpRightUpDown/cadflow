@@ -13,7 +13,7 @@ const glossary = readGlossary(
     '| Host | The separate process where a package does work |',
     '| Host code | The part of a package that runs in its host |',
     '| Command | A named action |',
-    '| Panel | A package\'s own place on screen, in `manifest.json` |',
+    '| Toolkit | The functions a package uses, in `cadflow.d.ts` |',
   ].join('\n'),
 );
 
@@ -31,7 +31,7 @@ describe('readGlossary', () => {
   it('reads each row as a word and a plain meaning, leaving out words with an everyday sense', () => {
     expect(glossary).toEqual([
       { word: 'Host code', meaning: 'The part of a package that runs in its host', id: 'term-host-code' },
-      { word: 'Panel', meaning: "A package's own place on screen, in manifest.json", id: 'term-panel' },
+      { word: 'Toolkit', meaning: 'The functions a package uses, in cadflow.d.ts', id: 'term-toolkit' },
       { word: 'Host', meaning: 'The separate process where a package does work', id: 'term-host' },
     ]);
   });
@@ -39,7 +39,7 @@ describe('readGlossary', () => {
 
 describe('markTerms', () => {
   it('marks the first use of each word on a page, longest word first, and links it to its row', () => {
-    const html = render('Hosts run host code. A host waits. Open a panel.');
+    const html = render('Hosts run host code. A host waits. Use the toolkit.');
     expect(html).toContain(
       '<span class="cf-term"><a href="/glossary/#term-host" aria-describedby="tip-term-host">Hosts</a><span class="cf-term-tip" role="tooltip" id="tip-term-host">The separate process where a package does work</span></span>',
     );
