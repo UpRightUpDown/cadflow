@@ -115,6 +115,6 @@ export const programsRevoke = defineOperation({
   result: z.object({}),
   errors: {
     'program-not-found': 'No paired program has that id.',
-    'not-saved': 'programs.json could not be written. The program is unpaired until cadflow closes.',
+    'not-saved': 'programs.json could not be written. The program is unpaired until cadflow closes, and taken out of the file as soon as it can be written.',
   },
 });

@@ -280,7 +280,7 @@ describe('a programs.json with a mistake', () => {
     expect(programs.problems).toHaveLength(1);
   });
 
-  it('keeps a program unpaired that could not be taken out of the file, until cadflow closes', async () => {
+  it('keeps a program unpaired that could not be taken out of the file, and takes it out once it can', async () => {
     const { dir, programs, tokens, text } = await paired(['One', 'Two']);
     const [one, two] = programs.list();
     // One's entry breaks, so the file cannot be written.
@@ -288,13 +288,13 @@ describe('a programs.json with a mistake', () => {
     programs.load();
     expect(() => programs.revoke(two!.id)).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(programs.find(tokens[1]!)).toBeNull();
-    // The person fixes the file, which still holds Two.
+    // The person fixes the file, which still holds Two, and the unpair is saved at once.
     writeFileSync(path(dir), text);
     programs.load();
     expect(programs.find(tokens[0]!)).toMatchObject({ access: 'act' });
     expect(programs.find(tokens[1]!)).toBeNull();
-    // The next write takes it out of the file.
-    programs.setChanges(one!.id, 'allow');
-    expect(new Programs(dir).find(tokens[1]!)).toBeNull();
+    const next = new Programs(dir);
+    expect(next.find(tokens[1]!)).toBeNull();
+    expect(next.list().map((p) => p.id)).toEqual([one!.id]);
   });
 });

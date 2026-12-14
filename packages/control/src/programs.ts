@@ -73,7 +73,7 @@ export class Programs {
   /** Reads programs.json again if it changed, as after the person edits it. */
   load(): void {
     const text = readText(this.#path);
-    if (text === this.#text) return;
+    if (text === this.#text || (text instanceof Error && this.#text instanceof Error && text.message === this.#text.message)) return;
     this.#read(text);
     // The person changed what programs may do, which must win over what they chose before.
     this.#choices++;
@@ -85,6 +85,15 @@ export class Programs {
     this.#text = text;
     this.#programs = programs.filter((p) => !this.#revoked.has(p.id));
     this.#problems = problems;
+    // An unpair that could not be saved is saved as soon as the file can be written. If the file
+    // changed meanwhile, the read that change brings tries again.
+    if (problems.length === 0 && this.#programs.length < programs.length) {
+      try {
+        this.#write(this.#programs);
+      } catch {
+        // The program stays unpaired in memory, and the next read tries again.
+      }
+    }
   }
 
   get waiting(): PairingInfo | null {
@@ -255,15 +264,21 @@ export class Programs {
   #save(programs: Saved[]): void {
     const mistake = this.#problems[0];
     if (mistake) throw new Error(`it has a mistake${mistake.line ? ` on line ${mistake.line}` : ''}. Fix it first.`);
-    mkdirSync(join(this.#path, '..'), { recursive: true });
-    const text = JSON.stringify({ programs }, null, 2);
-    // A change made since cadflow read the file, such as the person's, is read instead of written over.
-    if (!writeWhole(this.#path, text, { mode: 0o600, still: () => readText(this.#path) === this.#text })) {
+    if (!this.#write(programs)) {
       this.load();
       throw new Error('it changed while cadflow saved it. Try again.');
     }
+  }
+
+  // Writes the file only if it still holds the text cadflow last read, so a change made since, such
+  // as the person's, is read instead of written over. Answers whether it wrote.
+  #write(programs: Saved[]): boolean {
+    mkdirSync(join(this.#path, '..'), { recursive: true });
+    const text = JSON.stringify({ programs }, null, 2);
+    if (!writeWhole(this.#path, text, { mode: 0o600, still: () => readText(this.#path) === this.#text })) return false;
     this.#programs = programs;
     this.#text = text;
+    return true;
   }
 
   #changed(): void {
