@@ -1,5 +1,6 @@
 ---
 title: "Release a package"
+description: "Publish your package as a GitHub release that people install from cadflow, and keep their settings through each update."
 sidebar:
   order: 9
 ---
@@ -22,25 +23,33 @@ A release holds two files, attached as the release's assets:
 
 cadflow downloads the archive over HTTPS and refuses it unless it matches that hash. A release with no `cadflow-package.json`, or one that names an archive the release does not have, cannot be installed.
 
-## Make the files
+## Make a release
 
-Build your package, then pack the built folder:
+To make a release, do the following:
 
-```sh
-cadflow pack ./dist --out ./release
-```
+{% steps %}
+1. Raise `version` in `manifest.json`.
 
-`cadflow pack` checks the manifest and page code as cadflow will, so a release cadflow would refuse is never made. It writes `acme-1.1.0.zip`, named from the manifest's id and version, and `cadflow-package.json`. It leaves out hidden files and `node_modules`. It needs no cadflow running.
+2. Build your package, then pack the built folder:
 
-## Publish the release
+   ```sh
+   cadflow pack ./dist --out ./release
+   ```
 
-Raise `version` in `manifest.json` for each release. Then make a release with both files, for example with GitHub's command line:
+   `cadflow pack` checks the manifest and page code as cadflow will, so a release cadflow would refuse is never made. It writes `acme-1.1.0.zip`, named from the manifest's id and version, and `cadflow-package.json`. It leaves out hidden files and `node_modules`. It needs no cadflow running.
 
-```sh
-gh release create v1.1.0 release/acme-1.1.0.zip release/cadflow-package.json
-```
+3. Make a release with both files, for example with GitHub's command line:
 
-cadflow takes the release GitHub marks as latest, so a draft or pre-release is not installed. Each release must be a new archive: cadflow decides that a release is new by its hash, not its version.
+   ```sh
+   gh release create v1.1.0 release/acme-1.1.0.zip release/cadflow-package.json
+   ```
+{% /steps %}
+
+cadflow takes the release GitHub marks as latest, so a draft or pre-release is not installed.
+
+{% aside type="caution" %}
+Each release must be a new archive: cadflow decides that a release is new by its hash, not its version.
+{% /aside %}
 
 Add the topic `cadflow-package` to your repository, in its **About** settings on GitHub, so people find it when they search from cadflow. The repository must be public.
 

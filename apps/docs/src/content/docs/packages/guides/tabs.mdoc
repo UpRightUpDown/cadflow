@@ -1,5 +1,6 @@
 ---
 title: "Open a tab of your own"
+description: "Open a tab of your package's own in cadflow's tab strip, showing an HTML page from your package folder."
 sidebar:
   order: 13
 ---
@@ -36,7 +37,17 @@ Here the person chooses the parts folder in the package's settings, and the host
 
 ## Write the page
 
-The page and everything it loads come from your package folder, at an address of your package's own, such as `cadflow-package://acme/tabs/browser.html`. Load your scripts and styles by paths relative to the page, such as `<script src="browser.js" defer></script>` and `<link rel="stylesheet" href="browser.css">`.
+The page and everything it loads come from your package folder, at an address of your package's own, such as `cadflow-package://acme/tabs/browser.html`. Load your scripts and styles by paths relative to the page, such as `<script src="browser.js" defer></script>` and `<link rel="stylesheet" href="browser.css">`. Here the package folder holds:
+
+{% filetree %}
+- acme/
+  - manifest.json
+  - host.js
+  - tabs/
+    - browser.html
+    - browser.js
+    - browser.css
+{% /filetree %}
 
 What the page may do is narrower than a web page:
 

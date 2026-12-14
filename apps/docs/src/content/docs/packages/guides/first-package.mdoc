@@ -1,5 +1,6 @@
 ---
 title: "Build your first package"
+description: "A tutorial that builds the acme package, from an empty folder to a command you run with a key."
 sidebar:
   order: 1
 ---
@@ -101,6 +102,7 @@ The page code is a script, not a module: it has no `import` or `export`, and `ca
 
 To build `page.js` with TypeScript, do the following in the working folder:
 
+{% steps %}
 1. Run `npm init -y`, so the folder has its own `package.json`, then install TypeScript with `npm install --save-dev typescript`.
 2. Save this as `tsconfig.json`:
 
@@ -112,24 +114,39 @@ To build `page.js` with TypeScript, do the following in the working folder:
    ```
 
 3. Run `npx tsc`. It writes `page.js` and `page.js.map` next to `page.ts`.
+{% /steps %}
 
+{% aside type="tip" %}
 Any other build tool works if it writes one plain script. To skip the build, write the same code in `page.js` directly.
+{% /aside %}
 
 ## Install it
 
-Make the folder `~/.cadflow/packages/acme`, and copy `manifest.json`, `page.js` and `page.js.map` into it. cadflow sees the new folder within a second and lists the package, off.
+Make the folder `~/.cadflow/packages/acme`, and copy `manifest.json`, `page.js` and `page.js.map` into it:
+
+{% filetree %}
+- ~/.cadflow/
+  - packages/
+    - acme/
+      - manifest.json
+      - page.js
+      - page.js.map
+{% /filetree %}
+
+cadflow sees the new folder within a second and lists the package, off.
 
 To run it from your working folder instead, with no copying, use dev mode, which [the loop](/packages/guides/the-loop/) explains.
 
 ## Turn it on and run it
 
+{% steps %}
 1. Turn the package on:
 
    ```sh
    cadflow call packages.turnOn '{"id":"acme"}'
    ```
 
-   You can also open **Open packages** in the palette and turn on its switch. Its page code starts in every Onshape document tab.
+   You can also run **Open packages** from the palette and turn on the package's switch. Its page code starts in every Onshape document tab.
 
 2. Show the Part Studio's tab and press Alt+Shift+C. cadflow shows a notice such as "Acme: This Part Studio has 3 features." for a few seconds, with your package's name first.
 
@@ -140,5 +157,6 @@ To run it from your working folder instead, with no copying, use dev mode, which
    ```
 
    cadflow answers with what the handler returned, such as `{ "result": { "features": 3 } }`.
+{% /steps %}
 
 If something is wrong, `cadflow call packages.list` names the problem with its file and line. [The loop](/packages/guides/the-loop/) shows how to change the code and try it again.

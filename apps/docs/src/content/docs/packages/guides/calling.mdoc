@@ -1,5 +1,6 @@
 ---
 title: "Call another package"
+description: "Offer functions and events to other packages, call theirs, and let outside programs call yours."
 sidebar:
   order: 7
 ---
@@ -31,7 +32,7 @@ To offer a function, declare it in your manifest, then hand cadflow its code. Th
 }
 ```
 
-A function's id is its own: it can match a command's id, as `acme.count` could name both. `args` and `result` are value types, a small part of JSON Schema that the reference describes under **Value types**. An object takes only the fields it lists.
+A function's id is its own: it can match a command's id, as `acme.count` could name both. `args` and `result` are value types, a small part of JSON Schema that the manifest reference describes under [Value types](/packages/reference/manifest/#value-types). An object takes only the fields it lists.
 
 Your page code hands cadflow the function's code with `cadflow.functions.handle`. The code gets the arguments, already checked, and who called. What it returns is the answer:
 
@@ -77,7 +78,7 @@ const counted = await cadflow.functions.call('cadflow.partStudio.features');
 cadflow.log(`${info.elementName} has ${counted.length} features.`);
 ```
 
-When a call fails, `call` throws an error with one of the function's own codes, or one of cadflow's own, such as `package-off` when the package is not running or `not-needed` when your manifest does not list it in `needs`. The reference lists cadflow's own under `cadflow.functions.call`, and a package's reference from `packages.docs` lists them under each function.
+When a call fails, `call` throws an error with one of the function's own codes, or one of cadflow's own, such as `package-off` when the package is not running or `not-needed` when your manifest does not list it in `needs`. The reference lists cadflow's own under [`cadflow.functions.call`](/packages/reference/page-code/#cadflowfunctionscall), and a package's reference from `packages.docs` lists them under each function.
 
 ## Required and optional packages
 

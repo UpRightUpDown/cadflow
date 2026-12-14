@@ -1,12 +1,15 @@
 ---
 title: "Onshape's page, beyond the toolkit"
+description: "The rest of Onshape's page, to read before a toolkit function reaches somewhere new: its socket, what a tab holds, the 3D view and Onshape's own screen."
 sidebar:
   order: 3
 ---
 
-[02_onshape.md](/contribute/internals/onshape/) holds what the toolkit relies on today. This page holds the rest of Onshape's page: how it is put together, its socket, what the tab already holds, the 3D view and Onshape's own screen. Read it before a toolkit function reaches somewhere new.
+[Onshape's page](/contribute/internals/onshape/) holds what the toolkit relies on today. This page holds the rest of Onshape's page: how it is put together, its socket, what the tab already holds, the 3D view and Onshape's own screen. Read it before a toolkit function reaches somewhere new.
 
+{% aside type="note" title="Elements and tabs" %}
 Onshape calls each Part Studio, Assembly and other part of a document a tab. Here those are elements, as in Onshape's code, and a tab is cadflow's page in the window.
+{% /aside %}
 
 Everything here is Onshape's own page objects and messages. Messages are named by their Onshape name, as `getMessageName()` gives it, since class ids are only stable within a build.
 
@@ -31,7 +34,7 @@ Onshape's client is one webpack build in TypeScript, over AngularJS 1, Backbone,
 
 Each element's `get('index')` is its place in the tab bar, and `get('elementType')` its kind: 0 a Part Studio, 1 an Assembly, 3 a Feature Studio, 8 a Variable Studio, and 5 every app's tab, a Drawing being the one whose `dataType` is `onshape-app/drawing`.
 
-`btTs` is filled once a document loads and is empty before. Each of these can also be found by a needle, as `02_onshape.md` describes, though the toolkit does not. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
+`btTs` is filled once a document loads and is empty before. Each of these can also be found by a needle, as [Onshape's page](/contribute/internals/onshape/#finding-code-in-the-page) describes, though the toolkit does not. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
 
 - **Feature specs**: read `FeatureSpecManager.instance` and never call `getSingleton()`, which makes a second, empty one.
 - **Message classes** are all in one module. Each has `getClassId()` and `getMessageName()`, and the class factory maps either to a constructor, replies included.
@@ -59,7 +62,7 @@ One socket, `bt.model.main`, carries every edit, the display data, collaboration
 - A call goes out as `GBTRemoteCall {callId, call}` and its answer comes back as `GBTRemoteResponse {callId, response}`, matched by `callId`, not by order. Messages leave in the order JavaScript sends them.
 - Some answers succeed and still carry a refusal: `ui.GBTUiMessageResult {errorEnum, error}`, and an `error` field on others. Check them.
 - Q resolves on a macrotask, so by the time an `await` on a call resumes, every push that came before its answer has been handled.
-- Build a message as `new Cls()` and then set its fields. A fresh instance's defaults matter, and some fields must be `null` where the class's default is an object, as `02_onshape.md` and the code say for each message. A left-out `nodeId` gets a random one, but a parse node's `nodeId: ''` must stay empty: Onshape drops a feature whose parse nodes have ids.
+- Build a message as `new Cls()` and then set its fields. A fresh instance's defaults matter, and some fields must be `null` where the class's default is an object, as [Onshape's page](/contribute/internals/onshape/) and the code say for each message. A left-out `nodeId` gets a random one, but a parse node's `nodeId: ''` must stay empty: Onshape drops a feature whose parse nodes have ids.
 
 ### Listening
 
@@ -98,7 +101,7 @@ An answer proves nothing: the server answers edits it drops. These pushes can fo
 | `assemblydisplay.GBTRootAssemblyDisplayData` | No | Positions in the view are right from here |
 | `ui.assembly.GBTUiAssemblyItemInfoList` | No: its `infos` carry the `requestId` of the instance list's subscription | The instance list's view of the change has come |
 
-- These are signs, not proof. A write has landed when what it changed reads back from the tab, as `02_onshape.md` describes for each change. `GBTErrorMessage` with the write's `messageId` is a failure. A mate started before the previous rebuild has finished can fail.
+- These are signs, not proof. A write has landed when what it changed reads back from the tab, as [Onshape's page](/contribute/internals/onshape/#changing-the-model) describes for each change. `GBTErrorMessage` with the write's `messageId` is a failure. A mate started before the previous rebuild has finished can fail.
 - In a Part Studio, the sign is `ui.document.GBTUiUpdateDocumentMicroversionMessage` naming the studio, or `GBTElementRequestCompletion` for it. Feature states come in `ui.GBTUiComputedData` (status 0 ok, 1 info, 2 warning, 3 error), and the whole feature tree in `ui.GBTUiPartStudio`.
 - In a run of writes sent back to back, only the last one's id is echoed.
 - `ui.GBTUiUpdateUiState` with both lists empty and a new microversion means Onshape emptied the history, as a workspace switch does.
@@ -163,11 +166,11 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ## Changing the model, beyond the toolkit
 
-`02_onshape.md` has the messages the toolkit sends. These are the others Onshape's interface sends, and what is known about each.
+[Onshape's page](/contribute/internals/onshape/#changing-the-model) has the messages the toolkit sends. These are the others Onshape's interface sends, and what is known about each.
 
 ### The rules every edit follows
 
-- Every edit is in Onshape's `category.GBTUiClientEditElementMessage` and has an `editDescription`. Most edits the server applies become one undo entry with that text, on a stack the server keeps per element, but not all: some make no entry and some are named by Onshape, as `02_onshape.md` says for each. Text comes from the class's own `constructEditMessage(what, detail)` where it has one, else `<what> : <detail>`.
+- Every edit is in Onshape's `category.GBTUiClientEditElementMessage` and has an `editDescription`. Most edits the server applies become one undo entry with that text, on a stack the server keeps per element, but not all: some make no entry and some are named by Onshape, as [Onshape's page](/contribute/internals/onshape/) says for each. Text comes from the class's own `constructEditMessage(what, detail)` where it has one, else `<what> : <detail>`.
 - The server takes edits only for the elements registered with `ui.document.GBTUiElementChangeRegistration`. An edit for another is answered and dropped. While another element is registered, the server ignores the one on screen.
 
 ### Elements that are not on screen
@@ -199,7 +202,7 @@ Onshape registers one element, the one on screen, through the document controlle
 - **Hidden mate connectors** follow fixed rules, which Onshape does not document. The connector's x axis is the Part Studio's x with its z part removed, or +y when z runs along x. On a flat face its z is the face's outward normal, not the stored surface normal, which points either way. A mate places its first side at the second's frame times the flip and secondary turn, then the offset, then the rotation.
 - **A mate is edited in place**, never by REST: a REST update breaks its hidden connectors for good.
 - **A new mate starts hidden**, however it is made, as Onshape's help says of every mate: its row is grey in the mate list, its tree node has bit 2 of `commonFlags` set and its node model's `visibility` is 1. A new mate connector starts shown, with `visibility` 2.
-- **Other edits Onshape's interface sends**: `ui.assembly.GBTUiPasteOccurrences` (its promise resolves when the paste fails too: check `errorEnum`), `ui.assembly.GBTUiMoveToNewSubAssembly` (which makes a new element), `ui.assembly.GBTUiBatchVisibilityChange`, and the drag messages `ui.assembly.drag.GBTUiAssemblyTranslationStart`, `...Change` and `ui.assembly.drag.GBTUiAssemblyDragEnd`, with `...RotationStart` and `...RotationChange` for turns. Never send a drag start with `measureDuringDragCall: null` (see Traps in `02_onshape.md`).
+- **Other edits Onshape's interface sends**: `ui.assembly.GBTUiPasteOccurrences` (its promise resolves when the paste fails too: check `errorEnum`), `ui.assembly.GBTUiMoveToNewSubAssembly` (which makes a new element), `ui.assembly.GBTUiBatchVisibilityChange`, and the drag messages `ui.assembly.drag.GBTUiAssemblyTranslationStart`, `...Change` and `ui.assembly.drag.GBTUiAssemblyDragEnd`, with `...RotationStart` and `...RotationChange` for turns. Never send a drag start with `measureDuringDragCall: null` (see [Traps](/contribute/internals/onshape/#traps)).
 - `ui.assembly.GBTUiCreateMultipleInferencedMates` inserts parts and makes none of the mates asked for.
 - **Replicate** is an `assembly.GBTAssemblyReplicate` edit with `replicateFeature`: `seedInstances`, `seedMate`, `seedEntityType` (`FACE` or `EDGE`), `targetInstances`, and target faces or edges. Its dialog fills `seedMate` with the seeds' mate once a seed is picked; the server makes one copy per matching face or edge of the target. Matching edges takes faces or planes to find them in (`edgeTargetType`), not instances.
 - **Rigid body** (`assembly.GBTMRigidFeature`) is for simulation. Onshape's Group is what makes instances move as one.
@@ -245,7 +248,7 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 - One `<canvas id="canvas">` in `div#viewerdiv.canvas-container`, made with `preserveDrawingBuffer`, so `toDataURL()` gives the last frame.
 - `viewer.requestDraw()` asks for one frame, and each frame fires `VIEW_WILL_DRAW` then `VIEW_DID_DRAW`. Orbiting draws a frame per pointer move, and a full frame a moment after release. `viewer.draw(undefined)` draws one now, in the same task.
 - `viewer.draw(time, { camera, forPrint })` draws with a camera other than the view's, which stays as it was, and fires both events with that camera. `forPrint` lets it draw while Onshape prints. `printToCanvas` and `retrievePrintedCanvasPixels` draw the view in tiles this way into a canvas of their own, then put the view's canvas back and draw it again. `retrieveViewportAsImage({ width, height })` fits the model, clears to white, hides the view cube and reads the pixels, then puts the camera back but does not draw again, so the view's canvas holds the picture until the next frame.
-- A page that gets no animation frames, such as a hidden tab, draws only when something calls `draw` itself: `requestDraw` waits for a frame that never comes. It still loads a document, more slowly (see [02_onshape.md](/contribute/internals/onshape/), A tab that is not shown).
+- A page that gets no animation frames, such as a hidden tab, draws only when something calls `draw` itself: `requestDraw` waits for a frame that never comes. It still loads a document, more slowly (see [A tab that is not shown](/contribute/internals/onshape/#a-tab-that-is-not-shown)).
 - Use `viewer.getEffectiveDevicePixelRatio()`, not `window.devicePixelRatio`, which Onshape ignores except on Apple silicon.
 
 ### Events
@@ -274,12 +277,12 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 - Selection lists drive highlights: `manager.handleSelectionListHighlights(name, list, type)` registers a list of the page's own and highlights it natively, with types such as `PRE`, `ENTITY`, `PART`, `SECONDARY` and `ERROR`. Resetting a list clears every highlight of its type, so take entries out one by one.
 - `viewer.getReferenceHighlights().updateHighlightColor(type, [r, g, b])` recolours a type on the page; with no colour it restores it. `btTs.selectionMgr.setCommentHighlightForDeterministicIds(ids, path)` highlights any entities, and `clearCommentHighlights()` clears them.
 - `setOccurrenceAlphaModifier(occurrence, alpha)` keeps an alpha for an occurrence, which still takes clicks unless it is also hidden from picks. In a Part Studio it draws no differently: an opaque body stays opaque. The alpha is lost on a rebuild and when another element is shown.
-- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [02_onshape.md](/contribute/internals/onshape/)).
+- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [The view](/contribute/internals/onshape/#the-view)).
 
 ### Shapes and copies in the scene
 
-- **Interface elements**: `new btTs.graphics.camera.UIElement(viewer)`, then `updateMeshIncrement(name, '', mesh, nodeProperties)`, `setTransform`, `show`, `hide` and `remove`. Meshes come from `createLine`, `createLines`, `createPoint`, `createTriangles`, `createCircle`, `createArrow`, or `new MeshIncrement(primitiveType, points, indices, id)`. Their colour and width are the mesh's `colors` and `primitiveSizes`, not the material's (see [02_onshape.md](/contribute/internals/onshape/)). Picks and depth reads do not see them. `Object.keys(viewer.uiElements).length` finds leaks.
-- **A copy of a loaded part** draws the part's own GPU ranges at an occurrence of the page's own, as `view.addShapes` does (see [02_onshape.md](/contribute/internals/onshape/)). Nothing is copied and it costs little a frame. With a null style it draws black; give the range's own style. The shared body node serves every element of the document, so such a copy outlives a switch to another element unless code takes it away; `view.addShapes` takes its copies away itself when another tab shows.
+- **Interface elements**: `new btTs.graphics.camera.UIElement(viewer)`, then `updateMeshIncrement(name, '', mesh, nodeProperties)`, `setTransform`, `show`, `hide` and `remove`. Meshes come from `createLine`, `createLines`, `createPoint`, `createTriangles`, `createCircle`, `createArrow`, or `new MeshIncrement(primitiveType, points, indices, id)`. Their colour and width are the mesh's `colors` and `primitiveSizes`, not the material's (see [Shapes in the 3D view](/contribute/internals/onshape/#shapes-in-the-3d-view)). Picks and depth reads do not see them. `Object.keys(viewer.uiElements).length` finds leaks.
+- **A copy of a loaded part** draws the part's own GPU ranges at an occurrence of the page's own, as `view.addShapes` does (see [Shapes in the 3D view](/contribute/internals/onshape/#shapes-in-the-3d-view)). Nothing is copied and it costs little a frame. With a null style it draws black; give the range's own style. The shared body node serves every element of the document, so such a copy outlives a switch to another element unless code takes it away; `view.addShapes` takes its copies away itself when another tab shows.
 - `NodeProperties` sets `primitiveType`, `isPickable`, `isTwoSided`, `primitivesHaveTransparency`, `isShowThrough`, `isDepthTested`, `priority`, `zOffset`, `clippedBySectionPlanes`, `addsToBounds` and `material: new Material({color, lineWidth})`, whose colour and width an interface element ignores.
 - Adding a real body occurrence with an alpha modifier looks right but enters depth reads and takes picks: do not.
 - A feature preview is display data from the server, drawn in the preview scene graph; an added feature with no dialog makes one, and `viewer.destroyPreviewGraphics()` clears it.
@@ -292,7 +295,8 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 - **The theme**: `ThemeService.setSessionTheme('dark' | 'light')` changes the page without changing the person's setting. Onshape's look is CSS custom properties named `--os-*`.
 - **A query box** in a dialog takes the selection while it has focus (`btTs.selectionMgr.getSelectionFocus()`). A click in it sends `ui.GBTUiSpecifyFeature` at once and shows the row before the server answers; each `ui.GBTUiComputedData` then sets the box to the server's value.
 - **What is in flight**: there is no lock, but `btTs.utils.TaskBeeperManagerGetSingleton().getActiveBeeperTaskNames()` lists calls waiting, and Onshape's spinner shows when one waits long.
-- **Landmarks**:
+
+### Landmarks
 
 | Selector | What it is |
 |---|---|

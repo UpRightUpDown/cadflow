@@ -1,5 +1,6 @@
 ---
 title: "Change and check a package"
+description: "The loop an agent runs on a package: load the working folder, change the code, run the command, read the log and look."
 sidebar:
   order: 5
 ---
@@ -8,13 +9,17 @@ The loop is: change the code, build it, run the command, read what happened, and
 
 ## Before you begin
 
-Start a cadflow of its own for the work, so the loop never touches your own setup. To start it signed in, pass a copy of a signed-in browser profile with `--profile`; never pass the profile your own cadflow uses.
+Start a cadflow of its own for the work, so the loop never touches your own setup. To start it signed in, pass a copy of a signed-in browser profile with `--profile`.
 
 ```sh
 cadflow launch --user-folder /tmp/acme-run --profile /tmp/acme-profile --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
 ```
 
 Pass the same `--user-folder` to every command below.
+
+{% aside type="caution" %}
+Never pass the profile your own cadflow uses. Pass a copy.
+{% /aside %}
 
 ## Load your working folder
 

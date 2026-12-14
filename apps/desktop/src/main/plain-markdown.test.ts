@@ -22,8 +22,14 @@ describe('plainMarkdown', () => {
     expect(plainMarkdown(text)).toBe('# Build it\n\n1. One.\n\n**Windows**\n\nPress Ctrl.\n\n**Fast**\n\nVery.\n');
   });
 
+  it('starts each tab on a paragraph of its own, even with no blank line between tabs', () => {
+    const text = page('{% tabs %}', '{% tabitem label="One" %}', 'First.', '{% /tabitem %}', '{% tabitem label="Two" %}', 'Second.', '{% /tabitem %}', '{% /tabs %}');
+    expect(plainMarkdown(text)).toBe('# Build it\n\n**One**\n\nFirst.\n\n**Two**\n\nSecond.\n');
+  });
+
   it('turns a link card into a link', () => {
     expect(plainMarkdown(page('{% linkcard title="Tabs" href="/packages/guides/tabs/" description="Open your own." /%}'))).toBe('# Build it\n\n- [Tabs](guides/tabs.md): Open your own.\n');
+    expect(plainMarkdown(page('{% linkcard title="Onshape" href="https://onshape.com" /%}'))).toBe('# Build it\n\n- [Onshape](https://onshape.com)\n');
   });
 
   it('points links to pages the app serves by their path, and the rest to the site', () => {

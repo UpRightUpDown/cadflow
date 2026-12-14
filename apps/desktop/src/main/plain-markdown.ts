@@ -9,6 +9,7 @@ const siteUrl = `${site}${base}`;
 
 /** A site path as the app serves it: `guides/x.md` for a page in the packages section, else its address on the site. */
 function linkTarget(path: string): string {
+  if (!path.startsWith('/')) return path;
   const [route = '', hash] = path.split('#');
   const served = /^\/packages\/(guides\/[^/]+|reference\/[^/]+|changes)\/$/.exec(route)?.[1];
   const target = served ? `${served}.md` : route === '/packages/' ? 'llms.txt' : `${siteUrl}${route}`;
@@ -30,7 +31,7 @@ export function plainMarkdown(page: string): string {
   const out: string[] = title ? [`# ${title}`, ''] : [];
   let fence: string | null = null;
   let quote = false;
-  const push = (line: string) => out.push(quote ? (line === '' ? '>' : `> ${line}`) : line);
+  const push = (...lines: string[]) => out.push(...lines.map((line) => (quote ? (line === '' ? '>' : `> ${line}`) : line)));
 
   for (const line of body.split('\n')) {
     if (fence !== null) {
@@ -58,10 +59,9 @@ export function plainMarkdown(page: string): string {
           quote = true;
         }
       } else if (name === 'tabitem' || name === 'card') {
-        if (!closing) {
-          push(`**${attribute(rest, name === 'card' ? 'title' : 'label') ?? ''}**`);
-          push('');
-        }
+        // A closing tag ends the item's paragraph, so the next item's name starts its own.
+        if (closing) push('');
+        else push(`**${attribute(rest, name === 'card' ? 'title' : 'label') ?? ''}**`, '');
       } else if (name === 'linkcard') {
         const description = attribute(rest, 'description');
         push(`- [${attribute(rest, 'title') ?? ''}](${linkTarget(attribute(rest, 'href') ?? '')})${description ? `: ${description}` : ''}`);

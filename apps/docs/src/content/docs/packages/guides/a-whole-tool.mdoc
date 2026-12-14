@@ -1,5 +1,6 @@
 ---
 title: "Build a whole tool"
+description: "A worked example: a command that asks for a flat face, then rounds its edges with one Fillet that one Ctrl+Z takes back."
 sidebar:
   order: 12
 ---
@@ -44,7 +45,7 @@ A pick works only in a Part Studio, so the command names only that place. A comm
 
 ## The page code
 
-Here is all of `page.js`. The sections after it go through each step. A package cannot draw geometry in the 3D view, so the tool makes its change without showing it first.
+Here is all of `page.js`. The sections after it go through each step. The tool makes its change without showing it first. To show what a change will make before it is made, a package can draw it with `cadflow.view.addShapes`.
 
 ```ts
 cadflow.commands.handle('acme.round.face', async () => {
@@ -84,13 +85,21 @@ Onshape refuses some rounds, such as one too big for the face. Then cadflow take
 
 ## Try it
 
-Copy the two files into a working folder, `acme.round`, and run it in dev mode, as [the loop](/packages/guides/the-loop/) shows:
+To try the tool, do the following:
 
-```sh
-cadflow dev ./acme.round
-```
+{% steps %}
+1. Copy the two files into a working folder, `acme.round`, and run it in dev mode, as [the loop](/packages/guides/the-loop/) shows:
 
-Open a Part Studio with a part in it and press Alt+Shift+R. Click a flat face, and its edges come out rounded. Press Esc instead, and nothing changes. To change the size, run **Open settings** from the palette and set **Round radius**.
+   ```sh
+   cadflow dev ./acme.round
+   ```
+
+2. Open a Part Studio with a part in it and press Alt+Shift+R.
+
+3. Click a flat face, and its edges come out rounded. Press Esc instead, and nothing changes.
+
+4. Optional: to change the size, run **Open settings** from the palette and set **Round radius**.
+{% /steps %}
 
 From outside control, the command waits for the pick in the tab on screen and then answers:
 

@@ -1,5 +1,6 @@
 ---
 title: "Change the model"
+description: "Change the Part Studio or Assembly on screen as one step that one Ctrl+Z takes back: sketches, features, mates, configurations, parts and folders."
 sidebar:
   order: 8
 ---
@@ -166,7 +167,7 @@ cadflow.commands.handle('acme.tryExtrude', async () => {
 });
 ```
 
-`change` also throws `busy` while the person has a feature or sketch open for editing in Onshape, and `cannot-edit` in a document they can only view. Steps never overlap: a second step waits for the first. The reference lists every error.
+`change` also throws `busy` while the person has a feature or sketch open for editing in Onshape, and `cannot-edit` in a document they can only view. Steps never overlap: a second step waits for the first. The reference lists every error under [`cadflow.partStudio.change`](/packages/reference/page-code/#cadflowpartstudiochange) and [`cadflow.assembly.change`](/packages/reference/page-code/#cadflowassemblychange).
 
 ## Change an Assembly
 
@@ -191,7 +192,11 @@ An instance can `move` `to` a point, keeping how it is turned, and be fixed, unf
 
 `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. `group` makes instances move as one. `pattern` copies instances: `{ pattern: { type: 'linear', seeds: ['<instance>'], direction: { instance: '<instance>', id: '<edge>' }, distance: '30 mm', count: 3 } }`, or `type: 'circular'` round an `axis`, over an `angle`. `mirror` copies instances across the plane of a face: `{ mirror: { seeds: ['<instance>'], plane: { instance: '<instance>', id: '<face>' } } }`. Edge and face ids are the ones `selection.changed` gives. A pattern or mirror is known by the id the step answers, and `cadflow.assembly.tree()` lists them in `patterns`; `delete` and `suppress` take it.
 
-`cadflow.assembly.billOfMaterials()` reads each part in each configuration with its part number, and `cadflow.assembly.setPartNumber(row, number)` sets one, as typing in the Bill of Materials does. A part number is not a step and has no undo: set it back to take it back.
+`cadflow.assembly.billOfMaterials()` reads each part in each configuration with its part number, and `cadflow.assembly.setPartNumber(row, number)` sets one, as typing in the Bill of Materials does.
+
+{% aside type="caution" %}
+A part number is not a step and has no undo: set it back to take it back.
+{% /aside %}
 
 ## Read the model between changes
 
@@ -213,7 +218,7 @@ cadflow.commands.handle('acme.lid', async () => {
 
 Each part goes through `model.changing` on its own. Inside the function, `change` itself throws `busy`: send those changes with `step.change`. Undo, redo and the other calls that wait their turn in the tab throw `busy` there too. Another package's change waits until the step ends, so a `model.changing` handler that changes the model itself holds up a step in parts until it times out.
 
-While any step runs, cadflow's bars say how far it has got, and the person can stop it with Stop what is running, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `cancelled`.
+While any step runs, cadflow's bars say how far it has got, and the person can stop it with **Stop what is running**, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `cancelled`.
 
 ## Configurations
 

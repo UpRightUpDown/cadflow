@@ -1,24 +1,47 @@
 ---
-title: "cadflow api"
+title: "Write a package"
+sidebar:
+  label: "Overview"
+description: "Build a package for cadflow, from a first command with a key to a release on GitHub, and look up every function, manifest field and operation."
 ---
 
-Everything a developer, or their agent, needs to build a package for cadflow.
+Every tool in cadflow comes from a package. A package adds commands, keys, settings and screens, and its page code uses the toolkit to read and change the model and the 3D view. These pages are for you, the developer, or your coding agent.
 
-- [Build your first package](/packages/guides/first-package/): a tutorial, from an empty folder to a command with a key
-- [Add commands and settings](/packages/guides/commands-and-settings/)
-- [Use the toolkit](/packages/guides/toolkit/): read the model and control the 3D view
-- [Drive cadflow from outside](/packages/guides/outside-control/): the command line, JSON-RPC and MCP
-- [Change and check a package](/packages/guides/the-loop/): the loop an agent runs
-- [Hear and change what happens](/packages/guides/events/): events, and wrapping another package's command
-- [Call another package](/packages/guides/calling/): functions, a package's own events, and the packages it needs
-- [Release a package](/packages/guides/releasing/): a GitHub release people install, and the updates that follow
-- [Work outside the page](/packages/guides/hosts/): host code, with files, the network and programs
-- [Show an interface](/packages/guides/screen/): panels, labels in the model, a pick, input over the view and ready-made messages
-- [Build a whole tool](/packages/guides/a-whole-tool/): a worked example that asks for a pick and changes the model
-- [The reference](/packages/reference/): every function, type, manifest field and operation
-- [`llms.txt`](https://github.com/UpRightUpDown/cadflow/blob/main/packages/api/llms.txt): where each part of these docs is, for an agent to read first
-- [Api changes](/packages/changes/): what changed in each release, and what a package must do
+## Start here
+
+{% cardgrid %}
+{% linkcard title="Build your first package" href="/packages/guides/first-package/" description="A tutorial, from an empty folder to a command with a key." /%}
+{% linkcard title="Change and check a package" href="/packages/guides/the-loop/" description="The loop an agent runs: load your working folder, run the command, read the log and look." /%}
+{% /cardgrid %}
+
+## Guides
+
+{% cardgrid %}
+{% linkcard title="Add commands and settings" href="/packages/guides/commands-and-settings/" description="Commands, their keys and places, settings and secrets." /%}
+{% linkcard title="Use the toolkit" href="/packages/guides/toolkit/" description="Read the model, measure, control the 3D view and run Onshape's own commands." /%}
+{% linkcard title="Drive cadflow from outside" href="/packages/guides/outside-control/" description="The command line, JSON-RPC and MCP." /%}
+{% linkcard title="Hear and change what happens" href="/packages/guides/events/" description="Events, and wrapping another package's command." /%}
+{% linkcard title="Call another package" href="/packages/guides/calling/" description="Functions, a package's own events, and the packages it needs." /%}
+{% linkcard title="Change the model" href="/packages/guides/changing-the-model/" description="Sketches, features, mates and configurations, as one step that one Ctrl+Z takes back." /%}
+{% linkcard title="Release a package" href="/packages/guides/releasing/" description="A GitHub release people install, and the updates that follow." /%}
+{% linkcard title="Work outside the page" href="/packages/guides/hosts/" description="Host code, with files, the network and programs." /%}
+{% linkcard title="Show an interface" href="/packages/guides/screen/" description="Panels, labels in the model, a pick, input over the view and ready-made messages." /%}
+{% linkcard title="Build a whole tool" href="/packages/guides/a-whole-tool/" description="A worked example that asks for a pick and changes the model." /%}
+{% linkcard title="Open a tab of your own" href="/packages/guides/tabs/" description="An HTML page from your package, in cadflow's tab strip." /%}
+{% /cardgrid %}
+
+## Reference
+
+{% cardgrid %}
+{% linkcard title="Page code" href="/packages/reference/page-code/" description="Every function of the cadflow object, where it works, what it throws and an example." /%}
+{% linkcard title="Types" href="/packages/reference/types/" description="The types the functions of the cadflow object take and answer." /%}
+{% linkcard title="The manifest" href="/packages/reference/manifest/" description="Every field of a package's manifest.json, with examples." /%}
+{% linkcard title="Outside control operations" href="/packages/reference/operations/" description="Every operation the command line, JSON-RPC and MCP run." /%}
+{% linkcard title="Api changes" href="/packages/changes/" description="What changed in each release, and what a package must do." /%}
+{% /cardgrid %}
+
+## For an agent
+
+[`llms.txt`](https://github.com/UpRightUpDown/cadflow/blob/main/packages/api/llms.txt) says where each part of these docs is. Have your agent read it first.
 
 The running cadflow serves the same docs for its own version: `cadflow docs`, or the `docs.read` operation over JSON-RPC and MCP.
-
-`reference.md` and `llms.txt` are made by `npm run docs` from the doc comments in `packages/api/cadflow.d.ts`, the manifest's schema in `packages/contracts/src/package.ts`, the operations, and the guides. Edit those, never the made files. `npm run check:docs` fails when an api item has no doc comment or example, when an example does not type-check, or when the made files are out of date. In a guide, mark a JSON block that is a manifest, a command or a setting as ```` ```json manifest ````, `command` or `setting`, and the check validates it as one. Mark a block of host code ```` ```ts host ````, and the scenario runs it in a host. The `api-examples` scenario runs every example on the scratch document, except those that wait on the person, such as a pick. The `worked-example` scenario runs the whole tool in [Build a whole tool](/packages/guides/a-whole-tool/), and answers its pick as a person would.

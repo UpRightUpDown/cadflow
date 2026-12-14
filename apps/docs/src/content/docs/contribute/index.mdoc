@@ -1,11 +1,39 @@
 ---
 title: Contribute
-description: How changes reach cadflow, and what a pull request needs.
+sidebar:
+  label: "Overview"
+description: "How to work on cadflow itself, what a pull request needs, and how the app works inside."
 ---
+
+This section is for you if you change cadflow itself, by hand or through a coding agent. To build on top of cadflow instead, see [Write a package](/packages/).
+
+## Set up and release
+
+{% cardgrid %}
+{% linkcard title="Set up for development" href="/contribute/development/" description="Run the app from source, drive it from outside, and check a change before you commit." /%}
+{% linkcard title="Release cadflow" href="/contribute/releasing/" description="Tag a version, let the release workflow publish it, and try packaging on your own computer." /%}
+{% /cardgrid %}
+
+## How cadflow works inside
+
+Read the page for a layer before you change it.
+
+{% cardgrid %}
+{% linkcard title="Architecture" href="/contribute/internals/architecture/" description="The four layers over Onshape's page, the processes, and how packages, events and hosts fit." /%}
+{% linkcard title="Onshape's page" href="/contribute/internals/onshape/" description="How the toolkit finds things in Onshape's page, what it relies on, and the traps." /%}
+{% linkcard title="Onshape's page, beyond the toolkit" href="/contribute/internals/onshape-reference/" description="The rest of Onshape's page: its socket, what a tab holds, the 3D view and Onshape's own screen." /%}
+{% linkcard title="Outside control" href="/contribute/internals/control/" description="The trust boundary, tokens, access levels, pairing and the changes the person allows." /%}
+{% linkcard title="The screen" href="/contribute/internals/screen/" description="The standards every cadflow screen meets, the look, the tokens and a checklist." /%}
+{% linkcard title="Testing" href="/contribute/internals/testing/" description="The kinds of test, how scenarios sign in and gather proof, and which tests we keep." /%}
+{% linkcard title="Releases and updates" href="/contribute/internals/release/" description="How installers reach people, how updates install, and what an installed build turns on." /%}
+{% linkcard title="Glossary" href="/contribute/internals/glossary/" description="The one word cadflow uses for each thing, in its screens, its api and its docs." /%}
+{% /cardgrid %}
+
+## What a pull request needs
 
 - **One problem per PR,** with every change that fix needs across packages, tests and docs. Cleanups, refactors and a second fix go in their own PRs.
 - **Proof that it works.** Scenario output, before-and-after pictures for anything visible, a short recording for motion. "Tests pass" is not proof. Upload it to the PR; never commit it.
 - **A decision log.** List each choice made without the maintainer, the options weighed and why this one.
 - **Checks.** Run `npm run check:changed` before you push. CI runs `npm run check` on Linux and Windows.
 
-Agents and people follow the same rules, in [AGENTS.md](https://github.com/UpRightUpDown/cadflow/blob/main/AGENTS.md).
+Agents and people follow the same rules, in [AGENTS.md](https://github.com/UpRightUpDown/cadflow/blob/main/AGENTS.md). It also says which of the pages above to read before you change a layer.

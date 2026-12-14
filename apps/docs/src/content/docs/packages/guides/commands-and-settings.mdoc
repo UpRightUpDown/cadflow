@@ -1,5 +1,6 @@
 ---
 title: "Add commands and settings"
+description: "Declare commands and settings in your manifest, hand cadflow the code for each command, and read and change the person's values."
 sidebar:
   order: 2
 ---
@@ -10,6 +11,7 @@ A command is a named action the person can run from the palette, with a key, or 
 
 To add a command, do the following:
 
+{% steps %}
 1. Declare it in the manifest's `commands`, with an id that starts with your package's id, a title, the places it works in and the keys you suggest:
 
    ```json command
@@ -24,8 +26,18 @@ To add a command, do the following:
      return { features: features.length };
    });
    ```
+{% /steps %}
 
-The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names: `onshape` is any Onshape document, `partStudio` a Part Studio on screen, `assembly` an Assembly on screen, `variableStudio` a Variable Studio on screen and `drawing` a Drawing on screen. Without `places`, it works in any Onshape document.
+The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names:
+
+- `onshape`: any Onshape document.
+- `partStudio`: a Part Studio on screen.
+- `assembly`: an Assembly on screen.
+- `variableStudio`: a Variable Studio on screen.
+- `drawing`: a Drawing on screen.
+- `app`: anywhere, even with no document open. The command runs in your host code, so `app` stands alone in `places`. [Work outside the page](/packages/guides/hosts/) says more.
+
+Without `places`, it works in any Onshape document.
 
 ## Keys
 
@@ -59,7 +71,7 @@ Declare each setting in the manifest's `settings`, with an id that starts with y
 - `key`, keys the person presses, for keys your own panel listens for. Your code reads them as the Keys screen writes them, such as `Alt+Shift+I`. A key that runs a command belongs in the command's `keys` instead.
 - `colour`, a colour from cadflow's own picker. Your code reads it as `#rrggbb`.
 - `list`, texts the person adds one at a time and takes out. Your code reads the list.
-- `folder`, a folder the person chooses, which your host code may read. [Run code outside the page](/packages/guides/hosts/) says more.
+- `folder`, a folder the person chooses, which your host code may read. [Work outside the page](/packages/guides/hosts/) says more.
 
 ```json setting
 { "id": "acme.prefix", "title": "Notice prefix", "description": "Put before each notice.", "type": "text", "default": "Acme" }
@@ -101,7 +113,9 @@ cadflow.commands.handle('acme.quiet', async () => {
 });
 ```
 
-A folder setting gives your host that folder, so only the person chooses one.
+{% aside type="note" %}
+`settings.set` cannot change a folder setting or a secret. A folder setting gives your host that folder, so only the person chooses one.
+{% /aside %}
 
 ## Keep a secret
 

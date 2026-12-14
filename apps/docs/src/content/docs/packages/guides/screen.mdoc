@@ -1,5 +1,6 @@
 ---
 title: "Show an interface"
+description: "Show panels, labels in the model, picks, messages and rows in Onshape's dialogs with cadflow.screen and cadflow's own components."
 sidebar:
   order: 11
 ---
@@ -37,7 +38,7 @@ function Counter() {
 const panel = cadflow.screen.panel('acme.panel', () => h(Counter), { onClose: () => cadflow.log('Acme closed.') });
 ```
 
-cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names. The person moves a float panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it. It stays where they put it until they run Put panels back.
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names. The person moves a float panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it. It stays where they put it until they run **Put panels back**.
 
 The close button and the close command take the panel away the same way, and both call `onClose`. Your own code can use the panel too: `panel.show()`, `panel.close()`, `panel.render()` to draw it again, and `panel.shown`. Everything you show goes when your package is turned off.
 
@@ -72,7 +73,7 @@ cadflow.commands.handle('acme.hole', async () => {
 
 ## Take the keyboard and pointer
 
-While a command runs, `screen.takeInput` gives your package the keys the person presses, and presses, drags and clicks of the left button over the view. Onshape gets none of them meanwhile; the other buttons still turn and move the view. One package holds input at a time, and Esc always gives it back, which calls your `end`. Look at the `takeInput` reference for an example.
+While a command runs, `screen.takeInput` gives your package the keys the person presses, and presses, drags and clicks of the left button over the view. Onshape gets none of them meanwhile; the other buttons still turn and move the view. One package holds input at a time, and Esc always gives it back, which calls your `end`. The [`screen.takeInput` reference](/packages/reference/page-code/#cadflowscreentakeinput) has an example.
 
 ## Messages
 
@@ -125,7 +126,11 @@ cadflow.screen.css(':--dialog(extrude) :--row(depth) :--label { font-weight: 600
 
 cadflow checks each feature dialog that opens. If one is not as it expects, your rows and any stylesheet that uses cadflow's names go, `dialog.opened` stops, and the person is told once that part of cadflow is off; Onshape's dialog works as before.
 
-Your code shares Onshape's page, so it can also change a dialog itself, after `dialog.opened` tells you one opened, and your stylesheet can name anything else in Onshape's page. Those names are Onshape's: cadflow does not check them, and Onshape changes them without notice. A selector that no longer matches does nothing, and one that matches something else changes that instead. Keep each rule narrow, look for what you change before you change it, and never hide what the person needs to work, such as a dialog's buttons.
+Your code shares Onshape's page, so it can also change a dialog itself, after `dialog.opened` tells you one opened, and your stylesheet can name anything else in Onshape's page.
+
+{% aside type="caution" title="Onshape's own names" %}
+Those names are Onshape's: cadflow does not check them, and Onshape changes them without notice. A selector that no longer matches does nothing, and one that matches something else changes that instead. Keep each rule narrow, look for what you change before you change it, and never hide what the person needs to work, such as a dialog's buttons.
+{% /aside %}
 
 ## Lay out your interface
 
