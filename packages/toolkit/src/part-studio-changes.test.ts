@@ -246,7 +246,7 @@ describe('planChanges', () => {
   it("plans a part's name, material and color, and folders, in Onshape's terms", () => {
     expect(
       planChanges([
-        { part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#FF0000' },
+        { part: 'JID', name: 'Bracket', material: { name: 'Aluminum 6061', density: 2700 }, color: '#FF0000' },
         { part: 'JID', material: { from: 'JKD' }, opacity: 0.5 },
         { part: 'JID', material: { name: 'Aluminum - 6061' } },
         { part: 'JID', material: { name: 'Steel', library: 'Shop stock' } },
@@ -257,7 +257,7 @@ describe('planChanges', () => {
       ]),
     ).toEqual({
       plan: [
-        { part: 'JID', name: 'Bracket', material: { custom: { name: 'Aluminium 6061', density: 2700 } }, color: [255, 0, 0] },
+        { part: 'JID', name: 'Bracket', material: { custom: { name: 'Aluminum 6061', density: 2700 } }, color: [255, 0, 0] },
         { part: 'JID', material: { from: 'JKD' }, opacity: 128 },
         { part: 'JID', material: { library: { name: 'Aluminum - 6061', library: null } } },
         { part: 'JID', material: { library: { name: 'Steel', library: 'Shop stock' } } },

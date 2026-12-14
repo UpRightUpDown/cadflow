@@ -2638,17 +2638,17 @@ describe('onshapeChanges', () => {
   it('renames a part and gives it a material and a color as one step, which one undo takes back and one redo puts back', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]) });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', material: { name: 'Aluminum 6061', density: 2700 }, color: '#ff0000' }]) });
     expect(answer).toMatchObject({ value: { added: [] } });
     expect(page.sent).toEqual(['ui.GBTUiPartProperty', 'ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiBatchPartPropertyChange']);
-    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminum 6061', color: [255, 0, 0], opacity: 255 }]);
     expect(page.lists.undoStrings).toEqual(['Change part appearance : Bracket (Acme)', 'Assign material : Bracket (Acme)', 'Rename part : Bracket (Acme)']);
     page.undo();
     await untilUndoShows(page, []);
     expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
     page.redo();
     await settle();
-    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminum 6061', color: [255, 0, 0], opacity: 255 }]);
   });
 
   it("hides a part and shows it again with Onshape's own Hide, each an undo entry, and finds a hidden part to show", async () => {

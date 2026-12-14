@@ -1,4 +1,4 @@
-// Acme finish, an example package. Make the first part a red aluminium bracket names the part, gives
+// Acme finish, an example package. Make the first part a red aluminum bracket names the part, gives
 // it a material and paints it, as one step: one Ctrl+Z takes all three back. The other commands put
 // features or instances in a folder and unpack the last folder they made in this tab.
 
@@ -30,7 +30,7 @@ cadflow.commands.handle('acme.finish.bracket', async (args) => {
   const part = typeof args.part === 'string' ? args.part : parts[0]?.id;
   if (!part) throw Object.assign(new Error('This Part Studio has no parts.'), { code: 'no-part' });
   const name = typeof args.name === 'string' ? args.name : 'Bracket';
-  await cadflow.partStudio.change([{ part, name, material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]);
+  await cadflow.partStudio.change([{ part, name, material: { name: 'Aluminum 6061', density: 2700 }, color: '#ff0000' }]);
   return { part, name };
 });
 
