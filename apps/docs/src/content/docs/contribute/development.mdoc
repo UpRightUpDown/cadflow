@@ -46,7 +46,7 @@ Run `npm run check:changed` before each commit. It compares your branch with `or
 
 Two of those checks ask for a reason in the code itself:
 
-- **A lint suppression** names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own colour, which no token holds`.
+- **A lint suppression** names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own color, which no token holds`.
 - **An export only a sibling PR uses yet** would fail the unused-code check. Tag it `/** @pending #123 the parts tab reads it */`, or, for a whole new file, add it to `ignoreFiles` in `knip.ts` with the PR's number. Once something uses it, the check fails until the tag or the line goes.
 
 ## Write the docs

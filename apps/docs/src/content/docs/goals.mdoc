@@ -35,7 +35,7 @@ The developer knows how Onshape should behave for them and builds packages, usua
 - **On the first run,** docs an agent can build a working package from.
 - **Every day,** a change to their code showing in the open document within a second or two.
 - **When something fails,** an error that names their file and line, and a log they can read from outside.
-- **To trust it,** one documented api, with every change written down in each release.
+- **To trust it,** one documented API, with every change written down in each release.
 
 ### The outside program
 
@@ -52,7 +52,7 @@ The first packages come from fields with a lot of repeated work, such as robotic
 
 These settle arguments. When two pull apart, the one higher in the list wins.
 
-1. **Onshape keeps working.** Nothing cadflow or a package does may stop someone from modelling. If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
+1. **Onshape keeps working.** Nothing cadflow or a package does may stop someone from modeling. If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
 2. **The base is a blank slate.** cadflow adds no CAD command and no key that acts on a model. What the base shows is kept to what it must: it may draw on Onshape's screen, but someone who turns on no package finds Onshape behaving as it does in a browser.
 3. **Primitives, not features.** cadflow offers ways to read the model, control the view, change the model and use the screen. Which key runs what, what a tool is called and what a good default is are a package's business. When a package needs something the toolkit cannot do, the toolkit gains a primitive any package could use, sized to what Onshape offers, never a feature for that one package.
 4. **Every action has a name.** Anything a person can do, in cadflow or in a package, is a command. The palette, a key, another package and outside control can all run it. A package can also run things that are not actions, such as a view that follows the model, but anything those let the person do is a command.
@@ -61,7 +61,7 @@ These settle arguments. When two pull apart, the one higher in the list wins.
 7. **Open from outside.** Anything a person can do in cadflow, a program they allowed can do through outside control, with the same names and the same results.
 8. **You can see and change everything.** Every key and every setting shows in one place and can be changed. They live in plain files you can read, edit and copy to another computer.
 9. **Developers write against names, not internals.** A package calls documented, typed functions. It never needs a message number or the name of anything inside Onshape's code.
-10. **Always the latest.** There is one version of the package api, the current one. Nothing keeps old behaviour alive for old code, and [Api changes](/packages/changes/) says what each release asks of a package.
+10. **Always the latest.** There is one version of the package API, the current one. Nothing keeps old behavior alive for old code, and [API changes](/packages/changes/) says what each release asks of a package.
 11. **Plain to look at.** cadflow's own screens are few and quiet, and the model gets the space. Detail only a developer needs stays off the screen and goes to outside control. [The screen](/contribute/internals/screen/) holds the standards.
 
 ## What cadflow will not be
@@ -69,7 +69,7 @@ These settle arguments. When two pull apart, the one higher in the list wins.
 Each of these is a line cadflow does not cross. A good idea on the far side of one is a package, or someone else's product.
 
 - **Not a CAD program.** cadflow has no geometry kernel and stores no models. Every model lives in Onshape, and Onshape makes every change.
-- **Not a set of CAD tools.** The base adds no modelling command. A parts library, a fastener tool or a gear maker is a package, whoever writes it.
+- **Not a set of CAD tools.** The base adds no modeling command. A parts library, a fastener tool or a gear maker is a package, whoever writes it.
 - **Not a client for Onshape's API.** cadflow does not change a document through Onshape's REST API, and does not fall back to it when a call through the page fails.
 - **Not a robot.** Nothing in cadflow moves the pointer, fakes clicks or acts at places on the screen in a document. Signing you back in on Onshape's sign-in page is the one exception.
 
@@ -77,7 +77,7 @@ Left out on purpose:
 
 - FeatureScript tooling: no formatter, checker, test runner or Feature Studio sync. A package can still ship and use its own Feature Studio.
 - A stand-in for Onshape in tests. A fake page would test cadflow's idea of Onshape, not Onshape.
-- Api versions and compatibility layers for old packages, and going back to an earlier version of a package.
+- API versions and compatibility layers for old packages, and going back to an earlier version of a package.
 - Telemetry, reports, and any server run for cadflow. Logs stay on your computer.
 - A log screen or console inside the app.
 - Editor plugins, a package template, and anything else aimed at winning developers over.
@@ -92,20 +92,21 @@ cadflow must never make Onshape feel slower than it does in a browser. These are
 
 | What | Target |
 |---|---|
-| Start to a usable window | 2 seconds |
-| A key press to its command starting | 50 milliseconds |
-| The palette opening | 100 milliseconds |
-| A read through outside control, there and back | 50 milliseconds |
-| A document opening, more than in a browser | 200 milliseconds |
-| A setting change reaching every open tab | 1 second |
-| A package reloading in dev mode | 1 second |
+| Start to a usable window | 1 second |
+| A key press to its command starting | 16 milliseconds, one frame |
+| The palette opening | 32 milliseconds, two frames |
+| A tab switch | 16 milliseconds, one frame |
+| A read through outside control, there and back | 10 milliseconds |
+| A document opening, more than in a browser | 100 milliseconds |
+| A setting change reaching every open tab | 250 milliseconds |
+| A package reloading in dev mode | 500 milliseconds |
 | Geometry following the pointer | Every frame, with none dropped while orbiting |
 | Processor use with nothing happening | None that can be measured |
 
 ### Feel
 
 - A tool built on the toolkit feels like part of Onshape. Its screens, previews and messages match Onshape in light and dark and at any zoom.
-- cadflow's own screens work fully from the keyboard, with visible focus, labelled controls, readable contrast, and the system's reduced-motion setting respected.
+- cadflow's own screens work fully from the keyboard, with visible focus, labeled controls, readable contrast, and the system's reduced-motion setting respected.
 
 ### Reliability
 
@@ -116,8 +117,8 @@ cadflow must never make Onshape feel slower than it does in a browser. These are
 
 ### Built to last
 
-- **Layers are enforced.** A lint rule fails any change in which a layer reaches up or past its neighbour. [Architecture](/contribute/internals/architecture/) draws the layers.
-- **One way to do each thing.** One command system, one settings system, one message path between processes, one component set and one list of operations, shared by the shell, packages and outside control. cadflow's own screens use the api a package uses, and when cadflow needs something the api cannot do, the api grows.
+- **Layers are enforced.** A lint rule fails any change in which a layer reaches up or past its neighbor. [Architecture](/contribute/internals/architecture/) draws the layers.
+- **One way to do each thing.** One command system, one settings system, one message path between processes, one component set and one list of operations, shared by the shell, packages and outside control. cadflow's own screens use the API a package uses, and when cadflow needs something the API cannot do, the API grows.
 - **Checked at the edges.** Data entering cadflow from outside its own code is checked against a schema where it enters: a message from another process, a settings file, a value read from Onshape's page, a call from an outside program.
 - **Deep modules.** Each module hides a lot behind a small interface. The toolkit hides all of Onshape's page behind plain, typed functions.
 - **Small core.** The base holds only what these goals need. Anything that could be a package is one, and a feature nobody uses is removed.

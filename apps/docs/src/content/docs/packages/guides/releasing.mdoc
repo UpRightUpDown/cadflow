@@ -64,7 +64,7 @@ A private repository works for the people who can read it on GitHub: cadflow ins
 
 ## Which cadflow your package needs
 
-cadflow has one version of the package api, its own, and keeps no old behaviour for old packages. Nothing in the manifest names the oldest cadflow a package runs on, and code cannot ask which version it runs in. So a package built for a newer cadflow meets an older one like this:
+cadflow has one version of the package API, its own, and keeps no old behavior for old packages. Nothing in the manifest names the oldest cadflow a package runs on, and code cannot ask which version it runs in. So a package built for a newer cadflow meets an older one like this:
 
 - A manifest field the older cadflow does not know makes the manifest a mistake there: the package shows as `invalid`, and the problem names the field.
 - A function the older cadflow does not have is `undefined`, and so is a whole area of `cadflow` it does not have. Calling one throws a `TypeError`.
@@ -87,7 +87,7 @@ try {
 }
 ```
 
-[Api changes](/packages/changes/) lists what each release of cadflow added and changed.
+[API changes](/packages/changes/) lists what each release of cadflow added and changed.
 
 ## How people get it
 
