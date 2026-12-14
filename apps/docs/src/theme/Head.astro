@@ -27,8 +27,23 @@ const card = id === '404' ? undefined : new URL(`${import.meta.env.BASE_URL}/og/
 		if (event.key === 'Escape') root.dataset.termsHidden = '';
 	});
 	const show = () => delete root.dataset.termsHidden;
-	addEventListener('focusin', show);
+	// A meaning that would run past the right edge moves left to fit, as far as the left edge allows.
+	const fit = (word: Element) => {
+		const tip = word.querySelector<HTMLElement>('.cf-term-tip');
+		if (!tip) return;
+		tip.style.removeProperty('--cf-shift');
+		const { left, right } = tip.getBoundingClientRect();
+		const over = Math.min(right - (root.clientWidth - 16), left - 16);
+		if (over > 0) tip.style.setProperty('--cf-shift', `${-over}px`);
+	};
+	addEventListener('focusin', (event) => {
+		show();
+		const word = event.target instanceof Element && event.target.closest('.cf-term');
+		if (word) fit(word);
+	});
 	addEventListener('pointerover', (event) => {
-		if (!(event.target instanceof Element && event.target.closest('.cf-term'))) show();
+		const word = event.target instanceof Element && event.target.closest('.cf-term');
+		if (word) fit(word);
+		else show();
 	});
 </script>

@@ -8,8 +8,9 @@ type Schema = NonNullable<NonNullable<AstroMarkdocConfig['tags']>[string]>;
 export type Term = { word: string; meaning: string; id: string };
 
 // Words the docs also use in their everyday sense, such as a step in a procedure, a JavaScript
-// function or one of Onshape's panels, where a definition would often be the wrong one.
-const everyday = new Set(['package', 'command', 'event', 'step', 'function', 'setting', 'developer', 'tab', 'release', 'review', 'place', 'shell', 'panel']);
+// function, one of Onshape's panels or the shapes of a type, where a definition would often be
+// the wrong one.
+const everyday = new Set(['package', 'command', 'event', 'step', 'function', 'setting', 'developer', 'tab', 'release', 'review', 'place', 'shell', 'panel', 'shapes', 'bars', 'approval']);
 
 /**
  * The tag `markTerms` adds: plain HTML, because Astro imports a tag's component only when the page's
@@ -21,7 +22,8 @@ export const term: Schema = {
     const { meaning, href, id } = node.transformAttributes(config) as Record<string, string>;
     return new Markdoc.Tag('span', { class: 'cf-term' }, [
       new Markdoc.Tag('a', { href, 'aria-describedby': id }, node.transformChildren(config)),
-      new Markdoc.Tag('span', { class: 'cf-term-tip', role: 'tooltip', id }, [meaning]),
+      // Search leaves the meaning out, so a page is found by its own words.
+      new Markdoc.Tag('span', { class: 'cf-term-tip', role: 'tooltip', id, 'data-pagefind-ignore': '' }, [meaning]),
     ]);
   },
 };

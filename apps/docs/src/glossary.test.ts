@@ -41,7 +41,7 @@ describe('markTerms', () => {
   it('marks the first use of each word on a page, longest word first, and links it to its row', () => {
     const html = render('Hosts run host code. A host waits. Use the toolkit.');
     expect(html).toContain(
-      '<span class="cf-term"><a href="/glossary/#term-host" aria-describedby="tip-term-host">Hosts</a><span class="cf-term-tip" role="tooltip" id="tip-term-host">The separate process where a package does work</span></span>',
+      '<span class="cf-term"><a href="/glossary/#term-host" aria-describedby="tip-term-host">Hosts</a><span class="cf-term-tip" role="tooltip" id="tip-term-host" data-pagefind-ignore="">The separate process where a package does work</span></span>',
     );
     expect(html).toContain('<a href="/glossary/#term-host-code" aria-describedby="tip-term-host-code">host code</a>');
     expect(html).toContain('A host waits');

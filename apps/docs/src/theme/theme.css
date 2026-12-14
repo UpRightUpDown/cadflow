@@ -22,9 +22,12 @@
 .sl-markdown-content .cf-term > a:hover {
 	text-decoration-color: var(--sl-color-accent);
 }
+/* A hidden meaning takes no space, so it never widens the page. Head.astro moves a shown one left
+   when it would run past the right edge. */
 .cf-term-tip {
+	display: none;
 	position: absolute;
-	left: 0;
+	left: var(--cf-shift, 0);
 	bottom: calc(100% + 0.375rem);
 	z-index: 10;
 	width: max-content;
@@ -40,21 +43,23 @@
 	box-shadow: var(--sl-shadow-md);
 	pointer-events: none;
 	opacity: 0;
-	visibility: hidden;
-	transform: translateY(0.125rem);
+	translate: 0 0.125rem;
 	transition:
 		opacity 150ms ease-out,
-		transform 150ms ease-out,
-		visibility 150ms;
+		translate 150ms ease-out,
+		display 150ms allow-discrete;
 }
 .cf-term:is(:hover, :focus-within) .cf-term-tip {
+	display: block;
 	opacity: 1;
-	visibility: visible;
-	transform: none;
+	translate: none;
+	@starting-style {
+		opacity: 0;
+		translate: 0 0.125rem;
+	}
 }
 :root[data-terms-hidden] .cf-term-tip {
-	opacity: 0;
-	visibility: hidden;
+	display: none;
 }
 /* On a narrow screen the meaning sits along the bottom edge, so it never runs off the side. */
 @media (max-width: 50rem) {
