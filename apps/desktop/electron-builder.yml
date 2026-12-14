@@ -9,14 +9,29 @@ directories:
 files:
   - out/**
   - package.json
-# Chromium encrypts cookies, the Onshape session among them, with the system's key store only when
-# this fuse is on. Package hosts and the `cadflow` launchers run the app's own executable as Node,
-# which needs runAsNode on: Electron's default, written here so it is not turned off by accident.
-# scripts/check-fuses.ts fails the package and release workflows if either is off.
+# Electron's fuses, every one stated so a default never decides. scripts/check-fuses.ts fails the
+# package and release workflows if any is not as written here.
 # Flipping a fuse breaks the macOS ad-hoc signature, so it is made again.
 electronFuses:
-  enableCookieEncryption: true
+  # Package hosts and the `cadflow` launchers run the app's own executable as Node.
   runAsNode: true
+  # Chromium encrypts cookies, the Onshape session among them, with the system's key store.
+  enableCookieEncryption: true
+  # Otherwise anyone who can start cadflow with a flag could attach a debugger to it (--inspect) and
+  # read the Onshape session, and a variable could load code into the `cadflow` launchers
+  # (NODE_OPTIONS). Nothing of cadflow's uses either. Run as Node, Electron still takes --inspect;
+  # that mode runs whatever code it is given anyway.
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  # The app runs only from app.asar, and only as packaged: a changed archive stops it at start.
+  # electron-builder writes the archive's hash into the executable (Windows) or Info.plist (macOS);
+  # Linux has no such check.
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  # The shell's own page loads from file:// in app.asar, and its script does not run without this.
+  # Serving it from a protocol of cadflow's own would let this go off.
+  grantFileProtocolExtraPrivileges: true
   resetAdHocDarwinSignature: true
 # The `cadflow` command line's launchers, in resources/bin. The Windows installer puts that folder on
 # the PATH (build/installer.nsh); macOS and Linux take a step the docs describe.
