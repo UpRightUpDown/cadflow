@@ -12,8 +12,8 @@ const config: KnipConfig = {
   // file is used, knip fails until its line here is removed.
   ignoreFiles: [],
   treatConfigHintsAsErrors: true,
-  // A Windows tool the installer test calls, and the Linux tool that registers cadflow:// links.
-  ignoreBinaries: ['reg', 'xdg-mime'],
+  // A Windows tool the installer test calls.
+  ignoreBinaries: ['reg'],
   workspaces: {
     '.': {
       entry: ['scripts/*.ts'],

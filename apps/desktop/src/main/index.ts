@@ -35,7 +35,6 @@ import { ghPrograms } from './gh.ts';
 import { IdleWatch } from './idle.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
-import { bookmarklet, linkIn, readLink, registerLinkScheme } from './links.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
@@ -61,14 +60,8 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
-// A cadflow link cadflow was started with, opened once the window is up. Windows and Linux pass it
-// as an argument; macOS sends it as an event, which can come before the window is ready.
-let waitingLink = linkIn(process.argv);
+// Set once the first window is up.
 let started = false;
-app.on('open-url', (event, link) => {
-  event.preventDefault();
-  linkArrived(link);
-});
 
 // A run started by an agent keeps its window off screen (see ShellWindow); a person's own start
 // never does.
@@ -505,10 +498,6 @@ const browser = {
   tour,
   signBackIn,
   gh,
-  copyBookmarklet: () => {
-    clipboard.writeText(bookmarklet);
-    packages.pages.say('Bookmarklet copied. Paste it as a bookmark’s address.', 'info');
-  },
   panels: {
     moved: () => panelPlaces.list().length > 0,
     reset: () => {
@@ -633,9 +622,7 @@ void app.whenReady().then(async () => {
   session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url, details.statusCode, details.webContentsId));
   openWindow();
   if (firstRun) tour.start();
-  if (app.isPackaged) registerLinkScheme(app, (message) => log.write('warn', 'cadflow', message));
   started = true;
-  if (waitingLink) openLink(waitingLink);
   schedule.setMode(settings.get('updates.mode') as UpdateMode);
   try {
     control = await startControlServer({
@@ -651,18 +638,11 @@ void app.whenReady().then(async () => {
   }
 });
 
-app.on('second-instance', (_event, args) => linkArrived(linkIn(args)));
-
-// A start or link that comes before the first window waits for it, and brings nothing forward: the
-// window comes up as its own start asked, on screen or off.
-function linkArrived(link: string | undefined): void {
-  if (!started) {
-    waitingLink = link ?? waitingLink;
-    return;
-  }
-  bringForward();
-  if (link) openLink(link);
-}
+// A start that comes before the first window brings nothing forward: the window comes up as its
+// own start asked, on screen or off.
+app.on('second-instance', () => {
+  if (started) bringForward();
+});
 
 function bringForward(): void {
   // A person starting cadflow on a profile an unseen run holds gets that window as their own.
@@ -699,18 +679,6 @@ function systemNotice(title: string, body: string): void {
   });
   shown.on('close', () => notifications.delete(shown));
   shown.show();
-}
-
-/** Opens the Onshape page a cadflow link names in a new tab, or says why it did not. */
-function openLink(link: string): void {
-  const read = readLink(link);
-  if ('problem' in read) {
-    log.write('info', 'cadflow', `A cadflow link was refused: ${read.problem}`);
-    return packages.pages.say(read.problem, 'warning');
-  }
-  // The page goes on screen, not under the palette or a screen left open.
-  browser.shell().setScreen(null);
-  void browser.shell().tabs.open(read.url).catch((error: unknown) => log.write('warn', 'cadflow', `A cadflow link did not open: ${String(error)}`));
 }
 
 app.on('activate', () => {

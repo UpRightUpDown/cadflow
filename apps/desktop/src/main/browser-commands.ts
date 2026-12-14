@@ -32,8 +32,6 @@ export interface Browser {
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
   gh: Pick<GitHubCli, 'state' | 'signIn'>;
-  /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
-  copyBookmarklet: () => void;
   programs: Programs;
   /** The changes outside programs asked for that wait for the person. */
   approvals: Approvals;
@@ -207,7 +205,6 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   });
 
   add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });
-  add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 
   // The person's answer to a change an outside program asked for, and what programs may do in the

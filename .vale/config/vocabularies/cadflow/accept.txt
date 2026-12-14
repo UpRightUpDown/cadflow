@@ -1,5 +1,4 @@
 API
-bookmarklet
 bool
 cadflow
 callee
