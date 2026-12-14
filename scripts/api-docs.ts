@@ -135,13 +135,13 @@ const namespaceOf = (path: string) => path.split('.')[1] ?? '';
 const mentions = (text: string, name: string) => new RegExp(`\\b${name}\\b`).test(text);
 const typeText = (item: ApiItem) => [item.signature, ...item.members.map((member) => member.type ?? member.signature)].join('\n');
 
-/** The page each type goes on: the first whose functions use it, else the page of a type that uses it, else the first. */
-function typePages(items: ApiItem[], functionText: string[]): Map<string, number> {
+/** The page each type goes on: the first whose namespaces name it, else the page of a type that uses it, else the first. */
+function typePages(items: ApiItem[], pageText: string[]): Map<string, number> {
   const namespaces = new Set(items.find((item) => item.name === 'Cadflow')?.members.filter((m) => !m.method).map((m) => m.type));
   const types = items.filter((item) => item.name !== 'Cadflow' && !namespaces.has(item.name));
   const placed = new Map<string, number>();
   for (const type of types) {
-    const page = functionText.findIndex((text) => mentions(text, type.name));
+    const page = pageText.findIndex((text) => mentions(text, type.name));
     if (page >= 0) placed.set(type.name, page);
   }
   for (let grew = true; grew; ) {
@@ -174,21 +174,20 @@ function renderCode(items: ApiItem[]): { slug: string; title: string; descriptio
     if (!codePages.some((page) => page.namespaces.includes(namespaceOf(path)))) throw new Error(`${path}: add its namespace to a page in codePages in scripts/api-docs.ts.`);
   }
   const grouped = codePages.map((page) => functions.filter(({ path }) => page.namespaces.includes(namespaceOf(path))));
+  const cadflow = items.find((item) => item.name === 'Cadflow');
+  // A namespace names types through its functions and through its other members, such as
+  // `screen.ui`, so a page reads the whole of each of its namespaces' interfaces.
+  const namespaceType = new Map(cadflow?.members.filter((m) => !m.method).map((m) => [m.name, items.find((item) => item.name === m.type)]));
   const placed = typePages(
     items,
-    grouped.map((group) => group.map(({ member }) => member.signature).join('\n')),
+    codePages.map((page) => page.namespaces.map((name) => { const type = namespaceType.get(name); return type ? typeText(type) : ''; }).join('\n')),
   );
-  const cadflow = items.find((item) => item.name === 'Cadflow');
   return codePages.map((page, index) => {
-    const out: string[] =
-      index === 0
-        ? [
-            cadflow?.doc?.text ?? '',
-            '',
-            "An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.",
-            '',
-          ]
-        : [];
+    const out: string[] = [
+      ...(index === 0 ? [cadflow?.doc?.text ?? '', ''] : []),
+      "An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.",
+      '',
+    ];
     for (const { path, member } of grouped[index]!) {
       const errors = tag(member.doc, 'throws').map((text) => {
         const [code, ...why] = text.split(' ');
@@ -213,7 +212,7 @@ function renderCode(items: ApiItem[]): { slug: string; title: string; descriptio
       );
     }
     const types = items.filter((item) => placed.get(item.name) === index);
-    if (types.length > 0) out.push('## Types', '', 'The types these functions take and answer. Page code seldom names them: TypeScript works them out from the functions.', '', ...types.flatMap(renderType));
+    if (types.length > 0) out.push('## Types', '', 'The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.', '', ...types.flatMap(renderType));
     return { slug: page.slug, title: page.title, description: page.description, body: out.join('\n') };
   });
 }

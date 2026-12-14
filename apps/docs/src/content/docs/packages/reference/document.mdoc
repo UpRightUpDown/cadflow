@@ -7,6 +7,8 @@ sidebar:
   order: 2
 ---
 
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+
 ## `cadflow.document.info`
 
 ```ts
@@ -603,7 +605,7 @@ await cadflow.onshape.redo();
 
 ## Types
 
-The types these functions take and answer. Page code seldom names them: TypeScript works them out from the functions.
+The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.
 
 ### `Place`
 

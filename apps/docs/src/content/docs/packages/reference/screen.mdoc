@@ -7,6 +7,8 @@ sidebar:
   order: 7
 ---
 
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+
 ## `cadflow.screen.show`
 
 ```ts
@@ -316,7 +318,7 @@ const row = cadflow.screen.dialogRow({ feature: 'extrude', after: 'depth' }, (di
 
 ## Types
 
-The types these functions take and answer. Page code seldom names them: TypeScript works them out from the functions.
+The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.
 
 ### `ScreenElement`
 
@@ -335,6 +337,130 @@ What React draws: an element, text, a number, or nothing (`null`, `false`, `true
 ```ts
 export type ScreenNode = ScreenElement | string | number | boolean | null | undefined | ScreenNode[];
 ```
+
+### `Component`
+
+A component: a function that takes its props and answers what to draw.
+
+```ts
+export type Component<P> = (props: P) => ScreenNode;
+```
+
+### `ElementPointerEvent`
+
+A press, move or release of the pointer on one of your elements. For a drag, call `currentTarget.setPointerCapture(pointerId)` on the press, so the moves and the release still come while the pointer is outside the element.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `clientX` | `number` | Across the page, in pixels. |
+| `clientY` | `number` | Down the page, in pixels. |
+| `button` | `number` | The button that changed: 0 is the main one. |
+| `buttons` | `number` | The buttons held, one bit each: 1 is the main one. |
+| `pointerId` | `number` | Which pointer it is, for `setPointerCapture`. |
+| `shiftKey` | `boolean` | Whether Shift was held. |
+| `ctrlKey` | `boolean` | Whether Ctrl was held. |
+| `altKey` | `boolean` | Whether Alt was held. |
+| `metaKey` | `boolean` | Whether the Windows or Command key was held. |
+| `currentTarget` | `{ setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; getBoundingClientRect(): { left: number; top: number; width: number; height: number } }` | The element the handler is on. |
+| `preventDefault` | `() => void` | Stops the browser's own reaction, such as selecting text while dragging. |
+
+### `ElementProps`
+
+What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release.
+
+```ts
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+```
+
+### `ReactApi`
+
+React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every other package's. These are the parts most packages use; the rest of React's api is there too.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `createElement` | `{ (type: string, props?: ElementProps \| null, ...children: ScreenNode[]): ScreenElement; <P>(type: Component<P>, props?: P \| null, ...children: ScreenNode[]): ScreenElement }` | Makes an element: a tag name such as `'div'` with its props, or a component with its props, and its children. |
+| `Fragment` | `Component<{ children?: ScreenNode }>` | Groups children without adding an element around them, as `createElement(React.Fragment, null, ...)`. |
+| `useState` | `<T>(initial: T \| (() => T)) => [T, (next: T \| ((previous: T) => T)) => void]` | State a component keeps between draws, and the function that changes it and draws again. |
+| `useEffect` | `(effect: () => void \| (() => void), deps?: readonly unknown[]) => void` | Runs `effect` after a draw when one of `deps` changed, and the function it answers before the next run or when the component goes. |
+| `useRef` | `<T>(initial: T) => { current: T }` | A box that keeps a value between draws without drawing again when it changes. |
+| `useMemo` | `<T>(make: () => T, deps: readonly unknown[]) => T` | A value worked out again only when one of `deps` changed. |
+
+### `ButtonProps`
+
+A button's props. Pick a `variant` and `size`; the look comes from cadflow's design.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `variant` | `'default' \| 'outline' \| 'ghost' \| 'quiet'` | `default` for the one main action, `outline` for the others, `ghost` and `quiet` for buttons in toolbars and lists. |
+| `size` | `'default' \| 'sm' \| 'icon' \| 'icon-sm'` | `default` is 28 pixels tall; `icon` and `icon-sm` are square, for a button with only an icon. |
+| `onClick` | `() => void` | Runs when the person clicks the button or presses Enter or Space on it. |
+| `disabled` | `boolean` | Greys the button out and stops clicks. |
+| `title` | `string` | The tooltip. |
+| `aria-label` | `string` | What a screen reader says, for a button with only an icon. |
+| `children` | `ScreenNode` | What the button shows: a label that names its action, and an icon if you like. |
+
+### `InputProps`
+
+A text box's props.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `string` | The text in the box, when your component keeps it in state. |
+| `onChange` | `(event: { target: { value: string } }) => void` | Runs on each change; read the text from `event.target.value`. |
+| `placeholder` | `string` | Grey text shown while the box is empty. |
+| `type` | `'text' \| 'number'` | `text` or `number`. |
+| `disabled` | `boolean` | Greys the box out. |
+| `aria-label` | `string` | What a screen reader says the box is for. |
+
+### `TextareaProps`
+
+A text box for several lines' props. Enter starts a new line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `string` | The text in the box, when your component keeps it in state. |
+| `onChange` | `(event: { target: { value: string } }) => void` | Runs on each change; read the text from `event.target.value`. |
+| `placeholder` | `string` | Grey text shown while the box is empty. |
+| `rows` | `number` | How many lines tall it starts. It grows with its text, up to about twelve lines, then scrolls. |
+| `disabled` | `boolean` | Greys the box out. |
+| `aria-label` | `string` | What a screen reader says the box is for. |
+
+### `SwitchProps`
+
+A switch's props.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `checked` | `boolean` | Whether it is on. |
+| `onCheckedChange` | `(checked: boolean) => void` | Runs when the person turns it on or off. |
+| `disabled` | `boolean` | Greys the switch out. |
+| `aria-label` | `string` | What a screen reader says the switch turns on and off. |
+
+### `NativeSelectProps`
+
+A list's props: the system's own select, with `option` elements as its children.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `string` | The value of the chosen option. |
+| `onChange` | `(event: { target: { value: string } }) => void` | Runs when the person chooses another; read the value from `event.target.value`. |
+| `children` | `ScreenNode` | The `option` elements, made with `createElement('option', { value }, label)`. |
+| `disabled` | `boolean` | Greys the list out. |
+| `aria-label` | `string` | What a screen reader says the list is for. |
+
+### `Components`
+
+cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Button` | `Component<ButtonProps>` | A button. |
+| `Input` | `Component<InputProps>` | A one-line text box. |
+| `Kbd` | `Component<{ keys: string }>` | Keys as cadflow writes them, such as `Ctrl+Shift+T`. |
+| `NativeSelect` | `Component<NativeSelectProps>` | The system's own list to choose from. |
+| `Progress` | `Component<{ value: number }>` | How much of a task is done, from 0 to 1. |
+| `Switch` | `Component<SwitchProps>` | An on and off switch. |
+| `Textarea` | `Component<TextareaProps>` | A text box for several lines, such as notes or a longer prompt. |
 
 ### `Where`
 

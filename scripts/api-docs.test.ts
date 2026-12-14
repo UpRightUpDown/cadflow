@@ -58,10 +58,10 @@ describe('renderReference', () => {
     expect(turnTo).toContain("await cadflow.view.turnTo('top');");
   });
 
-  it('puts each type once, on the page of the functions that use it', () => {
+  it('puts each type once, on the page of the namespace that uses it', () => {
     const types = pages.flatMap((p) => [...p.text.matchAll(/^### `(\w+)`$/gm)].map(([, name]) => `${p.slug}: ${name}`));
     expect(new Set(types.map((t) => t.split(': ')[1])).size).toBe(types.length);
-    expect(types).toEqual(expect.arrayContaining(['view: StandardView', 'cadflow: EventMap', 'assembly: MateSettings']));
+    expect(types).toEqual(expect.arrayContaining(['view: StandardView', 'cadflow: EventMap', 'assembly: MateSettings', 'screen: ReactApi', 'screen: ButtonProps']));
   });
 
   it('has every manifest field and every operation', () => {

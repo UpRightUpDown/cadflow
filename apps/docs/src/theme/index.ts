@@ -21,6 +21,7 @@ export function cadflowTheme(): StarlightPlugin {
             Head: './src/theme/Head.astro',
             Header: './src/components/Header.astro',
             PageTitle: './src/theme/PageTitle.astro',
+            Hero: './src/theme/Hero.astro',
             Sidebar: './src/components/Sidebar.astro',
             ...config.components,
           },
