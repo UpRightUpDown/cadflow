@@ -51,7 +51,7 @@ async function boxOf(page: Page, what: string, test: (node: DomNode, host: DomNo
 const hasClass = (node: DomNode, name: string) => (attribute(node, 'class') ?? '').split(/\s+/).includes(name);
 const notes = (host: DomNode | null) => host !== null && textOf(host).includes('Notes');
 const panelOf = (page: Page) => boxOf(page, 'The notes panel', (node, host) => node === host && notes(host));
-const centre = (box: Box) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+const center = (box: Box) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
 
 async function mouse(page: Page, type: string, at: { x: number; y: number }, held: boolean) {
   await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: held || type !== 'mouseMoved' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: 1 });
@@ -98,13 +98,13 @@ try {
   const eightRows = await boxOf(page, 'The eight-row box', (node, host) => host !== null && textOf(host).includes('Eight rows') && node.nodeName === 'TEXTAREA');
   await evaluate('globalThis.rows.close(); return null;');
   assert.ok(eightRows.height > threeRows.height * 2, `A box of eight rows is ${eightRows.height} px tall, and one of three ${threeRows.height} px.`);
-  await click(page, centre(await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA')));
+  await click(page, center(await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA')));
   await page.send('Input.insertText', { text: 'Check the wall near the bore.' });
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await page.send('Input.insertText', { text: 'Ask about the fillet on the top edge.' });
   const copying = await logMark(client);
-  await click(page, centre(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')));
+  await click(page, center(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')));
   console.log(`  ${await logLine(client, 'Copied', copying)}`);
   // The same copy, by its command, as the palette and a key run it.
   assert.deepEqual(await run('acme.notes.copy'), { copied: true });
@@ -119,7 +119,7 @@ try {
   const moved = await panelOf(page);
   assert.ok(near(moved.left, corner.left - 320) && near(moved.top, corner.top - 160), `The panel moved to ${JSON.stringify(moved)} from ${JSON.stringify(corner)}.`);
   const grip = await boxOf(page, "The panel's size grip", (node, host) => notes(host) && hasClass(node, 'cursor-nwse-resize'));
-  await drag(page, centre(grip), { x: 80, y: 60 });
+  await drag(page, center(grip), { x: 80, y: 60 });
   const dragged = await panelOf(page);
   assert.ok(near(dragged.width, moved.width + 80) && near(dragged.height, moved.height + 60), `The panel is ${dragged.width} by ${dragged.height}, from ${moved.width} by ${moved.height}.`);
   // Pressed, the title has the focus: an arrow key moves the panel, and with Shift sizes it.
@@ -158,7 +158,7 @@ try {
   assert.ok(near(back.left, fresh.left) && near(back.top, fresh.top) && near(back.width, fresh.width) && near(back.height, fresh.height), `Put panels back left the panel at ${JSON.stringify(back)}, not where it opens, ${JSON.stringify(fresh)}.`);
   await evaluate("await cadflow.view.fit(); return null;");
 
-  // Review marks in two colours, and the person's selection over one of them.
+  // Review marks in two colors, and the person's selection over one of them.
   assert.deepEqual(await run('acme.notes.mark', { question: [parts[0]], change: [parts[1]] }), { question: 1, change: 1 });
   await drawn();
   await app.screenshot('marks');

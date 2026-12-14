@@ -125,7 +125,7 @@ export interface HostTaskNote {
   /** How much is done, from 0 to 1, when the host's code says. */
   done?: number;
   /** Whether it has a Cancel. */
-  cancellable: boolean;
+  cancelable: boolean;
 }
 
 // A package's id as a page names it. The main process looks the package up, so only its length is checked here.

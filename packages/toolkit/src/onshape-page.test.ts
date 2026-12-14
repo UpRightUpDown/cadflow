@@ -209,7 +209,7 @@ describe('onshapePage', () => {
     });
   });
 
-  it("reads each part's name, material, colour, opacity and whether it is hidden, leaving out what it has none of its own", () => {
+  it("reads each part's name, material, color, opacity and whether it is hidden, leaving out what it has none of its own", () => {
     const { root, partList } = page();
     Object.assign(partList, {
       parts: [
@@ -330,7 +330,7 @@ describe('onshapePage', () => {
   });
 
   // The shapes and values Onshape's 3D view kept for a 40 x 20 x 25 mm block with a 10 mm hole
-  // through it, and a 16 mm boss beside it, in metres.
+  // through it, and a 16 mm boss beside it, in meters.
   function geometry(element: ReturnType<typeof page>['element'], root: ReturnType<typeof page>['root']) {
     const points = (list: number[][]) => new Float32Array(list.flat());
     const ring = (center: number[], radius: number, n = 36) => Array.from({ length: n + 1 }, (_, i) => [center[0]! + radius * Math.cos((2 * Math.PI * i) / n), center[1]! + radius * Math.sin((2 * Math.PI * i) / n), center[2]!]);
@@ -372,7 +372,7 @@ describe('onshapePage', () => {
     };
   }
 
-  it("reads a part's faces, edges and vertices by id, a hole and a boss among them, in millimetres", async () => {
+  it("reads a part's faces, edges and vertices by id, a hole and a boss among them, in millimeters", async () => {
     const { root, element } = page();
     geometry(element, root);
     const answer = await onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
@@ -612,7 +612,7 @@ describe('onshapePage', () => {
     expect(answer.value.faces[6]).toMatchObject({ id: 'hole', origin: [90, 20, 25], axis: [0, 0, -1] });
     await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
     await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
-    // An instance mirrored across x: its outline still runs anticlockwise seen from the side the face faces.
+    // An instance mirrored across x: its outline still runs counterclockwise seen from the side the face faces.
     const occurrences = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: { e1: { occurrences: Record<string, unknown> } } } } }).getModelViewManagers().getManager().assemblies.e1.occurrences;
     occurrences.R = { partIds: ['JID'], occurrenceData: { occurrence: { path: ['R'] }, transform: { m00: -1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 1, m12: 0, m13: 0, m20: 0, m21: 0, m22: 1, m23: 0 } } };
     const mirrored = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'R' })) as { value: { faces: { id: string }[] } };
@@ -678,7 +678,7 @@ describe('onshapePage', () => {
     });
     // A line along the top meets it all the way across, and the sides at its edges.
     await expect(along({ through: [-10, 2, 25], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'left', from: 10, to: 10 }, { face: 'top', from: 10, to: 50 }, { face: 'right', from: 50, to: 50 }] } });
-    // Within a tenth of a micrometre of the top counts as along it.
+    // Within a tenth of a micrometer of the top counts as along it.
     await expect(along({ through: [-10, 2, 25.00005], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'top', from: 10, to: 50 }] } });
     // A rod narrower than the hole passes through it touching nothing.
     await expect(along({ through: [20, 10, 50], direction: [0, 0, -1], radius: 4 })).resolves.toEqual({ value: { hits: [], unread: ['JKD'] } });
@@ -779,7 +779,7 @@ describe('onshapePage', () => {
     expect(await onshapePage({ fail: [] }, { ...root, btTs: noSpecs }).call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', parameters: { teeth: '12' } } });
   });
 
-  it("reads a sketch's entities where the 3D view draws them, in millimetres in the sketch's plane, with its constraints and dimensions", () => {
+  it("reads a sketch's entities where the 3D view draws them, in millimeters in the sketch's plane, with its constraints and dimensions", () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
     const line = (geometry: Record<string, number>) => message('bsedit.GBTCurveGeometryLine', geometry);
@@ -807,7 +807,7 @@ describe('onshapePage', () => {
     // A sketch on the Front plane: its x is the model's x, its y the model's z, and it sits 5 mm along y.
     const planeMatrix = { m00: 1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 0, m12: -1, m13: 0.005, m20: 0, m21: 1, m22: 0, m23: 0 };
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, isSketch: true, featureMsg: message('bsedit.GBTMSketch', { entities, constraints }), computedDataMsg: { planeMatrix } });
-    // Where the 3D view draws each entity, in the model's metres, as Float32Array points.
+    // Where the 3D view draws each entity, in the model's meters, as Float32Array points.
     const at = (x: number, y: number) => [x / 1000, 0.005, y / 1000];
     const drawn: Record<string, number[][]> = {
       a: [at(10, 0), at(20, 5)],
@@ -1178,7 +1178,7 @@ describe('onshapePage', () => {
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
     Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' }, v1p3: { isOutOfDate: true, latestVersionId: 'v2' }, v1p4: { isOutOfDate: true, latestVersionId: 'v2' } } } });
-    // Row by row, in metres, as Onshape keeps it: the axes are the first three columns.
+    // Row by row, in meters, as Onshape keeps it: the axes are the first three columns.
     const transform = (x: number, rows = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) => {
       const [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = rows as [number[], number[], number[]];
       return { m00, m01, m02, m03: x, m10, m11, m12, m13: 0.02, m20, m21, m22, m23: -0.0125 };

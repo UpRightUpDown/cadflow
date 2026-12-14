@@ -37,7 +37,7 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
     const hasMass = useDensities && missing.length === 0;
     const kg = hasMass ? 0.157 * count : 0;
     // Without a density for every part, Onshape's centroid with densities is nonsense; without
-    // densities it is the centre of volume.
+    // densities it is the center of volume.
     const centroid = useDensities && !hasMass ? [0, 0, 0] : [0.02, 0.01, 0.0125];
     const inertia = hasMass ? [0.0000134104, 0, 0, 0, 0.0000291104, 0, 0, 0, 0.0000261667] : useDensities ? [0, 0, 0, 0, 0, 0, 0, 0, 0] : [1.7e-9, 0, 0, 0, 3.7e-9, 0, 0, 0, 3.3e-9];
     return {
@@ -112,13 +112,13 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
 const box = { mass: 0.157, volume: 20000, area: 4600, centroid: [20, 10, 12.5], inertia: [[13.4104, 0, 0], [0, 29.1104, 0], [0, 0, 26.1667]], withoutMaterial: [] };
 
 describe('partStudio.massProperties', () => {
-  it("answers every part's mass properties together, in millimetres and kilograms, as the Mass properties tool gets them", async () => {
+  it("answers every part's mass properties together, in millimeters and kilograms, as the Mass properties tool gets them", async () => {
     const { kit, sent } = measurePage({ parts: [{ id: 'JID', density: 7850 }] });
     expect(await kit.call('partStudio.massProperties', {})).toEqual({ value: box });
     expect(sent.map((s) => [s.name, s.fields.elementId, s.fields.entityIds, s.fields.useDensities])).toEqual([['ui.GBTUiMassPropCall', 'p1', ['JID'], true]]);
   });
 
-  it('answers no mass, and the centre of volume, when a part has no material, and names the parts', async () => {
+  it('answers no mass, and the center of volume, when a part has no material, and names the parts', async () => {
     const { kit } = measurePage({ parts: [{ id: 'JID', density: null }, { id: 'JKD', density: 2700 }] });
     expect(await kit.call('partStudio.massProperties', {})).toEqual({ value: { mass: null, volume: 40000, area: 9200, centroid: [20, 10, 12.5], inertia: null, withoutMaterial: ['JID'] } });
   });
@@ -137,7 +137,7 @@ describe('partStudio.massProperties', () => {
     expect(sent.map((s) => s.fields.entityIds)).toEqual([['JID']]);
   });
 
-  it('asks again for the centre of volume on the connection it first asked on, never another tab\'s', async () => {
+  it('asks again for the center of volume on the connection it first asked on, never another tab\'s', async () => {
     const { kit, sent, sentElsewhere } = measurePage({ parts: [{ id: 'JID', density: null }], switchesAfterFirst: true });
     expect(await kit.call('partStudio.massProperties', {})).toMatchObject({ value: { mass: null, centroid: [20, 10, 12.5] } });
     expect(sent.map((s) => s.fields.useDensities)).toEqual([true, false]);
@@ -223,7 +223,7 @@ describe('measure', () => {
     { type: 'perpendicularPlaneAngle', value: 90 },
   ];
 
-  it("measures faces, edges and points of a Part Studio by Onshape's ids, as the Measure tool does, in millimetres and degrees", async () => {
+  it("measures faces, edges and points of a Part Studio by Onshape's ids, as the Measure tool does, in millimeters and degrees", async () => {
     const { kit, sent } = measurePage();
     expect(await kit.call('partStudio.measure', { ids: ['JIO', 'JIW'] })).toEqual({ value: measured });
     const [call] = sent;

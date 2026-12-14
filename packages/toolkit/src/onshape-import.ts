@@ -91,7 +91,7 @@ export function importKit(world: PageWorld): void {
     const bus = use('eventBus');
     const file = new File([bytes], name);
     // Only a mesh file, which carries no units, has the dialog ask for them; the dialog's first
-    // choice is Onshape's for the file's kind, or millimetres.
+    // choice is Onshape's for the file's kind, or millimeters.
     const mesh = call(service.TranslationOptionsService, 'someFilesCanSpecifyUnits', [file]) === true;
     if (args.units !== undefined && !mesh) throw new RangeError('Only a mesh file, such as STL or OBJ, takes units: any other file says its own.');
     if (args.units !== undefined && (typeof args.units !== 'string' || !Object.hasOwn(units, args.units))) throw new RangeError(`A mesh file's units are ${Object.keys(units).join(', ')}.`);

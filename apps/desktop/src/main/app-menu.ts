@@ -66,7 +66,7 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
   { label: 'Help', role: 'help', entries: ['tour.start', 'tour.next', 'tour.back', 'tour.end'] },
 ];
 
-// Items that only make sense one at a time are shown only when they can run, not greyed out.
+// Items that only make sense one at a time are shown only when they can run, not grayed out.
 const onlyWhenAvailable = new Set(['updates.restart', 'updates.download', 'bars.hide', 'bars.show', 'screen.close', 'tour.next', 'tour.back', 'tour.end', 'outside.allow', 'outside.refuse', 'outside.allowAlways']);
 
 /** The first key that is a single press, as Electron writes it; a menu cannot show a sequence. */

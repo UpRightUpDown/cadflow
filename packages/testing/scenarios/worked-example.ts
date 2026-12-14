@@ -58,7 +58,7 @@ try {
   await evaluate("await cadflow.view.turnTo('front'); await cadflow.view.turnTo('top'); await cadflow.view.fit(); return null;");
 
   // Where the top face's middle is on the page: where cadflow pins a label to it. A point label
-  // stands centred above its point, with the bottom of its dot 4 pixels below the point.
+  // stands centered above its point, with the bottom of its dot 4 pixels below the point.
   await evaluate(`globalThis.spot = cadflow.screen.show({ place: 'point', at: ${JSON.stringify(top)} }, 'here'); return null;`);
   await shows(slot(1));
   const at = (await evaluate(`const r = document.querySelector(${JSON.stringify(slot(1))}).getBoundingClientRect(); globalThis.spot.close(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 4) };`)) as { x: number; y: number };
@@ -74,7 +74,7 @@ try {
     // The label by the pointer draws only once the pick knows the face under it and its filter
     // took it; a click before then is not a pick.
     await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    await whileRunning(shows(slot(2)), rounding, 'it labelled the face under the pointer');
+    await whileRunning(shows(slot(2)), rounding, 'it labeled the face under the pointer');
     await drawn();
     await app.screenshot('picking');
     await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
@@ -95,11 +95,11 @@ try {
     assert.deepEqual((await features()).map((feature) => feature.id), before.map((feature) => feature.id));
 
     // Esc during the pick ends the command and changes nothing.
-    const cancelling = client.call(commandsRun, { id: command });
-    cancelling.catch(() => {});
-    await whileRunning(shows(slot(7)), cancelling, 'its prompt showed');
+    const canceling = client.call(commandsRun, { id: command });
+    canceling.catch(() => {});
+    await whileRunning(shows(slot(7)), canceling, 'its prompt showed');
     for (const type of ['rawKeyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    assert.deepEqual((await cancelling).result, { cancelled: true });
+    assert.deepEqual((await canceling).result, { canceled: true });
     assert.equal((await features()).length, before.length);
   } finally {
     tab.close();

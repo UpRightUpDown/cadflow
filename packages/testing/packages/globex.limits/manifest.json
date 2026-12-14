@@ -39,7 +39,7 @@
     {
       "id": "globex.limits.lift",
       "title": "Lift new parts in an Assembly",
-      "description": "Raises every part a package inserts into an Assembly by this many millimetres. Left empty, parts go where the package asked.",
+      "description": "Raises every part a package inserts into an Assembly by this many millimeters. Left empty, parts go where the package asked.",
       "type": "text",
       "default": ""
     }

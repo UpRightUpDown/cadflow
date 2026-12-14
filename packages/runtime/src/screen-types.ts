@@ -3,7 +3,7 @@
 
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 
-/** A point in the model, in millimetres. */
+/** A point in the model, in millimeters. */
 export type Point = [number, number, number];
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 

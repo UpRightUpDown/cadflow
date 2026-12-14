@@ -43,7 +43,7 @@ cadflow.commands.handle('acme.import.count', () => {
     const tick = setInterval(() => {
       if (stopped) {
         clearInterval(tick);
-        return resolve({ cancelled: true, at: n });
+        return resolve({ canceled: true, at: n });
       }
       // It counts until stopped, so a slow scenario cannot see it finish first.
       n += 1;

@@ -1,5 +1,5 @@
 // A package's settings of every type on the Settings screen, in light and dark: a number with its
-// unit, several choices, keys, a colour and a list, a section, and a setting that shows only while
+// unit, several choices, keys, a color and a list, a section, and a setting that shows only while
 // another is on. Outside control sets each, and a value that does not fit is refused.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -21,7 +21,7 @@ const manifest = {
   settings: [
     { id: 'acme.settings.clearance', title: 'Hole clearance', description: 'Added to every hole the package makes.', type: 'number', default: 0.2, min: 0, max: 5, step: 0.05, unit: 'mm' },
     { id: 'acme.settings.standards', title: 'Standards to offer', description: 'The palette lists parts from these.', type: 'choices', options: standards, default: ['iso', 'din'] },
-    { id: 'acme.settings.highlight', title: 'Highlight colour', description: 'How a picked part is marked.', type: 'colour', default: '#e0792f' },
+    { id: 'acme.settings.highlight', title: 'Highlight color', description: 'How a picked part is marked.', type: 'color', default: '#e0792f' },
     { id: 'acme.settings.insert', title: 'Quick-insert keys', description: 'The panel inserts the part under the pointer on these keys.', type: 'key', default: 'Alt+Shift+I' },
     { id: 'acme.settings.prefixes', title: 'Part prefixes', description: 'Names starting with these count as bought parts.', type: 'list', default: ['BP-', 'VND_'] },
     { id: 'acme.settings.export', title: 'Export on save', description: 'Writes a STEP file each time you save.', type: 'boolean', default: false, section: 'Export' },

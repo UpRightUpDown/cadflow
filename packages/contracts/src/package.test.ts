@@ -89,13 +89,13 @@ describe('the settings a manifest declares', () => {
     { value: 'din', label: 'DIN' },
   ];
 
-  it('takes a number with a unit, several choices, a key, a colour and a list', () => {
+  it('takes a number with a unit, several choices, a key, a color and a list', () => {
     expect(
       problems([
         { id: 'acme.clearance', title: 'Hole clearance', type: 'number', default: 0.2, min: 0, max: 5, step: 0.05, unit: 'mm' },
         { id: 'acme.standards', title: 'Standards', type: 'choices', options: standards, default: ['iso'] },
         { id: 'acme.insert', title: 'Quick insert', type: 'key', default: 'Alt+Shift+I' },
-        { id: 'acme.highlight', title: 'Highlight', type: 'colour', default: '#e0792f' },
+        { id: 'acme.highlight', title: 'Highlight', type: 'color', default: '#e0792f' },
         { id: 'acme.prefixes', title: 'Part prefixes', type: 'list', default: ['BP-', 'VND_'] },
       ]),
     ).toEqual([]);
@@ -111,8 +111,8 @@ describe('the settings a manifest declares', () => {
     expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['iso', 'iso'] }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
   });
 
-  it('takes a colour as #rrggbb only', () => {
-    expect(problems([{ id: 'acme.c', title: 'C', type: 'colour', default: 'orange' }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
+  it('takes a color as #rrggbb only', () => {
+    expect(problems([{ id: 'acme.c', title: 'C', type: 'color', default: 'orange' }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
   });
 
   it('puts a setting in a section, shown only when another setting of the package has a value', () => {
@@ -135,12 +135,12 @@ describe('the settings a manifest declares', () => {
 
   it('refuses a setting shown when another has a value outside its limits, or a secret', () => {
     const waiting = (is: unknown) => ({ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is } });
-    const colour = { id: 'acme.other', title: 'Colour', type: 'colour', default: '#e0792f' };
+    const color = { id: 'acme.other', title: 'Color', type: 'color', default: '#e0792f' };
     const number = { id: 'acme.other', title: 'Clearance', type: 'number', default: 1, min: 0, max: 5 };
     const list = { id: 'acme.other', title: 'Prefixes', type: 'list', default: [] };
     const secret = { id: 'acme.other', title: 'Key', type: 'secret' };
-    expect(problems([colour, waiting('orange')])).toEqual(['settings.1.when.is: acme.other never has the value "orange"']);
-    expect(problems([colour, waiting('#00ff88')])).toEqual([]);
+    expect(problems([color, waiting('orange')])).toEqual(['settings.1.when.is: acme.other never has the value "orange"']);
+    expect(problems([color, waiting('#00ff88')])).toEqual([]);
     expect(problems([number, waiting(6)])).toEqual(['settings.1.when.is: acme.other never has the value 6']);
     expect(problems([number, waiting(5)])).toEqual([]);
     expect(problems([list, waiting('')])).toEqual(['settings.1.when.is: acme.other never has the value ""']);

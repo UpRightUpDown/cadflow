@@ -32,13 +32,13 @@ export interface OnshapeScreen {
    * Onshape's drawing, so labels move in the same frame; it is caught, and must be quick.
    */
   watch(kind: 'frame' | 'theme', fn: () => void): (() => void) | null;
-  /** Where points in the model, in millimetres, fall on the page in CSS pixels; null for a point behind the camera or when the camera is off. */
+  /** Where points in the model, in millimeters, fall on the page in CSS pixels; null for a point behind the camera or when the camera is off. */
   project(points: number[][]): ({ x: number; y: number } | null)[];
   /** Onshape's id of what is under the pointer now, read at once, or null. */
   hovered(): string | null;
   /** What the item with Onshape's id under the pointer is, or null for an item that is not a face, edge or vertex of a part. Never throws. */
   geometry(id: string): ToolkitAnswer | Promise<ToolkitAnswer>;
-  /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
+  /** The point in the model under a point of the page, in millimeters, or null over empty space. Never throws. */
   pointAt(x: number, y: number): ToolkitAnswer;
   /** Gives the document's right edge `width` CSS pixels for cadflow's column, or all of it back with 0. */
   makeRoom(width: number): void;
@@ -190,17 +190,17 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     const why = error instanceof Missing ? `${error.piece ? `cadflow could not find the ${error.piece}. ` : ''}${error.message}` : 'Onshape refused.';
     return { error: { code: 'not-available', message: `${what} is off: ${why} Onshape itself is fine.` } };
   };
-  // Three numbers from where Onshape keeps them, a plain or a typed array; points are in metres.
+  // Three numbers from where Onshape keeps them, a plain or a typed array; points are in meters.
   const three = (values: unknown, from: number): number[] | undefined => {
     const found = (values != null && typeof (values as ArrayLike<unknown>).length === 'number' ? Array.from(values as ArrayLike<unknown>) : []).slice(from, from + 3).map(Number);
     return found.length === 3 && found.every(Number.isFinite) ? found : undefined;
   };
   // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a tenth of a
-  // micrometre, as the page's reader rounds.
-  const toMillimetres = (metres: number) => Math.round(metres * 1e7) / 1e4 || 0;
-  const millimetres = (values: unknown, from: number) => three(values, from)?.map(toMillimetres);
-  // A point in millimetres, or a direction, moved by a transform; none when the transform is unknown.
-  const placed = (m: number[] | null, p: number[] | undefined) => (p && m ? [0, 1, 2].map((i) => toMillimetres((m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]!) / 1000 + m[12 + i]!)) : undefined);
+  // micrometer, as the page's reader rounds.
+  const toMillimeters = (meters: number) => Math.round(meters * 1e7) / 1e4 || 0;
+  const millimeters = (values: unknown, from: number) => three(values, from)?.map(toMillimeters);
+  // A point in millimeters, or a direction, moved by a transform; none when the transform is unknown.
+  const placed = (m: number[] | null, p: number[] | undefined) => (p && m ? [0, 1, 2].map((i) => toMillimeters((m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]!) / 1000 + m[12 + i]!)) : undefined);
   const turned = (m: number[] | null, d: number[] | undefined) => (d && m ? [0, 1, 2].map((i) => m[i]! * d[0]! + m[4 + i]! * d[1]! + m[8 + i]! * d[2]! || 0) : undefined);
 
   // What an entry of a selection list is. Onshape's `type` says what kind of selection it is: 0 a
@@ -213,7 +213,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     const occurrence = (entry.occurrence as { path?: unknown } | null)?.path;
     const path = Array.isArray(occurrence) ? occurrence.map(String) : [];
     // In an Assembly the geometry is the Part Studio's, and the instance's transform (column-major,
-    // in metres) puts it where the instance is. One that cannot be read leaves positions out.
+    // in meters) puts it where the instance is. One that cannot be read leaves positions out.
     const m = path.length === 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : safely(() => {
       const data = call(call(viewer(), 'getOccurrenceDataManager'), 'getOccurrenceData', (entry.sourcePick as { occurrenceId?: unknown } | undefined)?.occurrenceId) as { transform?: ArrayLike<number> } | null;
       const values = data?.transform ? Array.from(data.transform) : [];
@@ -225,7 +225,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       case 0:
         return { ...shape(id, geometry, meta?.meshIncrement, m), ...(meta?.bodyMetaData ? { part: String(meta.bodyId) } : {}), ...(typeof meta?.featureIds?.[0] === 'string' ? { feature: meta.featureIds[0] } : {}), ...(path.length > 0 ? { path } : {}) };
       case 9: {
-        const point = placed(m, millimetres(geometry?.point, 0));
+        const point = placed(m, millimeters(geometry?.point, 0));
         return { kind: 'point', id, ...(point ? { point } : {}), ...(path.length > 0 ? { path } : {}) };
       }
       case 2:
@@ -254,13 +254,13 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       const values = geometry.surfaceParameters;
       const direction = three(values, 3);
       const normal = turned(m, direction && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction);
-      const origin = placed(m, millimetres(values, 0));
+      const origin = placed(m, millimeters(values, 0));
       return { kind: 'face', id, surface, ...(origin ? { origin } : {}), ...(normal ? { normal } : {}) };
     }
     if (typeof geometry?.edgeType === 'number') return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
     if (geometry && 'point' in geometry) {
       // A vertex's own point is empty: Onshape keeps where it is in the mesh it draws.
-      const point = placed(m, millimetres(geometry.point, 0) ?? millimetres(safely(() => call(mesh, 'getPoint', 0), undefined), 0));
+      const point = placed(m, millimeters(geometry.point, 0) ?? millimeters(safely(() => call(mesh, 'getPoint', 0), undefined), 0));
       return { kind: 'vertex', id, ...(point ? { point } : {}) };
     }
     return { kind: 'other', id };
@@ -271,7 +271,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   if (typeof any.addEventListener === 'function') {
     (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
   }
-  // The point in the model under a point of the page, in millimetres, or null over empty space.
+  // The point in the model under a point of the page, in millimeters, or null over empty space.
   // Onshape draws its planes see-through in front of the model, so the depth read leaves them out,
   // and a flat face under the pointer, such as a plane's, is met along the line from the eye.
   function pointUnder(x: number, y: number): number[] | null {
@@ -291,7 +291,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       const along = ray.reduce((sum, v, i) => sum + v * n[i]!, 0);
       if (Math.abs(along) > 1e-12) {
         const t = o.reduce((sum, v, i) => sum + (v - near[i]!) * n[i]!, 0) / along;
-        return near.map((v, i) => toMillimetres(v + t * ray[i]!));
+        return near.map((v, i) => toMillimeters(v + t * ray[i]!));
       }
     }
     const pass = (found as { depthRetrievalPass?: unknown }).depthRetrievalPass;
@@ -306,7 +306,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     // A depth of 1 is the far end of the view, where nothing was drawn.
     if (!hit || !(Number(hit[2]) < 1)) return null;
     const point = Array.from(call(camera, 'canvasToWorld', hit) as ArrayLike<number>).slice(0, 3);
-    return point.length === 3 && point.every(Number.isFinite) ? point.map(toMillimetres) : null;
+    return point.length === 3 && point.every(Number.isFinite) ? point.map(toMillimeters) : null;
   }
 
   // Selects what the ids name, in place of what was selected or added to it, as clicks would. Every

@@ -891,7 +891,7 @@
               },
               "type": {
                 "type": "string",
-                "const": "colour",
+                "const": "color",
                 "description": "A color"
               },
               "default": {
@@ -912,7 +912,7 @@
               {
                 "id": "acme.highlight",
                 "title": "Highlight color",
-                "type": "colour",
+                "type": "color",
                 "default": "#e0792f"
               }
             ]

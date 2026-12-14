@@ -35,7 +35,7 @@ class FakeView {
 vi.mock('electron', () => ({ WebContentsView: FakeView }));
 const { Tabs, tabOf } = await import('./tabs.ts');
 
-let minimised = false;
+let minimized = false;
 // The windows of their own that package tabs moved to, with the place each was asked for.
 const windows: (EventEmitter & { bounds?: object | string; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
 function packageWindow(bounds?: object) {
@@ -65,7 +65,7 @@ function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
   const window = Object.assign(new EventEmitter(), {
     contentView: { addChildView: () => {}, removeChildView: () => {} },
     getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
-    isMinimized: () => minimised,
+    isMinimized: () => minimized,
     isFocused: () => mainFocused,
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
@@ -90,14 +90,14 @@ describe('Tabs.captureImage', () => {
     await expect(picture).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('switch to it first') });
   });
 
-  it('fails as minimised when the window is minimised while it waits', async () => {
+  it('fails as minimized when the window is minimized while it waits', async () => {
     const strip = tabs();
     await strip.open('https://example.com/');
     blank = 1;
     const picture = strip.captureImage();
-    minimised = true;
-    await expect(picture).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('minimised') });
-    minimised = false;
+    minimized = true;
+    await expect(picture).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('minimized') });
+    minimized = false;
   });
 });
 

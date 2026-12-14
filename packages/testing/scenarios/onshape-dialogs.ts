@@ -1,5 +1,5 @@
 // A package adds to Onshape's dialogs and restyles them, on the scratch document. Acme supplier asks,
-// as its code starts, for a Supplier row after Depth in Extrude's dialogs and colours their labels
+// as its code starts, for a Supplier row after Depth in Extrude's dialogs and colors their labels
 // through cadflow's names. The person types into the row with real keys, and Onshape hears none of
 // them; they change the end type and then Solid to Thin with real clicks, Onshape redraws the rows,
 // and the row stays. Closing the dialog takes the row away; editing Extrude 1 again, by a
@@ -77,7 +77,7 @@ try {
     return null;`);
   await listen();
 
-  // A new Extrude: the row shows after Depth, in Onshape's theme, and the labels take the colour.
+  // A new Extrude: the row shows after Depth, in Onshape's theme, and the labels take the color.
   const opened = (await evaluate("return await cadflow.onshape.run('extrude');")) as { dialog: boolean };
   assert.equal(opened.dialog, true, 'Extrude opened no dialog.');
   assert.equal(await until(rowShows), 1, "Acme's row did not show in Extrude's dialog.");
@@ -92,11 +92,11 @@ try {
       after: host?.previousElementSibling?.getAttribute('data-parameter-id') ?? null,
       theme: host?.getAttribute('data-theme') ?? null,
       onshape: document.body.dataset.osTheme === 'dark' ? 'dark' : 'light',
-      colour: label ? getComputedStyle(label).color : null,
-    };`)) as { after: string | null; theme: string | null; onshape: string; colour: string | null };
+      color: label ? getComputedStyle(label).color : null,
+    };`)) as { after: string | null; theme: string | null; onshape: string; color: string | null };
   assert.equal(looks.after, 'depth', "Acme's row is not after Depth.");
   assert.equal(looks.theme, looks.onshape, "Acme's row is not in Onshape's theme.");
-  assert.equal(looks.colour, 'rgb(217, 119, 6)', ":--label did not colour Extrude's labels.");
+  assert.equal(looks.color, 'rgb(217, 119, 6)', ":--label did not color Extrude's labels.");
   await app.screenshot('row');
 
   // The person types into the row. The keys reach the row's box, not Onshape's shortcuts.

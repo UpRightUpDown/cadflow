@@ -27,7 +27,7 @@ try {
   await client.call(commandsRun, { id: 'app.stop' });
   const answer = await step;
   console.log(`  answer: ${JSON.stringify(answer)}`);
-  assert.equal(answer.error?.code, 'cancelled', JSON.stringify(answer));
+  assert.equal(answer.error?.code, 'canceled', JSON.stringify(answer));
   assert.match(answer.error.message, /^Stopped (after \d+ of 12 changes\. cadflow took them back\.|before the first change\. Nothing was changed\.)$/);
 
   // Taken back: the features are as they were, and nothing is left to stop.

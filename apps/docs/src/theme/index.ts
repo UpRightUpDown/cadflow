@@ -6,7 +6,7 @@ const paletteId = 'virtual:cadflow/palette.css';
 const tokens = new URL('../../../../packages/ui/src/tokens.css', import.meta.url);
 
 /**
- * cadflow's Starlight theme, modelled on Team 581's: Source Sans 3 headings, with the colours read
+ * cadflow's Starlight theme, modeled on Team 581's: Source Sans 3 headings, with the colors read
  * from the app's tokens. It adds the section tabs to the header and the sidebar, and the home page's hero.
  */
 export function cadflowTheme(): StarlightPlugin {

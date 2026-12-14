@@ -1,5 +1,5 @@
 // The 3D view on the scratch document's Part Studio. A package turns the camera, draws the model in
-// wireframe, cuts it with a plane, widens its edges and colours a part in the view alone, taking a
+// wireframe, cuts it with a plane, widens its edges and colors a part in the view alone, taking a
 // picture of each. The part keeps its look when Onshape draws it again after a change to the model,
 // and gets its own back when the package lets go. Then it hides the part with Onshape's own Hide.
 import assert from 'node:assert/strict';

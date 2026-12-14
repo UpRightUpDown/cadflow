@@ -33,7 +33,7 @@ try {
   })) as { refs: Record<string, string> };
   await call('cadflow.partStudio.change', { changes: [{ edit: refs.hole, parameters: { operationType: 'REMOVE', oppositeDirection: false } }] });
 
-  // The block's top: its outline first, anticlockwise from above, then the rim of the hole.
+  // The block's top: its outline first, counterclockwise from above, then the rim of the hole.
   const part = ((await call('cadflow.partStudio.parts')) as { id: string; name: string }[]).find((p) => p.name === 'Part 1');
   assert.ok(part, 'The Part Studio has Part 1.');
   const block = (await call('cadflow.partStudio.partGeometry', { part: part.id })) as PartGeometry;
@@ -43,7 +43,7 @@ try {
   const at = new Map(block.vertices.map((vertex) => [vertex.id, vertex.point]));
   const corners = top.loops[0]!.vertices.map((id) => at.get(id)!);
   const area = corners.reduce((sum, p, i) => sum + (p[0] * corners[(i + 1) % 4]![1] - corners[(i + 1) % 4]![0] * p[1]) / 2, 0);
-  assert.equal(area, 800, `The outline runs anticlockwise around 40 by 20 mm: ${JSON.stringify(corners)}`);
+  assert.equal(area, 800, `The outline runs counterclockwise around 40 by 20 mm: ${JSON.stringify(corners)}`);
   const hole = block.faces.find((face) => face.surface === 'cylinder' && face.hole);
   assert.ok(hole, 'The block has a hole.');
   const rim = block.edges.find((edge) => edge.id === top.loops[1]!.edges[0]);

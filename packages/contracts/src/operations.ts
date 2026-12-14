@@ -86,7 +86,7 @@ export const tabsReopen = defineOperation({
   access: 'act',
   args: z.object({}),
   result: z.object({ tab }),
-  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.', cancelled: "A package's command.running handler stopped it." },
+  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.', canceled: "A package's command.running handler stopped it." },
 });
 
 export const tabsNavigate = defineOperation({

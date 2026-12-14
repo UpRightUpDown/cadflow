@@ -1,4 +1,4 @@
-// The window's own colours: painted before the shell loads, so there is no white flash in dark
+// The window's own colors: painted before the shell loads, so there is no white flash in dark
 // mode, and given to the system's window buttons. Keep in step with --chrome and --foreground in tokens.css.
 export const windowBackground = { light: '#e3e6ea', dark: '#111214' } as const;
 export const windowForeground = { light: '#1b1f24', dark: '#e8eaed' } as const;

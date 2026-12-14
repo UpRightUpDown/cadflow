@@ -6,7 +6,7 @@
 // <link> element it adds, or a <style> it sets as HTML, stays under its world's own policy and
 // loads nothing either. Each has a
 // control that loads the same picture, which shows the scenario sees a load when one happens: Acme
-// catalogue, which asks for example.com, for a style; Onshape's own world for an element.
+// catalog, which asks for example.com, for a style; Onshape's own world for an element.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -14,7 +14,7 @@ import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const app = await launchOnshape({ packages: ['acme.supplier', 'acme.catalogue'], files: { 'packages.json': '{ "on": ["acme.supplier", "acme.catalogue"] }\n' } });
+const app = await launchOnshape({ packages: ['acme.supplier', 'acme.catalog'], files: { 'packages.json': '{ "on": ["acme.supplier", "acme.catalog"] }\n' } });
 const { client, document } = app;
 // An address no run has asked for, so the page has no copy of it.
 const address = (what: string, kind = 'png') => `https://example.com/cadflow-${Date.now()}-${what}.${kind}`;
@@ -55,8 +55,8 @@ try {
   const inOnshape = (url: string, write: string) => page.read<Tried>(`(async () => {${trying(url, write)}})()`);
 
   const inline = 'box.style.backgroundImage = `url(${address})`;';
-  assert.deepEqual(await tryStyle('acme.catalogue', address('allowed'), inline), { refused: null, loaded: true }, 'a package that asks for example.com loads a picture from there through a style');
-  console.log('  Acme catalogue, which asks for example.com, loaded its picture through an inline style');
+  assert.deepEqual(await tryStyle('acme.catalog', address('allowed'), inline), { refused: null, loaded: true }, 'a package that asks for example.com loads a picture from there through a style');
+  console.log('  Acme catalog, which asks for example.com, loaded its picture through an inline style');
 
   refusedAt(await tryStyle('acme.supplier', address('inline'), inline), 'an inline style');
   refusedAt(await tryStyle('acme.supplier', address('attribute'), "box.setAttribute('style', `width: 4px; height: 4px; background-image: url(${address})`);"), 'a style attribute');

@@ -170,7 +170,7 @@ describe('onshapeImport', () => {
     const p = page();
     await run(p, { file: { name: 'cube.stl', data: base64('x') }, units: 'inch' });
     expect(p.uploads[0]!.options.processingOptions).toMatchObject({ unit: 'Inch' });
-    // The dialog's own first choice when none is given: millimetres, or metres for OBJ as Onshape has it.
+    // The dialog's own first choice when none is given: millimeters, or meters for OBJ as Onshape has it.
     const q = page();
     await run(q, { file: { name: 'cube.stl', data: base64('x') } });
     expect(q.uploads[0]!.options.processingOptions).toMatchObject({ unit: 'Millimeter' });
@@ -234,7 +234,7 @@ describe('onshapeImport', () => {
     expect(await run(p, { file: { name: 'a.stl', data: base64('x') }, units: 'furlong' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await run(p, { file: { name: 'a.step', data: base64('x') }, yAxisUp: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await run(p, { file: { name: 'a.step', data: base64('x') }, singlePartStudio: true, composite: true })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await run(p, { file: { name: 'a.step', data: btoa('x'.repeat(10)) }, colour: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await run(p, { file: { name: 'a.step', data: btoa('x'.repeat(10)) }, color: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(p.uploads).toEqual([]);
   });
 

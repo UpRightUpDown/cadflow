@@ -1,4 +1,4 @@
-// Starlight's colours, made from the app's own tokens in packages/ui/src/tokens.css, so the docs
+// Starlight's colors, made from the app's own tokens in packages/ui/src/tokens.css, so the docs
 // wear the app's palette and follow any change to it. Starlight is dark by default and switches
 // with data-theme; the app switches with prefers-color-scheme, so both sets are read out here.
 
@@ -6,7 +6,7 @@ type Tokens = Record<string, string>;
 
 /** A token, or a mix of two in oklab, as `[a, b, percent of a]`. Pairs are [light, dark] where the roles differ. */
 type Source = string | [string, string, number];
-// A hue's fill, its tinted background, and its text: the fill pulled toward the text colour, as accent-high is.
+// A hue's fill, its tinted background, and its text: the fill pulled toward the text color, as accent-high is.
 const hue = (name: string, fill: string, low: Source): Record<string, Source> => ({
   [`${name}-low`]: low,
   [name]: fill,
@@ -15,7 +15,7 @@ const hue = (name: string, fill: string, low: Source): Record<string, Source> =>
 const colors: Record<string, Source | [Source, Source]> = {
   'accent-low': 'accent',
   accent: 'primary',
-  // Link and heading text: the accent pulled toward the text colour, darker in light and lighter in dark.
+  // Link and heading text: the accent pulled toward the text color, darker in light and lighter in dark.
   'accent-high': ['primary', 'foreground', 65],
   'text-invert': 'primary-foreground',
   white: 'foreground',

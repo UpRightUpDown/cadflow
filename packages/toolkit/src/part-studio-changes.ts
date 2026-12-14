@@ -74,7 +74,7 @@ export type PlannedChange =
   | { passThrough: string; to: string }
   | { useVariableStudio: string };
 /**
- * A material of the package's own, in kilograms per cubic metre, one copied from another part, or
+ * A material of the package's own, in kilograms per cubic meter, one copied from another part, or
  * one from a material library by its name: Onshape's own library when `library` is null.
  */
 type PlannedMaterial = { custom: { name: string; density: number } } | { from: string } | { library: { name: string; library: string | null } };
@@ -165,7 +165,7 @@ const kinds = {
     part: id,
     name: name.optional(),
     material: z.union([z.strictObject({ name, density: z.number().finite().positive() }), z.strictObject({ from: id }), z.strictObject({ name, library: name.optional() })]).optional(),
-    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb, such as #ff0000').optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a color is #rrggbb, such as #ff0000').optional(),
     opacity: z.number().min(0).max(1).optional(),
     hidden: z.boolean().optional(),
   }),
@@ -202,7 +202,7 @@ const mostChanges = 100;
 export class Unplannable extends Error {}
 const about = (text: string) => new Unplannable(`: ${text}`);
 
-const metres = (mm: number) => mm / 1000;
+const meters = (mm: number) => mm / 1000;
 const constraintTypes = {
   coincident: 'COINCIDENT',
   parallel: 'PARALLEL',
@@ -239,7 +239,7 @@ function formOf<T extends z.ZodType>(schema: T, change: object): T {
 }
 
 // A list is geometry or features when it is a valid list of them, and an array's items otherwise:
-// a misspelt plane is then an item, which a selection refuses before anything is sent.
+// a misspelled plane is then an item, which a selection refuses before anything is sent.
 const geometryList = z.array(z.union([geometry, z.strictObject({ feature: id })]));
 function planValue(v: z.infer<typeof value>): PlannedValue {
   if (typeof v === 'boolean') return { boolean: v };
@@ -293,7 +293,7 @@ function line(lineId: string, from: [number, number], to: [number, number], cons
   const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
   const length = Math.hypot(dx, dy);
   if (length === 0) throw about(`line ${lineId} starts and ends at the same point.`);
-  return { line: lineId, x: metres(from[0]), y: metres(from[1]), dx: dx / length, dy: dy / length, length: metres(length), construction };
+  return { line: lineId, x: meters(from[0]), y: meters(from[1]), dx: dx / length, dy: dy / length, length: meters(length), construction };
 }
 
 function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<PlannedChange, { sketch: unknown }>['sketch'] {
@@ -301,25 +301,25 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   const entities: PlannedEntity[] = [];
   const tools: PlannedTool[] = [];
   const constraints: PlannedConstraint[] = [];
-  const at = (p: [number, number]): [number, number] => [metres(p[0]), metres(p[1])];
+  const at = (p: [number, number]): [number, number] => [meters(p[0]), meters(p[1])];
   for (const e of given.entities) {
     const construction = 'construction' in e ? (e.construction ?? false) : false;
     if ('line' in e) entities.push(line(e.line, e.from, e.to, construction));
-    else if ('circle' in e) entities.push({ circle: e.circle, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), construction });
+    else if ('circle' in e) entities.push({ circle: e.circle, x: meters(e.center[0]), y: meters(e.center[1]), radius: meters(e.radius), construction });
     else if ('arc' in e) entities.push(arc(e.arc, e.center, e.from, e.to, e.radius, e.clockwise ?? false, construction));
-    else if ('point' in e) entities.push({ point: e.point, x: metres(e.at[0]), y: metres(e.at[1]), construction });
+    else if ('point' in e) entities.push({ point: e.point, x: meters(e.at[0]), y: meters(e.at[1]), construction });
     else if ('ellipse' in e) {
       if (e.minorRadius > e.radius) throw about(`ellipse ${e.ellipse} has a minor radius larger than its radius. Give the larger as radius, and turn it with angle.`);
       const angle = ((e.angle ?? 0) * Math.PI) / 180;
-      entities.push({ ellipse: e.ellipse, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), minorRadius: metres(e.minorRadius), dirX: Math.cos(angle), dirY: Math.sin(angle), construction });
+      entities.push({ ellipse: e.ellipse, x: meters(e.center[0]), y: meters(e.center[1]), radius: meters(e.radius), minorRadius: meters(e.minorRadius), dirX: Math.cos(angle), dirY: Math.sin(angle), construction });
     } else if ('spline' in e) {
       const [first, last] = [e.spline[0]!, e.spline.at(-1)!];
       if (e.spline.some((p, i) => i > 0 && p[0] === e.spline[i - 1]![0] && p[1] === e.spline[i - 1]![1])) throw about('A spline goes through the same point twice in a row.');
       if ((e.closed ?? false) && first[0] === last[0] && first[1] === last[1]) throw about('A closed spline joins its last point to its first: leave out the repeated first point at its end.');
       if ((e.closed ?? false) && e.spline.length < 3) throw about('A closed spline goes through at least 3 points.');
       tools.push({ spline: e.spline.map(at), closed: e.closed ?? false, construction });
-    } else if ('slot' in e) tools.push({ slot: e.slot, width: metres(e.width), construction });
-    else if ('text' in e) tools.push({ text: e.text, at: at(e.at), height: metres(e.height), font: e.font ?? 'OpenSans-Regular.ttf', construction });
+    } else if ('slot' in e) tools.push({ slot: e.slot, width: meters(e.width), construction });
+    else if ('text' in e) tools.push({ text: e.text, at: at(e.at), height: meters(e.height), font: e.font ?? 'OpenSans-Regular.ttf', construction });
     else {
       // Four lines round the rectangle, joined at the corners, as Onshape's own rectangle tool draws it.
       const [x1, x2] = [Math.min(e.from[0], e.to[0]), Math.max(e.from[0], e.to[0])];
@@ -391,7 +391,7 @@ function arc(arcId: string, center: [number, number], from: [number, number], to
   let sweep = Math.atan2(clockwise ? -cross : cross, dot);
   if (sweep < 0) sweep += 2 * Math.PI;
   const length = Math.hypot(fx, fy);
-  return { arc: arcId, x: metres(center[0]), y: metres(center[1]), radius: metres(radius ?? length), dirX: fx / length, dirY: fy / length, sweep, clockwise, construction };
+  return { arc: arcId, x: meters(center[0]), y: meters(center[1]), radius: meters(radius ?? length), dirX: fx / length, dirY: fy / length, sweep, clockwise, construction };
 }
 
 /** Checks a change against the form of the one kind it names, and answers what that form read. */
@@ -468,7 +468,7 @@ function planMaterial(given: NonNullable<z.infer<typeof kinds.part>['material']>
   return { library: { name: given.name, library: given.library ?? null } };
 }
 
-// Onshape keeps a colour as three bytes and its opacity as one, from 0 to 255.
+// Onshape keeps a color as three bytes and its opacity as one, from 0 to 255.
 function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
   const { part, material, color, opacity, hidden } = c;
   // Onshape keeps a part's name without spaces around it.

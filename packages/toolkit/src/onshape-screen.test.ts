@@ -115,7 +115,7 @@ const plane = { selectionId: 'JDC', type: 0, entityMetaData: { bodyId: 'JDD', fe
 function onshape(elementType: number, selected: unknown[], hovered: unknown[] = [], known: unknown[] = [], readers: Record<string, ToolkitFunction> = {}) {
   const listeners: ((event: { clientX: number; clientY: number }) => void)[] = [];
   const canvas = { getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }) };
-  // A camera looking straight down at the model from 1 m up: a pixel is a millimetre, and canvas pixel (400, 300) is over the origin.
+  // A camera looking straight down at the model from 1 m up: a pixel is a millimeter, and canvas pixel (400, 300) is over the origin.
   const camera = { canvasToWorld: ([x, y, depth]: number[]) => [(x! - 400) / 1000, (300 - y!) / 1000, 1 - depth!] };
   const depths: [number, number, boolean][] = [];
   const viewer = {
@@ -271,8 +271,8 @@ describe('onshapeScreen, the pointer', () => {
 });
 
 describe('onshapeScreen.geometry', () => {
-  // Onshape's hover in an Assembly: the face as its Part Studio has it, in metres, and the instance
-  // it is on, whose transform (column-major, in metres) puts it where the instance is.
+  // Onshape's hover in an Assembly: the face as its Part Studio has it, in meters, and the instance
+  // it is on, whose transform (column-major, in meters) puts it where the instance is.
   function assembly(transform: number[]) {
     const model = {
       selectionId: 'JIC',

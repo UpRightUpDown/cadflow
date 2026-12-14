@@ -75,7 +75,7 @@ try {
   await logLine(client, 'globex.limits: Started in a tab', mark);
   await client.call(settingsSet, { id: 'globex.limits.variables', value: true });
   const kept = (await run('acme.variables.set', { expression: '50 mm' })) as { code: string; message: string };
-  assert.deepEqual(kept, { code: 'cancelled', message: 'globex.limits stopped this change.' });
+  assert.deepEqual(kept, { code: 'canceled', message: 'globex.limits stopped this change.' });
   console.log(`  kept: ${kept.message}`);
   await client.call(settingsSet, { id: 'globex.limits.variables', value: false });
   assert.deepEqual(((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression), ['50 mm']);

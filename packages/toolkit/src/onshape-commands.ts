@@ -229,7 +229,7 @@ export function commandsKit(world: PageWorld): void {
     // From here to the command, nothing waits, so what is checked holds when it runs.
     if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed while Onshape loaded, so cadflow ran nothing.');
     if ((call(use('toolbar'), 'getDisabledCommands') as Record<string, boolean>)[tool.command] === true) {
-      throw fail('rejected', `Onshape has turned off ${label} here, as it greys out its button.`);
+      throw fail('rejected', `Onshape has turned off ${label} here, as it grays out its button.`);
     }
     // A mode, with no namespace, works where the person only views; everything else adds to the model.
     if (tool.namespace && call(use('workspace'), 'getIsInEditableWorkspace') !== true) {

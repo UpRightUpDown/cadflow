@@ -22,7 +22,7 @@ describe('starlightPalette', () => {
     expect(light).toMatch(/--sl-color-black: #ffffff;/);
   });
 
-  it('sets every colour Starlight reads, in both themes', () => {
+  it('sets every color Starlight reads, in both themes', () => {
     for (const selector of [':root', ":root[data-theme='light']"]) {
       const declared = [...block(css, selector).matchAll(/--sl-color-([\w-]+):/g)].map((m) => m[1]);
       expect(declared.toSorted()).toEqual(

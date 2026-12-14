@@ -740,7 +740,7 @@ describe("a Variable Studio's variables", () => {
   });
 
   it('refuses a name taken or not a name, and a type it does not know, sending nothing', async () => {
-    for (const [name, type] of [['width', undefined], ['1 bad', undefined], ['#depth', undefined], ['depth', 'colour']]) {
+    for (const [name, type] of [['width', undefined], ['1 bad', undefined], ['#depth', undefined], ['depth', 'color']]) {
       const { root, sent } = studioPage();
       expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name, expression: '1 mm', type, workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'invalid-args' } });
       expect(sent.filter((s) => s.name !== 'ui.GBTUiVariableTableSubscriptionCall')).toEqual([]);
@@ -816,7 +816,7 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; colour?: boolean; noDefault?: boolean } = {}) {
+function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; color?: boolean; noDefault?: boolean } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
@@ -871,7 +871,7 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
       configurationParameters: [
         { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'millimeter', ...(options.noDefault ? {} : { defaultValue: 50 }) }, getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' },
         { parameterId: 'Closed', parameterName: 'Closed', defaultValue: true, getMessageName: () => 'bsedit.GBTMConfigurationParameterBoolean' },
-        ...(options.colour ? [{ parameterId: 'Tint', parameterName: 'Tint', getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' }] : []),
+        ...(options.color ? [{ parameterId: 'Tint', parameterName: 'Tint', getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' }] : []),
       ],
       children: [],
     }),
@@ -992,7 +992,7 @@ describe('documents.contents', () => {
   });
 
   it('reads nothing rather than encode a kind of input it does not know, or a number without its default', async () => {
-    const { root, asked } = otherDocuments({ colour: true });
+    const { root, asked } = otherDocuments({ color: true });
     expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Tint in') } });
     expect(asked.filter((a) => a.name === 'encode').map((a) => a.args[1])).not.toContain('p3');
     const noDefault = otherDocuments({ noDefault: true });

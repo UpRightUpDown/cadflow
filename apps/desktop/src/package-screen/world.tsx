@@ -219,7 +219,7 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  // The corner a floating panel is sized from: two short diagonal strokes, in the muted colour.
+  // The corner a floating panel is sized from: two short diagonal strokes, in the muted color.
   function Grip(handlers: ReturnType<typeof useDrag>) {
     return (
       <span aria-hidden className="absolute right-0 bottom-0 flex size-4 cursor-nwse-resize touch-none items-end justify-end p-0.5 text-muted-foreground" {...handlers}>
@@ -254,7 +254,7 @@ function makeScreen(raw: ScreenRaw) {
     if (place === 'side' || place === 'float') {
       throw invalid(`A ${place} panel is declared in your manifest's panels and drawn with cadflow.screen.panel, so its commands can show and close it.`);
     } else if (where.place === 'point') {
-      if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimetres.');
+      if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimeters.');
       spec = { place: 'point', at: where.at };
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
@@ -270,7 +270,7 @@ function makeScreen(raw: ScreenRaw) {
       },
       move(at: Point) {
         if (spec.place !== 'point') throw invalid('Only a point label moves.');
-        if (!isPoint(at)) throw invalid('Give move a point: [x, y, z], in millimetres.');
+        if (!isPoint(at)) throw invalid('Give move a point: [x, y, z], in millimeters.');
         raw.move(shown.id, at);
       },
       close: () => shown.close(),

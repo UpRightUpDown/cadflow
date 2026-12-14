@@ -91,9 +91,9 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       },
     },
   };
-  // Shapes as a package gives them, checked one field at a time. Points are in millimetres.
+  // Shapes as a package gives them, checked one field at a time. Points are in millimeters.
   const pointOf = (given: unknown, what: string): Vector => {
-    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is a point, three numbers in millimetres, such as [0, 0, 10].`);
+    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is a point, three numbers in millimeters, such as [0, 0, 10].`);
     return given as Vector;
   };
   const pointsOf = (given: unknown, what: string, every: number): Vector[] => {
@@ -102,7 +102,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     return given.map((point, i) => pointOf(point, `Point ${i + 1} of ${what}`));
   };
   const positive = (given: unknown, what: string): number => {
-    if (typeof given !== 'number' || !(given > 0) || !Number.isFinite(given)) throw new RangeError(`${what} is a number of millimetres, more than 0.`);
+    if (typeof given !== 'number' || !(given > 0) || !Number.isFinite(given)) throw new RangeError(`${what} is a number of millimeters, more than 0.`);
     return given;
   };
   const sub = (a: Vector, b: Vector): Vector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -119,7 +119,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
   };
 
   // What one shape becomes: triangles with a normal at each corner, lines and points, all in
-  // millimetres, and how it looks.
+  // millimeters, and how it looks.
   type Look = { color: [number, number, number]; opacity: number; width: number };
   type Built = { look: Look; triangles: number[]; normals: number[]; lines: number[]; points: number[]; copy: string | null };
   const lookKeys = ['color', 'opacity', 'width'];
@@ -144,9 +144,9 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     if (length(axis) === 0) throw new RangeError('from and to are the same point.');
     const z = unit(axis);
     const [u, v] = across(z);
-    const at = (centre: Vector, r: number, i: number): Vector => {
+    const at = (center: Vector, r: number, i: number): Vector => {
       const a = (2 * Math.PI * i) / sides;
-      return add(centre, add(scale(u, r * Math.cos(a)), scale(v, r * Math.sin(a))));
+      return add(center, add(scale(u, r * Math.cos(a)), scale(v, r * Math.sin(a))));
     };
     // The side's normal leans toward the narrow end.
     const lean = (r0 - r1) / length(axis);
@@ -204,7 +204,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     },
     cone: (given, built) => {
       const { from, to, radius, toRadius = 0, sides } = only(given, 'cone', ['from', 'to', 'radius', 'toRadius', 'sides']);
-      if (typeof toRadius !== 'number' || !(toRadius >= 0)) throw new RangeError("cone's toRadius is a number of millimetres, 0 or more.");
+      if (typeof toRadius !== 'number' || !(toRadius >= 0)) throw new RangeError("cone's toRadius is a number of millimeters, 0 or more.");
       round(built, pointOf(from, "cone's from"), pointOf(to, "cone's to"), positive(radius, "cone's radius"), toRadius, sidesOf(sides));
     },
     sphere: (given, built) => {
@@ -262,7 +262,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       }
       // Onshape names an instance inside a sub-assembly by its path, joined with dots.
       built.copy = path.join('.');
-      // A copy keeps the part's own colour unless one is given.
+      // A copy keeps the part's own color unless one is given.
       if (given.color === undefined) built.look.color = [-1, -1, -1];
     } else if (kind[0]) kinds[kind[0]]!(given[kind[0]], built);
     else {
@@ -276,7 +276,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     return built;
   }
 
-  // Where a group sits: its own origin and axes in the model's, as a column-major matrix in metres.
+  // Where a group sits: its own origin and axes in the model's, as a column-major matrix in meters.
   function frameOf(given: unknown): Float64Array | null {
     if (given === undefined || given === null) return null;
     const { origin, z = [0, 0, 1], x } = only(given, 'frame', ['origin', 'z', 'x']);
@@ -438,16 +438,16 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       copy.node.addChild(node);
       const { color, opacity } = look;
       for (const { leaf, ranges } of held) {
-        // A colour is for faces. Edges take theirs from a material Onshape shares between leaves, so
+        // A color is for faces. Edges take theirs from a material Onshape shares between leaves, so
         // a see-through copy's are drawn as a see-through part's, at the material's own alpha.
-        const recolour = leaf.isFaces() && color[0] >= 0;
+        const recolor = leaf.isFaces() && color[0] >= 0;
         const properties = leaf.properties.cloneAndModify({ isPickable: false, ...(opacity < 1 ? { primitivesHaveTransparency: true } : {}) });
         for (const range of ranges) {
-          // A range's colour is its style's vertex colour, red, green, blue and alpha from 0 to 1.
+          // A range's color is its style's vertex color, red, green, blue and alpha from 0 to 1.
           const [key, own] = [...(range.style?.attributeSettings.map.entries() ?? [])][0] ?? [];
           let style = range.style;
-          if (style && key !== undefined && (recolour || opacity < 1)) {
-            const base = recolour ? color.map((n) => n / 255) : Array.from(own as ArrayLike<number>).slice(0, 3);
+          if (style && key !== undefined && (recolor || opacity < 1)) {
+            const base = recolor ? color.map((n) => n / 255) : Array.from(own as ArrayLike<number>).slice(0, 3);
             style = new style.constructor();
             style.copyFrom(range.style!);
             style.setAttribute(key, [...base, opacity]);

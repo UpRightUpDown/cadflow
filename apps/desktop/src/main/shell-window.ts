@@ -91,7 +91,7 @@ export class ShellWindow {
     };
     this.window.on('resize', track);
     this.window.on('move', track);
-    // Shown at once, in its own background colour, once its size and place are set. Waiting for
+    // Shown at once, in its own background color, once its size and place are set. Waiting for
     // ready-to-show left the window hidden on some starts: with pages added as views, Electron
     // does not always send it. An unseen window is still shown, off screen, because a hidden
     // page stops drawing: Onshape's canvas would picture black and the page would count as away.
@@ -191,7 +191,7 @@ export class ShellWindow {
     }
   }
 
-  /** The window's size and place when it is neither maximised nor minimised, to restore next run. */
+  /** The window's size and place when it is neither maximized nor minimized, to restore next run. */
   get normalBounds(): Rectangle {
     return this.#normal;
   }

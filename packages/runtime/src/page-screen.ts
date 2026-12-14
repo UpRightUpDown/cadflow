@@ -352,7 +352,7 @@ export class PageScreen {
     this.#watchDialogs();
   }
 
-  /** Ends a package's hold on the keyboard and pointer as Esc does: its question answers nothing, its pick is cancelled. */
+  /** Ends a package's hold on the keyboard and pointer as Esc does: its question answers nothing, its pick is canceled. */
   endInput(pkg: string): void {
     if (this.#holder?.pkg === pkg) this.#release(true);
   }

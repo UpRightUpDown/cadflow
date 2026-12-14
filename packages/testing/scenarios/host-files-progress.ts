@@ -58,13 +58,13 @@ try {
   assert.equal(await cancelAvailable(), true);
   await app.screenshot('counting');
   await client.call(commandsRun, { id: 'app.stop' });
-  const stopped = ((await counting) as { result: { cancelled: boolean; at: number } }).result;
-  assert.equal(stopped.cancelled, true);
+  const stopped = ((await counting) as { result: { canceled: boolean; at: number } }).result;
+  assert.equal(stopped.canceled, true);
   assert.ok(stopped.at >= 5, String(stopped.at));
   assert.equal(await cancelAvailable(), false);
   console.log(`  Stop what is running stopped the count at ${stopped.at}`);
 
-  // The palette lists the command while something can be cancelled.
+  // The palette lists the command while something can be canceled.
   mark = await logMark(client);
   counting = client.call(commandsRun, { id: 'acme.import.count' }).catch((error: unknown) => error);
   await untilCounted('Counted 2', mark, counting);

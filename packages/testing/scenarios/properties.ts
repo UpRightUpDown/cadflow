@@ -48,8 +48,8 @@ try {
   const before = await features();
   assert.deepEqual(await run('acme.finish.bracket', { part: made.id, name: 'Acme bracket' }), { part: made.id, name: 'Acme bracket' });
   const bracket = (await parts()).find((part) => part.id === made.id)!;
-  assert.deepEqual([bracket.name, bracket.material?.name, bracket.color], ['Acme bracket', 'Aluminium 6061', '#ff0000']);
-  console.log(`  named, aluminium and red: ${JSON.stringify(bracket)}`);
+  assert.deepEqual([bracket.name, bracket.material?.name, bracket.color], ['Acme bracket', 'Aluminum 6061', '#ff0000']);
+  console.log(`  named, aluminum and red: ${JSON.stringify(bracket)}`);
   await app.screenshot('bracket');
 
   // A material given to one part and copied to another in one step: the copy reads it as Onshape shows it.

@@ -75,7 +75,7 @@
 	}
 }
 
-/* The home page: a faint grid in the accent colour behind the hero that fades out down the page,
+/* The home page: a faint grid in the accent color behind the hero that fades out down the page,
    and a large, tight title with the logo beside it, after DogLog's home page. The hero's picture is
    cadflow at work, so the first screen shows what it is; on a wide screen it sits beside the words. */
 .hero::before {
@@ -150,7 +150,7 @@
 	}
 }
 
-/* The social links take the section tabs' grey, so the accent still means only "you are here". */
+/* The social links take the section tabs' gray, so the accent still means only "you are here". */
 .social-icons a {
 	color: var(--sl-color-gray-2);
 }
@@ -192,7 +192,7 @@ site-search button[data-open-modal]:hover {
 	border-color: var(--sl-color-accent);
 }
 
-/* A function's name as a heading reads as a heading, not as a grey chip, and in the heading's own
+/* A function's name as a heading reads as a heading, not as a gray chip, and in the heading's own
    narrower face, so a long name fits a phone. */
 .sl-markdown-content :is(h1, h2, h3, h4) code {
 	padding: 0;
@@ -206,7 +206,7 @@ site-search button[data-open-modal]:hover {
 	}
 }
 
-/* Callouts: a tinted box with a thin edge in their own colour, not a bar down one side. */
+/* Callouts: a tinted box with a thin edge in their own color, not a bar down one side. */
 .starlight-aside {
 	border: 1px solid color-mix(in oklab, var(--sl-color-asides-border) 45%, transparent);
 }
@@ -233,7 +233,7 @@ site-search button[data-open-modal]:hover {
 	}
 }
 
-/* Buttons: one fill, the accent, which moves toward the text colour under the pointer. */
+/* Buttons: one fill, the accent, which moves toward the text color under the pointer. */
 .sl-link-button.primary {
 	border-color: var(--sl-color-accent);
 	background: var(--sl-color-accent);
@@ -263,7 +263,7 @@ starlight-tabs [role='tab']:not([aria-selected='true']):hover {
 	background-color: var(--sl-color-gray-6);
 }
 
-/* The file tree sits on the same grey as a code block. */
+/* The file tree sits on the same gray as a code block. */
 :root[data-theme='light'] starlight-file-tree {
 	background-color: var(--sl-color-gray-7);
 }

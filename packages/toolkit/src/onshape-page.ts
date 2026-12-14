@@ -313,7 +313,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
   };
 
   // Geometry, from what the 3D view keeps of each part it drew: nothing is asked of Onshape's server.
-  // Onshape keeps metres in the part's own frame; the api speaks millimetres in the tab's frame.
+  // Onshape keeps meters in the part's own frame; the api speaks millimeters in the tab's frame.
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
   type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
@@ -328,7 +328,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     const turn = (d: Vec) => [0, 1, 2].map((i) => t[`m${i}0`]! * d[0]! + t[`m${i}1`]! * d[1]! + t[`m${i}2`]! * d[2]!);
     return { at: (p) => turn(p).map((n, i) => n + t[`m${i}3`]!), turn, mirrored: dot(turn([1, 0, 0]), cross(turn([0, 1, 0]), turn([0, 0, 1]))) < 0 };
   };
-  // To a tenth of a micrometre and a millionth of a unit vector: past what Onshape draws from.
+  // To a tenth of a micrometer and a millionth of a unit vector: past what Onshape draws from.
   const roundTo = (n: number, scale: number) => Math.round(n * scale) / scale + 0;
   const finite = (v: Vec) => v.length === 3 && v.every(Number.isFinite);
   const inMm = (v: Vec) => v.map((n) => roundTo(n * 1000, 1e4));
@@ -506,10 +506,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     const geometry = meta?.geometries?.[0];
     return !geometry ? undefined : typeof geometry.surfaceType === 'number' ? 'face' : typeof geometry.edgeType === 'number' ? 'edge' : 'vertex';
   };
-  // A point to a micrometre in the part's own frame. Onshape draws an edge with points that are
+  // A point to a micrometer in the part's own frame. Onshape draws an edge with points that are
   // also the points of both faces it bounds, and a vertex as one of its edges' points.
   const keyOf = (p: Vec) => p.map((n) => Math.round(n * 1e6)).join(' ');
-  const centreOf = (points: Vec[]) => [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i]!, 0) / points.length);
+  const centerOf = (points: Vec[]) => [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i]!, 0) / points.length);
   // Every face, edge and vertex of the bodies named, where `frame` puts them, with how they meet.
   const partOf = (meta: Record<string, Meta | undefined>, bodies: Set<string>, frame: Frame) => {
     const ids = { face: [] as string[], edge: [] as string[], vertex: [] as string[] };
@@ -567,14 +567,14 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       };
       const sized = loops.map((loop) => ({ loop, size: size(loop) })).sort((a, b) => b.size - a.size).map(({ loop }) => loop);
       if (!normal) return sized;
-      // On a flat face, the outline runs anticlockwise seen from the side the face faces, and the
+      // On a flat face, the outline runs counterclockwise seen from the side the face faces, and the
       // loops inside it clockwise. A loop is a polygon of its vertices and its edges' middles.
       return sized.map((loop, i) => {
         if (loop.edges.length < 2 || loop.vertices.length !== loop.edges.length) return loop;
-        const polygon = loop.edges.flatMap((edge, n) => [drawn(loop.vertices[n]!)[0]!, centreOf(drawn(edge))]);
+        const polygon = loop.edges.flatMap((edge, n) => [drawn(loop.vertices[n]!)[0]!, centerOf(drawn(edge))]);
         const turn = polygon.reduce((sum, p, n) => stepAlong(sum, 1, cross(sub(p, polygon[0]!), sub(polygon[(n + 1) % polygon.length]!, polygon[0]!))), [0, 0, 0]);
-        const anticlockwise = dot(turn, normal) > 0 !== frame.mirrored;
-        if (anticlockwise === (i === 0)) return loop;
+        const counterclockwise = dot(turn, normal) > 0 !== frame.mirrored;
+        if (counterclockwise === (i === 0)) return loop;
         return { edges: [...loop.edges].reverse(), vertices: [loop.vertices[0]!, ...loop.vertices.slice(1).reverse()] };
       });
     };
@@ -591,13 +591,13 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       vertices: ids.vertex.map(item).filter(Boolean),
     };
   };
-  // A line through the model, and a rod of `radius` around it, in metres in the tab's frame.
+  // A line through the model, and a rod of `radius` around it, in meters in the tab's frame.
   type Line = { through: Vec; direction: Vec; radius: number };
   const lineOf = (given: unknown): Line => {
     const { through, direction, radius = 0 } = (given ?? {}) as { through?: unknown; direction?: unknown; radius?: unknown };
     const point = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
     if (!point(through) || !point(direction) || Math.hypot(...(direction as Vec)) === 0 || typeof radius !== 'number' || !(radius >= 0) || !Number.isFinite(radius)) {
-      throw new RangeError('line must be { through, direction, radius }: a point in millimetres, a direction that is not zero, and a radius of 0 or more in millimetres, or none.');
+      throw new RangeError('line must be { through, direction, radius }: a point in millimeters, a direction that is not zero, and a radius of 0 or more in millimeters, or none.');
     }
     // Scaled first, so that a direction as long as a number can be still has a length.
     const scaled = (direction as Vec).map((n) => n / Math.max(...(direction as Vec).map(Math.abs)));
@@ -612,7 +612,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     return { ...line, through: back(sub(line.through, [0, 1, 2].map((i) => t[`m${i}3`]!))), direction: back(line.direction) };
   };
   // Whether the rod around a line passes through a part's box, or within the tenth of a
-  // micrometre runsAlong allows.
+  // micrometer runsAlong allows.
   const meetsBox = (line: Line, box: Body['bounds']) => {
     if (!box || !Array.isArray(box.min) || !Array.isArray(box.max)) return true;
     let [low, high] = [-Infinity, Infinity];
@@ -628,7 +628,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     }
     return low <= high;
   };
-  // Where along a line the rod around it meets each face drawn, as runs from and to, in metres
+  // Where along a line the rod around it meets each face drawn, as runs from and to, in meters
   // from the line's point. A face is drawn as triangles: the points of one within the rod are
   // either its corners, where its sides cross the rod, or where its plane reaches furthest along
   // the rod. With no radius, where the line passes through each triangle.
@@ -637,7 +637,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     const u = unitOf(cross(d, Math.abs(d[0]!) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
     const v = cross(d, u);
     const r = line.radius;
-    // A triangle seen edge-on down the line: thinner than a tenth of a micrometre.
+    // A triangle seen edge-on down the line: thinner than a tenth of a micrometer.
     const edgeOn = (a: Vec, b: Vec, c: Vec) => {
       const area = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (c[0]! - a[0]!) * (b[1]! - a[1]!);
       const longest = Math.max(...[[a, b], [b, c], [c, a]].map(([p, q]) => Math.hypot(q![0]! - p![0]!, q![1]! - p![1]!)));
@@ -711,7 +711,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         const found = along(points[i!]!, points[j!]!, points[k!]!);
         if (found.length > 0) spans.push([Math.min(...found), Math.max(...found)]);
       }
-      // Triangles that meet or overlap make one run, to a micrometre.
+      // Triangles that meet or overlap make one run, to a micrometer.
       spans.sort((a, b) => a[0]! - b[0]!);
       for (const [from, to] of spans) {
         const last = runs.at(-1);
@@ -793,7 +793,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
-    // where each one is comes from the 3D view, in the model's metres, taken into the sketch's plane.
+    // where each one is comes from the 3D view, in the model's meters, taken into the sketch's plane.
     'partStudio.sketch': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureList', 'sketchGeometry'],
@@ -810,7 +810,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         const origin = [m.m03!, m.m13!, m.m23!];
         const [x, y] = [[m.m00!, m.m10!, m.m20!], [m.m01!, m.m11!, m.m21!]];
         if (![...origin, ...x, ...y].every(Number.isFinite)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
-        // The view draws in single precision, so a ten-thousandth of a millimetre is as close as it goes.
+        // The view draws in single precision, so a ten-thousandth of a millimeter is as close as it goes.
         const round = (mm: number) => Math.round(mm * 1e4) / 1e4 + 0;
         const managers = use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null };
         const view = managers.getManager()?.displayedPartStudio?.sketchComponent as { retrieveSketchEntityDeterministicId(feature: string, entity: string): string | null; idToMetaData: Record<string, { meshIncrement?: { points?: ArrayLike<number> } } | undefined> } | undefined;
@@ -976,7 +976,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         return listed.map((part) => {
           const m = part.material;
           const density = m?.properties?.DENS;
-          // A colour of the part's own; without one Onshape draws it in a colour of its choosing.
+          // A color of the part's own; without one Onshape draws it in a color of its choosing.
           const own = part.appearance?.color?.length === 3 ? part.appearance : null;
           return {
             id: part.id,
@@ -1208,8 +1208,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
         const top = [...tree.entries()];
-        // Onshape keeps metres; the api speaks millimetres. Rounded to a nanometre, so 60 mm reads as 60.
-        const mm = (metres: number | undefined) => Math.round((metres ?? 0) * 1e6) / 1e3;
+        // Onshape keeps meters; the api speaks millimeters. Rounded to a nanometer, so 60 mm reads as 60.
+        const mm = (meters: number | undefined) => Math.round((meters ?? 0) * 1e6) / 1e3;
         const unit = (n: number | undefined) => Math.round((n ?? 0) * 1e9) / 1e9 + 0;
         type Instance = Record<string, unknown>;
         // An instance by its tree path, which holds the folders it is in. The 3D view keeps every

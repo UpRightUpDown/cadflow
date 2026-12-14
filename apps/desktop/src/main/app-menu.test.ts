@@ -48,7 +48,7 @@ describe('menuTemplate', () => {
     expect(find(template, 'Title of tabs.new')?.accelerator).toBeUndefined();
   });
 
-  it('greys out a command that cannot run now', () => {
+  it('grays out a command that cannot run now', () => {
     const template = menuTemplate([command('tabs.reopen', { available: false })], () => {});
     expect(find(template, 'Title of tabs.reopen')?.enabled).toBe(false);
   });

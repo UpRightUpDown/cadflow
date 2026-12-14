@@ -8,7 +8,7 @@ const failure = (changes: unknown) => {
 };
 
 describe('planAssemblyChanges', () => {
-  it('plans inserts and moves in metres, and mates by the names Onshape gives their types', () => {
+  it('plans inserts and moves in meters, and mates by the names Onshape gives their types', () => {
     const planned = planAssemblyChanges([
       { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } },
       { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'b', at: [60, 0, -12.5] } },
@@ -63,7 +63,7 @@ describe('planAssemblyChanges', () => {
       { mate: { type: 'revolute', between: [{ origin: 'a' }, { origin: 'b' }], flip: true, reorient: '-y', offset: [0, 0, 2.5], rotation: { axis: 'x', angle: 90 }, limits: null } },
       { mate: { type: 'slider', between: [{ origin: 'a' }, { origin: 'b' }], limits: { z: { min: null, max: 10 } } } },
       { mate: { type: 'tangent', between: [{ instance: 'cam', id: 'JHC' }, { instance: 'follower', id: 'JKC' }], propagate: true, flip: false, ref: 't' } },
-      { mate: { type: 'width', tab: [{ origin: 'a' }, { connector: 'c' }], width: [{ instance: 'p', id: 'JTG', at: 'centroid' }, { instance: 'p', id: 'JTK', at: 'centroid' }], name: 'Centre' } },
+      { mate: { type: 'width', tab: [{ origin: 'a' }, { connector: 'c' }], width: [{ instance: 'p', id: 'JTG', at: 'centroid' }, { instance: 'p', id: 'JTK', at: 'centroid' }], name: 'Center' } },
     ]);
     expect(planned).toEqual({
       plan: [
@@ -78,7 +78,7 @@ describe('planAssemblyChanges', () => {
         },
         { mate: { type: 'SLIDER', between: [{ origin: 'a' }, { origin: 'b' }], settings: { limits: { z: { min: null, max: '10 mm' } } } } },
         { mate: { type: 'TANGENT', between: [{ instance: 'cam', id: 'JHC' }, { instance: 'follower', id: 'JKC' }], ref: 't', settings: { flip: false, propagate: true } } },
-        { mate: { type: 'WIDTH', tab: [{ origin: 'a' }, { connector: 'c' }], width: [{ instance: 'p', id: 'JTG', inference: 2 }, { instance: 'p', id: 'JTK', inference: 2 }], name: 'Centre' } },
+        { mate: { type: 'WIDTH', tab: [{ origin: 'a' }, { connector: 'c' }], width: [{ instance: 'p', id: 'JTG', inference: 2 }, { instance: 'p', id: 'JTK', inference: 2 }], name: 'Center' } },
       ],
     });
     expect(failure([{ mate: { type: 'slider', between: [{ origin: 'a' }, { origin: 'b' }], limits: { z: { min: 10, max: 5 } } } }]).message).toBe("Change 1: a limit's min, 10, is more than its max, 5.");
@@ -238,7 +238,7 @@ describe('planAssemblyChanges', () => {
     expect(failure([{ replicate: { seeds: [], mate: 'f', targets: ['plate'] } }]).message).toMatch(/^Change 1, replicate\.seeds: /);
   });
 
-  it("plans driving a mate in metres and radians, by Onshape's numbers for its degrees of freedom", () => {
+  it("plans driving a mate in meters and radians, by Onshape's numbers for its degrees of freedom", () => {
     expect(planAssemblyChanges([{ drive: 'hinge', to: { angle: 90 } }, { drive: 'slide', to: { z: 12.5, x: -3 } }])).toEqual({
       plan: [
         { drive: 'hinge', values: { 3: Math.PI / 2 } },

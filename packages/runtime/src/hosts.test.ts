@@ -386,10 +386,10 @@ describe('Hosts', () => {
       const { h, until } = counter();
       const going = h.call('acme', fn('acme.go'), {}, 'globex');
       await until(() => h.tasks().length === 1);
-      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting', cancellable: false }]);
+      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting', cancelable: false }]);
       await h.call('acme', fn('acme.step'), {}, 'globex');
       await until(() => h.tasks()[0]?.done !== undefined);
-      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting 1 of 3', done: 1 / 3, cancellable: false }]);
+      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting 1 of 3', done: 1 / 3, cancelable: false }]);
       await h.call('acme', fn('acme.step'), {}, 'globex');
       await h.call('acme', fn('acme.step'), {}, 'globex');
       expect(await going).toEqual({ value: 'counted' });
@@ -402,11 +402,11 @@ describe('Hosts', () => {
       await until(() => h.tasks().length === 1);
       const going = h.call('acme', fn('acme.go'), { cancel: true }, 'globex');
       await until(() => h.tasks().length === 2);
-      expect(h.tasks().map((t) => [t.id, t.cancellable])).toEqual([['acme/1', false], ['acme/2', true]]);
+      expect(h.tasks().map((t) => [t.id, t.cancelable])).toEqual([['acme/1', false], ['acme/2', true]]);
       expect(h.cancel()).toBe(true);
       expect(h.tasks().map((t) => t.id)).toEqual(['acme/1']);
       expect(await going).toEqual({ value: 'stopped at 1' });
-      // The note without onCancel cannot be cancelled, by name or as the newest.
+      // The note without onCancel cannot be canceled, by name or as the newest.
       expect(h.cancel('acme/1')).toBe(false);
       expect(h.cancel()).toBe(false);
       for (let n = 0; n < 3; n++) await h.call('acme', fn('acme.step'), {}, 'globex');
@@ -423,12 +423,12 @@ describe('Hosts', () => {
       expect(made.h.tasks().map((t) => t.id).toSorted()).toEqual(['alpha/1', 'beta/1']);
     });
 
-    it('keeps a cancelled note away when an update to it was already on its way', async () => {
+    it('keeps a canceled note away when an update to it was already on its way', async () => {
       const { h, made, until } = counter();
       void h.call('acme', fn('acme.go'), { cancel: true }, 'globex');
       await until(() => h.tasks().length === 1);
       expect(h.cancel()).toBe(true);
-      made[0]!.fromHost({ type: 'progress', task: 1, text: 'Counting 1 of 3', done: 1 / 3, cancellable: true });
+      made[0]!.fromHost({ type: 'progress', task: 1, text: 'Counting 1 of 3', done: 1 / 3, cancelable: true });
       expect(h.tasks()).toEqual([]);
     });
 

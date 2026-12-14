@@ -3,7 +3,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from '../cn.ts';
 import { Input } from './input.tsx';
 
-/** A colour as people type it, `#e0792f`, `e0792f` or `#f80`, as `#rrggbb`; anything else is null. */
+/** A color as people type it, `#e0792f`, `e0792f` or `#f80`, as `#rrggbb`; anything else is null. */
 export function parseColor(text: string): string | null {
   const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text.trim())?.[1]?.toLowerCase();
   if (!hex) return null;
@@ -14,7 +14,7 @@ export function parseColor(text: string): string | null {
 export type Hsv = { h: number; s: number; v: number };
 
 export function hexToHsv(hex: string): Hsv {
-  // oxlint-disable-next-line cadflow/tokens-only -- a colour value the picker works on, not a colour it draws
+  // oxlint-disable-next-line cadflow/tokens-only -- a color value the picker works on, not a color it draws
   const full = parseColor(hex) ?? '#000000';
   const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(full.slice(i, i + 2), 16) / 255) as [number, number, number];
   const max = Math.max(r, g, b);
@@ -41,12 +41,12 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
 // oxlint-disable-next-line cadflow/tokens-only -- the picker shows every hue itself, which no theme token holds
 const hues = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
 
-// A colour shown in place of `value`: one being dragged in the picker, or one just chosen that the
+// A color shown in place of `value`: one being dragged in the picker, or one just chosen that the
 // screen has not answered yet. It holds only while `value` is still the one it started from.
 type Held = { from: string; color: string; chosen: boolean };
 
 /**
- * A colour: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
+ * A color: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
  * can be typed. A drag shows as it goes and counts once, when the pointer lets go; a key step counts
  * at once. A typed hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes
  * on the hex box.
@@ -69,20 +69,20 @@ export function ColorField({
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [held, setHeld] = useState<Held | null>(null);
-  // The picker works in hue, saturation and brightness, so a grey keeps the hue it was dragged from.
+  // The picker works in hue, saturation and brightness, so a gray keeps the hue it was dragged from.
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(value));
   const [open, setOpen] = useState(false);
   const [byPointer, setByPointer] = useState(false);
   // The pointer dragging in the area. Closing the picker forgets it, so a release that lands while
   // the picker is still fading out counts nothing.
   const dragging = useRef<number | null>(null);
-  // Colours sent that the screen has not answered yet, and the `value` last accounted for.
+  // Colors sent that the screen has not answered yet, and the `value` last accounted for.
   const [sent, setSent] = useState<readonly string[]>([]);
   const [synced, setSynced] = useState(value);
 
-  // When `value` moves on, a colour from outside, such as a Reset, moves the picker and drops the
-  // held colour. An answer to one this field sent leaves the picker alone, since it may already be
-  // steps past it, and the newer colour stays shown while it is dragged or still on its way.
+  // When `value` moves on, a color from outside, such as a Reset, moves the picker and drops the
+  // held color. An answer to one this field sent leaves the picker alone, since it may already be
+  // steps past it, and the newer color stays shown while it is dragged or still on its way.
   if (value !== synced) {
     setSynced(value);
     const at = sent.indexOf(parseColor(value) ?? '');
@@ -99,7 +99,7 @@ export function ColorField({
     setSent((before) => [...before, color]);
     onValueChange(color);
   };
-  // A drag that never counted goes, and the picker goes back to the last colour chosen: one still on
+  // A drag that never counted goes, and the picker goes back to the last color chosen: one still on
   // its way to the screen, or else `value`.
   const drop = () => {
     dragging.current = null;
@@ -156,7 +156,7 @@ export function ColorField({
         <PopoverPrimitive.Trigger asChild disabled={disabled}>
           <button
             type="button"
-            aria-label="Pick a colour"
+            aria-label="Pick a color"
             // A popover opened by the mouse grows from the swatch; one opened by a key appears at once.
             onPointerDown={() => {
               if (!open) setByPointer(true);
@@ -175,7 +175,7 @@ export function ColorField({
             align="start"
             sideOffset={4}
             collisionPadding={4}
-            aria-label="Colour"
+            aria-label="Color"
             data-pointer={byPointer}
             className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg raised p-3 outline-none data-[pointer=true]:animate-tooltip-in"
           >
@@ -258,7 +258,7 @@ export function ColorField({
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit(true);
           if (event.key === 'Escape' && draft !== null) {
-            // Esc first puts the colour back; a second one is the screen's.
+            // Esc first puts the color back; a second one is the screen's.
             event.preventDefault();
             setDraft(null);
             setInvalid(false);

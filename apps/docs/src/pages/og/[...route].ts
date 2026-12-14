@@ -9,7 +9,7 @@ import { readTokens } from '../../theme/palette.ts';
 const [, dark] = readTokens(tokensCss);
 const rgb = (token: string): [number, number, number] => {
   const hex = dark[token]?.match(/^#([0-9a-f]{6})$/i)?.[1];
-  if (!hex) throw new Error(`The social cards need --${token} in packages/ui/src/tokens.css as a #rrggbb colour.`);
+  if (!hex) throw new Error(`The social cards need --${token} in packages/ui/src/tokens.css as a #rrggbb color.`);
   return [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
 };
 const font = fileURLToPath(import.meta.resolve('@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2'));

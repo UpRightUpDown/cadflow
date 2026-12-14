@@ -2,12 +2,12 @@
 // scratch document. Its Assembly must start empty, and its Part Studio must have Part 1, a block 40
 // by 20 by 25 mm. The run cuts a hole down through the block and a bore across it, chamfers the
 // bore's back rim, stands a boss beside it as a second part with a mate connector of its own, lays
-// a tab with a square hole and one rounded corner as a third part, and then, through outside control as a package would: mates a bolt to the centre of the hole's rim
+// a tab with a square hole and one rounded corner as a third part, and then, through outside control as a package would: mates a bolt to the center of the hole's rim
 // and edits the block, and the bolt follows; seats a bearing in the side bore; turns a motor on a
 // connector to line up with a bolt circle; makes pin slot, ball, tangent and width mates and
 // limits; reads back what it set; refuses a turn Onshape would leave failing; puts mates in a
 // folder of the mate list; and stacks a connector on a connector, and puts parts on the chamfer's
-// tip, on the corner the tab's rounding cut off and on the centre of its square hole.
+// tip, on the corner the tab's rounding cut off and on the center of its square hole.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -125,7 +125,7 @@ try {
   page.close();
   console.log(`  geometry: rim ${topRim.id}, bore ${boreFace.id}, boss ${bossFace.id}, front ${front.id}, back ${back.id}`);
 
-  // A mate connector of the boss's own, at the centre of its top.
+  // A mate connector of the boss's own, at the center of its top.
   const own = (await call('cadflow.partStudio.change', { changes: [{ add: { type: 'mateConnector', ref: 'own', parameters: { originQuery: [{ id: bossTop.id }], entityInferenceType: 'CENTER' } } }] })) as { refs: Record<string, string> };
   const partConnector = own.refs.own!;
 
@@ -133,7 +133,7 @@ try {
   await poll('the Assembly to answer', async () => call('cadflow.assembly.tree').catch(() => null), 20_000);
   assert.deepEqual((await tree()).instances, [], 'The scratch Assembly must start empty.');
 
-  // A bolt mated to the centre of the hole's rim, its foot on the rim.
+  // A bolt mated to the center of the hole's rim, its foot on the rim.
   const made = await change([
     { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'plate' } },
     { fix: 'plate' },
@@ -143,9 +143,9 @@ try {
   const { plate, bolt } = made.refs as Record<string, string>;
   assert.equal((await mate(made.refs.onRim!)).state, 'ok');
   const boltAt = () => tree().then((t) => t.instances.find((i) => i.id === bolt)!.position);
-  // The boss sits at 100, 0 in its Part Studio, so the bolt's origin is 100 mm back from the rim's centre.
+  // The boss sits at 100, 0 in its Part Studio, so the bolt's origin is 100 mm back from the rim's center.
   assert.ok(near(await boltAt(), [-80, 10, 25]), `The bolt is at ${JSON.stringify(await boltAt())}.`);
-  console.log(`  bolt on the rim's centre: ${JSON.stringify(await boltAt())}`);
+  console.log(`  bolt on the rim's center: ${JSON.stringify(await boltAt())}`);
   await picture('bolt-on-rim');
 
   // The block grows 10 mm taller in its Part Studio; the hole goes through it all, and the bolt follows its rim up.
@@ -214,13 +214,13 @@ try {
     { mate: { type: 'ball', between: [{ origin: 'ball' }, { assemblyOrigin: 'z' }], limits: { cone: 30 }, ref: 'joint' } },
     { mate: { type: 'slider', between: [{ origin: 'rider' }, { instance: plate, id: top.id, at: 'centroid' }], limits: { z: { min: 0, max: 50 } }, ref: 'rail' } },
     { mate: { type: 'tangent', between: [{ instance: 'roller', id: bossFace.id }, { instance: plate, id: front.id }], ref: 'touch' } },
-    { mate: { type: 'width', tab: [{ instance: 'second', id: front.id, at: 'centroid' }, { instance: 'second', id: back.id, at: 'centroid' }], width: [{ instance: plate, id: front.id, at: 'centroid' }, { instance: plate, id: back.id, at: 'centroid' }], ref: 'centred' } },
+    { mate: { type: 'width', tab: [{ instance: 'second', id: front.id, at: 'centroid' }, { instance: 'second', id: back.id, at: 'centroid' }], width: [{ instance: plate, id: front.id, at: 'centroid' }, { instance: plate, id: back.id, at: 'centroid' }], ref: 'centered' } },
   ]);
-  const states = await Promise.all(['slot', 'joint', 'rail', 'touch', 'centred'].map(async (ref) => [ref, (await mate(kinds.refs[ref]!)).type, (await mate(kinds.refs[ref]!)).state]));
+  const states = await Promise.all(['slot', 'joint', 'rail', 'touch', 'centered'].map(async (ref) => [ref, (await mate(kinds.refs[ref]!)).type, (await mate(kinds.refs[ref]!)).state]));
   console.log(`  other kinds: ${JSON.stringify(states)}`);
-  assert.deepEqual(states, [['slot', 'pinSlot', 'ok'], ['joint', 'ball', 'ok'], ['rail', 'slider', 'ok'], ['touch', 'tangent', 'ok'], ['centred', 'width', 'ok']]);
+  assert.deepEqual(states, [['slot', 'pinSlot', 'ok'], ['joint', 'ball', 'ok'], ['rail', 'slider', 'ok'], ['touch', 'tangent', 'ok'], ['centered', 'width', 'ok']]);
   // Onshape makes a mate hidden. The eye on a tangent and a width mate's rows shows and hides each.
-  const tangentAndWidth = [kinds.refs.touch!, kinds.refs.centred!];
+  const tangentAndWidth = [kinds.refs.touch!, kinds.refs.centered!];
   const hiddenNow = async () => Promise.all(tangentAndWidth.map(async (id) => (await mate(id)).hidden));
   assert.deepEqual(await hiddenNow(), [true, true]);
   await change(tangentAndWidth.map((id) => ({ hide: id })));
@@ -285,7 +285,7 @@ try {
   assert.ok(unpacked.mates.every((m) => m.folder === null));
 
   // A connector 20 mm above the bolt circle's, with a cap on it, a part on the tip of the chamfer's
-  // cone, one on the corner the tab's round cut off, and one on the centre of the tab's square hole.
+  // cone, one on the corner the tab's round cut off, and one on the center of the tab's square hole.
   const placed = await change([
     { connector: { on: { connector: motor.refs.circle }, offset: [0, 0, 20], ref: 'above', name: 'Above the bolt circle' } },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'cap', at: [0, 200, 0] } },
@@ -311,10 +311,10 @@ try {
   const pointerAt = await placedAt('pointer');
   assert.ok(near(pointerAt, [80, 40, 5]), `The part on the tab's virtual sharp is at ${JSON.stringify(pointerAt)}.`);
   const ringedAt = await placedAt('ringed');
-  assert.ok(near(ringedAt, [70, 35, 5]), `The part on the square hole's centre is at ${JSON.stringify(ringedAt)}.`);
+  assert.ok(near(ringedAt, [70, 35, 5]), `The part on the square hole's center is at ${JSON.stringify(ringedAt)}.`);
   const onCorner = (await call('cadflow.assembly.mate', { mate: placed.refs.onCorner })) as { between: unknown };
   assert.deepEqual(onCorner.between, [{ origin: placed.refs.pointer }, { instance: placed.refs.tab, at: 'virtualSharp' }]);
-  console.log(`  a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's centre at ${JSON.stringify(ringedAt)}`);
+  console.log(`  a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's center at ${JSON.stringify(ringedAt)}`);
   await picture('connector-on-connector-and-inferred-points');
 } finally {
   await app.quit();

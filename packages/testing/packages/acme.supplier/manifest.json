@@ -5,6 +5,6 @@
   "name": "Acme supplier",
   "version": "1.0.0",
   "developer": "Acme",
-  "description": "Adds a Supplier row to Onshape's Extrude dialog, and colours the dialog's labels.",
+  "description": "Adds a Supplier row to Onshape's Extrude dialog, and colors the dialog's labels.",
   "page": "page.js"
 }

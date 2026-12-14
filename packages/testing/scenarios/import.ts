@@ -72,9 +72,9 @@ try {
   assert.deepEqual(image.tabs, []);
   console.log(`  an image from outside control: ${image.file.name}, no model`);
 
-  const millimetres = await importing({ name: 'mm cube.stl', data: cube() });
+  const millimeters = await importing({ name: 'mm cube.stl', data: cube() });
   const inches = await importing({ name: 'inch cube.stl', data: cube() }, { units: 'inch' });
-  assert.equal(millimetres.tabs.length, 1, JSON.stringify(millimetres));
+  assert.equal(millimeters.tabs.length, 1, JSON.stringify(millimeters));
   assert.equal(inches.tabs.length, 1, JSON.stringify(inches));
 
   await open(tabAddress(block.tabs[0]!.elementId));
@@ -82,13 +82,13 @@ try {
   assert.ok(Math.abs(imported - original) < 0.001 * original, `${imported} mm³, not ${original} mm³`);
   console.log(`  the imported part: ${imported.toFixed(1)} mm³, the original ${original.toFixed(1)} mm³`);
   await app.screenshot('imported-part');
-  await open(tabAddress(millimetres.tabs[0]!.elementId));
+  await open(tabAddress(millimeters.tabs[0]!.elementId));
   const small = await volume();
   await open(tabAddress(inches.tabs[0]!.elementId));
   const large = await volume();
   assert.ok(Math.abs(small - 1) < 0.01, `${small} mm³`);
   assert.ok(Math.abs(large - 25.4 ** 3) < 1, `${large} mm³`);
-  console.log(`  STL cube: ${small.toFixed(3)} mm³ in millimetres, ${large.toFixed(1)} mm³ in inches`);
+  console.log(`  STL cube: ${small.toFixed(3)} mm³ in millimeters, ${large.toFixed(1)} mm³ in inches`);
 
   // An Assembly comes back as an Assembly, or combined into one Part Studio when asked. It has two
   // instances: Onshape makes the file of a one-instance assembly into a Part Studio alone.

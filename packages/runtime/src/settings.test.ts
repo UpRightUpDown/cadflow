@@ -232,7 +232,7 @@ describe('Settings', () => {
       { ...common, id: 'acme.clearance', title: 'Clearance', type: 'number', default: 0.2, min: 0, max: 5 },
       { ...common, id: 'acme.standards', title: 'Standards', type: 'choices', options: [{ value: 'iso', label: 'ISO' }, { value: 'din', label: 'DIN' }], default: ['iso'] },
       { ...common, id: 'acme.insert', title: 'Insert', type: 'key', default: '' },
-      { ...common, id: 'acme.highlight', title: 'Highlight', type: 'colour', default: '#e0792f' },
+      { ...common, id: 'acme.highlight', title: 'Highlight', type: 'color', default: '#e0792f' },
       { ...common, id: 'acme.prefixes', title: 'Prefixes', type: 'list', default: ['BP-'] },
     ];
     const defined = () => {
@@ -289,14 +289,14 @@ describe('Settings', () => {
         [{ type: 'text' }, 'x'.repeat(2001)],
         [{ type: 'key' }, ''],
         [{ type: 'key' }, 'Alt+Shift+I'],
-        [{ type: 'colour' }, '#e0792f'],
-        [{ type: 'colour' }, '#E0792F'],
+        [{ type: 'color' }, '#e0792f'],
+        [{ type: 'color' }, '#E0792F'],
         [{ type: 'list' }, Array.from({ length: 200 }, () => 'x'.repeat(500))],
         [{ type: 'list' }, Array.from({ length: 201 }, () => 'x')],
         [{ type: 'list' }, ['x'.repeat(501)]],
         [{ type: 'list' }, ['']],
       ];
-      const fine: Record<string, unknown> = { boolean: false, choice: 'iso', choices: [], number: 0, text: '', key: '', colour: '#000000', list: [] };
+      const fine: Record<string, unknown> = { boolean: false, choice: 'iso', choices: [], number: 0, text: '', key: '', color: '#000000', list: [] };
       for (const [shape, value] of cases) {
         const declared = { id: 'acme.s', title: 'S', ...shape };
         const asDefault = manifest.safeParse({ ...acmeManifest, settings: [{ ...declared, default: value }] }).success;

@@ -9,7 +9,7 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, Buffer.from(type), data, Buffer.alloc(4)]);
 }
 
-// The red, green and blue of RGBA pixels, as a GIF's colour table gives them.
+// The red, green and blue of RGBA pixels, as a GIF's color table gives them.
 const rgb = (rgba: Buffer) => [...rgba].filter((_, i) => i % 4 !== 3);
 
 function png(width: number, rows: number[][], filters: number[]): Buffer {
@@ -42,7 +42,7 @@ function png(width: number, rows: number[][], filters: number[]): Buffer {
   ]);
 }
 
-// Reads a GIF back: each frame's delay and its pixels as colour-table rgb, by the GIF spec, not by
+// Reads a GIF back: each frame's delay and its pixels as color-table rgb, by the GIF spec, not by
 // the encoder's own steps.
 function readGif(gif: Buffer): { width: number; height: number; frames: { delay: number; rgb: number[] }[] } {
   expect(gif.subarray(0, 6).toString()).toBe('GIF89a');
@@ -118,7 +118,7 @@ describe('readPng', () => {
 
 describe('encodeGif', () => {
   it('keeps each frame’s pixels and how long it shows', () => {
-    // Enough pixels and colours that the codes grow past their first size.
+    // Enough pixels and colors that the codes grow past their first size.
     const width = 40;
     const height = 30;
     const frame = (seed: number) => {
@@ -148,7 +148,7 @@ describe('encodeGif', () => {
     expect(gif.frames[0]!.rgb).toEqual(rgb(rgba));
   });
 
-  it('draws a frame of many colours close to the original', () => {
+  it('draws a frame of many colors close to the original', () => {
     const width = 64;
     const height = 64;
     const rgba = Buffer.alloc(width * height * 4);

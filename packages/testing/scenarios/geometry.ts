@@ -84,7 +84,7 @@ try {
   await call('cadflow.selection.set', { ids: [] });
   console.log('  selected, the same');
   // With a feature's dialog open, the view shows its preview, never the model as it is: the selection
-  // still reads what the view draws, at once: the hole's rim as a circle, with its centre and radius.
+  // still reads what the view draws, at once: the hole's rim as a circle, with its center and radius.
   assert.equal(((await call('cadflow.onshape.run', { id: 'fillet' })) as { dialog: boolean }).dialog, true);
   await call('cadflow.selection.set', { ids: [rims[0]!.id] });
   assert.deepEqual(await call('cadflow.selection.items'), [rims[0]]);

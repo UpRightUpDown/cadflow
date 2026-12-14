@@ -65,11 +65,11 @@ describe('oxlint-plugin-cadflow', () => {
     expect(reported).toEqual([1, 2, 3, 6, 9, 11, 12, 14, 15, 16]);
   });
 
-  it('reports a colour that does not come from the tokens, in screen code only', () => {
-    expect(flagged('desktop/src/colours.tsx', 'tokens-only')).toEqual([1, 2, 3, 4]);
+  it('reports a color that does not come from the tokens, in screen code only', () => {
+    expect(flagged('desktop/src/colors.tsx', 'tokens-only')).toEqual([1, 2, 3, 4]);
     expect(flagged('ui/src/swatch.tsx', 'tokens-only')).toEqual([1]);
-    expect(lines('toolkit/src/part-colour.ts')).toEqual([]);
-    expect(lines('colours.test.ts')).toEqual([]);
+    expect(lines('toolkit/src/part-color.ts')).toEqual([]);
+    expect(lines('colors.test.ts')).toEqual([]);
   });
 
   it("reports the system's title box on an element or a shared component", () => {

@@ -52,7 +52,7 @@ const settingInfo = z.object({
   description: z.string(),
   group: z.string(),
   type: settingType.describe(
-      "choices: any number of the options. key: keys as the Keys screen writes them. colour: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen. secret: kept in the system's key store; its value is always empty here, and changed says whether one is kept",
+      "choices: any number of the options. key: keys as the Keys screen writes them. color: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen. secret: kept in the system's key store; its value is always empty here, and changed says whether one is kept",
     ),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   min: z.number().optional(),

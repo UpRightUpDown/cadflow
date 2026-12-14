@@ -397,8 +397,8 @@ describe('Packages', () => {
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
-    const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side', keys: ['Alt+A'] }] };
-    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+    const paneled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side', keys: ['Alt+A'] }] };
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: paneled } });
     const tab = page(packages, 1);
     packages.pages.setActive(() => 1);
     packages.pages.receive(1, { type: 'hello' });
@@ -428,8 +428,8 @@ describe('Packages', () => {
   });
 
   it('forgets a panel that closed while its package was broken, so it can be shown again once it is fixed', () => {
-    const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side' }] };
-    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+    const paneled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side' }] };
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: paneled } });
     const tab = page(packages, 1);
     packages.pages.setActive(() => 1);
     packages.pages.receive(1, { type: 'hello' });
@@ -539,8 +539,8 @@ describe('Packages', () => {
     });
 
     it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {
-      const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
-      const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+      const paneled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
+      const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: paneled } });
       const tab = page(packages, 1);
       const other = page(packages, 2);
       for (const id of [1, 2]) packages.pages.receive(id, { type: 'hello' });
@@ -1096,7 +1096,7 @@ describe('Packages with hosts', () => {
       if (args.file === 'number') return 5;
       if (args.file === 'pick') return cadflow.files.read(await cadflow.files.pick());
       if (args.file === 'count') return new Promise((resolve) => {
-        const note = cadflow.screen.progress('Counting', { onCancel: () => resolve('cancelled') });
+        const note = cadflow.screen.progress('Counting', { onCancel: () => resolve('canceled') });
         note.update('Counting 1 of 3', 1 / 3);
       });
       if (args.file === 'none' || args.file === 'odd') { const e = new Error('Not there.'); e.code = args.file === 'none' ? 'no-file' : 'odd'; throw e; }
@@ -1332,18 +1332,18 @@ describe('Packages with hosts', () => {
     const count = () => packages.callFunction('acme.parts.read', { file: 'count' });
     let counting = count();
     await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.done !== undefined);
-    expect(tab.last('hostTasks')).toEqual({ type: 'hostTasks', tasks: [{ id: 'acme.parts/1', text: 'Acme parts: Counting 1 of 3', done: 1 / 3, cancellable: true }] });
+    expect(tab.last('hostTasks')).toEqual({ type: 'hostTasks', tasks: [{ id: 'acme.parts/1', text: 'Acme parts: Counting 1 of 3', done: 1 / 3, cancelable: true }] });
     expect(commands.available('app.stop')).toBe(true);
     // The note's own Cancel, in the tab.
     packages.pages.receive(1, { type: 'cancelHostTask', id: 'acme.parts/1' });
-    expect(await counting).toEqual({ result: 'cancelled' });
+    expect(await counting).toEqual({ result: 'canceled' });
     await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
     // The palette, a key and outside control all run the command.
     for (const source of ['shell', 'key', 'outside'] as const) {
       counting = count();
       await vi.waitUntil(() => commands.available('app.stop'));
       await commands.run('app.stop', { source });
-      expect(await counting).toEqual({ result: 'cancelled' });
+      expect(await counting).toEqual({ result: 'canceled' });
     }
     expect(commands.available('app.stop')).toBe(false);
     // A host that stops takes its note from the tab.
@@ -1377,7 +1377,7 @@ describe('Packages with hosts', () => {
     commands.setChain((event, final) => packages.pages.command(event, final));
     expect(packages.hosts.tasks()).toHaveLength(1);
     await commands.run('app.stop', { source: 'shell' });
-    expect(await counting).toEqual({ result: 'cancelled' });
+    expect(await counting).toEqual({ result: 'canceled' });
   });
 
   it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
