@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Handler"
+description: "What runs for an event."
+editUrl: false
+---
+
+What runs for an event. A before-event's handler also gets `next`: call it to let the event go ahead, and return what it answers, or something else in its place. Not calling it stops the event.
+
+```ts
+export type Handler<N extends EventName> = N extends BeforeEventName ? (event: EventMap[N], next: Next<EventMap[N]>) => unknown : (event: EventMap[N]) => unknown;
+```
+
+**Types:** [`EventMap`](/packages/types/eventmap/), [`EventName`](/packages/types/eventname/), [`BeforeEventName`](/packages/types/beforeeventname/), [`Next`](/packages/types/next/).
+
+**Used by:** [`cadflow.events.on`](/packages/reference/cadflow/#cadfloweventson).

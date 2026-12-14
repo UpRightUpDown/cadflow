@@ -22,7 +22,9 @@ Every tool in cadflow comes from a package. A package adds commands, keys, setti
 {% linkcard title="Drive cadflow from outside" href="/packages/guides/outside-control/" description="The command line, JSON-RPC and MCP." /%}
 {% linkcard title="Hear and change what happens" href="/packages/guides/events/" description="Events, and wrapping another package's command." /%}
 {% linkcard title="Call another package" href="/packages/guides/calling/" description="Functions, a package's own events, and the packages it needs." /%}
-{% linkcard title="Change the model" href="/packages/guides/changing-the-model/" description="Sketches, features, mates and configurations, as one step that one Ctrl+Z takes back." /%}
+{% linkcard title="Change the model" href="/packages/guides/changing-the-model/" description="Sketches and features in a Part Studio, as one step that one Ctrl+Z takes back." /%}
+{% linkcard title="Change an Assembly" href="/packages/guides/assemblies-and-parts/" description="Instances, mates, configurations, and the names and colours of parts." /%}
+{% linkcard title="Work with steps" href="/packages/guides/steps/" description="Read between changes, change a tab not on screen, and change or stop another package's step." /%}
 {% linkcard title="Release a package" href="/packages/guides/releasing/" description="A GitHub release people install, and the updates that follow." /%}
 {% linkcard title="Work outside the page" href="/packages/guides/hosts/" description="Host code, with files, the network and programs." /%}
 {% linkcard title="Show an interface" href="/packages/guides/screen/" description="Panels, labels in the model, a pick, input over the view and ready-made messages." /%}
@@ -34,13 +36,14 @@ Every tool in cadflow comes from a package. A package adds commands, keys, setti
 
 {% cardgrid %}
 {% linkcard title="The cadflow object" href="/packages/reference/cadflow/" description="Every function a package calls, a page for each area, starting with commands, settings and events." /%}
+{% linkcard title="Types" href="/packages/reference/types/" description="Every type the functions take and answer, each with a page of its own." /%}
 {% linkcard title="The manifest" href="/packages/reference/manifest/" description="Every field of a package's manifest.json, with examples." /%}
-{% linkcard title="Outside control operations" href="/packages/reference/operations/" description="Every operation the command line, JSON-RPC and MCP run." /%}
+{% linkcard title="Outside control operations" href="/packages/reference/operations/" description="Every operation the command line, JSON-RPC and MCP run, on three pages." /%}
 {% linkcard title="Api changes" href="/packages/changes/" description="What changed in each release, and what a package must do." /%}
 {% /cardgrid %}
 
 ## For an agent
 
-[`llms.txt`](/packages/llms.txt) says where each part of these docs is and lists every function. Have your agent read it first. Every page is also plain Markdown at its address with `.md`, and **Copy as Markdown** beside a page's title copies it to paste into a chat.
+[`llms.txt`](/packages/llms.txt) says where each part of these docs is and lists every function. Have your agent read it first. Every page is also plain Markdown at its address with `.md`.
 
 The running cadflow serves the same docs for its own version: `cadflow docs`, or the `docs.read` operation over JSON-RPC and MCP.

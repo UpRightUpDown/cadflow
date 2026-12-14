@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Next"
+description: "Passes a before-event on to the rest of its chain, and in the end to what it is about, such as running the command."
+editUrl: false
+---
+
+Passes a before-event on to the rest of its chain, and in the end to what it is about, such as running the command. Give it a changed event to pass that on instead. It answers what the rest answered, or throws its error.
+
+```ts
+export type Next<E> = (event?: E) => Promise<Json | undefined>;
+```
+
+**Types:** [`Json`](/packages/types/json/).
+
+**Used by:** [`Handler`](/packages/types/handler/).

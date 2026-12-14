@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ProgramAnswer"
+description: "What a program did, as `programs.run` answers it."
+editUrl: false
+---
+
+What a program did, as `programs.run` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `code` | `number \| null` | Its exit code, or null when it was stopped. |
+| `stdout` | `string` | What it wrote to its output, read as UTF-8 text. |
+| `stderr` | `string` | What it wrote to its error output. |
+
+**Used by:** [`cadflow.programs.run`](/packages/reference/host/#cadflowprogramsrun).

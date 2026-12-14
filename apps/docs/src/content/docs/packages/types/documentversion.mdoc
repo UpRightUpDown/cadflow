@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "DocumentVersion"
+description: "A version of a document."
+editUrl: false
+---
+
+A version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in the address after `/v/`. |
+| `name` | `string` | Its name, such as `V1`. |
+| `createdAt` | `string` | When it was made, as an ISO 8601 time. |
+| `description` | `string` | Its description, or `''`. |
+
+**Used by:** [`cadflow.documents.versions`](/packages/reference/document/#cadflowdocumentsversions), [`FunctionMap`](/packages/types/functionmap/).

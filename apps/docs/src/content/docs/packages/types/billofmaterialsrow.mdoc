@@ -1,0 +1,19 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "BillOfMaterialsRow"
+description: "A row of an Assembly's Bill of Materials: a part in one configuration."
+editUrl: false
+---
+
+A row of an Assembly's Bill of Materials: a part in one configuration.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The row's id, which `setPartNumber` takes. |
+| `name` | `string` | The part's name. |
+| `partNumber` | `string` | Its part number in this row's configuration, or `''` when it has none. |
+| `source` | `PartSource & { configuration: string }` | Where the part comes from, as an instance's `source` says, and its configuration as Onshape encodes it, such as `List_size=Large`, or `''` for the default one. An instance's source has no configuration, so when one part is in the Bill of Materials in two configurations, its rows cannot be told apart by an instance's source alone. |
+
+**Types:** [`PartSource`](/packages/types/partsource/).
+
+**Used by:** [`cadflow.assembly.billOfMaterials`](/packages/reference/assembly/#cadflowassemblybillofmaterials), [`cadflow.assembly.setPartNumber`](/packages/reference/assembly/#cadflowassemblysetpartnumber), [`FunctionMap`](/packages/types/functionmap/).

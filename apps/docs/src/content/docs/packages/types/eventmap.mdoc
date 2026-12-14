@@ -1,0 +1,30 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "EventMap"
+description: "The events, by name, with what each carries: cadflow's, and those of the packages whose types you saved beside your code, which `packages.docs` makes."
+editUrl: false
+---
+
+The events, by name, with what each carries: cadflow's, and those of the packages whose types you saved beside your code, which `packages.docs` makes. `command.running` and `tab.closing` happen just before something, and their handlers run as a chain that can change or stop it. The rest happened already, and each handler is told.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. |
+| `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen, for every command but those only the person runs. |
+| `tab.closing` | `{ tab: number }` | Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. |
+| `place.changed` | `{ place: Exclude<Place, 'tab'> \| 'none'; previous: Exclude<Place, 'tab'> \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
+| `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
+| `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
+| `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
+| `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
+| `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
+| `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
+| `selection.changed` | `{ ids: string[] }` | After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. |
+| `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
+| `model.changing` | `ModelChangingEvent` | Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
+| `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
+| `dialog.opened` | `OpenDialog` | After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. A dialog with no rows is not told. To add a row of your own to it, use `screen.dialogRow`, which cadflow places and checks. Your code may also change the dialog in Onshape's page itself, as any script on it can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in `data-parameter-id`, names Onshape may change without notice. cadflow checks each dialog that opens: if one is not as it expects, the event stops coming and the person is told once that part of cadflow is off. |
+
+**Types:** [`Place`](/packages/types/place/), [`SettingValue`](/packages/types/settingvalue/), [`ModelChangingEvent`](/packages/types/modelchangingevent/), [`CommandEvent`](/packages/types/commandevent/), [`CommandFinishedEvent`](/packages/types/commandfinishedevent/), [`OpenDialog`](/packages/types/opendialog/).
+
+**Used by:** [`cadflow.events.emit`](/packages/reference/cadflow/#cadfloweventsemit), [`EventName`](/packages/types/eventname/), [`Filter`](/packages/types/filter/), [`Handler`](/packages/types/handler/).

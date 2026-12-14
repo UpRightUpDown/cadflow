@@ -1,0 +1,22 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "MateConnector"
+description: "A mate connector at the top of the Assembly on screen."
+editUrl: false
+---
+
+A mate connector at the top of the Assembly on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its feature id, which stays the same when it is renamed. |
+| `name` | `string` | The name shown in the mate list, such as `Mate connector 1`. |
+| `instance` | `string \| null` | The id of the instance it sits on, or null on the Assembly's origin or where Onshape does not say. |
+| `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
+| `message` | `string` | Onshape's message about it, if it has one. |
+| `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
+| `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
+
+**Types:** [`FeatureState`](/packages/types/featurestate/).
+
+**Used by:** [`AssemblyTree`](/packages/types/assemblytree/).

@@ -1,0 +1,18 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "FeatureTypeParameter"
+description: "A parameter of a kind of feature, as `partStudio.featureTypes` lists it."
+editUrl: false
+---
+
+A parameter of a kind of feature, as `partStudio.featureTypes` lists it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The id a change sets it by. |
+| `name` | `string` | The name Onshape's dialog shows. |
+| `kind` | `'boolean' \| 'choice' \| 'quantity' \| 'text' \| 'geometry' \| 'features' \| 'lookup' \| 'list' \| 'partStudio' \| 'other'` | The kind of value it takes. cadflow cannot set an `other` one. |
+| `options` | `{ id: string; name: string }[]` | A choice's options, by the id that sets it and the name Onshape shows. |
+| `items` | `FeatureTypeParameter[]` | A list's parameters, which each of its items has. |
+
+**Used by:** [`FeatureType`](/packages/types/featuretype/).

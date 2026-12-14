@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ArgsOf"
+description: "The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list."
+editUrl: false
+---
+
+The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list. An id that may be one of several takes none until your code narrows it to one.
+
+```ts
+export type ArgsOf<F extends string> = string extends F ? JsonObject : (F extends unknown ? (id: F) => void : never) extends (id: infer One) => void ? ([One] extends [never] ? never : F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject) : never;
+```
+
+**Types:** [`JsonObject`](/packages/types/jsonobject/), [`FunctionMap`](/packages/types/functionmap/).
+
+**Used by:** [`cadflow.functions.call`](/packages/reference/cadflow/#cadflowfunctionscall).

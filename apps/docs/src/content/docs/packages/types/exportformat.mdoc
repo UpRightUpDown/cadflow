@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ExportFormat"
+description: "A file format Onshape's Export dialog makes: a mesh (`stl`) or a CAD file."
+editUrl: false
+---
+
+A file format Onshape's Export dialog makes: a mesh (`stl`) or a CAD file.
+
+```ts
+export type ExportFormat = 'stl' | 'step' | 'parasolid' | 'iges';
+```
+
+**Used by:** [`ExportOptions`](/packages/types/exportoptions/).

@@ -1,0 +1,24 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ConnectorDetails"
+description: "What `assembly.connector` answers: where a mate connector made in the Assembly sits, and its settings."
+editUrl: false
+---
+
+What `assembly.connector` answers: where a mate connector made in the Assembly sits, and its settings.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its feature id. |
+| `name` | `string` | Its name. |
+| `on` | `ConnectorRead \| null` | Where it sits, or null where Onshape holds it in a way cadflow does not name. |
+| `offset` | `Point` | How far it is moved along its own axes, in millimetres. |
+| `rotation` | `Rotation \| null` | How it is turned, or null when it is not. |
+| `flip` | `boolean` | Whether its z axis is turned round. |
+| `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where its x axis points. |
+| `align` | `{ primary?: EntityRead; secondary?: EntityRead } \| null` | The faces or edges its axes are lined up with, or null when they are not. |
+| `between` | `EntityRead \| null` | The face it sits halfway to, or null. |
+
+**Types:** [`Point`](/packages/types/point/), [`Rotation`](/packages/types/rotation/), [`EntityRead`](/packages/types/entityread/), [`ConnectorRead`](/packages/types/connectorread/).
+
+**Used by:** [`cadflow.assembly.connector`](/packages/reference/assembly/#cadflowassemblyconnector), [`FunctionMap`](/packages/types/functionmap/).

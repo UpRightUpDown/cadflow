@@ -1,0 +1,23 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "AssemblyTree"
+description: "What `assembly.tree` answers: what is in the Assembly, at the top and in folders."
+editUrl: false
+---
+
+What `assembly.tree` answers: what is in the Assembly, at the top and in folders.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `origin` | `{ hidden: boolean }` | The Assembly's own origin: whether it is hidden, as the eye of its row in the instance list sets it. |
+| `instances` | `Instance[]` | The instances at the top and in its folders, in the order of the instance list. |
+| `mates` | `Mate[]` | The mates, in the order of the mate list. |
+| `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
+| `relations` | `MateRelation[]` | The mate relations, in the order of the mate list. |
+| `folders` | `Folder[]` | The folders of the instance list. |
+| `mateFolders` | `Folder[]` | The folders of the mate list. |
+| `patterns` | `AssemblyPattern[]` | The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. |
+
+**Types:** [`Folder`](/packages/types/folder/), [`Instance`](/packages/types/instance/), [`Mate`](/packages/types/mate/), [`MateConnector`](/packages/types/mateconnector/), [`MateRelation`](/packages/types/materelation/), [`AssemblyPattern`](/packages/types/assemblypattern/).
+
+**Used by:** [`cadflow.assembly.tree`](/packages/reference/assembly/#cadflowassemblytree), [`FunctionMap`](/packages/types/functionmap/).

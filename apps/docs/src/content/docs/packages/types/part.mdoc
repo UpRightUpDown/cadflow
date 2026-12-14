@@ -1,0 +1,19 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Part"
+description: "A part in the Part Studio on screen."
+editUrl: false
+---
+
+A part in the Part Studio on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, which stays the same when it is renamed. |
+| `name` | `string` | The name shown in the parts list, such as `Part 1`. |
+| `material` | `{ name: string; library: string \| null; density: number \| null } \| null` | Its material, or null when it has none. `library` is the library it came from, null for one of your own, and `density` is in kilograms per cubic metre, null when Onshape keeps it in another unit. |
+| `color` | `string \| null` | Its own colour, as `#rrggbb`, or null when Onshape draws it in a colour of its choosing. |
+| `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
+| `hidden` | `boolean` | Whether it is hidden, as the parts list's Hide sets it. |
+
+**Used by:** [`cadflow.partStudio.parts`](/packages/reference/part-studio/#cadflowpartstudioparts), [`FunctionMap`](/packages/types/functionmap/).

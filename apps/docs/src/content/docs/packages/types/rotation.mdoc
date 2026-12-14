@@ -1,0 +1,15 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Rotation"
+description: "A turn about one of a connector's or mate's own axes, in degrees."
+editUrl: false
+---
+
+A turn about one of a connector's or mate's own axes, in degrees.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `axis` | `'x' \| 'y' \| 'z'` | The axis it turns about. |
+| `angle` | `number` | How far, in degrees. |
+
+**Used by:** [`ConnectorSettings`](/packages/types/connectorsettings/), [`MateSettings`](/packages/types/matesettings/), [`MateDetails`](/packages/types/matedetails/), [`ConnectorDetails`](/packages/types/connectordetails/).

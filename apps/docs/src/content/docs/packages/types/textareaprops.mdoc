@@ -1,0 +1,19 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "TextareaProps"
+description: "A text box for several lines' props."
+editUrl: false
+---
+
+A text box for several lines' props. Enter starts a new line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `string` | The text in the box, when your component keeps it in state. |
+| `onChange` | `(event: { target: { value: string } }) => void` | Runs on each change; read the text from `event.target.value`. |
+| `placeholder` | `string` | Grey text shown while the box is empty. |
+| `rows` | `number` | How many lines tall it starts. It grows with its text, up to about twelve lines, then scrolls. |
+| `disabled` | `boolean` | Greys the box out. |
+| `aria-label` | `string` | What a screen reader says the box is for. |
+
+**Used by:** [`Components`](/packages/types/components/).

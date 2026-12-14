@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Json"
+description: "A value that travels as JSON, as a command's arguments and answer do."
+editUrl: false
+---
+
+A value that travels as JSON, as a command's arguments and answer do.
+
+```ts
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+```
+
+**Used by:** [`cadflow.commands.handle`](/packages/reference/cadflow/#cadflowcommandshandle), [`cadflow.commands.run`](/packages/reference/cadflow/#cadflowcommandsrun), [`cadflow.functions.call`](/packages/reference/cadflow/#cadflowfunctionscall), [`CommandEvent`](/packages/types/commandevent/), [`CommandFinishedEvent`](/packages/types/commandfinishedevent/), [`Emitted`](/packages/types/emitted/), [`JsonObject`](/packages/types/jsonobject/), [`Next`](/packages/types/next/).

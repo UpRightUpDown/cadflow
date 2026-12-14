@@ -1,0 +1,15 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "OnshapeEntry"
+description: "An entry in Onshape's toolbar or right-click menu: one of your commands, which a click runs, named by its title."
+editUrl: false
+---
+
+An entry in Onshape's toolbar or right-click menu: one of your commands, which a click runs, named by its title.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command` | `string` | One of your commands. |
+| `icon` | `string` | A Lucide icon's name, such as `ruler`. A toolbar entry needs one. |
+
+**Used by:** [`cadflow.screen.toolbar`](/packages/reference/screen/#cadflowscreentoolbar), [`cadflow.screen.menu`](/packages/reference/screen/#cadflowscreenmenu).

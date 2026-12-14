@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Selected"
+description: "Something selected in the Part Studio or Assembly on screen, or under the pointer, by its kind, with Onshape's id for it."
+editUrl: false
+---
+
+Something selected in the Part Studio or Assembly on screen, or under the pointer, by its kind, with Onshape's id for it. A face, edge or vertex is an `Item`. A `point` is one Onshape finds on an edge, such as its midpoint, by the edge's id. A `part` has the id `partStudio.parts` gives, and an `instance` or a `pattern` (a pattern, mirror or replicate) the id `assembly.tree` gives; an instance's `path` is its own path from the top of the Assembly, ending with its id. A `feature` is one of the feature list's or an Assembly's mates, mate connectors and groups, by its id, with Onshape's `type` for it, such as `extrude` or `mate`.
+
+```ts
+export type Selected = Item | { kind: 'point'; id: string; point?: Point; path?: string[] } | { kind: 'part'; id: string; name: string } | { kind: 'instance'; id: string; name: string; path: string[] } | { kind: 'pattern'; id: string; name: string } | { kind: 'feature'; id: string; type: string } | { kind: 'folder'; id: string } | { kind: 'other'; id: string };
+```
+
+**Types:** [`Point`](/packages/types/point/), [`Item`](/packages/types/item/).
+
+**Used by:** [`cadflow.selection.items`](/packages/reference/selection/#cadflowselectionitems), [`cadflow.selection.pointer`](/packages/reference/selection/#cadflowselectionpointer), [`cadflow.selection.set`](/packages/reference/selection/#cadflowselectionset), [`FunctionMap`](/packages/types/functionmap/).

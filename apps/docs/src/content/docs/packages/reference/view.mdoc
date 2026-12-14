@@ -4,8 +4,31 @@ title: "The 3D view"
 description: "Turn and fit the view, take pictures, section it, change how parts look and draw shapes in it."
 editUrl: false
 sidebar:
-  order: 6
+  order: 7
 ---
+
+| Function | What it does |
+|---|---|
+| [`cadflow.view.turnTo`](#cadflowviewturnto) | Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it. |
+| [`cadflow.view.fit`](#cadflowviewfit) | Zooms the view so the whole model fits, as Onshape's own zoom to fit does. |
+| [`cadflow.view.camera`](#cadflowviewcamera) | Answers where the view looks from. |
+| [`cadflow.view.setCamera`](#cadflowviewsetcamera) | Turns the view to look from a camera, as a named view does, and answers the camera once Onshape shows it. |
+| [`cadflow.view.namedViews`](#cadflowviewnamedviews) | Answers the names of the tab's named views, as Onshape's Named views dialog lists them. |
+| [`cadflow.view.showNamedView`](#cadflowviewshownamedview) | Turns the view to one of the tab's named views, with its section planes, as Onshape's Named views dialog does, and answers once Onshape shows it. |
+| [`cadflow.view.renderMode`](#cadflowviewrendermode) | Answers how Onshape draws the model now. |
+| [`cadflow.view.setRenderMode`](#cadflowviewsetrendermode) | Draws the model in a render mode, as Onshape's view menu does, without changing the mode the person set as their default, and answers the mode the view is drawn in. |
+| [`cadflow.view.section`](#cadflowviewsection) | Answers the planes that cut the view, none when it is not cut. |
+| [`cadflow.view.setSection`](#cadflowviewsetsection) | Cuts the view with planes, as Onshape's section view does, in place of any before, and answers the planes that cut it then, as `section` does. |
+| [`cadflow.view.graphics`](#cadflowviewgraphics) | Answers the graphics values the view is drawn with. |
+| [`cadflow.view.setGraphics`](#cadflowviewsetgraphics) | Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with. |
+| [`cadflow.view.setPartLook`](#cadflowviewsetpartlook) | Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. |
+| [`cadflow.view.highlight`](#cadflowviewhighlight) | Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. |
+| [`cadflow.view.isolate`](#cadflowviewisolate) | Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open. |
+| [`cadflow.view.picture`](#cadflowviewpicture) | Takes a picture of the model as the view draws it, from a camera of its own and with only some parts or instances, and leaves the view as it is: the person never sees the picture's camera or the parts it leaves out. |
+| [`cadflow.view.addShapes`](#cadflowviewaddshapes) | Draws shapes in the 3D view and answers their group's id, to change, move or take them away. |
+| [`cadflow.view.updateShapes`](#cadflowviewupdateshapes) | Draws other shapes in place of a group's. |
+| [`cadflow.view.moveShapes`](#cadflowviewmoveshapes) | Puts a group in another frame, without drawing its shapes again: cheap enough to follow the pointer. |
+| [`cadflow.view.removeShapes`](#cadflowviewremoveshapes) | Takes a group out of the view. |
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
 
@@ -18,6 +41,8 @@ turnTo(view: StandardView): Promise<void>;
 Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`StandardView`](/packages/types/standardview/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -66,6 +91,8 @@ Answers where the view looks from.
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`Camera`](/packages/types/camera/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
@@ -88,6 +115,8 @@ setCamera(camera: Partial<Pick<Camera, 'perspective' | 'height'>> & Pick<Camera,
 Turns the view to look from a camera, as a named view does, and answers the camera once Onshape shows it. `up` need not be square to `direction`: the view keeps as much of it as it can. Left out, `perspective` and `height` stay as the view has them. A view that is not in perspective looks the same from anywhere along its direction, and Onshape may move its eye there: the answer says where it is.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`Camera`](/packages/types/camera/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -165,6 +194,8 @@ Answers how Onshape draws the model now. `analysis` means one of its analyses, s
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`RenderMode`](/packages/types/rendermode/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
@@ -187,6 +218,8 @@ setRenderMode(mode: RenderMode): Promise<RenderMode>;
 Draws the model in a render mode, as Onshape's view menu does, without changing the mode the person set as their default, and answers the mode the view is drawn in.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`RenderMode`](/packages/types/rendermode/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -213,6 +246,8 @@ Answers the planes that cut the view, none when it is not cut.
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`SectionPlane`](/packages/types/sectionplane/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
@@ -235,6 +270,8 @@ setSection(planes: SectionPlane[]): Promise<SectionPlane[]>;
 Cuts the view with planes, as Onshape's section view does, in place of any before, and answers the planes that cut it then, as `section` does. With none, the view is whole again. Onshape cuts with at most three.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`SectionPlane`](/packages/types/sectionplane/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -260,6 +297,8 @@ Answers the graphics values the view is drawn with.
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`Graphics`](/packages/types/graphics/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
@@ -282,6 +321,8 @@ setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
 Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with. The person's own preferences stay as they are, and come back when you give `null` or your package turns off. What you set again replaces what you set before; where two packages set the same value, the latest wins.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`Graphics`](/packages/types/graphics/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -308,6 +349,8 @@ Changes how a part of the Part Studio on screen, by its name or id, looks in the
 In an Assembly, `part` is an instance, a mate or a mate connector, by its name or id as `assembly.tree` lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone, use `hide` in `assembly.change`.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`PartLook`](/packages/types/partlook/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -343,6 +386,8 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`ViewItem`](/packages/types/viewitem/), [`HighlightOptions`](/packages/types/highlightoptions/), [`HighlightGroup`](/packages/types/highlightgroup/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
@@ -373,6 +418,8 @@ Isolates items with Onshape's own Isolate: they show as they are, and the rest o
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`ViewItem`](/packages/types/viewitem/), [`IsolateOptions`](/packages/types/isolateoptions/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
@@ -401,6 +448,8 @@ Takes a picture of the model as the view draws it, from a camera of its own and 
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`PictureOptions`](/packages/types/pictureoptions/), [`Picture`](/packages/types/picture/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
@@ -426,6 +475,8 @@ addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<{ id: s
 Draws shapes in the 3D view and answers their group's id, to change, move or take them away. Onshape draws them with the model, in its camera and depth, so the model hides what is behind them. They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and clicks pass through them to the model. Use them to show what a change will make before it is made, such as a bolt following the pointer before it is placed. Each package's shapes show beside the others'.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`Shape`](/packages/types/shape/), [`Frame`](/packages/types/frame/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -459,6 +510,8 @@ Draws other shapes in place of a group's. With `frame` the group moves there too
 
 **Works in:** a Part Studio, an Assembly.
 
+**Types:** [`Shape`](/packages/types/shape/), [`Frame`](/packages/types/frame/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-found`: The group has ended: it was removed, your package stopped or another tab showed.
@@ -484,6 +537,8 @@ moveShapes(id: string, frame: Frame): Promise<void>;
 Puts a group in another frame, without drawing its shapes again: cheap enough to follow the pointer.
 
 **Works in:** a Part Studio, an Assembly.
+
+**Types:** [`Frame`](/packages/types/frame/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -520,152 +575,3 @@ Takes a group out of the view. Taking it away twice does nothing.
 const { id } = await cadflow.view.addShapes({ box: { from: [0, 0, 0], to: [10, 10, 10] } });
 await cadflow.view.removeShapes(id);
 ```
-
-## Types
-
-The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.
-
-### `StandardView`
-
-A standard view of the model. `top`, `front` and `right` look along the model's Z, Y and X axes.
-
-```ts
-export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'front' | 'right';
-```
-
-### `RenderMode`
-
-How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and no faces; Onshape's menu does not offer it, but its renderer has it.
-
-```ts
-export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
-```
-
-### `Camera`
-
-Where the 3D view looks from, in the model's coordinates, in millimetres.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `eye` | `Point` | The point it looks from. |
-| `direction` | `[number, number, number]` | The direction it looks in. |
-| `up` | `[number, number, number]` | The direction that is up on screen. |
-| `perspective` | `boolean` | Whether the view is in perspective. |
-| `height` | `number \| null` | How much of the model it shows top to bottom, or null in perspective, which shows more the further away. |
-
-### `PictureOptions`
-
-What `view.picture` draws. Left out, the picture is the view as the person sees it.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `camera` | `{ eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number }` | Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the view's own camera. |
-| `items` | `ViewItem[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out, everything the view shows. |
-| `fit` | `boolean` | Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. |
-
-### `Picture`
-
-A picture of the 3D view.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `format` | `'png'` | The file type of `data`. |
-| `data` | `string` | The picture as a PNG file, in base64. Where nothing is drawn it is see-through. |
-| `width` | `number` | Its width in pixels, the view's own. |
-| `height` | `number` | Its height in pixels, the view's own. |
-
-### `SectionPlane`
-
-A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `point` | `Point` | A point on the plane, in millimetres. |
-| `normal` | `[number, number, number]` | The direction square to the plane. |
-
-### `Graphics`
-
-The values of Onshape's Graphics preferences, as its dialog shows them.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `ambientOcclusion` | `number` | How strong the shading in corners is, from 0 to 100 percent. |
-| `shininess` | `number` | How shiny shaded faces are, from 1 to 100 percent. |
-| `specular` | `string` | The colour of the light's shine, as `#rrggbb`. |
-| `fieldOfView` | `number` | How wide a perspective view sees, from 1 to 90 degrees. |
-| `lineWidth` | `number` | How wide edges are drawn, from 0.1 to 3 pixels. |
-
-### `PartLook`
-
-How a part looks in the 3D view. What is left out stays as Onshape draws it.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `color` | `string` | Its colour, as `#rrggbb`. |
-| `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
-| `hidden` | `boolean` | Whether it is hidden. |
-
-### `ViewItem`
-
-Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A text that is no part's or instance's name is read as an id, such as a face's, and one that several have throws `not-found`. The answer gives ids.
-
-```ts
-export type ViewItem = string | InstanceEntity;
-```
-
-### `HighlightOptions`
-
-How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `outline` | `boolean` | Draws only the edges around each item. |
-| `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
-
-### `HighlightGroup`
-
-Items that `view.highlight` draws in one look, beside groups in other looks.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `items` | `ViewItem[]` | The items to draw in this group's look. |
-
-### `IsolateOptions`
-
-How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. What you leave out stays as the person last set it in that panel.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `opacity` | `number` | How much of the rest shows, from 0, unseen, to 1, as solid as Onshape's slider allows. |
-| `internal` | `boolean` | Shows the inside of the rest, as the panel's Show internal geometry does. |
-| `selectable` | `boolean` | Lets the person pick the rest, as the panel's Select transparent geometry does. |
-
-### `ShapeLook`
-
-How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `color` | `string` | Its colour, as `#rrggbb`. |
-| `opacity` | `number` | How opaque it is, from 0, clear, to 1, the default. |
-| `width` | `number` | How many pixels wide its lines and points are drawn, from 1 to 20. 2 by default. |
-
-### `Shape`
-
-One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
-
-- `box` is the box between two opposite corners. - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex with 6. It is round by default. - `cone` narrows from `radius` at `from` to `toRadius`, 0 by default, at `to`. - `arrow` is a line with a head at `to`. - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as `assembly.tree` lists it. A sub-assembly's instance is copied with all that is inside it. An instance inside a sub-assembly is copied by its path, as a selected instance's `path` gives it, such as `[subAssemblyId, instanceId]`. It draws it as the model has it, so it follows each rebuild; one deleted since has no copy until it is back. - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
-
-```ts
-export type Shape = | (ShapeLook & { box: { from: Point; to: Point } }) | (ShapeLook & { cylinder: { from: Point; to: Point; radius: number; sides?: number } }) | (ShapeLook & { cone: { from: Point; to: Point; radius: number; toRadius?: number; sides?: number } }) | (ShapeLook & { sphere: { center: Point; radius: number } }) | (ShapeLook & { line: { from: Point; to: Point } }) | (ShapeLook & { arrow: { from: Point; to: Point } }) | (ShapeLook & { copy: string | string[] }) | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
-```
-
-### `Frame`
-
-Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own z and x directions. Its shapes are given in this frame, so a bolt drawn once along z is moved onto a hole by its frame alone. Without one, the group sits at the model's origin, in the model's axes. Without `x`, the model's x is taken, or its y when `z` is along x; an `x` not square to `z` is made square.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `origin` | `Point` | Where its origin is in the model, in millimetres. |
-| `z` | `Point` | Its z direction, `[0, 0, 1]` by default. |
-| `x` | `Point` | Its x direction. |

@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "FetchOptions"
+description: "What a request sends, beside its address."
+editUrl: false
+---
+
+What a request sends, beside its address.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `method` | `string` | Such as `POST`. Without it, `GET`. |
+| `headers` | `{ [name: string]: string }` | The headers to send, by name. |
+| `body` | `string` | The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. |
+| `as` | `'text' \| 'base64'` | `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. |
+
+**Used by:** [`cadflow.net.fetch`](/packages/reference/host/#cadflownetfetch).

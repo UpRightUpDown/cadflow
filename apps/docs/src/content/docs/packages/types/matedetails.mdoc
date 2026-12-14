@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "MateDetails"
+description: "What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes them."
+editUrl: false
+---
+
+What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes them. A side Onshape holds in a way cadflow does not name is null.
+
+```ts
+export type MateDetails = | ({ id: string; name: string; type: MateType; between: [ConnectorRead | null, ConnectorRead | null] } & Required<Pick<MateSettings, 'flip' | 'reorient' | 'offset'>> & { rotation: Rotation | null; limits: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null }) | ({ id: string; name: string; type: 'tangent'; between: [EntityRead | null, EntityRead | null] } & Required<TangentSettings>) | { id: string; name: string; type: 'width'; tab: [ConnectorRead | null, ConnectorRead | null]; width: [ConnectorRead | null, ConnectorRead | null] };
+```
+
+**Types:** [`MateType`](/packages/types/matetype/), [`Rotation`](/packages/types/rotation/), [`MateLimit`](/packages/types/matelimit/), [`MateSettings`](/packages/types/matesettings/), [`TangentSettings`](/packages/types/tangentsettings/), [`EntityRead`](/packages/types/entityread/), [`ConnectorRead`](/packages/types/connectorread/).
+
+**Used by:** [`cadflow.assembly.mate`](/packages/reference/assembly/#cadflowassemblymate), [`FunctionMap`](/packages/types/functionmap/).

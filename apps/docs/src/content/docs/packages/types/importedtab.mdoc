@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ImportedTab"
+description: "A Part Studio or Assembly an import made."
+editUrl: false
+---
+
+A Part Studio or Assembly an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in its address after `/e/`, which an Assembly's `insert` takes as `from`. |
+| `name` | `string` | The tab's name. |
+| `type` | `'partStudio' \| 'assembly'` | The kind of tab. |
+
+**Used by:** [`ImportResult`](/packages/types/importresult/).

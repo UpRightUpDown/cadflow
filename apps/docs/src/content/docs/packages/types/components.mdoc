@@ -1,0 +1,22 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Components"
+description: "cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme."
+editUrl: false
+---
+
+cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Button` | `Component<ButtonProps>` | A button. |
+| `Input` | `Component<InputProps>` | A one-line text box. |
+| `Kbd` | `Component<{ keys: string }>` | Keys as cadflow writes them, such as `Ctrl+Shift+T`. |
+| `NativeSelect` | `Component<NativeSelectProps>` | The system's own list to choose from. |
+| `Progress` | `Component<{ value: number }>` | How much of a task is done, from 0 to 1. |
+| `Switch` | `Component<SwitchProps>` | An on and off switch. |
+| `Textarea` | `Component<TextareaProps>` | A text box for several lines, such as notes or a longer prompt. |
+
+**Types:** [`Component`](/packages/types/component/), [`ButtonProps`](/packages/types/buttonprops/), [`InputProps`](/packages/types/inputprops/), [`TextareaProps`](/packages/types/textareaprops/), [`SwitchProps`](/packages/types/switchprops/), [`NativeSelectProps`](/packages/types/nativeselectprops/).
+
+**Used by:** [`cadflow.screen.ui`](/packages/reference/screen/).

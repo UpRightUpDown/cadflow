@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ModelChangingEvent"
+description: "A step about to be sent to Onshape, as `model.changing` carries it: the changes, as the package wrote them, for the place they go to."
+editUrl: false
+---
+
+A step about to be sent to Onshape, as `model.changing` carries it: the changes, as the package wrote them, for the place they go to. A handler can pass on changed ones.
+
+```ts
+export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
+```
+
+**Types:** [`Change`](/packages/types/change/), [`AssemblyChange`](/packages/types/assemblychange/).
+
+**Used by:** [`EventMap`](/packages/types/eventmap/).

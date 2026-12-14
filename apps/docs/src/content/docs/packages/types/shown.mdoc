@@ -1,0 +1,18 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Shown"
+description: "Something `screen.show` put on screen."
+editUrl: false
+---
+
+Something `screen.show` put on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `render` | `(node: ScreenNode) => void` | Draws it again with what you give, in place of what it showed. |
+| `move` | `(at: Point) => void` | Moves a `point` label to another point. |
+| `close` | `() => void` | Takes it off the screen. Closing it twice does nothing. |
+
+**Types:** [`Point`](/packages/types/point/), [`ScreenNode`](/packages/types/screennode/).
+
+**Used by:** [`cadflow.screen.show`](/packages/reference/screen/#cadflowscreenshow).

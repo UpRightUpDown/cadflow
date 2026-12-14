@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "CallInfo"
+description: "Who called one of your functions: a package's id, or `outside` for an outside program."
+editUrl: false
+---
+
+Who called one of your functions: a package's id, or `outside` for an outside program.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
+
+**Used by:** [`cadflow.functions.handle`](/packages/reference/cadflow/#cadflowfunctionshandle).

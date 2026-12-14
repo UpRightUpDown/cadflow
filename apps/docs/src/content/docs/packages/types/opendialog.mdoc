@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "OpenDialog"
+description: "One of Onshape's feature dialogs, as `dialog.opened` and `screen.dialogRow` tell of it."
+editUrl: false
+---
+
+One of Onshape's feature dialogs, as `dialog.opened` and `screen.dialogRow` tell of it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `feature` | `string` | Its feature's kind, such as `extrude` or `mate`. |
+| `featureId` | `string` | The feature's id, as `partStudio.features` or `assembly.tree` gives it. A new feature keeps this id once the person accepts it, so it is how you find what you kept for the feature. |
+| `isNew` | `boolean` | Whether the dialog makes a new feature, not edits one. |
+| `parameters` | `string[]` | The ids of the rows it shows as it opens, such as `depth`, which change as the person works. |
+
+**Used by:** [`cadflow.screen.dialogRow`](/packages/reference/screen/#cadflowscreendialogrow), [`EventMap`](/packages/types/eventmap/).

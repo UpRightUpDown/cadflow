@@ -1,0 +1,15 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "MateLimit"
+description: "The least and most a mate may move along or about one axis, in millimetres or degrees."
+editUrl: false
+---
+
+The least and most a mate may move along or about one axis, in millimetres or degrees. An end left out or `null` is no limit that way, except in an edit to a mate whose limits are already on, where an end left out stays as it is. An end given alone is checked against the one it keeps.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `min` | `number \| null` | The least, or `null` for none. |
+| `max` | `number \| null` | The most, or `null` for none. |
+
+**Used by:** [`MateSettings`](/packages/types/matesettings/), [`MateDetails`](/packages/types/matedetails/).

@@ -1,0 +1,21 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "MassProperties"
+description: "The mass properties of parts or instances together, as Onshape's Mass properties tool works them out from each part's material."
+editUrl: false
+---
+
+The mass properties of parts or instances together, as Onshape's Mass properties tool works them out from each part's material.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `mass` | `number \| null` | The mass in kilograms, or null when a part has no material. |
+| `volume` | `number` | The volume in cubic millimetres. |
+| `area` | `number` | The surface area in square millimetres. |
+| `centroid` | `Point` | The centre of mass, in millimetres, or the centre of volume when `mass` is null. |
+| `inertia` | `[Point, Point, Point] \| null` | The inertia tensor about the centroid, in kg·mm², as three rows, or null when `mass` is null. |
+| `withoutMaterial` | `string[]` | The parts, or in an Assembly the instances, that have no material. |
+
+**Types:** [`Point`](/packages/types/point/).
+
+**Used by:** [`cadflow.partStudio.massProperties`](/packages/reference/part-studio/#cadflowpartstudiomassproperties), [`cadflow.assembly.massProperties`](/packages/reference/assembly/#cadflowassemblymassproperties), [`FunctionMap`](/packages/types/functionmap/).

@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ConnectorRead"
+description: "Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as Onshape answers no id for the face, edge or vertex."
+editUrl: false
+---
+
+Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as Onshape answers no id for the face, edge or vertex.
+
+```ts
+export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint };
+```
+
+**Types:** [`InferredPoint`](/packages/types/inferredpoint/), [`Connector`](/packages/types/connector/).
+
+**Used by:** [`MateDetails`](/packages/types/matedetails/), [`ConnectorDetails`](/packages/types/connectordetails/).

@@ -20,7 +20,9 @@ This file says where each part of the docs is, for one version of cadflow. The r
 - [Change and check a package](guides/the-loop.md): Before you begin; Load your working folder; Change the code; Run the command and read the answer; Read the package's log; Find what broke; Run code in the package's world; Look at it; Finish; Not built yet.
 - [Hear and change what happens](guides/events.md): Listen for an event; The events; Wrap another package's command; The order handlers run in; When a handler fails; Check it.
 - [Call another package](guides/calling.md): Offer a function; Call a function; Required and optional packages; Send your own events; Get a package's types and docs; Let outside programs call a function.
-- [Change the model](guides/changing-the-model.md): Add a sketch and a feature; Sketches; Features and their parameters; Change features; Variables; Build on the face the person picked; When Onshape refuses a step; Change an Assembly; Read the model between changes; Configurations; Parts: names, materials and colours; Folders; Change a tab that is not on screen; Change or stop another package's step; Changes for an outside program; Check it.
+- [Change the model](guides/changing-the-model.md): Add a sketch and a feature; Sketches; Features and their parameters; Change features; Variables; Build on the face the person picked; When Onshape refuses a step.
+- [Change an Assembly, configurations and parts](guides/assemblies-and-parts.md): Change an Assembly; Configurations; Parts: names, materials and colours; Folders.
+- [Steps in parts, other tabs and other packages](guides/steps.md): Read the model between changes; Change a tab that is not on screen; Change or stop another package's step; Changes for an outside program; Check it.
 - [Release a package](guides/releasing.md): What a release holds; Make a release; How people get it; How updates reach people; Keep people's settings; Try a release before you publish it.
 - [Work outside the page](guides/hosts.md): Ask for what the host needs; Write host code; How a host lives.
 - [Show an interface](guides/screen.md): Show a panel beside the document; Label a point in the model; Ask the person to pick; Take the keyboard and pointer; Messages; Add to Onshape's toolbar and menu, and the top row; Add to Onshape's dialogs; Lay out your interface; Copy to the clipboard; When a component fails; Write JSX.
@@ -29,7 +31,7 @@ This file says where each part of the docs is, for one version of cadflow. The r
 
 ## Reference
 
-The reference has every function, type, manifest field and operation, each under a heading named as below: the functions of the `cadflow` object in pages by area, each with the types they use, then the manifest and the operations. [changes.md](changes.md) lists what changed in each release.
+The reference has every function, manifest field and operation, each under a heading named as below: the functions of the `cadflow` object in pages by area, then the types, each on a page of its own, then the manifest and the operations. [changes.md](changes.md) lists what changed in each release.
 
 ### [The cadflow object](reference/cadflow.md)
 
@@ -48,9 +50,7 @@ The reference has every function, type, manifest field and operation, each under
 - `cadflow.notify`: Shows the person a short notice in cadflow's shell, after your package's name.
 - `cadflow.log`: Writes a line to cadflow's log under your package's id, with the parts joined by spaces.
 
-Types: `SettingValue`, `Json`, `CommandSource`, `CadflowError`, `ModelChangingEvent`, `NoticeOptions`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`
-
-### [Documents and selection](reference/document.md)
+### [Documents](reference/document.md)
 
 - `cadflow.document.info`: Answers which document, workspace and tab are open, and whether the person can change the document.
 - `cadflow.document.name`: Answers the open document's name, as Onshape's top bar shows it.
@@ -65,18 +65,19 @@ Types: `SettingValue`, `Json`, `CommandSource`, `CadflowError`, `ModelChangingEv
 - `cadflow.documents.find`: Answers documents the person can open that have something to insert, as the Insert dialog's list shows them: the most recently changed first, or those matching `search` by name.
 - `cadflow.documents.versions`: Answers a document's versions, oldest first.
 - `cadflow.documents.contents`: Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts.
+- `cadflow.drawing.selection`: Answers the handles of what is selected in the Drawing on screen.
+- `cadflow.drawing.entities`: Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
+
+### [Selection and Onshape's commands](reference/selection.md)
+
 - `cadflow.selection.items`: Answers what is selected, in the order it was selected, each by its kind.
 - `cadflow.selection.pointer`: Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page.
 - `cadflow.selection.set`: Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would.
-- `cadflow.drawing.selection`: Answers the handles of what is selected in the Drawing on screen.
-- `cadflow.drawing.entities`: Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
 - `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
 - `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
 - `cadflow.onshape.closeDialog`: Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's.
 - `cadflow.onshape.undo`: Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it.
 - `cadflow.onshape.redo`: Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back.
-
-Types: `Place`, `DocumentInfo`, `DocumentTab`, `DocumentWorkspace`, `Units`, `Point`, `FileToImport`, `ImportOptions`, `ImportedTab`, `ImportResult`, `FeatureStudio`, `OtherDocument`, `DocumentVersion`, `VersionPartStudio`, `VersionAssembly`, `VersionTab`, `OnshapeCommand`, `DrawingEntity`, `Selected`
 
 ### [Part Studios](reference/part-studio.md)
 
@@ -96,16 +97,12 @@ Types: `Place`, `DocumentInfo`, `DocumentTab`, `DocumentWorkspace`, `Units`, `Po
 - `cadflow.partStudio.change`: Changes the Part Studio on screen with one step: the changes, in order.
 - `cadflow.partStudio.export`: Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's Export dialog does, in the configuration it shows.
 
-Types: `FeatureState`, `Feature`, `FeatureDetails`, `Geometry`, `FeatureReference`, `ParameterValue`, `ItemValue`, `ConfigurationValue`, `FeatureTypeParameter`, `FeatureType`, `Parameters`, `NewFeature`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `SketchEntityRead`, `SketchConstraintRead`, `SketchRead`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `NewInput`, `Part`, `Folder`, `Step`, `StepOptions`, `ChangeResult`, `Measurement`, `MassProperties`, `OtherDocumentTab`, `PartStudioExportOptions`, `ExportedFile`, `Item`, `PartGeometry`, `Loop`, `Line`, `LineHit`
-
 ### [Variable Studios](reference/variable-studio.md)
 
 - `cadflow.variableStudio.variables`: Answers the variables of the Variable Studio on screen, as its table lists them.
 - `cadflow.variableStudio.setVariable`: Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it.
 - `cadflow.variableStudio.addVariable`: Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them.
 - `cadflow.variableStudio.deleteVariable`: Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does, and answers once the table no longer shows it.
-
-Types: `VariableType`
 
 ### [Assemblies](reference/assembly.md)
 
@@ -123,8 +120,6 @@ Types: `VariableType`
 - `cadflow.assembly.massProperties`: Answers the mass properties of instances at the top of the Assembly on screen together, by their names or ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass properties tool works them out.
 - `cadflow.assembly.change`: Changes the Assembly on screen with one step: the changes, in order.
 - `cadflow.assembly.export`: Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio.
-
-Types: `PartSource`, `MateType`, `RelationType`, `MateValues`, `InferredPoint`, `Connector`, `Rotation`, `ConnectorSettings`, `MateLimit`, `MateSettings`, `TangentSettings`, `InstanceEntity`, `BillOfMaterialsRow`, `StandardContent`, `ExportFormat`, `ExportOptions`, `InsertSource`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `MateRelation`, `AssemblyTree`, `EntityRead`, `ConnectorRead`, `MateDetails`, `ConnectorDetails`, `AssemblyPattern`
 
 ### [The 3D view](reference/view.md)
 
@@ -149,8 +144,6 @@ Types: `PartSource`, `MateType`, `RelationType`, `MateValues`, `InferredPoint`, 
 - `cadflow.view.moveShapes`: Puts a group in another frame, without drawing its shapes again: cheap enough to follow the pointer.
 - `cadflow.view.removeShapes`: Takes a group out of the view.
 
-Types: `StandardView`, `RenderMode`, `Camera`, `PictureOptions`, `Picture`, `SectionPlane`, `Graphics`, `PartLook`, `ViewItem`, `HighlightOptions`, `HighlightGroup`, `IsolateOptions`, `ShapeLook`, `Shape`, `Frame`
-
 ### [Interfaces](reference/screen.md)
 
 - `cadflow.screen.show`: Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or close it.
@@ -165,8 +158,6 @@ Types: `StandardView`, `RenderMode`, `Camera`, `PictureOptions`, `Picture`, `Sec
 - `cadflow.screen.css`: Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls.
 - `cadflow.screen.dialogRow`: Puts a row of yours in each of Onshape's feature dialogs of the kind `feature` that opens, such as `extrude`, or of any kind in a list, or in every feature dialog without it.
 
-Types: `ScreenElement`, `ScreenNode`, `Component`, `ElementPointerEvent`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `TextareaProps`, `SwitchProps`, `NativeSelectProps`, `Components`, `Where`, `Panel`, `Shown`, `ProgressNote`, `PickKind`, `PickCount`, `ItemOf`, `KeyPress`, `PointerInput`, `TopRowItem`, `OpenDialog`, `DialogRow`, `OnshapeEntry`
-
 ### [Files, the network and programs](reference/host.md)
 
 - `cadflow.files.dataFolder`: Answers the full path of your data folder, `data/<your id>` in the user folder, or null when your manifest does not ask for `data`.
@@ -178,12 +169,22 @@ Types: `ScreenElement`, `ScreenNode`, `Component`, `ElementPointerEvent`, `Eleme
 - `cadflow.net.fetch`: Sends a request over http or https to a host your manifest names, and answers what came back.
 - `cadflow.programs.run`: Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends.
 
-Types: `PickedFile`, `FilePickOptions`, `FileEntry`, `FetchAnswer`, `FetchBytes`, `FetchOptions`, `ProgramAnswer`
+### [Types](reference/types.md)
+
+[`Place`](types/place.md), [`SettingValue`](types/settingvalue.md), [`Json`](types/json.md), [`CommandSource`](types/commandsource.md), [`FeatureState`](types/featurestate.md), [`StandardView`](types/standardview.md), [`RenderMode`](types/rendermode.md), [`Camera`](types/camera.md), [`PictureOptions`](types/pictureoptions.md), [`Picture`](types/picture.md), [`SectionPlane`](types/sectionplane.md), [`Graphics`](types/graphics.md), [`PartLook`](types/partlook.md), [`CadflowError`](types/cadflowerror.md), [`PickedFile`](types/pickedfile.md), [`FilePickOptions`](types/filepickoptions.md), [`FileEntry`](types/fileentry.md), [`FetchAnswer`](types/fetchanswer.md), [`FetchBytes`](types/fetchbytes.md), [`FetchOptions`](types/fetchoptions.md), [`ProgramAnswer`](types/programanswer.md), [`DocumentInfo`](types/documentinfo.md), [`DocumentTab`](types/documenttab.md), [`DocumentWorkspace`](types/documentworkspace.md), [`PartSource`](types/partsource.md), [`Units`](types/units.md), [`Feature`](types/feature.md), [`FeatureDetails`](types/featuredetails.md), [`Geometry`](types/geometry.md), [`FeatureReference`](types/featurereference.md), [`ParameterValue`](types/parametervalue.md), [`ItemValue`](types/itemvalue.md), [`ConfigurationValue`](types/configurationvalue.md), [`FeatureTypeParameter`](types/featuretypeparameter.md), [`FeatureType`](types/featuretype.md), [`Parameters`](types/parameters.md), [`NewFeature`](types/newfeature.md), [`VariableType`](types/variabletype.md), [`NewVariable`](types/newvariable.md), [`Variable`](types/variable.md), [`ConfigurationInput`](types/configurationinput.md), [`Configuration`](types/configuration.md), [`SketchEntity`](types/sketchentity.md), [`SketchConstraint`](types/sketchconstraint.md), [`SketchEntityRead`](types/sketchentityread.md), [`SketchConstraintRead`](types/sketchconstraintread.md), [`SketchRead`](types/sketchread.md), [`NewSketch`](types/newsketch.md), [`Material`](types/material.md), [`PartChange`](types/partchange.md), [`NewFolder`](types/newfolder.md), [`Change`](types/change.md), [`NewInput`](types/newinput.md), [`Part`](types/part.md), [`Folder`](types/folder.md), [`Step`](types/step.md), [`StepOptions`](types/stepoptions.md), [`ChangeResult`](types/changeresult.md), [`Point`](types/point.md), [`MateType`](types/matetype.md), [`RelationType`](types/relationtype.md), [`MateValues`](types/matevalues.md), [`InferredPoint`](types/inferredpoint.md), [`Connector`](types/connector.md), [`Rotation`](types/rotation.md), [`ConnectorSettings`](types/connectorsettings.md), [`MateLimit`](types/matelimit.md), [`MateSettings`](types/matesettings.md), [`TangentSettings`](types/tangentsettings.md), [`InstanceEntity`](types/instanceentity.md), [`Measurement`](types/measurement.md), [`MassProperties`](types/massproperties.md), [`BillOfMaterialsRow`](types/billofmaterialsrow.md), [`OtherDocumentTab`](types/otherdocumenttab.md), [`StandardContent`](types/standardcontent.md), [`ExportFormat`](types/exportformat.md), [`ExportOptions`](types/exportoptions.md), [`PartStudioExportOptions`](types/partstudioexportoptions.md), [`ExportedFile`](types/exportedfile.md), [`FileToImport`](types/filetoimport.md), [`ImportOptions`](types/importoptions.md), [`ImportedTab`](types/importedtab.md), [`ImportResult`](types/importresult.md), [`InsertSource`](types/insertsource.md), [`AssemblyChange`](types/assemblychange.md), [`Instance`](types/instance.md), [`Mate`](types/mate.md), [`MateConnector`](types/mateconnector.md), [`MateRelation`](types/materelation.md), [`AssemblyTree`](types/assemblytree.md), [`EntityRead`](types/entityread.md), [`ConnectorRead`](types/connectorread.md), [`MateDetails`](types/matedetails.md), [`ConnectorDetails`](types/connectordetails.md), [`AssemblyPattern`](types/assemblypattern.md), [`ModelChangingEvent`](types/modelchangingevent.md), [`NoticeOptions`](types/noticeoptions.md), [`CommandEvent`](types/commandevent.md), [`CommandFinishedEvent`](types/commandfinishedevent.md), [`EventMap`](types/eventmap.md), [`EventName`](types/eventname.md), [`BeforeEventName`](types/beforeeventname.md), [`Emitted`](types/emitted.md), [`JsonObject`](types/jsonobject.md), [`Next`](types/next.md), [`Filter`](types/filter.md), [`Handler`](types/handler.md), [`FunctionMap`](types/functionmap.md), [`ArgsOf`](types/argsof.md), [`CallInfo`](types/callinfo.md), [`FeatureStudio`](types/featurestudio.md), [`OtherDocument`](types/otherdocument.md), [`DocumentVersion`](types/documentversion.md), [`VersionPartStudio`](types/versionpartstudio.md), [`VersionAssembly`](types/versionassembly.md), [`VersionTab`](types/versiontab.md), [`ViewItem`](types/viewitem.md), [`HighlightOptions`](types/highlightoptions.md), [`HighlightGroup`](types/highlightgroup.md), [`IsolateOptions`](types/isolateoptions.md), [`ShapeLook`](types/shapelook.md), [`Shape`](types/shape.md), [`Frame`](types/frame.md), [`OnshapeCommand`](types/onshapecommand.md), [`DrawingEntity`](types/drawingentity.md), [`ScreenElement`](types/screenelement.md), [`ScreenNode`](types/screennode.md), [`Component`](types/component.md), [`ElementPointerEvent`](types/elementpointerevent.md), [`ElementProps`](types/elementprops.md), [`ReactApi`](types/reactapi.md), [`ButtonProps`](types/buttonprops.md), [`InputProps`](types/inputprops.md), [`TextareaProps`](types/textareaprops.md), [`SwitchProps`](types/switchprops.md), [`NativeSelectProps`](types/nativeselectprops.md), [`Components`](types/components.md), [`Where`](types/where.md), [`Panel`](types/panel.md), [`Shown`](types/shown.md), [`ProgressNote`](types/progressnote.md), [`PickKind`](types/pickkind.md), [`Item`](types/item.md), [`PartGeometry`](types/partgeometry.md), [`Loop`](types/loop.md), [`Line`](types/line.md), [`LineHit`](types/linehit.md), [`PickCount`](types/pickcount.md), [`ItemOf`](types/itemof.md), [`Selected`](types/selected.md), [`KeyPress`](types/keypress.md), [`PointerInput`](types/pointerinput.md), [`TopRowItem`](types/toprowitem.md), [`OpenDialog`](types/opendialog.md), [`DialogRow`](types/dialogrow.md), [`OnshapeEntry`](types/onshapeentry.md)
 
 ### [The manifest](reference/manifest.md)
 
 `Commands`, `Settings`, `boolean`, `choice`, `text`, `number`, `choices`, `key`, `colour`, `list`, `folder`, `secret`, `Functions`, `Events`, `Needs`, `Tabs`, `Value types`, `A whole manifest`
 
-### [Outside control operations](reference/operations.md)
+### [Operations: the app](reference/operations.md)
 
-`app.quit`, `commands.list`, `commands.run`, `docs.read`, `events.read`, `functions.call`, `keys.add`, `keys.change`, `keys.list`, `keys.remove`, `logs.read`, `packages.agree`, `packages.allowOutside`, `packages.checkUpdates`, `packages.chooseFolder`, `packages.decline`, `packages.dev`, `packages.docs`, `packages.eval`, `packages.install`, `packages.list`, `packages.log`, `packages.move`, `packages.reload`, `packages.remove`, `packages.search`, `packages.turnOff`, `packages.turnOn`, `programs.approve`, `programs.decline`, `programs.list`, `programs.revoke`, `programs.setChanges`, `screen.ask`, `screen.label`, `screen.pick`, `screen.progress`, `screen.remove`, `screen.update`, `settings.chooseFolder`, `settings.list`, `settings.reset`, `settings.set`, `shell.notify`, `shell.show`, `tabs.close`, `tabs.list`, `tabs.move`, `tabs.navigate`, `tabs.open`, `tabs.reopen`, `tabs.screenshot`, `tabs.switch`, `toolkit.checks`, `window.screenshot`
+`app.quit`, `docs.read`, `events.read`, `logs.read`, `screen.ask`, `screen.label`, `screen.pick`, `screen.progress`, `screen.remove`, `screen.update`, `shell.notify`, `shell.show`, `tabs.close`, `tabs.list`, `tabs.move`, `tabs.navigate`, `tabs.open`, `tabs.reopen`, `tabs.screenshot`, `tabs.switch`, `toolkit.checks`, `window.screenshot`
+
+### [Operations: commands, settings and programs](reference/operations-commands.md)
+
+`commands.list`, `commands.run`, `functions.call`, `keys.add`, `keys.change`, `keys.list`, `keys.remove`, `programs.approve`, `programs.decline`, `programs.list`, `programs.revoke`, `programs.setChanges`, `settings.chooseFolder`, `settings.list`, `settings.reset`, `settings.set`
+
+### [Operations: packages](reference/operations-packages.md)
+
+`packages.agree`, `packages.allowOutside`, `packages.checkUpdates`, `packages.chooseFolder`, `packages.decline`, `packages.dev`, `packages.docs`, `packages.eval`, `packages.install`, `packages.list`, `packages.log`, `packages.move`, `packages.reload`, `packages.remove`, `packages.search`, `packages.turnOff`, `packages.turnOn`

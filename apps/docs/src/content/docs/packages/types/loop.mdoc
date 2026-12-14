@@ -1,0 +1,15 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Loop"
+description: "A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at."
+editUrl: false
+---
+
+A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. An edge that closes on itself, such as a whole circle, is a loop alone, with no vertex. A face's largest loop comes first. On a flat face that is its outline, which runs anticlockwise seen from the side the face faces, and the loops inside it, its holes and cutouts, run clockwise.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `edges` | `string[]` | The edges in order around the loop. |
+| `vertices` | `string[]` | The vertex each edge starts at, in the same order. |
+
+**Used by:** [`PartGeometry`](/packages/types/partgeometry/).

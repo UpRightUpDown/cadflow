@@ -1,0 +1,19 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "SketchConstraintRead"
+description: "A constraint or dimension of a sketch, as `partStudio.sketch` reads it."
+editUrl: false
+---
+
+A constraint or dimension of a sketch, as `partStudio.sketch` reads it. A dimension has a `value`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id in the sketch. |
+| `type` | `string` | Onshape's kind of constraint, such as `coincident`, `tangent`, `distance`, `angle` or `diameter`. One cadflow does not know is `other`. |
+| `holds` | `string[]` | The entities and points of the sketch it holds, such as `line1` or `line1.start`. |
+| `external` | `string[]` | Onshape's ids for what it holds outside the sketch, such as an edge of a part. |
+| `value` | `string` | A dimension's expression, as it was typed, such as `'40 mm'` or `'#width'`. |
+| `direction` | `string` | Which way a distance measures: `minimum`, `horizontal` or `vertical`. |
+
+**Used by:** [`SketchRead`](/packages/types/sketchread/).

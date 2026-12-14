@@ -1,0 +1,19 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "FeatureType"
+description: "A kind of feature a Part Studio offers, as its toolbar and dialogs know it."
+editUrl: false
+---
+
+A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | `string` | The type a change adds it by, such as `extrude`. |
+| `name` | `string` | The name Onshape shows, such as `Extrude`. |
+| `from` | `string \| null` | For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own. |
+| `parameters` | `FeatureTypeParameter[]` | Its parameters, in the order of its dialog. |
+
+**Types:** [`FeatureTypeParameter`](/packages/types/featuretypeparameter/).
+
+**Used by:** [`cadflow.partStudio.featureTypes`](/packages/reference/part-studio/#cadflowpartstudiofeaturetypes), [`FunctionMap`](/packages/types/functionmap/).

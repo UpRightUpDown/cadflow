@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "MateType"
+description: "The kinds of mate `assembly.change` makes between two connectors."
+editUrl: false
+---
+
+The kinds of mate `assembly.change` makes between two connectors. Tangent and width mates take other sides: see `AssemblyChange`.
+
+```ts
+export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'pinSlot' | 'planar' | 'ball' | 'parallel';
+```
+
+**Used by:** [`AssemblyChange`](/packages/types/assemblychange/), [`Mate`](/packages/types/mate/), [`MateDetails`](/packages/types/matedetails/).

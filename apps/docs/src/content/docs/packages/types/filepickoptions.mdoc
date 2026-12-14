@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "FilePickOptions"
+description: "What `files.pick` asks for."
+editUrl: false
+---
+
+What `files.pick` asks for.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `save` | `boolean` | Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. |
+| `title` | `string` | The dialog's title, after your package's name. |
+| `filters` | `{ name: string; extensions: string[] }[]` | The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. |
+
+**Used by:** [`cadflow.files.pick`](/packages/reference/host/#cadflowfilespick).

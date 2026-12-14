@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "StandardContent"
+description: "A component of Onshape's standard content, by the four choices of the Insert dialog's Standard content tab, as Onshape names them: `{ standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' }`."
+editUrl: false
+---
+
+A component of Onshape's standard content, by the four choices of the Insert dialog's Standard content tab, as Onshape names them: `{ standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' }`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `standard` | `string` | The standard, such as `ISO` or `ANSI inch`. |
+| `category` | `string` | The category in that standard, such as `Nuts`. |
+| `type` | `string` | The type in that category, such as `Hex nuts`. |
+| `component` | `string` | The component of that type, as the dialog lists it. |
+
+**Used by:** [`InsertSource`](/packages/types/insertsource/).

@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "SketchConstraint"
+description: "A constraint or dimension in a sketch, naming the entities or points it holds."
+editUrl: false
+---
+
+A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's `value` is an expression with its unit, such as `'40 mm'`. `distance` measures between two points or entities, at the shortest, or only across (`horizontal`) or up (`vertical`).
+
+```ts
+export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
+```
+
+**Used by:** [`NewSketch`](/packages/types/newsketch/).
