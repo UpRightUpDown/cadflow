@@ -52,7 +52,7 @@ Each setting has these fields, and the fields of its type below.
 | `settings[].section` | `string` | no | A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together. |
 | `settings[].when` | `{ setting: string; is: boolean \| string \| number }` | no | Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way. |
 
-### boolean
+### `boolean`
 
 An on/off setting. Your code reads true or false.
 
@@ -70,7 +70,7 @@ An on/off setting. Your code reads true or false.
 }
 ```
 
-### choice
+### `choice`
 
 A choice from a list. Your code reads the chosen option's value.
 
@@ -99,7 +99,7 @@ A choice from a list. Your code reads the chosen option's value.
 }
 ```
 
-### text
+### `text`
 
 A line of text. Your code reads the text.
 
@@ -117,7 +117,7 @@ A line of text. Your code reads the text.
 }
 ```
 
-### number
+### `number`
 
 A number. Your code reads the number.
 
@@ -142,7 +142,7 @@ A number. Your code reads the number.
 }
 ```
 
-### choices
+### `choices`
 
 Several choices from a list. Your code reads the chosen options' values.
 
@@ -173,7 +173,7 @@ Several choices from a list. Your code reads the chosen options' values.
 }
 ```
 
-### key
+### `key`
 
 Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command's keys.
 
@@ -191,25 +191,25 @@ Keys the person records on the Settings screen, such as keys your own panel list
 }
 ```
 
-### colour
+### `colour`
 
-A colour. Your code reads it as # and six hex digits in lowercase.
+A color. Your code reads it as # and six hex digits in lowercase.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `settings[].type` | `"colour"` | yes | A colour. |
-| `settings[].default` | `string` | yes | The colour until the person changes it, such as #e0792f. |
+| `settings[].type` | `"colour"` | yes | A color. |
+| `settings[].default` | `string` | yes | The color until the person changes it, such as #e0792f. |
 
 ```json
 {
   "id": "acme.highlight",
-  "title": "Highlight colour",
+  "title": "Highlight color",
   "type": "colour",
   "default": "#e0792f"
 }
 ```
 
-### list
+### `list`
 
 A list of texts the person adds to and takes from. Your code reads the texts in order.
 
@@ -229,7 +229,7 @@ A list of texts the person adds to and takes from. Your code reads the texts in 
 }
 ```
 
-### folder
+### `folder`
 
 A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write.
 
@@ -247,7 +247,7 @@ A folder the person chooses on the Settings screen. Your code reads its full pat
 }
 ```
 
-### secret
+### `secret`
 
 A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder.
 

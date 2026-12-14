@@ -11,7 +11,7 @@ Almost every read comes from the tab's memory and sends nothing. On this page `m
 
 ## Assemblies
 
-- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in metres; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. The tree's node model also answers `getFixed()`. The instances inside a sub-assembly have occurrences of their own, keyed by their whole path without folders, and their transforms are already in the top Assembly's frame. An instance of an Assembly has no `partIds`, and a suppressed instance no occurrence.
+- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in meters; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. The tree's node model also answers `getFixed()`. The instances inside a sub-assembly have occurrences of their own, keyed by their whole path without folders, and their transforms are already in the top Assembly's frame. An instance of an Assembly has no `partIds`, and a suppressed instance no occurrence.
 - **The tree**, `definition.assemblyTree.pathToNodes`, holds a sub-assembly's contents under its path, such as `S.child`, or `S.folder.child` inside a folder, beside `S.itemList` and `S.mateList`. A node's `type` is 1 for an instance of an Assembly and 0 for one of a part.
 - **Paths are the tab's, not REST's.** A copy a pattern made sits under `[patternId, instanceId]`, and a part of a whole Part Studio inserted at once under `[instanceId, partId]`. Queries sent over the socket need these paths.
 - **Names and sources**: the active element's `getAssemblyTreeNodeFromOccurrencePath(path)` gives `name_`, `documentId`, `documentVersionId`, `elementId`, `suppressed` and `iconName`. Tree helpers such as `toggleSuppressionOnNodes` take these node objects, not paths.
@@ -21,7 +21,7 @@ Almost every read comes from the tab's memory and sends nothing. On this page `m
 
 ## Part geometry
 
-`manager.getPartStudioDataFromOccurrence(occurrence).bodyComponent` holds a loaded Part Studio's geometry, in part space and metres.
+`manager.getPartStudioDataFromOccurrence(occurrence).bodyComponent` holds a loaded Part Studio's geometry, in part space and meters.
 
 - `idToMetaData[deterministicId]`, per face, edge and vertex, has `bodyId`, `featureIds`, `geometries[0]` and `meshIncrement`. Deterministic ids are the same as REST's.
   - A face's `surfaceType` is 0 plane, 1 cylinder, 2 cone, 3 sphere, 4 torus, 5 other, 6 revolved, 7 extruded, 8 mesh or 9 spline, with `surfaceParameters` holding its origin, normal or axis, x direction and radius.
@@ -50,4 +50,4 @@ Almost every read comes from the tab's memory and sends nothing. On this page `m
 ## Meshes
 
 - A face's `meshIncrement` is `{points, indices, primitiveType}`. Type 3 is a list of triangles; anything else is a strip, where every other triangle is flipped and degenerate ones are skipped. Apply the occurrence's matrix, and flip the winding when its determinant is negative. A composite part draws through `constituentBodyIds_`.
-- Display data comes as `display.GBTPartStudioDisplayData` for one Part Studio and `assemblydisplay.GBTRootAssemblyDisplayData` for an Assembly, as changes after each rebuild. It is a binary stream of its own: faces on analytic surfaces come as quantised (u, v) pairs, edges as small integers in a box, faces as triangle strips. A connection hook sees each before the renderer does, which is a cheap sign that geometry changed.
+- Display data comes as `display.GBTPartStudioDisplayData` for one Part Studio and `assemblydisplay.GBTRootAssemblyDisplayData` for an Assembly, as changes after each rebuild. It is a binary stream of its own: faces on analytic surfaces come as quantized (u, v) pairs, edges as small integers in a box, faces as triangle strips. A connection hook sees each before the renderer does, which is a cheap sign that geometry changed.

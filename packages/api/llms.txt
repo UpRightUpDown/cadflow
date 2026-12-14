@@ -21,7 +21,7 @@ This file says where each part of the docs is, for one version of cadflow. The r
 - [Hear and change what happens](guides/events.md): Listen for an event; The events; Wrap another package's command; The order handlers run in; When a handler fails; Check it.
 - [Call another package](guides/calling.md): Offer a function; Call a function; Required and optional packages; Send your own events; Get a package's types and docs; Let outside programs call a function.
 - [Change the model](guides/changing-the-model.md): Add a sketch and a feature; Sketches; Features and their parameters; Change features; Variables; Build on the face the person picked; When Onshape refuses a step.
-- [Change an Assembly, configurations and parts](guides/assemblies-and-parts.md): Change an Assembly; Configurations; Parts: names, materials and colours; Folders.
+- [Change an Assembly, configurations and parts](guides/assemblies-and-parts.md): Change an Assembly; Configurations; Parts: names, materials and colors; Folders.
 - [Steps in parts, other tabs and other packages](guides/steps.md): Read the model between changes; Change a tab that is not on screen; Change or stop another package's step; Changes for an outside program; Check it.
 - [Release a package](guides/releasing.md): What a release holds; Make a release; How people get it; How updates reach people; Keep people's settings; Try a release before you publish it.
 - [Work outside the page](guides/hosts.md): Ask for what the host needs; Write host code; How a host lives.
@@ -84,8 +84,8 @@ The reference has every function, manifest field and operation, each under a hea
 - `cadflow.partStudio.features`: Answers the features of the Part Studio on screen, in the order of its feature list.
 - `cadflow.partStudio.feature`: Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to.
 - `cadflow.partStudio.sketch`: Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
-- `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, colour, opacity and whether it is hidden, in the order of its parts list.
-- `cadflow.partStudio.geometry`: Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a vertex's point.
+- `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, color, opacity and whether it is hidden, in the order of its parts list.
+- `cadflow.partStudio.geometry`: Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's center, axis and radius, and a vertex's point.
 - `cadflow.partStudio.partGeometry`: Answers every face, edge and vertex of a part of the Part Studio on screen, as `geometry` answers each, with how they meet: the faces each edge bounds, and each face's loops of edges in order.
 - `cadflow.partStudio.alongLine`: Answers where a line through the model crosses the faces of the parts of the Part Studio on screen, or with a `radius`, where the rod around it passes through them, in order along the line.
 - `cadflow.partStudio.folders`: Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.

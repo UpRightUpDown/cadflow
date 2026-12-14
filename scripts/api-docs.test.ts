@@ -74,7 +74,7 @@ describe('renderReference', () => {
 
   it('has every manifest field and every operation', () => {
     expect(page('manifest')).toContain('| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio" \\| "drawing")[]` | no |');
-    expect(page('manifest')).toContain('### choice');
+    expect(page('manifest')).toContain('### `choice`');
     expect(page('operations-packages')).toContain('## `packages.reload`');
     expect(page('operations')).toContain('## `docs.read`');
   });

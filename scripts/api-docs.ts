@@ -295,7 +295,7 @@ function renderManifest(schema: Schema): string {
   ];
   for (const variant of variants) {
     const type = String(variant.properties?.type?.const);
-    out.push(`### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
+    out.push(`### \`${type}\``, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
     for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
   // Panels, functions, events, needs and tabs: their fields, and an example of each.

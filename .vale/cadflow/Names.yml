@@ -1,0 +1,9 @@
+# The names written apart. Their case is held by the word list: Vale.Terms flags "onshape" or "Cadflow".
+extends: substitution
+message: "Write '%s', not '%s'."
+level: error
+ignorecase: true
+swap:
+  cad[ -]flow: cadflow
+  on[ -]shape: Onshape
+  feature[ -]script: FeatureScript

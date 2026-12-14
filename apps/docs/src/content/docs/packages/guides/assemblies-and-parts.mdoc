@@ -1,6 +1,6 @@
 ---
 title: "Change an Assembly, configurations and parts"
-description: "Insert, mate and move instances in an Assembly, set configurations, and name, colour and fold parts and features, each as a change in a step."
+description: "Insert, mate and move instances in an Assembly, set configurations, and name, color and fold parts and features, each as a change in a step."
 sidebar:
   order: 9
 ---
@@ -22,9 +22,9 @@ cadflow.commands.handle('acme.pair', async () => {
 });
 ```
 
-`insert` takes a part from a Part Studio of this document, by the tab's name and the part's name, or a whole Assembly of this document, by the tab's name. It goes `at` a point in millimetres, or `onto` a connector: `{ insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'top' } } }` fastens the new instance's origin to the connector, which takes it there.
+`insert` takes a part from a Part Studio of this document, by the tab's name and the part's name, or a whole Assembly of this document, by the tab's name. It goes `at` a point in millimeters, or `onto` a connector: `{ insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'top' } } }` fastens the new instance's origin to the connector, which takes it there.
 
-A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, a mate connector, `{ connector: '<connector>' }`, or anywhere else Onshape's mate dialog attaches one, such as the centre of a hole's rim, `{ instance: '<instance>', id: '<edge>', at: 'center' }`, or a connector of the part's own, `{ instance: '<instance>', partConnector: '<feature id>' }`, by the id `cadflow.partStudio.features()` gives it in the part's Part Studio. Onshape moves instances to solve a mate, so the fastened mate above brings the second part down onto the first, whatever its `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `pinSlot`, `planar`, `ball` and `parallel`, with `tangent` and `width` mates taking other sides. `edit` sets a mate's or connector's settings in plain words, such as `{ edit: '<mate>', settings: { type: 'revolute', offset: [0, 0, 10] } }`: offsets are millimetres and turns degrees, as `drive` takes them. `cadflow.assembly.mate('<mate>')` reads every setting back.
+A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, a mate connector, `{ connector: '<connector>' }`, or anywhere else Onshape's mate dialog attaches one, such as the center of a hole's rim, `{ instance: '<instance>', id: '<edge>', at: 'center' }`, or a connector of the part's own, `{ instance: '<instance>', partConnector: '<feature id>' }`, by the id `cadflow.partStudio.features()` gives it in the part's Part Studio. Onshape moves instances to solve a mate, so the fastened mate above brings the second part down onto the first, whatever its `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `pinSlot`, `planar`, `ball` and `parallel`, with `tangent` and `width` mates taking other sides. `edit` sets a mate's or connector's settings in plain words, such as `{ edit: '<mate>', settings: { type: 'revolute', offset: [0, 0, 10] } }`: offsets are millimeters and turns degrees, as `drive` takes them. `cadflow.assembly.mate('<mate>')` reads every setting back.
 
 An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. An instance of an Assembly cannot be fixed or unfixed, as Onshape offers no fix for one. `delete` takes out an instance, mate or connector: delete a mate and the connectors on an instance before the instance. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their names and ids.
 
@@ -69,9 +69,9 @@ cadflow.commands.handle('acme.addSize', async () => {
 
 In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables and `cadflow.variableStudio.setVariable(name, expression)` sets one, as typing in its table does, with Onshape's own undo entry. `cadflow.variableStudio.addVariable(name, expression, type)` adds one, a length unless you give another type, and `cadflow.variableStudio.deleteVariable(name)` deletes one, each as its table does. `cadflow.document.addVariableStudio()` adds a Variable Studio to the document, and the change `{ useVariableStudio: '<name or id>' }` makes a Part Studio use every variable in it.
 
-## Parts: names, materials and colours
+## Parts: names, materials and colors
 
-`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, colour and opacity. A `part` change sets them on one part, and hides or shows it, each as Onshape's own Rename, Assign material, Change part appearance, Hide or Show sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
+`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, color and opacity. A `part` change sets them on one part, and hides or shows it, each as Onshape's own Rename, Assign material, Change part appearance, Hide or Show sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
 
 ```ts
 cadflow.commands.handle('acme.bracket', async () => {
@@ -86,7 +86,7 @@ cadflow.commands.handle('acme.bracket', async () => {
 });
 ```
 
-A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic metre, as the dialog's Custom tab does. `{ from: '<part>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when the tries run out or Onshape asks for a long wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic meter, as the dialog's Custom tab does. `{ from: '<part>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when the tries run out or Onshape asks for a long wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
 
 ## Folders
 

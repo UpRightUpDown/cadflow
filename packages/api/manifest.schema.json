@@ -892,12 +892,12 @@
               "type": {
                 "type": "string",
                 "const": "colour",
-                "description": "A colour"
+                "description": "A color"
               },
               "default": {
                 "type": "string",
                 "pattern": "^#[0-9a-f]{6}$",
-                "description": "The colour until the person changes it, such as #e0792f"
+                "description": "The color until the person changes it, such as #e0792f"
               }
             },
             "required": [
@@ -907,11 +907,11 @@
               "default"
             ],
             "additionalProperties": false,
-            "description": "A colour. Your code reads it as # and six hex digits in lowercase",
+            "description": "A color. Your code reads it as # and six hex digits in lowercase",
             "examples": [
               {
                 "id": "acme.highlight",
-                "title": "Highlight colour",
+                "title": "Highlight color",
                 "type": "colour",
                 "default": "#e0792f"
               }

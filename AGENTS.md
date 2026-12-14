@@ -11,7 +11,7 @@ The principles that settle arguments, highest first:
 
 ## Taste
 
-Build the smallest model that makes the right behaviour unsurprising. Do not keep complexity because it exists, and do not add machinery because it looks impressive.
+Build the smallest model that makes the right behavior unsurprising. Do not keep complexity because it exists, and do not add machinery because it looks impressive.
 
 ## Words
 

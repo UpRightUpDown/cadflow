@@ -5,11 +5,10 @@ cadflow
 callee
 chamfer
 Esc
+FeatureScript
 gh
 Graebert
 HTTPS?
-(?i)initech
-insertables?
 jQuery
 (?i)json
 KWallet
@@ -17,7 +16,8 @@ libsecret
 (?i)lucide
 macrotask
 microversion
-misspelt
+(?i)initech
+insertables?
 Onshape
 oxlint
 Parasolid

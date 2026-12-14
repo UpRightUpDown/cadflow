@@ -10,12 +10,12 @@ This page holds the standards every cadflow screen meets, the look chosen within
 ## Standards
 
 - **Familiar first.** Standard controls behave as the system's do. The look lends cadflow a palette, a type scale, a density and at most one signature detail, never a new way to use a button.
-- **The model is the content.** The shell stays out of the way and gives Onshape the space. Each screen has one accent colour at most.
+- **The model is the content.** The shell stays out of the way and gives Onshape the space. Each screen has one accent color at most.
 - **Every element earns its place.** Detail appears when someone asks for it. A decision offers four choices or fewer.
 - **Every screen says** where you are, what is here, where you can go and how to get out.
 - **Desktop conventions.** On macOS every command is in the menu bar. Standard shortcuts work, windows use the system's controls and resize freely, right-click menus exist where people expect them, and settings sit under the app menu.
 - **Type.** Never below 11 px. Weights are regular, medium and semibold, never light. Numbers in tables and readouts use tabular figures.
-- **Colour.** Tokens are named by role, not by hue. Body text meets 4.5:1 contrast, and large text and controls 3:1. Colour never carries meaning alone.
+- **Color.** Tokens are named by role, not by hue. Body text meets 4.5:1 contrast, and large text and controls 3:1. Color never carries meaning alone.
 - **Every state is designed.** Each control has default, hover, keyboard focus, pressed, disabled, loading and error states, and a comfortable hit area. Focus is always visible.
 - **Respond on press.** Feedback starts on pointer-down, not release, and never waits on a timer.
 - **Loading shows the shape of what is coming.** Skeletons, not spinners. Progress is real or not shown.
@@ -25,14 +25,14 @@ This page holds the standards every cadflow screen meets, the look chosen within
 - **Labels name the action.** A button says a verb and its object ("Insert bolt", not "OK"). Errors say what failed and what to do next. Words come from the [glossary](/glossary/).
 
 {% aside type="caution" title="Never on a cadflow screen" %}
-Gradients or gradient text, glows, purple or cyan on dark, cards inside cards, an icon tile above a heading, a coloured bar down the side of a card, a small capitalised label above a heading, emoji as icons, or a continuously repainting animation. A dropped frame is a bug.
+Gradients or gradient text, glows, purple or cyan on dark, cards inside cards, an icon tile above a heading, a colored bar down the side of a card, a small capitalized label above a heading, emoji as icons, or a continuously repainting animation. A dropped frame is a bug.
 {% /aside %}
 
 ## The look
 
 - **Scene.** Someone models for hours at a desk, in Onshape's light or dark theme, often with several documents and reference pages open at once. cadflow's own screens sit around Onshape and must not compete with the model.
 - **Shape.** A plain browser: a tab strip on top and a toolbar below it with back, forward, reload and the address bar. Quiet like Helium; finished like Zen and Arc, with small motion where it tells you something happened.
-- **Colour.** Cool tinted neutrals that sit beside Onshape's own greys, and one blue accent for primary actions, selection and focus. The tab strip is a shade darker than the toolbar, and the tab on screen takes the toolbar's colour, so it reads as joined to the page. Light and dark follow the system.
+- **Color.** Cool tinted neutrals that sit beside Onshape's own grays, and one blue accent for primary actions, selection and focus. The tab strip is a shade darker than the toolbar, and the tab on screen takes the toolbar's color, so it reads as joined to the page. Light and dark follow the system.
 - **Type.** The system's interface font (Segoe UI, SF Pro) at 13 px, stepping by about 1.15: 11, 12, 13, 15, 17, 20 px. Tab titles are 12 px. The system's monospace font for ids and code only.
 - **Signature.** The tab strip is the window's title bar: its empty space moves the window and the system's own window buttons sit at its end.
 
@@ -87,16 +87,16 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 - Controls are 28 px tall, list and menu rows 32 px, key caps 20 px.
 - A heading is semibold and at least one step larger than the rows under it. Body text is regular, labels are medium.
-- Each screen uses at most four sizes, for its title, section headings, rows and notes (key caps have their own size), and two text colours (foreground and muted).
+- Each screen uses at most four sizes, for its title, section headings, rows and notes (key caps have their own size), and two text colors (foreground and muted).
 
-### Colour and elevation
+### Color and elevation
 
-- Hover, pressed and hairline colours are the foreground at a low alpha, so they suit any surface below them.
+- Hover, pressed and hairline colors are the foreground at a low alpha, so they suit any surface below them.
 - In dark, a switch's thumb, a check and a selected row still meet 3:1 against what is around them.
 
 ### Scroll and layout
 
-- Scrollbars are a thin thumb in the palette's colours, with no arrow buttons, in light and dark.
+- Scrollbars are a thin thumb in the palette's colors, with no arrow buttons, in light and dark.
 - A screen keeps its scrollbar's room whether it scrolls or not, so its title never shifts between screens.
 
 ### Empty and loading
@@ -130,9 +130,9 @@ A package's interface sits inside Onshape's page, so it takes Onshape's light or
 |---|---|
 | Beside the document | A column at the right, below Onshape's own bars; Onshape's document gives up the room. Panels stack in it |
 | Floating | A stack in a corner of the 3D view. A float panel moves by its title and sizes from its lower right corner, or with the arrow keys on its title, and stays where it was put, kept by panel id against the nearest corner, until Put panels back |
-| On a point | Centred above the point, with a dot on it, following each frame of the view |
+| On a point | Centered above the point, with a dot on it, following each frame of the view |
 | By the pointer | Below and right of the pointer |
-| Prompt and messages | The top and bottom centre of the view |
+| Prompt and messages | The top and bottom center of the view |
 | The top row | Beside the address bar, drawn by the shell |
 
 A panel is declared in its package's manifest, so cadflow gives it a command to show it and one to close it, which the palette, a key and outside control all run. Its close button and its close command close it the same way. Labels, messages and the prompt come and go with what the package is doing, so they have no commands.
