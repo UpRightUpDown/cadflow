@@ -1,4 +1,4 @@
-import { defineMarkdocConfig, Markdoc, nodes, type AstroMarkdocConfig } from '@astrojs/markdoc/config';
+import { component, defineMarkdocConfig, Markdoc, nodes, type AstroMarkdocConfig } from '@astrojs/markdoc/config';
 import starlightMarkdoc from '@astrojs/starlight-markdoc';
 import { markTerms, readGlossary, term } from './src/glossary.ts';
 import { base } from './src/site.ts';
@@ -40,5 +40,9 @@ export default defineMarkdocConfig({
     linkcard: onSite(starlight.tags!.linkcard!),
     linkbutton: onSite(starlight.tags!.linkbutton!),
     term,
+    section: {
+      render: component('./src/components/Section.astro'),
+      attributes: { title: { type: String, required: true }, subtitle: { type: String, required: true }, icon: { type: String, required: true } },
+    },
   },
 });

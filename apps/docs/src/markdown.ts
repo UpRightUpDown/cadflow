@@ -1,7 +1,7 @@
 import { plainMarkdown } from './plain-markdown.ts';
 import { base, site } from './site.ts';
 
-// Every page of the site is also served as plain Markdown, for agents and for the copy button.
+// Every page of the site is also served as plain Markdown, for agents.
 const sources = import.meta.glob<string>('./content/docs/**/*.{md,mdoc}', { query: '?raw', import: 'default', eager: true });
 
 /** Where a page's plain Markdown is served: the page's address with .md, and index.md for the home page, whose id is `index`. */

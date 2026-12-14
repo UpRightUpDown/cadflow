@@ -26,7 +26,11 @@ describe('starlightPalette', () => {
     for (const selector of [':root', ":root[data-theme='light']"]) {
       const declared = [...block(css, selector).matchAll(/--sl-color-([\w-]+):/g)].map((m) => m[1]);
       expect(declared.toSorted()).toEqual(
-        ['accent-low', 'accent', 'accent-high', 'text-invert', 'white', 'gray-1', 'gray-2', 'gray-3', 'gray-4', 'gray-5', 'gray-6', 'gray-7', 'black'].toSorted(),
+        [
+          'accent-low', 'accent', 'accent-high', 'text-invert', 'white', 'black',
+          'gray-1', 'gray-2', 'gray-3', 'gray-4', 'gray-5', 'gray-6', 'gray-7',
+          ...['blue', 'purple', 'green', 'orange', 'red'].flatMap((hue) => [`${hue}-low`, hue, `${hue}-high`]),
+        ].toSorted(),
       );
     }
   });

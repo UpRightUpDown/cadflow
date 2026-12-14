@@ -30,6 +30,11 @@ describe('plainMarkdown', () => {
     expect(plainMarkdown(text)).toBe('# Build it\n\n**One**\n\nFirst.\n\n**Two**\n\nSecond.\n');
   });
 
+  it('turns a section box into its name and a button into a link', () => {
+    const text = page('{% section title="Use it" subtitle="For you" icon="laptop" %}', 'Text.', '', '{% linkbutton href="/use/" icon="right-arrow" %}Start{% /linkbutton %}', '{% /section %}');
+    expect(plainMarkdown(text)).toBe('# Build it\n\n**Use it**: For you\n\nText.\n\n[Start](site:/use/)\n');
+  });
+
   it('turns a link card into a link', () => {
     expect(plainMarkdown(page('{% linkcard title="Tabs" href="/packages/guides/tabs/" description="Open your own." /%}'))).toBe('# Build it\n\n- [Tabs](site:/packages/guides/tabs/): Open your own.\n');
     expect(plainMarkdown(page('{% linkcard title="Onshape" href="https://onshape.com" /%}'))).toBe('# Build it\n\n- [Onshape](https://onshape.com)\n');

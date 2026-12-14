@@ -37,6 +37,12 @@ export function plainMarkdown(page: string, link: (path: string) => string): str
       push(`${opens[1]}${opens[2]}${opens[3]}`);
       continue;
     }
+    // A button is one line: its text sits between its tags.
+    const button = /^\s*\{%\s*linkbutton\b(.*?)%\}(.*?)\{%\s*\/linkbutton\s*%\}\s*$/.exec(line);
+    if (button) {
+      push(`[${button[2]!.trim()}](${target(attribute(button[1]!, 'href') ?? '')})`);
+      continue;
+    }
     const tag = /^\s*\{%\s*(\/?)(\w+)(.*?)(\/?)\s*%\}\s*$/.exec(line);
     if (tag) {
       const [, closing, name = '', rest = ''] = tag;
@@ -50,10 +56,11 @@ export function plainMarkdown(page: string, link: (path: string) => string): str
           out.push(`> **${named ? `${heading}: ${named}` : heading}**`, '>');
           quote = true;
         }
-      } else if (name === 'tabitem' || name === 'card') {
+      } else if (name === 'tabitem' || name === 'card' || name === 'section') {
         // A closing tag ends the item's paragraph, so the next item's name starts its own.
+        const subtitle = name === 'section' ? attribute(rest, 'subtitle') : undefined;
         if (closing) push('');
-        else push(`**${attribute(rest, name === 'card' ? 'title' : 'label') ?? ''}**`, '');
+        else push(`**${attribute(rest, name === 'tabitem' ? 'label' : 'title') ?? ''}**${subtitle ? `: ${subtitle}` : ''}`, '');
       } else if (name === 'linkcard') {
         const description = attribute(rest, 'description');
         push(`- [${attribute(rest, 'title') ?? ''}](${target(attribute(rest, 'href') ?? '')})${description ? `: ${description}` : ''}`);
