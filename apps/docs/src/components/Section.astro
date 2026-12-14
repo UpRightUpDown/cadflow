@@ -103,6 +103,10 @@ const { title, subtitle, icon } = Astro.props;
 		color: var(--sl-color-white);
 		text-decoration: none;
 	}
+	/* Inset, or the list's clipped corners cut the ring off. */
+	section > :global(ul a:focus-visible) {
+		outline-offset: -2px;
+	}
 	section > :global(ul a:hover) {
 		color: var(--sl-color-text-accent);
 		background: var(--sl-color-gray-6);
