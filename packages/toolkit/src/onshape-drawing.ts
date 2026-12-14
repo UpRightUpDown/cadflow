@@ -1,5 +1,5 @@
 // The toolkit inside a Drawing's editor: a program of its own, in a frame of its own origin.
-// docs/internals/02_onshape.md says how a Drawing works and why the toolkit reaches it this way.
+// apps/docs/src/content/docs/contribute/internals/onshape.mdoc says how a Drawing works and why the toolkit reaches it this way.
 //
 // `onshapeDrawing` runs in the frame's own world, one call at a time. The tab's preload copies it
 // there as text, so it must use nothing from outside its own body and keeps nothing between calls:

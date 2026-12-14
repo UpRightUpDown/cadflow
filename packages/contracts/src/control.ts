@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // The messages of outside control: the control file a running cadflow leaves in its user folder,
-// and JSON-RPC 2.0 over the WebSocket. docs/internals/04_control.md explains the trust boundary.
+// and JSON-RPC 2.0 over the WebSocket. apps/docs/src/content/docs/contribute/internals/control.mdoc explains the trust boundary.
 
 /** Written to `<user folder>/control.json` while cadflow runs, readable only by its owner. */
 export const controlFile = z.object({

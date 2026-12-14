@@ -1,5 +1,5 @@
 // Changing the Part Studio or Assembly on screen: the toolkit's code that sends changes, so it
-// names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+// names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says, and takes a plan from
 // part-studio-changes.ts or assembly-changes.ts, which was checked before it got here.

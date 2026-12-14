@@ -1,0 +1,11 @@
+@import '@fontsource-variable/source-sans-3/wght.css';
+
+:root {
+	--cadflow-font-heading: 'Source Sans 3 Variable', var(--sl-font-system);
+}
+
+:is(h1, h2, h3, h4, h5, h6, .site-title, #starlight__sidebar .large) {
+	font-family: var(--cadflow-font-heading);
+	/* Match the perceived size of the system font despite Source Sans 3's lower x-height. */
+	font-size-adjust: 0.52;
+}

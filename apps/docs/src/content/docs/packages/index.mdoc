@@ -1,0 +1,24 @@
+---
+title: "cadflow api"
+---
+
+Everything a developer, or their agent, needs to build a package for cadflow.
+
+- [Build your first package](/packages/guides/first-package/): a tutorial, from an empty folder to a command with a key
+- [Add commands and settings](/packages/guides/commands-and-settings/)
+- [Use the toolkit](/packages/guides/toolkit/): read the model and control the 3D view
+- [Drive cadflow from outside](/packages/guides/outside-control/): the command line, JSON-RPC and MCP
+- [Change and check a package](/packages/guides/the-loop/): the loop an agent runs
+- [Hear and change what happens](/packages/guides/events/): events, and wrapping another package's command
+- [Call another package](/packages/guides/calling/): functions, a package's own events, and the packages it needs
+- [Release a package](/packages/guides/releasing/): a GitHub release people install, and the updates that follow
+- [Work outside the page](/packages/guides/hosts/): host code, with files, the network and programs
+- [Show an interface](/packages/guides/screen/): panels, labels in the model, a pick, input over the view and ready-made messages
+- [Build a whole tool](/packages/guides/a-whole-tool/): a worked example that asks for a pick and changes the model
+- [The reference](/packages/reference/): every function, type, manifest field and operation
+- [`llms.txt`](https://github.com/UpRightUpDown/cadflow/blob/main/packages/api/llms.txt): where each part of these docs is, for an agent to read first
+- [Api changes](/packages/changes/): what changed in each release, and what a package must do
+
+The running cadflow serves the same docs for its own version: `cadflow docs`, or the `docs.read` operation over JSON-RPC and MCP.
+
+`reference.md` and `llms.txt` are made by `npm run docs` from the doc comments in `packages/api/cadflow.d.ts`, the manifest's schema in `packages/contracts/src/package.ts`, the operations, and the guides. Edit those, never the made files. `npm run check:docs` fails when an api item has no doc comment or example, when an example does not type-check, or when the made files are out of date. In a guide, mark a JSON block that is a manifest, a command or a setting as ```` ```json manifest ````, `command` or `setting`, and the check validates it as one. Mark a block of host code ```` ```ts host ````, and the scenario runs it in a host. The `api-examples` scenario runs every example on the scratch document, except those that wait on the person, such as a pick. The `worked-example` scenario runs the whole tool in [Build a whole tool](/packages/guides/a-whole-tool/), and answers its pick as a person would.

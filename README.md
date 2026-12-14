@@ -17,13 +17,13 @@
 
 <p align="center">
   <a href="https://github.com/UpRightUpDown/cadflow/releases/latest">Install</a> ·
-  <a href="docs/user/README.md">Use it</a> ·
-  <a href="docs/api/README.md">Write a package</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="https://uprightupdown.github.io/cadflow/use/">Use it</a> ·
+  <a href="https://uprightupdown.github.io/cadflow/packages/">Write a package</a> ·
+  <a href="https://uprightupdown.github.io/cadflow/contribute/">Contribute</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/palette.png" alt="cadflow with the command palette open over an Onshape robot assembly" width="860">
+  <img src="apps/docs/src/assets/palette.png" alt="cadflow with the command palette open over an Onshape robot assembly" width="860">
 </p>
 
 cadflow opens Onshape in tabs, like a browser, and adds nothing to your model on its own. Every tool comes from a package that you install or write, so the CAD setup you end up with is your own.
@@ -49,14 +49,14 @@ npm install
 npm run dev
 ```
 
-To build, check and release cadflow, see [Set up for development](docs/operations/development.md).
+To build, check and release cadflow, see [Set up for development](https://uprightupdown.github.io/cadflow/contribute/development/).
 
 ## Docs
 
 | Part | For |
 | --- | --- |
-| [Using cadflow](docs/user/README.md) | Your keys, settings and user folder |
-| [Writing packages](docs/api/README.md) | The package API, made from the code |
+| [Using cadflow](https://uprightupdown.github.io/cadflow/use/) | Your keys, settings and user folder |
+| [Writing packages](https://uprightupdown.github.io/cadflow/packages/) | The package API, made from the code |
 | [Changing cadflow](AGENTS.md) | The principles, the layout of the code and how to check a change |
 
 ## Contribute

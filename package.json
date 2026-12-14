@@ -16,6 +16,8 @@
     "prepare": "node scripts/merge-drivers.ts",
     "dev": "npm run dev -w apps/desktop",
     "build": "npm run build -w apps/desktop",
+    "docs:dev": "npm run dev -w apps/docs",
+    "docs:build": "npm run build -w apps/docs",
     "scenario": "npm run build && node packages/testing/src/scenario.ts",
     "live": "node packages/testing/src/live.ts",
     "sign-in": "node packages/testing/src/onshape-session.ts",

@@ -1,5 +1,5 @@
 // The toolkit's reading of Onshape's page: features, sketches, parts, geometry and what can be
-// watched. docs/internals/02_onshape.md says what it relies on and why. It runs in the page's own
+// watched. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
 import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';

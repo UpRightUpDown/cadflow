@@ -158,7 +158,7 @@ describe('the cadflow command line', () => {
   it("prints the running cadflow's docs as they are, and names a file it has not", async () => {
     const folder = await running();
     expect((await cli('docs', '--user-folder', folder)).out).toBe('the text of llms.txt\n');
-    expect((await cli('docs', 'guides/03_toolkit.md', '--user-folder', folder)).out).toBe('the text of guides/03_toolkit.md\n');
+    expect((await cli('docs', 'guides/toolkit.md', '--user-folder', folder)).out).toBe('the text of guides/toolkit.md\n');
     const wrong = await cli('docs', 'nothing.md', '--user-folder', folder);
     expect([wrong.code, wrong.err]).toEqual([1, expect.stringContaining('llms.txt links to every file')]);
   });

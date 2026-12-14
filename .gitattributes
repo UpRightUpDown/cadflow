@@ -3,7 +3,7 @@
 *.ico binary
 *.cmd text eol=crlf
 # npm run docs makes these. A merge keeps this branch's copy; scripts/merge-drivers.ts says why.
-docs/api/reference.md merge=made-by-docs
-docs/api/llms.txt merge=made-by-docs
+apps/docs/src/content/docs/packages/reference/*.md merge=made-by-docs
+packages/api/llms.txt merge=made-by-docs
 # Each change adds its own lines, so a merge keeps both sides'.
-docs/api/changes.md merge=union
+apps/docs/src/content/docs/packages/changes.mdoc merge=union

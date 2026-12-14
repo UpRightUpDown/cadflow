@@ -149,7 +149,7 @@ export const appQuit = defineOperation({
 export const docsRead = defineOperation({
   name: 'docs.read',
   description:
-    "Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference.md or guides/01_first-package.md; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json.",
+    "Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference/page-code.md or guides/first-package.md; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json.",
   access: 'read',
   args: z.object({ file: z.string().default('llms.txt').describe('Which file to read: llms.txt, a path it links to, cadflow.d.ts or manifest.schema.json') }),
   result: z.object({

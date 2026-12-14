@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 
 // Paired programs: outside programs the person let in, each with its own token and access level.
-// docs/internals/04_control.md explains pairing.
+// apps/docs/src/content/docs/contribute/internals/control.mdoc explains pairing.
 
 const access = z.enum(['read', 'act', 'full']);
 

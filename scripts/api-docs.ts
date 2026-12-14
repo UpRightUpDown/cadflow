@@ -1,6 +1,7 @@
-// Makes the package api's docs from their sources: docs/api/reference.md from the doc comments in
-// packages/api/cadflow.d.ts, the manifest's schema and the operations, and docs/api/llms.txt, a map
-// of the guides and that reference. scripts/docs.ts writes or checks them.
+// Makes the package api's docs from their sources: the reference pages of the docs site from the doc
+// comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
+// packages/api/llms.txt, a map of the guides and that reference for agents. scripts/docs.ts writes
+// or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
@@ -28,18 +29,29 @@ interface Schema {
 /** The source files, read from the repo. */
 export interface Sources {
   declarations: string;
-  /** Each guide's file name and text, in order. */
+  /** Each guide's file name and text, in the order of the site's sidebar. */
   guides: { file: string; text: string }[];
 }
 
+/** The site's pages for package developers, which the in-app docs serve too. */
+export const packagesDocs = 'apps/docs/src/content/docs/packages';
+
+/** A page's title and sidebar order, from its frontmatter. */
+function pageInfo(text: string): { title?: string; order?: number } {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
+  const title = /^title: (.+)$/m.exec(front)?.[1]?.trim();
+  const order = /^\s+order: (\d+)$/m.exec(front)?.[1];
+  return { ...(title ? { title: title.startsWith('"') ? (JSON.parse(title) as string) : title } : {}), ...(order ? { order: Number(order) } : {}) };
+}
+
 export function readSources(): Sources {
-  const folder = join(root, 'docs/api/guides');
+  const folder = join(root, packagesDocs, 'guides');
   return {
     declarations: readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8'),
     guides: readdirSync(folder)
-      .filter((file) => file.endsWith('.md'))
-      .toSorted()
-      .map((file) => ({ file, text: readFileSync(join(folder, file), 'utf8').replaceAll('\r\n', '\n') })),
+      .filter((file) => file.endsWith('.mdoc'))
+      .map((file) => ({ file, text: readFileSync(join(folder, file), 'utf8').replaceAll('\r\n', '\n') }))
+      .toSorted((a, b) => (pageInfo(a.text).order ?? Infinity) - (pageInfo(b.text).order ?? Infinity) || (a.file < b.file ? -1 : 1)),
   };
 }
 
@@ -109,8 +121,6 @@ const cell = (text: string) => text.replaceAll('|', '\\|');
 function renderFunctions(items: ApiItem[]): string {
   const cadflow = items.find((item) => item.name === 'Cadflow');
   const out = [
-    '## Page code',
-    '',
     cadflow?.doc?.text ?? '',
     '',
     "An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.",
@@ -122,7 +132,7 @@ function renderFunctions(items: ApiItem[]): string {
       return `- \`${code}\`: ${why.join(' ')}`;
     });
     out.push(
-      `### ${path}`,
+      `## ${path}`,
       '',
       fence('ts', member.signature),
       '',
@@ -145,10 +155,10 @@ function renderFunctions(items: ApiItem[]): string {
 function renderTypes(items: ApiItem[]): string {
   // The interfaces that only group functions, such as ViewTools, are in the functions above.
   const namespaces = new Set(items.find((item) => item.name === 'Cadflow')?.members.filter((m) => !m.method).map((m) => m.type));
-  const out = ['## Types', '', 'The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.', ''];
+  const out = ['The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.', ''];
   for (const item of items) {
     if (item.name === 'Cadflow' || namespaces.has(item.name)) continue;
-    out.push(`### ${item.name}`, '', item.doc?.text ?? '', '');
+    out.push(`## ${item.name}`, '', item.doc?.text ?? '', '');
     if (item.kind === 'type') out.push(fence('ts', item.signature), '');
     else {
       out.push('| Field | Type | Meaning |', '|---|---|---|');
@@ -179,17 +189,15 @@ function renderManifest(schema: Schema): string {
   const variants = props.settings?.items?.oneOf ?? props.settings?.items?.anyOf ?? [];
   const common = new Set(Object.keys(variants[0]?.properties ?? {}).filter((name) => variants.every((v) => v.properties?.[name]?.description === variants[0]?.properties?.[name]?.description)));
   const out = [
-    '## The manifest',
-    '',
     "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.",
     '',
     ...fieldTable(schema, ''),
-    '### Commands',
+    '## Commands',
     '',
     `${command.description}.`,
     '',
     ...fieldTable(command, 'commands[].'),
-    '### Settings',
+    '## Settings',
     '',
     'Each setting has these fields, and the fields of its type below.',
     '',
@@ -197,30 +205,28 @@ function renderManifest(schema: Schema): string {
   ];
   for (const variant of variants) {
     const type = String(variant.properties?.type?.const);
-    out.push(`#### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
+    out.push(`### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
     for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
   // Functions, events, needs and tabs: their fields, and an example of each.
   for (const [field, title] of [['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs'], ['tabs', 'Tabs']] as const) {
     const entry = props[field]?.items ?? {};
-    out.push(`### ${title}`, '', `${entry.description}.`, '', ...fieldTable(entry, `${field}[].`));
+    out.push(`## ${title}`, '', `${entry.description}.`, '', ...fieldTable(entry, `${field}[].`));
     for (const example of entry.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
   out.push(
-    '### Value types',
+    '## Value types',
     '',
     "A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.",
     '',
   );
-  out.push('### A whole manifest', '', 'The manifest of acme, the made-up package every example uses:', '');
+  out.push('## A whole manifest', '', 'The manifest of acme, the made-up package every example uses:', '');
   for (const example of schema.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   return out.join('\n');
 }
 
 function renderOperations(operations: OperationDefinition[]): string {
   const out = [
-    '## Outside control operations',
-    '',
     'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.',
     '',
   ];
@@ -232,7 +238,7 @@ function renderOperations(operations: OperationDefinition[]): string {
     );
     const errors = Object.entries(operation.errors).map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
     out.push(
-      `### ${operation.name}`,
+      `## ${operation.name}`,
       '',
       `${operation.description} Access: ${operation.access}.`,
       '',
@@ -248,23 +254,27 @@ function renderOperations(operations: OperationDefinition[]): string {
 const generated =
   '<!-- Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file. -->';
 
-/** The reference: the page code's functions and types, the manifest, and the operations. */
-export function renderReference(declarations: string): string {
+/** One page of the reference, as the site and the in-app docs serve it. */
+export interface ReferencePage {
+  slug: string;
+  title: string;
+  text: string;
+}
+
+/** The reference: the page code's functions and types, the manifest, and the operations, a page each. */
+export function renderReference(declarations: string): ReferencePage[] {
   const items = readDeclarations(declarations);
-  return [
-    '# cadflow api reference',
-    '',
-    'Everything a package and an outside program can use, for this version of cadflow. The guides beside this file show how the pieces fit.',
-    '',
-    renderFunctions(items),
-    renderTypes(items),
-    renderManifest(manifestSchema()),
-    renderOperations(operations),
-  ]
-    .join('\n')
-    .replaceAll(/\n{3,}/g, '\n\n')
-    .trimEnd()
-    .concat('\n');
+  const pages = [
+    { slug: 'page-code', title: 'Page code', description: 'Every function of the cadflow object, where it works, what it throws and an example.', body: renderFunctions(items) },
+    { slug: 'types', title: 'Types', description: 'The types the functions of the cadflow object take and answer.', body: renderTypes(items) },
+    { slug: 'manifest', title: 'The manifest', description: "Every field of a package's manifest.json, with examples.", body: renderManifest(manifestSchema()) },
+    { slug: 'operations', title: 'Outside control operations', description: 'Every operation the command line, JSON-RPC and MCP run, with its arguments, answer and errors.', body: renderOperations(operations) },
+  ];
+  return pages.map(({ slug, title, description, body }, index) => ({
+    slug,
+    title,
+    text: `---\ntitle: ${title}\ndescription: ${description}\nsidebar:\n  order: ${index + 1}\n---\n\n${generated}\n\n${body}`.replaceAll(/\n{3,}/g, '\n\n').trimEnd().concat('\n'),
+  }));
 }
 
 /** The text of each Markdown heading at these levels, outside code. */
@@ -290,31 +300,28 @@ const summary =
 // What an agent needs before it opens a guide. The guides and the reference hold the rest, so this
 // stays a few lines.
 const start = [
-  "This file says where each part of the docs is, for one version of cadflow. Each link is a path beside this file, in `docs/api` of cadflow's repository. The running cadflow serves the same files for its own version: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP.",
+  "This file says where each part of the docs is, for one version of cadflow. The running cadflow serves each file it links to by that path: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP. The same pages are on the docs site, https://uprightupdown.github.io/cadflow/packages/.",
   '',
   '## Build a package',
   '',
   '- A package is a folder with a `manifest.json`, which says what the package adds, and its code. Page code runs in every Onshape document tab and gets one object, `cadflow`. Host code does what needs files, the network or programs.',
   "- Save the api's types and the manifest's schema of the cadflow you run beside your code: `cadflow docs cadflow.d.ts > cadflow.d.ts` and `cadflow docs manifest.schema.json > manifest.schema.json`. In cadflow's repository they are in `packages/api`.",
-  '- [Build your first package](guides/01_first-package.md) goes from an empty folder to a command with a key.',
-  '- [Change and check a package](guides/05_the-loop.md) is the loop an agent runs: `cadflow dev <folder>` loads your working folder, the `commands.run` operation runs a command, and `packages.log` says what happened.',
+  '- [Build your first package](guides/first-package.md) goes from an empty folder to a command with a key.',
+  '- [Change and check a package](guides/the-loop.md) is the loop an agent runs: `cadflow dev <folder>` loads your working folder, the `commands.run` operation runs a command, and `packages.log` says what happened.',
   '',
 ];
 
 /** llms.txt: where each part of the docs is, small enough for an agent to read whole first. */
-export function renderLlms(sources: Sources, reference: string): string {
+export function renderLlms(sources: Sources, reference: ReferencePage[]): string {
   const sentences = new Map(apiFunctions(readDeclarations(sources.declarations)).map(({ path, member }) => [path, firstSentence(member.doc?.text ?? '')]));
-  const guides = sources.guides.map((guide) => `- [${headings(guide.text, 1)[0] ?? guide.file}](guides/${guide.file}): ${headings(guide.text, 2).join('; ')}.`);
+  const guides = sources.guides.map((guide) => `- [${pageInfo(guide.text).title ?? guide.file}](guides/${guide.file.replace(/\.mdoc$/, '.md')}): ${headings(guide.text, 2).join('; ')}.`);
   // Each section of the reference by its headings. A function also gets its first sentence, since
   // its name alone seldom says which one to read.
-  const sections = reference
-    .split(/\n(?=## )/)
-    .slice(1)
-    .flatMap((section) => {
-      const names = headings(section, 3, 4);
-      const lines = names.every((name) => sentences.has(name)) ? names.map((name) => `- \`${name}\`: ${sentences.get(name)}`) : [names.map((name) => `\`${name}\``).join(', ')];
-      return [`### ${headings(section, 2)[0]}`, '', ...lines, ''];
-    });
+  const sections = reference.flatMap((page) => {
+    const names = headings(page.text, 2, 3);
+    const lines = names.every((name) => sentences.has(name)) ? names.map((name) => `- \`${name}\`: ${sentences.get(name)}`) : [names.map((name) => `\`${name}\``).join(', ')];
+    return [`### [${page.title}](reference/${page.slug}.md)`, '', ...lines, ''];
+  });
   return [
     '# cadflow',
     '',
@@ -327,7 +334,7 @@ export function renderLlms(sources: Sources, reference: string): string {
     '',
     '## Reference',
     '',
-    '[reference.md](reference.md) has every function, type, manifest field and operation, each under a heading named as below.',
+    'The reference has every function, type, manifest field and operation, a page for each kind, each under a heading named as below. [changes.md](changes.md) lists what changed in each release.',
     '',
     ...sections,
   ]
@@ -339,8 +346,8 @@ export function renderLlms(sources: Sources, reference: string): string {
 export function renderAll(sources: Sources): Record<string, string> {
   const reference = renderReference(sources.declarations);
   return {
-    'docs/api/reference.md': `${generated}\n\n${reference}`,
-    'docs/api/llms.txt': renderLlms(sources, reference),
+    ...Object.fromEntries(reference.map((page) => [`${packagesDocs}/reference/${page.slug}.md`, page.text])),
+    'packages/api/llms.txt': renderLlms(sources, reference),
     'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
   };
 }
@@ -354,7 +361,7 @@ export function docsProblems(sources: Sources): string[] {
 }
 
 export interface Example {
-  /** Where it is written, such as `cadflow.view.fit` or `01_first-package.md, line 40`. */
+  /** Where it is written, such as `cadflow.view.fit` or `.../guides/first-package.mdoc, line 40`. */
   where: string;
   /** The language as its fence names it, such as ts, json, jsonc or sh. */
   lang: string;
@@ -379,13 +386,14 @@ export function examplesOf(sources: Sources): Example[] {
       // A block inside a list step is indented; its lines lose that indent.
       // The language and any mark after it are kept as written, so scripts/docs.ts can refuse a
       // mistyped one rather than skip the block.
-      const open = /^( *)```([\w-]*)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
+      // A Markdoc annotation such as {% title="page.ts" %} is for the site, not a mark.
+      const open = /^( *)```([\w-]*)(?:\s+([^\s{][^{]*?))?\s*(?:\{%.*%\})?\s*$/.exec(lines[i]!);
       if (!open) continue;
       const [indent, lang, schema] = [open[1]!, open[2]!, open[3]];
       const start = i;
       while (++i < lines.length && lines[i]!.trimEnd() !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
-      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), ...(lang === 'ts' && schema === 'host' ? { host: true } : {}), code: code.join('\n') });
+      found.push({ where: `${packagesDocs}/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), ...(lang === 'ts' && schema === 'host' ? { host: true } : {}), code: code.join('\n') });
     }
     return found;
   });

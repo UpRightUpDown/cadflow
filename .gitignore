@@ -6,3 +6,5 @@ dist/
 *.tsbuildinfo
 # Left behind by a merge driver that could not run.
 .merge_file_*
+# Astro writes its types and caches here.
+.astro/

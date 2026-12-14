@@ -1,6 +1,6 @@
 // Onshape's feature dialogs: which one is open, a check that each has the parts cadflow relies on,
 // places for packages' rows in it, and the names a package's stylesheet may use for its parts.
-// docs/internals/02_onshape.md says what it relies on. It runs in the page's own world, as
+// apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on. It runs in the page's own world, as
 // onshape-base.ts says.
 
 import { has, Missing, type Any, type PageWorld } from './onshape-base.ts';

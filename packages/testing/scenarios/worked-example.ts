@@ -1,4 +1,4 @@
-// The whole tool in docs/api/guides/12_a-whole-tool.md, run as the guide gives it, so the guide
+// The whole tool in apps/docs/src/content/docs/packages/guides/a-whole-tool.mdoc, run as the guide gives it, so the guide
 // cannot drift from what works. The run takes the guide's manifest and page code as a package, adds
 // a block to its branch, and answers the pick as a person would: a click on the block's top face,
 // sent as real input through DevTools. Then the face's edges are rounded, one undo takes the round
