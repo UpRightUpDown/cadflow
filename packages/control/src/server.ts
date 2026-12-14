@@ -242,10 +242,11 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
       return send({ jsonrpc: '2.0', id: null, error: { code: rpcCodes.invalidRequest, message } });
     }
     const { id, method, params } = request.data;
+    // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
+    if (caller.program) programs.acted(caller.program);
     // A program unpaired since it connected runs nothing more, even before its socket is gone.
     if (!stillPaired(caller, token, programs)) return socket.terminate();
     logCall(operations, method, 'JSON-RPC', log);
-    if (caller.program) programs.acted(caller.program);
     track(() => operations.call(method, params, caller).then(
       (result) => send({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
@@ -294,12 +295,13 @@ async function serveMcp(request: IncomingMessage, response: ServerResponse, oper
     tools: [...operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf), ...functionsFor(caller, operations, offered).map(functionTool)],
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
+    if (caller.program) programs.acted(caller.program);
     // The request was let in before its body arrived, and the program may be unpaired since.
     if (!stillPaired(caller, bearer(request), programs)) return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
     // A package function runs as functions.call does, with the same checks; its own error is the tool's.
     if (functionsFor(caller, operations, offered).some((f) => f.id === params.name)) {
       logCall(operations, functionsCall.name, 'MCP', log);
-      if (caller.program) programs.acted(caller.program);
       try {
         const answer = (await operations.call(functionsCall.name, { id: params.name, args: params.arguments ?? {} }, caller)) as { result?: unknown; error?: { code: string; message: string } };
         if (answer.error) return { isError: true, content: [{ type: 'text', text: `${answer.error.code}: ${answer.error.message}` }] };
@@ -310,7 +312,6 @@ async function serveMcp(request: IncomingMessage, response: ServerResponse, oper
       }
     }
     logCall(operations, params.name, 'MCP', log);
-    if (caller.program) programs.acted(caller.program);
     try {
       const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;
       return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };

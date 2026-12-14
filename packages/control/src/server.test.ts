@@ -302,6 +302,22 @@ describe('the control server', () => {
       await expect(again.call(shout, { text: 'hi' })).rejects.toMatchObject({ code: 'not-allowed' });
     });
 
+    it('runs nothing above the access a hand edit left a program, even before the edit is read', async () => {
+      const started = await start();
+      const shouted: string[] = [];
+      const record = defineOperation({ ...shout, name: 'test.record' });
+      started.operations.handle(record, ({ text }) => (shouted.push(text), { text }));
+      const { token } = await paired(started, 'act');
+      const file = join(started.userFolder, 'programs.json');
+      const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/rpc`, { headers: { Authorization: `Bearer ${token}` } });
+      await new Promise((resolve) => socket.on('open', resolve));
+      writeFileSync(file, readFileSync(file, 'utf8').replace('"access": "act"', '"access": "read"'));
+      // No load(): the call itself comes before cadflow reads the edit.
+      socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'test.record', params: { text: 'after' } }));
+      await new Promise((resolve) => socket.on('close', resolve));
+      expect(shouted).toEqual([]);
+    });
+
     it('runs nothing a revoked program sends while its connection is still closing', async () => {
       const started = await start();
       const shouted: string[] = [];
