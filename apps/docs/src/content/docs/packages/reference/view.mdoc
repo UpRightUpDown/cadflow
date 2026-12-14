@@ -21,7 +21,7 @@ sidebar:
 | [`cadflow.view.setSection`](#cadflowviewsetsection) | Cuts the view with planes, as Onshape's section view does, in place of any before, and answers the planes that cut it then, as `section` does. |
 | [`cadflow.view.graphics`](#cadflowviewgraphics) | Answers the graphics values the view is drawn with. |
 | [`cadflow.view.setGraphics`](#cadflowviewsetgraphics) | Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with. |
-| [`cadflow.view.setPartLook`](#cadflowviewsetpartlook) | Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. |
+| [`cadflow.view.setPartLook`](#cadflowviewsetpartlook) | Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: the model and the parts list stay as they are, and nobody else sees it. |
 | [`cadflow.view.highlight`](#cadflowviewhighlight) | Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. |
 | [`cadflow.view.isolate`](#cadflowviewisolate) | Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open. |
 | [`cadflow.view.picture`](#cadflowviewpicture) | Takes a picture of the model as the view draws it, from a camera of its own and with only some parts or instances, and leaves the view as it is: the person never sees the picture's camera or the parts it leaves out. |
@@ -344,7 +344,7 @@ await cadflow.view.setGraphics(null);
 setPartLook(part: string, look: PartLook | null): Promise<void>;
 ```
 
-Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is held for this tab in this workspace, and stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
+Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone: the model and the parts list stay as they are, and nobody else sees it. The look is held for this tab in this workspace, and stays through rebuilds until you give `null` or your package turns off. To hide a part for everyone, use the `hidden` of a `part` change in `partStudio.change`.
 
 In an Assembly, `part` is an instance, a mate or a mate connector, by its name or id as `assembly.tree` lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone, use `hide` in `assembly.change`.
 
@@ -472,7 +472,7 @@ cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
 addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<{ id: string }>;
 ```
 
-Draws shapes in the 3D view and answers their group's id, to change, move or take them away. Onshape draws them with the model, in its camera and depth, so the model hides what is behind them. They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and clicks pass through them to the model. Use them to show what a change will make before it is made, such as a bolt following the pointer before it is placed. Each package's shapes show beside the others'.
+Draws shapes in the 3D view and answers their group's id, to change, move or take them away. They turn with the view, and the model hides whatever of them is behind it. They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and clicks pass through them to the model. Use them to show what a change will make before it is made, such as a bolt following the pointer before it is placed. Each package's shapes show beside the others'.
 
 **Works in:** a Part Studio, an Assembly.
 

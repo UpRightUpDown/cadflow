@@ -51,10 +51,10 @@ export const packagesLog = defineOperation({
 export const packagesEval = defineOperation({
   name: 'packages.eval',
   description:
-    "Run code in a package's world in a tab, as its page code runs, and answer what it returns. The code is the body of an async function: it reaches the package's `cadflow`, can await, and answers with `return`, such as `return await cadflow.partStudio.features()`. The answer must turn into JSON. Without a tab, the tab on screen.",
+    "Run code in a tab as the package's page code, and answer what it returns. The code is the body of an async function: it reaches the package's `cadflow`, can await, and answers with `return`, such as `return await cadflow.partStudio.features()`. The answer must turn into JSON. Without a tab, the tab on screen.",
   access: 'full',
   args: z.object({
-    id: z.string().describe("The package whose world runs the code"),
+    id: z.string().describe('The package the code runs as'),
     code: z.string().min(1).max(100_000),
     tab: tabId.optional(),
   }),

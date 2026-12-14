@@ -121,7 +121,7 @@ export const packagesCheckUpdates = defineOperation({
 export const packagesDev = defineOperation({
   name: 'packages.dev',
   description:
-    "Load a package from a folder on this computer where it is, and run it: a developer's one call after each build, as `cadflow dev` makes. A package loaded from that folder is read again and restarted in every tab, or turned on if it is off. Otherwise it is installed from the folder and turned on at once, with no review, since the program asking holds full access. It runs the packages.reload, packages.turnOn or packages.agree command.",
+    "Load a package from a folder on this computer, in place, and run it. Call it after each build; `cadflow dev` makes this call. A package loaded from that folder is read again and restarted in every tab, or turned on if it is off. Otherwise it is installed from the folder and turned on at once, with no review, since the program asking holds full access. It runs the packages.reload, packages.turnOn or packages.agree command.",
   access: 'full',
   args: z.object({ folder: z.string().min(1).describe("The package folder's full path") }),
   result: z.object({

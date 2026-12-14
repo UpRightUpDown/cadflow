@@ -1,9 +1,5 @@
 // The types of cadflow's package api: the global `cadflow` that a package's page code and host code
 // use. Save this file beside your code, and your editor and TypeScript check every call.
-//
-// In cadflow's repository, `npm run docs` makes the reference from these doc comments, and
-// scripts/api-declarations.ts reads them: keep each item a doc comment and then one line, and give
-// every function @places and an @example that runs in the made-up package acme.
 
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio`,
@@ -34,7 +30,7 @@ export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'fro
 
 /**
  * How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and
- * no faces; Onshape's menu does not offer it, but its renderer has it.
+ * no faces; Onshape's own menu does not offer it.
  */
 export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
 
@@ -56,7 +52,7 @@ export interface Camera {
 export interface PictureOptions {
   /**
    * Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture
-   * looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the
+   * looks along `direction` from where everything it shows fits, as `fit` does. Left out, the
    * view's own camera.
    */
   camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
@@ -463,14 +459,14 @@ export interface ConfigurationInput {
   default: string | boolean;
 }
 
-/**
- * A configuration: the inputs, and the value each is set to, by the input's id: a list's option id,
- * a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text.
- */
+/** A configuration: the inputs, and the value each is set to. */
 export interface Configuration {
   /** The inputs, in the order of the configuration panel. */
   inputs: ConfigurationInput[];
-  /** The value each input is set to, by the input's id. */
+  /**
+   * The value each input is set to, by the input's id: a list's option id, a checkbox's `true` or
+   * `false`, a number's expression such as `'4 in'`, or a text's text.
+   */
   values: { [input: string]: string | boolean };
 }
 
@@ -480,7 +476,7 @@ export interface Configuration {
  * Lines, circles, rectangles, arcs, points and ellipses have an `id` that constraints use, and their
  * points are named after it: `<id>.start` and `<id>.end` for a line or an arc, `<id>.center` for a
  * circle, an arc or an ellipse. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top`
- * and `<id>.left`, joined at the corners, two level and two upright.
+ * and `<id>.left`, joined at the corners, two horizontal and two vertical.
  *
  * - An arc is centred on `center` and runs from `from` round to the direction of `to`,
  *   counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless
@@ -488,9 +484,8 @@ export interface Configuration {
  * - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees
  *   counter-clockwise.
  *
- * Splines, slots and text are drawn by Onshape's own sketch tools, which add the constraints they
- * add when you draw them, and name what they draw themselves, so these take no `id`.
- * `partStudio.sketch` reads the names Onshape gave them.
+ * Splines, slots and text take no `id`: Onshape names what they draw, and adds the constraints its
+ * own sketch tools add. `partStudio.sketch` reads the names Onshape gave them.
  *
  * - A spline runs through its points, at least 2, with the end slopes Onshape's spline tool gives
  *   it. A closed one goes through at least 3.
@@ -666,18 +661,17 @@ export interface NewFolder {
  * follow an input of this Part Studio's configuration: the input of the same name in the Part
  * Studio it points at takes this input's value, as Onshape's Input propagation dialog sets it.
  * Onshape matches two lists only when every option of this one is an option of that one, and says
- * why when it cannot. Setting the reference's value with `edit` makes it follow no more. Onshape
- * matches nothing for a reference `insert` made, which it builds whole rather than as its dialog
- * does, so `passThrough` takes a reference made in Onshape's dialog.
+ * why when it cannot. Setting the reference's value with `edit` makes it follow no more.
+ * `passThrough` works only on a reference made in Onshape's dialog, not on one `insert` made.
  *
  * A tab of this document is named by the name it shows or its id. `useVariableStudio` makes the Part
  * Studio use every variable of a Variable Studio, as the variable table's Insert Variable Studio does.
  * Two Variable Studios with the same name are refused: the Part Studio tells them apart only by name.
  *
  * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
- * expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is
- * when the change is sent. A name that no Variable feature, or more than one, sets is refused: set
- * one of several with `edit` and its feature's id.
+ * expression and `deleteVariable` deletes the Variable feature that sets it. A variable an earlier
+ * change in the step adds or renames is named by its new name. A name that no Variable feature, or
+ * more than one, sets is refused: set one of several with `edit` and its feature's id.
  */
 export type Change =
   | { add: NewFeature }
@@ -846,8 +840,8 @@ export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axis
  *   Onshape's id of it, as `selection.changed` gives it. It follows the face or edge when the part
  *   changes, as a bolt mated to a hole's rim moves with the hole.
  * - `{ instance, partConnector }`: a mate connector of the part's own, by the id of its feature in
- *   the part's Part Studio, which `partStudio.features()` there gives with its name. An Assembly
- *   holds a part's connectors by id only, so cadflow cannot find one by name from there.
+ *   the part's Part Studio, which `partStudio.features()` there gives with its name. Its name does not
+ *   work here.
  * - `{ assemblyOrigin }`: the Assembly's own origin, with the connector's z along its x, y or z axis.
  * - `{ connector }`: a mate connector made in the Assembly.
  */
@@ -1127,8 +1121,8 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  *   as `{ edit: hinge, settings: { offset: [0, 0, 10] } }`. A mate's settings can change its `type`
  *   too. A relation is edited by its `parameters`, Onshape's ids for them, such as
  *   a screw's `relationLength: '2 mm'`; a number there is a number with its unit (mm, cm, m, in, ft, deg or rad),
- *   not an expression with variables. A mate or mate connector given `parameters` is refused, since
- *   its settings reach all it has. A width mate has no settings to edit: make it again to change it.
+ *   not an expression with variables. A mate or mate connector given `parameters` is refused: give it
+ *   `settings`. A width mate has no settings to edit: make it again to change it.
  * - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance.
  * - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it.
  *   With `into` it puts an instance or mate last in a folder, and with `after` right after another
@@ -1173,8 +1167,8 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  *
  * A part from a configured Part Studio is inserted in the `configuration` asked for: a
  * `ConfigurationValue` for each input; inputs left out take their defaults. From another document,
- * a configuration takes one more call to Onshape, to read its inputs, and a configured Part Studio
- * inserted with none is refused: Onshape offers its parts only for a configuration.
+ * a configured Part Studio inserted with no configuration is refused: Onshape offers its parts only
+ * for a configuration.
  *
  * Standard content takes its `configuration` by the dialog's names or Onshape's ids for its
  * parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest,
@@ -1401,14 +1395,14 @@ export interface AssemblyPattern {
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 
 /**
- * Commands. A command is declared in the manifest, which gives its id, title, places and keys.
- * The page code hands cadflow the code that runs it.
+ * Your package's commands. The manifest declares each one, with its id, title, places and keys,
+ * and your code hands cadflow the code that runs it.
  */
 export interface Commands {
   /**
-   * Gives cadflow the code to run for one of your package's commands. cadflow runs it in the tab
-   * on screen when the person presses the command's key or picks it in the palette, or when an
-   * outside program runs it. The code gets the command's arguments: those an outside program gave,
+   * Gives cadflow the code to run for one of your package's commands. cadflow runs it when the
+   * person presses the command's key or picks it in the palette, or when an outside program runs
+   * it: page code in the tab on screen, host code in your host. The code gets the command's arguments: those an outside program gave,
    * as changed by any package on the way, or an empty object. What the code returns, as JSON, is
    * the command's answer to outside control. If it throws, the command fails with the error's
    * message. Handing over the same id again replaces the code. A command that is not in the
@@ -1465,9 +1459,9 @@ export interface Settings {
   get(id: string): SettingValue;
   /**
    * Changes one of your settings, as the person would on the **Settings** screen, and answers the
-   * value saved. It is saved to `settings.json` and the **Settings** screen shows it. The change is
-   * sent to every tab and your host before this answers, so the code that asked reads the new
-   * value with `settings.get` as soon as this answers, and every tab hears `setting.changed`. A
+   * value saved. It is saved to `settings.json` and the **Settings** screen shows it. Once this
+   * answers, `settings.get` reads the new value in every tab and your host, and every tab hears
+   * `setting.changed`. A
    * folder setting gives your host that folder, so only the person chooses one. A secret is set
    * with `cadflow.secrets.set`.
    * @places onshape, app
@@ -1522,7 +1516,7 @@ export interface Secrets {
   set(id: string, value: string | null): Promise<null>;
 }
 
-/** cadflow's tabs. cadflow is a browser, so a page your package wants the person to see opens in a tab of its own. */
+/** Your package's own tabs, each showing a page you want the person to see. */
 export interface Tabs {
   /**
    * Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing`
@@ -1575,9 +1569,9 @@ export interface CommandFinishedEvent {
 
 /**
  * The events, by name, with what each carries: cadflow's, and those of the packages whose types you
- * saved beside your code, which `packages.docs` makes. `command.running` and `tab.closing` happen
- * just before something, and their handlers run as a chain that can change or stop it. The rest
- * happened already, and each handler is told.
+ * saved beside your code, which `packages.docs` makes. A before-event, one of `BeforeEventName`,
+ * happens just before something, and its handlers run as a chain that can change or stop it. The
+ * rest happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
   /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
@@ -1590,7 +1584,7 @@ export interface EventMap extends PackageEvents {
   'place.changed': { place: Exclude<Place, 'tab'> | 'none'; previous: Exclude<Place, 'tab'> | 'none' };
   /** After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. */
   'document.opened': { documentId: string; inThisTab: boolean };
-  /** After: another tab left a document, by going elsewhere or closing. */
+  /** After: another tab left a document, by going elsewhere or closing. Told in every other tab, so `inThisTab` is false. */
   'document.closed': { documentId: string; inThisTab: boolean };
   /** After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. */
   'setting.changed': { id: string; value: SettingValue };
@@ -1837,9 +1831,9 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.setSection': { args: { planes: SectionPlane[] }; result: SectionPlane[] };
   /** The same as `cadflow.view.graphics()`. */
   'cadflow.view.graphics': { args: Record<string, never>; result: Graphics };
-  /** The same as `cadflow.view.setGraphics(graphics)`, held for the caller. */
+  /** The same as `cadflow.view.setGraphics(graphics)`. What it sets ends when the caller stops. */
   'cadflow.view.setGraphics': { args: { graphics: Partial<Graphics> | null }; result: Graphics };
-  /** The same as `cadflow.view.setPartLook(part, look)`, held for the caller. */
+  /** The same as `cadflow.view.setPartLook(part, look)`. What it sets ends when the caller stops. */
   'cadflow.view.setPartLook': { args: { part: string; look: PartLook | null }; result: void };
   /** The same as `cadflow.selection.items()`. */
   'cadflow.selection.items': { args: Record<string, never>; result: Selected[] };
@@ -1853,7 +1847,7 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void };
   /** The same as `cadflow.view.picture(options)`. */
   'cadflow.view.picture': { args: PictureOptions; result: Picture };
-  /** The same as `cadflow.view.addShapes(shapes, { frame })`. The shapes are the caller's. */
+  /** The same as `cadflow.view.addShapes(shapes, { frame })`. The shapes end when the caller stops or the tab leaves its place. */
   'cadflow.view.addShapes': { args: { shapes: Shape | Shape[]; frame?: Frame }; result: { id: string } };
   /** The same as `cadflow.view.updateShapes(id, shapes, { frame })`. */
   'cadflow.view.updateShapes': { args: { id: string; shapes: Shape | Shape[]; frame?: Frame }; result: void };
@@ -1891,7 +1885,8 @@ export interface CallInfo {
 
 /**
  * Functions packages offer each other. One package calls another's function the same way it calls
- * cadflow's toolkit, and every call goes through cadflow, which checks who calls and what crosses.
+ * cadflow's toolkit, and cadflow checks each call's caller, arguments and answer against the
+ * manifests.
  */
 export interface Functions {
   /**
@@ -1918,9 +1913,9 @@ export interface Functions {
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
    * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
-   * The function runs in this tab, in that package's code. From your own tab's page, a package's
-   * function in page code runs in the Onshape document on screen in cadflow's main window, and a
-   * function of `cadflow` is not available.
+   * A function in page code runs in this tab, and one in host code in its package's host. From
+   * your own tab's page, a function in page code runs in the Onshape document on screen in
+   * cadflow's main window, and a function of `cadflow` is not available.
    * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in the tab on screen.
    * @throws not-needed The calling package's manifest does not list the package in `needs`.
@@ -1930,7 +1925,7 @@ export interface Functions {
    * @throws failed The function failed, answered something its manifest does not allow, or did not finish in time.
    * @throws host-stopped The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
    * @throws host-off The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-   * @throws not-available The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.
+   * @throws not-available The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.
    * @throws off The calling package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });
@@ -2206,8 +2201,8 @@ export interface DocumentTools {
    * IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other
    * file. Onshape keeps the file in a tab of its own, and translates a model into new Part Studios
    * and, for an assembly, an Assembly; an assembly of one instance comes in as a Part Studio alone. The tab on screen stays, and Onshape's own notification shows
-   * the import. It answers once Onshape has made the tabs, naming them, so your next step can insert
-   * or mate what it made. The file can come from your host, or from a file the person dropped on the
+   * the import. It answers once Onshape has made the tabs, naming them.
+   * The file can come from your host, or from a file the person dropped on the
    * page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list.
    * Imports run one at a time, so each answers only the tabs its own file made; a tab someone else
    * adds while one runs is counted with them. After an import that did not finish in time, the next
@@ -2264,8 +2259,8 @@ export interface DocumentsTools {
    */
   find(options?: { search?: string; limit?: number }): Promise<OtherDocument[]>;
   /**
-   * Answers a document's versions, oldest first. Only a version of another document can be read or
-   * inserted, so a document with none answers `[]`.
+   * Answers a document's versions, oldest first, or `[]` when it has none. Only a version of another
+   * document can be read with `contents` or inserted.
    * @places onshape
    * @throws invalid-args `document` is not a document id, 24 letters and digits as in its address after `/documents/`.
    * @throws not-allowed The person cannot open that document, or it does not exist.
@@ -2517,9 +2512,10 @@ export interface PartStudioTools {
    */
   geometry(ids: string[]): Promise<(Item | null)[]>;
   /**
-   * Answers every face, edge and vertex of a part of the Part Studio on screen, by the name the
-   * parts list shows or the id `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and
-   * each face's loops of edges in order. A flat face's outline comes first. cadflow works out how
+   * Answers every face, edge and vertex of a part of the Part Studio on screen, as `geometry` answers
+   * each, with how they meet: the faces each edge bounds, and each face's loops of edges in order.
+   * Name the part as the parts list shows it, or by the id `parts` gives. A flat face's outline
+   * comes first. cadflow works out how
    * they meet from the points the 3D view drew them with, and waits for the view to show the model
    * as it is now.
    * @places partStudio
@@ -2650,9 +2646,8 @@ export interface PartStudioTools {
   massProperties(parts?: string[]): Promise<MassProperties>;
   /**
    * Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the
-   * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change
-   * goes through Onshape's page, as its own dialogs send it, so others in the document see it and
-   * it is in the document's history. Before anything is sent, the step goes through the
+   * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Others in
+   * the document see each change, and the document's history shows it. Before anything is sent, the step goes through the
    * `model.changing` chain, and every change is checked against Onshape's own description of the
    * feature, so a misspelt parameter fails with nothing sent.
    *
@@ -2766,9 +2761,9 @@ export interface AssemblyTools {
   configuration(instance: string): Promise<Configuration>;
   /**
    * Answers where a mate in the Assembly on screen attaches and its settings, in the shapes
-   * `assembly.change` takes them, so a package can read what it set. A side or face Onshape names
-   * by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say,
-   * so sending it back to `assembly.change` takes the id again. Name the mate by its name or id.
+   * `assembly.change` takes them. A side or face Onshape names by a face, edge or vertex reads back
+   * without its id, as `ConnectorRead` and `EntityRead` say: add the id again before you send it
+   * back to `assembly.change`. Name the mate by its name or id.
    * @places assembly
    * @throws not-found The Assembly has no mate by that name or id, or several by that name.
    * @throws invalid-args What `mate` names is not a mate.
@@ -2788,8 +2783,8 @@ export interface AssemblyTools {
   /**
    * Answers where a mate connector made in the Assembly on screen sits and its settings, in the
    * shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex
-   * reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to
-   * `assembly.change` takes the id again. Name the connector by its name or id.
+   * reads back without its id, as `ConnectorRead` and `EntityRead` say: add the id again before you
+   * send it back to `assembly.change`. Name the connector by its name or id.
    * @places assembly
    * @throws not-found The Assembly has no mate connector made in it by that name or id, or several by that name.
    * @throws invalid-args What `connector` names is not a mate connector.
@@ -2980,8 +2975,7 @@ export interface AssemblyTools {
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,
-   * each change goes through Onshape's page as its own tools send it, the step goes through the
-   * `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
+   * the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
    * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
    * `tab`, the step goes to that Assembly from any tab of the document, and given a function
    * the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
@@ -3034,7 +3028,7 @@ export interface AssemblyTools {
  */
 export type ViewItem = string | InstanceEntity;
 
-/** How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours. */
+/** How `view.highlight` draws its items. */
 export interface HighlightOptions {
   /** Draws only the edges around each item. */
   outline?: boolean;
@@ -3079,8 +3073,8 @@ export interface ShapeLook {
 }
 
 /**
- * One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids,
- * a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
+ * One shape `view.addShapes` draws, in millimetres in its group's own frame: a box, cylinder, cone
+ * or sphere, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
  *
  * - `box` is the box between two opposite corners.
  * - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex
@@ -3127,8 +3121,8 @@ export interface Frame {
  * settings: a change to the view lasts in this tab until something else changes it. Graphics
  * values and part looks are yours, held in this tab until you take them back or your package
  * turns off. A highlight or isolate is yours until you replace it or clear it with an empty
- * list, and shapes until you remove them. Each ends by itself when your package stops or another
- * tab shows.
+ * list, and shapes until you remove them. These three also end by themselves when your package
+ * stops or another tab shows.
  */
 export interface ViewTools {
   /**
@@ -3290,8 +3284,7 @@ export interface ViewTools {
   setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
   /**
    * Changes how a part of the Part Studio on screen, by its name or id, looks in the view alone:
-   * nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees
-   * it. The look is held for this tab in this workspace, and stays through rebuilds until you give
+   * the model and the parts list stay as they are, and nobody else sees it. The look is held for this tab in this workspace, and stays through rebuilds until you give
    * `null` or your package turns off. To hide a part for everyone,
    * use the `hidden` of a `part` change in `partStudio.change`.
    *
@@ -3384,8 +3377,8 @@ export interface ViewTools {
    */
   picture(options?: PictureOptions): Promise<Picture>;
   /**
-   * Draws shapes in the 3D view and answers their group's id, to change, move or take them away. Onshape
-   * draws them with the model, in its camera and depth, so the model hides what is behind them.
+   * Draws shapes in the 3D view and answers their group's id, to change, move or take them away. They
+   * turn with the view, and the model hides whatever of them is behind it.
    * They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and
    * clicks pass through them to the model. Use them to show what a change will make before it is
    * made, such as a bolt following the pointer before it is placed. Each package's shapes show
@@ -3583,9 +3576,9 @@ export interface OnshapeTools {
    * dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in,
    * by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or
    * `true` or `false` for a check box. The dialog stays open for the person to pick geometry and
-   * finish. Their selection, if they have one, is already in it, as Onshape's own button does. A
+   * finish. If they have a selection, it is already in the dialog, as with Onshape's own button. A
    * dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a
-   * person, so close one your package will not leave to the person. In a Drawing, it runs one of
+   * person, so close any dialog your package does not mean to leave to the person. In a Drawing, it runs one of
    * the Drawing's commands and answers once the Drawing has started it, with `dialog` true while it
    * stays open for a dialog or a pick on the sheet. A Drawing's commands take no `values`.
    * @places partStudio, assembly, drawing
@@ -3722,7 +3715,7 @@ export interface ReactApi {
   readonly useMemo: <T>(make: () => T, deps: readonly unknown[]) => T;
 }
 
-/** A button's props. Pick a `variant` and `size`; the look comes from cadflow's design. */
+/** A button's props. Pick a `variant` and `size`. */
 export interface ButtonProps {
   /** `default` for the one main action, `outline` for the others, `ghost` and `quiet` for buttons in toolbars and lists. */
   variant?: 'default' | 'outline' | 'ghost' | 'quiet';
@@ -3866,10 +3859,9 @@ export type PickKind = 'face' | 'edge' | 'vertex';
 
 /**
  * A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it,
- * with Onshape's id for it, such as `selection.changed` gives. cadflow reads a face, edge or vertex of
- * a part the same way however it was found: the same face picked and listed by `partGeometry` has
- * the same fields, beside pick's `at` and how `partGeometry` says they meet, a face's `loops` and an
- * edge's `faces` and `vertices`, which only it gives. Positions are points in the model,
+ * with Onshape's id for it, such as `selection.changed` gives. The same face, edge or vertex has the
+ * same fields however you found it, except that only `screen.pick` adds `at`, and only `partGeometry`
+ * adds a face's `loops` and an edge's `faces` and `vertices`. Positions are points in the model,
  * directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not
  * know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a
  * plane or a sketch is on no part. `feature` is the feature that made it.
@@ -3931,9 +3923,9 @@ export interface Line {
 }
 
 /**
- * Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part`
- * it is on, and how far along the line the meeting starts and stops, in millimetres from the line's
- * point in its direction: the line runs both ways, so a meeting behind the point is less than 0. A
+ * Where a line, or the rod around it, meets a face of a part. `from` and `to` are in millimetres
+ * from the line's point in its direction. The line runs both ways, so a meeting behind the point is
+ * less than 0. A
  * line that crosses a face meets it at one point, so `from` and `to` are the same. A line that
  * crosses a face twice, as across a hole, meets it twice.
  */
@@ -3965,9 +3957,9 @@ export type ItemOf<K extends PickKind> = Extract<Item, { kind: K }>;
  */
 export type Selected = Item | { kind: 'point'; id: string; point?: Point; path?: string[] } | { kind: 'part'; id: string; name: string } | { kind: 'instance'; id: string; name: string; path: string[] } | { kind: 'pattern'; id: string; name: string } | { kind: 'feature'; id: string; type: string } | { kind: 'folder'; id: string } | { kind: 'other'; id: string };
 
-/** A key the person pressed while your package held input. `key` is the key as typed, such as `a`, `A` or `ArrowUp`. */
+/** A key the person pressed while your package held input. */
 export interface KeyPress {
-  /** The key as typed. */
+  /** The key as typed, such as `a`, `A` or `ArrowUp`. */
   key: string;
   /** The key's place on the keyboard, whatever it types, such as `KeyA`. */
   code: string;
@@ -3985,8 +3977,7 @@ export interface KeyPress {
 
 /**
  * The pointer over the 3D view while your package held input: a press, a move, a release, or a
- * click (a press and release in one place). `x` and `y` are the page's, in pixels. `over` is
- * Onshape's id of what is under the pointer; a click also has `at`, the point in the model clicked.
+ * click (a press and release in one place).
  */
 export interface PointerInput {
   /** What happened. */
@@ -4062,7 +4053,7 @@ export interface ScreenTools {
    * Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or
    * close it. What you show goes when your package is turned off, and when its tab loads again.
    * @places onshape
-   * @throws invalid-args The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
+   * @throws invalid-args The place is not `point` or `pointer`, or a point is not three numbers.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -4076,7 +4067,7 @@ export interface ScreenTools {
    * Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its
    * title and close button; a `side` panel stacks in the column beside the document, which makes
    * room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as
-   * acme.panel.show, calls `draw` and shows what it answers; its close command and close button take
+   * `acme.panel.show`, calls `draw` and shows what it answers; its close command and close button take
    * it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
    * @places onshape
    * @throws invalid-args Your manifest declares no panel with that id, or `draw` or `onClose` is not a function.
@@ -4229,8 +4220,8 @@ export interface ScreenTools {
    * Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your
    * package is turned off. At most 100,000 characters.
    *
-   * Name a feature dialog's parts with cadflow's names, which cadflow puts as Onshape names them and
-   * checks on each dialog that opens: `:--dialog` for any feature dialog, `:--dialog(extrude)` for
+   * Name a feature dialog's parts with cadflow's names, which cadflow checks on each dialog that
+   * opens: `:--dialog` for any feature dialog, `:--dialog(extrude)` for
    * one kind, `:--dialog-title` for its title, `:--row` and `:--row(depth)` for its rows, and
    * `:--label` for their labels. If a dialog is not as cadflow expects, a stylesheet that uses
    * these names comes out of the page and the person is told once that part of cadflow is off.
@@ -4257,7 +4248,7 @@ export interface ScreenTools {
    * after the row of the parameter `after`, or after the dialog's last row when it has no such row,
    * below rows of other packages put there before. `draw` gets the dialog and answers what the row
    * shows, drawn with cadflow's components in Onshape's light or dark theme; it runs as each
-   * dialog's rows show. A row also shows in a dialog open as you ask for it.
+   * dialog's rows show. A row also shows in a dialog already open when you call this.
    *
    * Onshape keeps nothing of yours in its feature: keep what the person chooses in the row
    * yourself, by the feature's id, and show it again when the dialog opens for that feature. The row
@@ -4306,8 +4297,8 @@ export interface Clipboard {
  * What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab
  * while its package is on, each package apart from Onshape's code and every other package's. Host
  * code runs in the package's host, a process of its own, with files, the network and programs as
- * far as its manifest asks. Each reaches cadflow only through this object, and a function that does
- * not work where it is called throws `not-available`. A package's own tab, which its manifest's
+ * far as its manifest asks. A function that does not work where it is called throws
+ * `not-available`. A package's own tab, which its manifest's
  * `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands,
  * `notify` and `log`.
  */
@@ -4342,7 +4333,7 @@ export interface Cadflow {
   readonly drawing: DrawingTools;
   /** Run Onshape's own commands and fill in their dialogs. */
   readonly onshape: OnshapeTools;
-  /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code. */
+  /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code, and `progress` in host code too. */
   readonly screen: ScreenTools;
   /** Read and write files, in host code. */
   readonly files: Files;

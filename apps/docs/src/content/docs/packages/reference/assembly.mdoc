@@ -11,7 +11,7 @@ sidebar:
 |---|---|
 | [`cadflow.assembly.tree`](#cadflowassemblytree) | Answers what is in the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance and mate lists. |
 | [`cadflow.assembly.configuration`](#cadflowassemblyconfiguration) | Answers the configuration an instance at the top of the Assembly on screen uses: the configuration inputs of the tab it comes from, and the value each is set to. |
-| [`cadflow.assembly.mate`](#cadflowassemblymate) | Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them, so a package can read what it set. |
+| [`cadflow.assembly.mate`](#cadflowassemblymate) | Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them. |
 | [`cadflow.assembly.connector`](#cadflowassemblyconnector) | Answers where a mate connector made in the Assembly on screen sits and its settings, in the shapes `assembly.change` takes them. |
 | [`cadflow.assembly.mateValues`](#cadflowassemblymatevalues) | Answers where a mate at the top of the Assembly on screen holds its instances: the value of each move it allows, as Onshape shows them on the mate in the 3D view. |
 | [`cadflow.assembly.billOfMaterials`](#cadflowassemblybillofmaterials) | Answers the rows of the Assembly's Bill of Materials, as its pane lists them: each part in each configuration it is used in, with its part number. |
@@ -101,7 +101,7 @@ for (const instance of tree.instances) {
 mate(mate: string): Promise<MateDetails>;
 ```
 
-Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them, so a package can read what it set. A side or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to `assembly.change` takes the id again. Name the mate by its name or id.
+Answers where a mate in the Assembly on screen attaches and its settings, in the shapes `assembly.change` takes them. A side or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say: add the id again before you send it back to `assembly.change`. Name the mate by its name or id.
 
 **Works in:** an Assembly.
 
@@ -133,7 +133,7 @@ if (first) {
 connector(connector: string): Promise<ConnectorDetails>;
 ```
 
-Answers where a mate connector made in the Assembly on screen sits and its settings, in the shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to `assembly.change` takes the id again. Name the connector by its name or id.
+Answers where a mate connector made in the Assembly on screen sits and its settings, in the shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say: add the id again before you send it back to `assembly.change`. Name the connector by its name or id.
 
 **Works in:** an Assembly.
 
@@ -426,7 +426,7 @@ if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${cen
 change(changes: AssemblyChange[] | ((step: Step<AssemblyChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 ```
 
-Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, each change goes through Onshape's page as its own tools send it, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document. With `tab`, the step goes to that Assembly from any tab of the document, and given a function the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
+Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document. With `tab`, the step goes to that Assembly from any tab of the document, and given a function the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
 
 **Works in:** any Onshape document.
 

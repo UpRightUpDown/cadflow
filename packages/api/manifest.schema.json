@@ -10,7 +10,7 @@
       "type": "string",
       "maxLength": 60,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
-      "description": "The package's id: lowercase words joined by dots, such as acme. Every command and setting id starts with it"
+      "description": "The package's id: lowercase words joined by dots, such as acme. Every id the manifest declares starts with it and a dot"
     },
     "name": {
       "type": "string",
@@ -72,7 +72,7 @@
         },
         "onshape": {
           "default": false,
-          "description": "Whether your page code may send Onshape's site requests of its own, as the person, in every document they can open",
+          "description": "Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open",
           "type": "boolean"
         },
         "programs": {
@@ -124,7 +124,7 @@
             "default": [
               "onshape"
             ],
-            "description": "Where it works. cadflow offers it and runs its keys only there. app stands alone",
+            "description": "Where it works. cadflow offers it and runs its keys only there. app cannot be listed with another place",
             "minItems": 1,
             "type": "array",
             "items": {
@@ -253,7 +253,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -335,7 +335,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -457,7 +457,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -540,7 +540,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -644,7 +644,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -772,7 +772,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -855,7 +855,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -938,7 +938,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -1029,7 +1029,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -1116,7 +1116,7 @@
                 "maxLength": 300
               },
               "was": {
-                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
@@ -1227,7 +1227,7 @@
           },
           "host": {
             "default": false,
-            "description": "Whether its code is in your host code, which runs in your host. Without it, it is in your page code and runs in the tab",
+            "description": "Whether its code is in your host code. If false, it is in your page code and runs in the tab",
             "type": "boolean"
           }
         },
