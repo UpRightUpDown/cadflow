@@ -630,6 +630,7 @@ export function startPage(host: PageHost): void {
     hover: (fn) => toolkit?.watch('pointer', (data) => fn((data as { over: string | null }).over)) ?? null,
     icons: (name) => host.screen?.icon(name) ?? null,
     send: (message) => host.send(message),
+    atWork: () => atWork(),
     framesOf: (pkg, stack) => framesOf(stack, codeUrl(pkg), pkg.code),
     element: () => toolkit?.element() ?? null,
   });
@@ -719,7 +720,9 @@ export function startPage(host: PageHost): void {
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
       hostCalls.set(call, { pkg, resolve });
-      host.send({ type: 'hostCall', call, package: pkg.id, function: id, args });
+      // A call while programs' work runs in this tab is theirs too, as the tab knows and the main process may not.
+      const programs = atWork();
+      host.send({ type: 'hostCall', call, package: pkg.id, function: id, args, ...(programs.length > 0 ? { outside: programs } : {}) });
     });
   // The chains waiting on the main process to run what they are about.
   const proceeding = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
@@ -972,7 +975,9 @@ export function startPage(host: PageHost): void {
 
   // Package code outside programs asked for that is running in this tab, by call or chain, with the programs
   // it is for. Any package's change meanwhile may be theirs, and nothing tells it apart from the
-  // person's own, so it waits for the person. What a package leaves running after it answers is not followed.
+  // person's own, so it waits for the person. It counts until the code answers, even after the main
+  // process stopped waiting and even if its package stops, as code it called in other packages may
+  // still run. What a package leaves running after it answers is not followed.
   const outsideWork = new Map<unknown, readonly string[]>();
   async function forOutside<T>(call: unknown, programs: readonly string[] | undefined, work: () => Promise<T>): Promise<T> {
     if (!programs?.length) return work();
@@ -983,8 +988,10 @@ export function startPage(host: PageHost): void {
       outsideWork.delete(call);
     }
   }
-  // The programs a caller's change is for, taken as it is asked for: none is the person's own.
-  const askingFor = (pkg: ToolkitCaller): string[] => [...new Set(pkg.id === outside.id ? (pkg.programs ?? []) : [...outsideWork.values()].flat())];
+  // The programs whose work runs in this tab, and those a caller's change is for, taken as it is
+  // asked for: none is the person's own.
+  const atWork = () => [...new Set([...outsideWork.values()].flat())];
+  const askingFor = (pkg: ToolkitCaller): string[] => (pkg.id === outside.id ? [...new Set(pkg.programs ?? [])] : atWork());
   // A change outside programs asked for waits for the person's answer, which the main process gives,
   // or gives for them when it cannot ask. Null is allowed; otherwise the refusal to answer with.
   const asks = new Map<number, (answer: { allowed: boolean; reason?: string }) => void>();
@@ -1321,12 +1328,16 @@ export function startPage(host: PageHost): void {
                   },
                 )
             : undefined;
-          return Promise.resolve(handler(event, rawNext)).then((answer) => {
-            // A failure is said by the chain, with the error's places in the page file.
-            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code) });
-            if (answer && 'passed' in answer) throw failure;
-            return answer?.value;
-          });
+          // A handler set off while programs' work runs is theirs until it answers, even once the
+          // chain skipped it for its time and ended.
+          return forOutside({}, askingFor(pkg), () =>
+            Promise.resolve(handler(event, rawNext)).then((answer) => {
+              // A failure is said by the chain, with the error's places in the page file.
+              if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code) });
+              if (answer && 'passed' in answer) throw failure;
+              return answer?.value;
+            }),
+          );
         };
         const id = nextListener++;
         stopListening.set(id, listeners.add(pkg.id, name, filter as JsonObject | null, adapter));
@@ -1680,9 +1691,6 @@ export function startPage(host: PageHost): void {
         break;
       case 'hostTasks':
         showHostTasks(message.tasks);
-        break;
-      case 'gaveUp':
-        outsideWork.delete('call' in message ? message.call : `chain ${message.chain}`);
         break;
       case 'answered': {
         const answer = asks.get(message.ask);

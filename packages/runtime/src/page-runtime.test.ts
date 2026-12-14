@@ -1980,26 +1980,48 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')).toHaveLength(1);
   });
 
-  it('stops counting a call or chain for its programs once the main process gave up on it, though its code still runs', async () => {
-    const { page, names } = recording();
-    const code = `cadflow.functions.handle('acme.a.build', () => new Promise(() => {}));
-      cadflow.events.on('command.running', () => new Promise(() => {}));
-      globalThis.change = () => cadflow.onshape.undo().catch(() => {});`;
-    await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.build', description: 'Builds' }] as never })]));
+  it("keeps counting a call for its programs when its package is replaced while a package it called still works", async () => {
+    const { page } = recording();
+    const helper = pkg('globex.b', `cadflow.functions.handle('globex.b.slow', async () => { await new Promise((done) => (globalThis.release = done)); await cadflow.onshape.undo().catch(() => {}); return null; });`, 1, {
+      functions: [{ id: 'globex.b.slow', description: 'Waits, then undoes', errors: {} }] as never,
+    });
+    const caller = (revision: number) =>
+      pkg('acme.a', "cadflow.functions.handle('acme.a.build', () => cadflow.functions.call('globex.b.slow', {}));", revision, {
+        functions: [{ id: 'acme.a.build', description: 'Builds', errors: {} }] as never,
+        needs: [{ id: 'globex.b', optional: false }],
+      });
+    await page.send(packages([helper, caller(1)]));
     await page.send({ type: 'call', call: 1, function: 'acme.a.build', args: {}, outside: ['p1'] });
-    await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' }, outside: ['p2'] });
-    const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
-    void (world.change as () => Promise<unknown>)();
-    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1', 'p2'] })]));
-    await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: false });
-    await page.send({ type: 'gaveUp', call: 1 });
-    void (world.change as () => Promise<unknown>)();
-    await vi.waitFor(() => expect(page.of('ask')[1]).toMatchObject({ programs: ['p2'] }));
-    await page.send({ type: 'answered', ask: page.of('ask')[1]!.ask, allowed: false });
-    await page.send({ type: 'gaveUp', chain: 1 });
-    void (world.change as () => Promise<unknown>)();
-    await vi.waitFor(() => expect(names()).toEqual(['onshape.undo']));
-    expect(page.of('ask')).toHaveLength(2);
+    const world = page.worlds.find((w) => w.name === 'globex.b')!.context;
+    await vi.waitFor(() => expect(world.release).toEqual(expect.any(Function)));
+    // The developer rebuilds acme.a in place; globex.b's work for the program goes on.
+    await page.send(packages([helper, caller(2)]));
+    (world.release as () => void)();
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Undo'] })]));
+  });
+
+  it("keeps counting a handler a program's chain set off for its programs after the chain skipped it for its time", async () => {
+    const { page } = recording();
+    const code = `cadflow.events.on('command.running', async () => {
+      await new Promise((done) => (globalThis.release = done));
+      void cadflow.functions.call('acme.a.parts', {}).catch(() => {});
+      await cadflow.onshape.undo().catch(() => {});
+    });`;
+    const hostFunction = { id: 'acme.a.parts', description: 'Answers the parts.', errors: {}, host: true };
+    await page.send({ ...packages([pkg('acme.a', code)]), hosts: [{ id: 'acme.a', name: 'Acme A', functions: [hostFunction] }] } as never);
+    vi.useFakeTimers();
+    try {
+      await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' }, outside: ['p1'] }), 5_000);
+      // Skipped, the chain goes on to run the command and ends.
+      await step(page.send({ type: 'proceeded', chain: 1, value: null }));
+      await vi.waitFor(() => expect(page.of('chained')).toHaveLength(1));
+      (page.worlds.find((w) => w.name === 'acme.a')!.context.release as () => void)();
+      await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Undo'] })]));
+      // Its call into its host is theirs too, which the main process hears from the tab.
+      expect(page.of('hostCall')).toEqual([expect.objectContaining({ function: 'acme.a.parts', outside: ['p1'] })]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('describes each change by the kind the planner reads it as, whatever order its keys come in', async () => {

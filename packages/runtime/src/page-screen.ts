@@ -141,6 +141,7 @@ export class PageScreen {
   readonly #send: Send;
   readonly #framesOf: (pkg: PagePackage, stack: string) => Frame[];
   readonly #element: () => string | null;
+  readonly #atWork: () => readonly string[];
 
   constructor(options: {
     dom: PageDom | undefined;
@@ -153,8 +154,11 @@ export class PageScreen {
     framesOf?: (pkg: PagePackage, stack: string) => Frame[];
     /** The id of the tab of the document on screen, as Onshape names it. */
     element?: () => string | null;
+    /** The paired programs whose work runs in the tab. A click on a package's entry then counts for them too, since its own code can click it. */
+    atWork?: () => readonly string[];
   }) {
     this.#element = options.element ?? (() => null);
+    this.#atWork = options.atWork ?? (() => []);
     this.#dom = options.dom;
     this.#kit = options.kit;
     this.#hover = options.hover;
@@ -627,7 +631,9 @@ export class PageScreen {
       made.push({ command: item.command as string, title, svg: node ? svgOf(node) : '' });
     }
     const run = (command: string) => {
-      if (made.some((item) => item.command === command)) this.#send({ type: 'runCommand', package: pkg.id, command });
+      if (!made.some((item) => item.command === command)) return;
+      const outside = this.#atWork();
+      this.#send({ type: 'runCommand', package: pkg.id, command, ...(outside.length > 0 ? { outside: [...outside] } : {}) });
     };
     if (made.length > 0) this.#ui[where].set(pkg.id, { made, run });
     else this.#ui[where].delete(pkg.id);

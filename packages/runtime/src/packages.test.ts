@@ -619,24 +619,23 @@ describe('Packages', () => {
       }
     });
 
-    it("tells the tab when it gives up on a program's call or chain, so the code left running is no longer the program's", async () => {
+    it("counts an entry a tab's package clicks for the programs the tab says are at work there, after cadflow stopped waiting on them", async () => {
       vi.useFakeTimers();
       try {
-        const { commands, packages, tab } = listening(['command.running']);
-        commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
-        void onBehalfOf(['p1'], () => commands.run('test.go', { source: 'outside' }));
-        const chain = tab.last('chain')!.chain;
-        await vi.advanceTimersByTimeAsync(15_000);
-        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', chain });
-        void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.info', {})).catch(() => {});
-        const call = tab.last('call')!.call;
+        const { packages, tab } = listening(['command.running']);
+        // The package's page code clicks its own entry, and the chain that sets off says whose it is.
+        const clicked = (outside?: string[]) => {
+          packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn', ...(outside ? { outside } : {}) });
+          const chain = tab.last('chain')!;
+          packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: null });
+          return chain;
+        };
+        const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(61_000);
-        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', call });
-        // The person's own work was never the program's, so there is nothing to tell.
-        void commands.run('test.go', { source: 'key' });
-        void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
-        await vi.advanceTimersByTimeAsync(61_000);
-        expect(tab.sent.filter((m) => m.type === 'gaveUp')).toHaveLength(2);
+        expect(await waited).toMatchObject({ code: 'failed' });
+        // The function still runs in the tab, which says so.
+        expect(clicked(['p1'])).toMatchObject({ outside: ['p1'] });
+        expect(clicked()).not.toHaveProperty('outside');
       } finally {
         vi.useRealTimers();
       }
@@ -1236,6 +1235,9 @@ describe('Packages with hosts', () => {
     // Once that host call is over, one with no program's call running in its tab is the person's.
     packages.pages.receive(2, { type: 'hostCall', call: 2, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
     expect(await vi.waitUntil(() => labels(second)[1])).not.toHaveProperty('outside');
+    // Unless the tab says a program's work still runs there, as after cadflow stopped waiting on it.
+    packages.pages.receive(2, { type: 'hostCall', call: 3, package: 'acme.parts', function: 'acme.parts.relabel', args: {}, outside: ['p2'] });
+    expect(await vi.waitUntil(() => labels(second)[2])).toMatchObject({ outside: ['p2'] });
   });
 
   it("does not count a tab's host call for a program only showing something there", async () => {

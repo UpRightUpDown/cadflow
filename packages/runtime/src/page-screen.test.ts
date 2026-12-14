@@ -86,10 +86,11 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
     },
     dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
   };
-  const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
+  const working: { programs: string[] } = { programs: [] };
+  const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched };
+  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched, working };
 }
 
 describe('PageScreen', () => {
@@ -283,7 +284,7 @@ describe('PageScreen', () => {
   });
 
   it("puts only the package's own commands in Onshape's toolbar, and takes them away when it stops", () => {
-    const { screen, toolbars, runs, sent } = page();
+    const { screen, toolbars, runs, sent, working } = page();
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.toolbar([{ command: 'acme.b.go', icon: 'ruler' }])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(a.toolbar([{ command: 'acme.a.go', icon: 'nope' }])).toMatchObject({ error: { code: 'invalid-args' } });
@@ -291,7 +292,13 @@ describe('PageScreen', () => {
     expect(toolbars['acme.a']).toEqual([{ command: 'acme.a.go', title: 'Go', svg: expect.stringContaining('<path d="M0 0"/>') }]);
     runs[0]!('acme.a.go');
     runs[0]!('acme.b.go');
-    expect(sent.filter((m) => m.type === 'runCommand')).toEqual([{ type: 'runCommand', package: 'acme.a', command: 'acme.a.go' }]);
+    // While programs' work runs in the tab, a click, which the package's own code can make, says whose it may be.
+    working.programs = ['p1'];
+    runs[0]!('acme.a.go');
+    expect(sent.filter((m) => m.type === 'runCommand')).toEqual([
+      { type: 'runCommand', package: 'acme.a', command: 'acme.a.go' },
+      { type: 'runCommand', package: 'acme.a', command: 'acme.a.go', outside: ['p1'] },
+    ]);
     a.topRow({ text: '3 holes', icon: 'ruler', command: 'acme.a.go' });
     screen.stop('acme.a');
     expect(toolbars['acme.a']).toEqual([]);
