@@ -281,9 +281,11 @@ export class Packages {
   }
 
   // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.
+  // The package's commands wait as long as the person takes in the dialog.
   #guardPick(pick: (request: PickRequest) => Promise<string | null>) {
     return async (request: PickRequest) => {
-      const path = await pick(request);
+      this.pages.dialog(request.id, true);
+      const path = await pick(request).finally(() => this.pages.dialog(request.id, false));
       const problem = path === null ? null : pickedFileProblem(path, this.#guarded);
       if (problem) throw new OperationError('not-allowed', `cadflow cannot give that file to ${request.package}. ${problem}`);
       return path;

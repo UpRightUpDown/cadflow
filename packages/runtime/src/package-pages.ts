@@ -129,7 +129,11 @@ export class PackagePages {
   #outsidePackages: string[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   // `outside`: the programs a call is for, while it runs in its page.
-  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; held: boolean; expire: () => void; stop: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
+  #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; held: boolean; expire: () => void; stop: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
+  // What the person is busy with for packages: by tab, the package holding its keyboard and pointer,
+  // and the packages whose host shows a dialog.
+  readonly #holding = new Map<number, string>();
+  readonly #dialogs = new Map<string, number>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
@@ -403,6 +407,15 @@ export class PackagePages {
   #endAsks(page: number): void {
     this.#asking.get(page)?.ended.abort();
     this.#asking.delete(page);
+    this.#holding.delete(page);
+  }
+
+  /** A package's host shows the person a dialog, or no longer does. */
+  dialog(pkg: string, open: boolean): void {
+    const count = (this.#dialogs.get(pkg) ?? 0) + (open ? 1 : -1);
+    if (count > 0) this.#dialogs.set(pkg, count);
+    else this.#dialogs.delete(pkg);
+    this.#holdCalls();
   }
 
   // A page asks the person about a change outside programs asked for, and gets the answer.
@@ -442,7 +455,10 @@ export class PackagePages {
   // its code went through a host to another tab's. The person's own calls wait on any change in
   // their tab, since their package's change there counts as the program's. Another program's call
   // waits on none of it. Its time runs on from where it stopped once nothing it waits on does.
-  #waitsOnPerson(pending: { page: number; outside: readonly string[] }): boolean {
+  // A call also waits while its package has the person busy: holding the tab's keyboard and
+  // pointer, as a pick or a question does, or showing a dialog from its host.
+  #waitsOnPerson(pending: { page: number; pkg: string | undefined; outside: readonly string[] }): boolean {
+    if (pending.pkg !== undefined && (this.#holding.get(pending.page) === pending.pkg || this.#dialogs.has(pending.pkg))) return true;
     if (pending.outside.length === 0) return this.#asking.has(pending.page);
     return [...this.#askedFor].some((programs) => programs.some((id) => pending.outside.includes(id)));
   }
@@ -695,6 +711,11 @@ export class PackagePages {
       case 'ask':
         this.#asked(page, message.ask, message.programs, message.what, message.name);
         return;
+      case 'input':
+        if (message.package === null) this.#holding.delete(id);
+        else this.#holding.set(id, message.package);
+        this.#holdCalls();
+        return;
       case 'unask':
         this.#takeBack.get(`${id}:${message.ask}`)?.abort('The change ended before you answered, so nothing was sent.');
         return;
@@ -841,9 +862,11 @@ export class PackagePages {
     return new Promise((resolve, reject) => {
       // What a program shows runs no package code, so nothing else in the page is its work meanwhile.
       const outside = sent.type === 'screen' ? [] : programs;
+      // The package whose code answers it, so its time stops while that package has the person busy.
+      const pkg = sent.type === 'run' || sent.type === 'eval' ? sent.package : sent.type === 'call' ? this.#source().find((p) => p.functions.some((f) => f.id === sent.function))?.id : undefined;
       let left = wait;
       let since = 0;
-      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, held: false, expire: () => {}, stop: () => {}, name, keepCode, outside };
+      const entry = { page: page.link.id, pkg, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, held: false, expire: () => {}, stop: () => {}, name, keepCode, outside };
       // Its time is counted while nothing it waits on waits for the person.
       entry.expire = () => {
         clearTimeout(entry.timer);

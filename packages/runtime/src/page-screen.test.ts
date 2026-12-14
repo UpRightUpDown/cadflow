@@ -234,12 +234,15 @@ describe('PageScreen', () => {
   });
 
   it('lets one package hold the keyboard and pointer at a time, and Esc gives them back', () => {
-    const { screen, event } = page();
+    const { screen, event, sent } = page();
+    const holders = () => sent.filter((m) => m.type === 'input');
     const told: ScreenInput[] = [];
     const a = screen.raw(pkg('acme.a'), () => true);
     const b = screen.raw(pkg('acme.b'), () => true);
     expect(a.take((e) => told.push(e))).toEqual({ value: undefined });
     expect(b.take(() => {})).toEqual({ error: { code: 'busy', message: 'acme.a holds the keyboard and pointer. Esc gives them back.' } });
+    // The main process hears who holds them, so that package's commands wait on the person meanwhile.
+    expect(holders()).toEqual([{ type: 'input', package: 'acme.a' }]);
 
     // Keys reach the package and are kept from Onshape.
     expect(event('keydown', { key: 'r', code: 'KeyR' })).toBe(true);
@@ -247,6 +250,7 @@ describe('PageScreen', () => {
 
     expect(event('keydown', { key: 'Escape' })).toBe(true);
     expect(told.at(-1)).toEqual({ type: 'end' });
+    expect(holders().at(-1)).toEqual({ type: 'input', package: null });
     // Onshape gets its keys again, and the other package may take input.
     expect(event('keydown', { key: 'r' })).toBe(false);
     expect(b.take(() => {})).toEqual({ value: undefined });

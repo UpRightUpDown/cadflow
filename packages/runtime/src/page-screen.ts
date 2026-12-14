@@ -553,6 +553,7 @@ export class PageScreen {
     const hover = this.#hover((over) => tell({ type: 'over', id: over }));
     if (hover) holder.stops.push(hover);
     this.#send({ type: 'log', package: pkg.id, level: 'info', message: `${pkg.name} took the keyboard and pointer.` });
+    this.#send({ type: 'input', package: pkg.id });
     return ok;
   }
 
@@ -624,6 +625,7 @@ export class PageScreen {
       }
     }
     this.#send({ type: 'log', package: holder.pkg, level: 'info', message: `${holder.pkg} gave back the keyboard and pointer.` });
+    this.#send({ type: 'input', package: null });
   }
 
   #onshapeUi(pkg: PagePackage, where: 'toolbar' | 'menu', items: unknown, own: (command: unknown) => boolean): ToolkitAnswer {
