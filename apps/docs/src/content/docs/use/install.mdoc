@@ -1,0 +1,74 @@
+---
+title: "Install and sign in"
+description: "Download cadflow for Windows, macOS or Linux, start it for the first time, and sign in to Onshape."
+sidebar:
+  order: 1
+---
+
+This page takes you from downloading cadflow to your Onshape documents open in it, and explains how cadflow keeps you signed in.
+
+## Download and install
+
+Every version of cadflow is a release on GitHub. Open the [latest release](https://github.com/UpRightUpDown/cadflow/releases/latest) and download the file for your system.
+
+The installers are not signed, so your system warns you about cadflow the first time. Each update cadflow downloads later is checked against the hash its release gives, and refused if it does not match.
+
+{% tabs %}
+{% tabitem label="Windows" %}
+Download `cadflow-<version>-setup.exe` and run it. The installer asks nothing: it installs cadflow for your Windows account and puts the `cadflow` command line on your PATH.
+
+Because the installer is not signed, Windows SmartScreen warns you once, when you first install, that it does not recognize the app. Choose to run it anyway.
+{% /tabitem %}
+{% tabitem label="macOS" %}
+Download the `.dmg` file, open it, and drag cadflow to your Applications folder.
+
+Because cadflow is not signed with an Apple developer ID, macOS will not open it the first time. Open **System Settings > Privacy & Security**, find the message about cadflow and click **Open Anyway**.
+
+On macOS, cadflow does not install its own updates. [Updates](/use/updates/#on-macos) says how to get one.
+{% /tabitem %}
+{% tabitem label="Linux" %}
+Download the `.AppImage` file, make it executable and run it:
+
+```sh
+chmod +x cadflow-*.AppImage
+./cadflow-*.AppImage
+```
+
+To use the `cadflow` command line as well, unpack the AppImage instead, as [The command line](/use/command-line/#put-it-on-your-path) says.
+{% /tabitem %}
+{% /tabs %}
+
+## Start cadflow for the first time
+
+cadflow opens one tab at Onshape's documents page. The first time it starts, with nothing yet in your [user folder](/use/user-folder/), a short tour also shows you the tabs, the palette, and the **Keys** and **Packages** screens. [Take the tour](/use/#take-the-tour) says how it works.
+
+Only one cadflow runs at a time. Starting it again brings the open window to the front.
+
+## Sign in to Onshape
+
+You sign in on Onshape's own sign-in page, in a cadflow tab, as you would in any browser. cadflow never asks for your login itself.
+
+In the first tab, type your email and password on Onshape's sign-in page. Onshape then opens your documents.
+
+Your sign-in belongs to this computer. cadflow keeps it in its own app data folder, not in the user folder, so copying your user folder to another computer does not sign you in there.
+
+## Stay signed in
+
+When you sign in by hand and Onshape accepts it, cadflow saves the email and password you typed, encrypted with your system's key store. Later, when Onshape ends your session and a tab lands on its sign-in page, cadflow types the saved login in for you, as a browser's password manager would. The tab goes back to the page it was on, and so does every other tab that was waiting at the sign-in page.
+
+cadflow stops signing you in by itself until you next sign in by hand in any of these cases:
+
+- You sign out of Onshape.
+- Onshape refuses the saved login, as after you change your password. cadflow does not try again, because repeated tries could get your account locked.
+- You run **Forget the saved Onshape login** from the palette, which also deletes the saved email and password.
+
+If Onshape asks for anything more than your email and password, cadflow leaves the sign-in page to you, and tries again the next time a tab lands there. Each time cadflow stops or gives up, it writes why in the [log](/use/troubleshooting/#read-the-log).
+
+{% aside type="note" %}
+A system with no key store, as on some Linux setups, cannot encrypt the login, so cadflow does not save it there. You sign in by hand each time Onshape ends your session.
+{% /aside %}
+
+## Next steps
+
+- [The palette and keys](/use/palette-and-keys/): run any command by name.
+- [Packages](/use/packages/): add the tools you model with.

@@ -1,0 +1,76 @@
+---
+title: "Troubleshooting"
+description: "What to do when a package turns itself off, a file has a mistake, Onshape signs you out or changes its page, or cadflow does not start, and how to read the log and start afresh."
+sidebar:
+  order: 10
+---
+
+When part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser. This page says what you see when that happens, and what to do. Most problems show as a warning at the right end of the address bar.
+
+## A package turned itself off
+
+When a package's code stops with an error, cadflow turns the package off in that tab and says so at the right end of the address bar. The **Packages** screen shows the reason beside the package, with the file and line. The package keeps running in your other tabs.
+
+To start it again in that tab, reload the tab with **Reload page**. If it keeps failing, turn the package off on the **Packages** screen and send its developer the line from the [log](#read-the-log).
+
+Some failures stop less than the whole package:
+
+- If a package's panel or other part of its interface fails, only that part turns off, and its commands still work. Reload the tab to bring it back.
+- If a package fails while it acts before a command, cadflow passes over it that once, runs the command, and names the package.
+- If a package's host stops twice, cadflow leaves it off. Turn the package off and on again on the **Packages** screen to start it.
+
+If you moved a package's panels and want them where the package put them, run **Put panels back** from the palette.
+
+## A file has a mistake
+
+If `settings.json`, `keys.json` or `packages.json` has a mistake, cadflow still starts, skips what it cannot read and uses the rest. The file and line show at the right end of the address bar, and on the **Settings**, **Keys** or **Packages** screen. Click the warning to open that screen.
+
+Fix the line and save the file. cadflow reads it again within a second, and the warning goes. [The user folder](/use/user-folder/#edit-the-files-by-hand) shows how each file is written, and what to do about a `.lock` file left behind.
+
+## Onshape signed you out
+
+When Onshape ends your session, cadflow signs you back in with the login you last typed, as [Stay signed in](/use/install/#stay-signed-in) says. If you see Onshape's sign-in page anyway, one of these happened:
+
+- You signed out, or ran **Forget the saved Onshape login**. Sign in by hand once, and cadflow signs you back in again from then on.
+- Onshape refused the saved login, as after you change your password. Sign in by hand with the new password, and cadflow saves it.
+- Onshape asked for more than your email and password. Finish signing in yourself.
+- Your system has no key store, so cadflow cannot save the login. Sign in by hand.
+
+When cadflow gives up or cannot save the login, the [log](#read-the-log) says why.
+
+## Onshape changed its page
+
+Each time a document opens, cadflow checks that Onshape's page still has everything packages rely on. If an Onshape release changed something, only the parts that need it turn off, and cadflow says so once. A package that needs one of those parts says so when you run its command. Onshape itself keeps working.
+
+A fix for an Onshape change comes as an ordinary cadflow update. Run **Check for updates**, as [Updates](/use/updates/) says.
+
+## Read the log
+
+cadflow writes what it does and what fails to a log: one file a day in the `logs` folder of your user folder, named by the date, such as `cadflow-2026-12-13.log`. cadflow deletes the files after some days. Open one in any text editor.
+
+The [command line](/use/command-line/) reads the log too. `cadflow logs` prints it, `--grep <text>` keeps only the lines with that text, and `--follow` keeps printing new lines as they come:
+
+```sh
+cadflow logs --grep updates
+```
+
+To share the log, as with a package's developer or in a bug report, attach the file for the day it happened. Read it first: it names your user folder, which holds your account name on the computer, and it holds whatever your packages wrote.
+
+## cadflow does not start
+
+Only one cadflow runs at a time. If you start it while it runs, the window it has comes to the front, and no second one opens. That includes a cadflow an outside program started out of sight: starting it yourself brings that window onto your screen.
+
+If no window shows at all, check the first-start steps for your system in [Install and sign in](/use/install/#download-and-install), then read the last lines of the day's [log](#read-the-log) for an error. If an update did not install, the update button says so the next time cadflow starts. Click it to try again.
+
+## Start afresh
+
+Go back only as far as you need:
+
+- **A setting.** Click **Reset** beside it on the **Settings** screen.
+- **A key.** Delete its line from `keys.json`. A key cadflow or a package suggested comes back once the line that took it away is gone.
+- **Everything you chose.** Quit cadflow, then rename or move the `.cadflow` folder in your home folder. The next start makes a new, empty one, as on the first start, with the tour. Your settings, keys and packages are in the old folder, should you want them back.
+- **This computer's data.** Quit cadflow, then delete the `cadflow` folder in your system's app data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `~/.config` on Linux. This signs you out of Onshape and deletes the saved login, the tabs cadflow reopens, the window's place and every package secret.
+
+{% aside type="caution" %}
+Deleting the app data folder cannot be undone. You sign in to Onshape again and set every package secret again.
+{% /aside %}
