@@ -2630,11 +2630,14 @@ Puts your stylesheet in Onshape's page, in place of the one you put there before
 
 Name a feature dialog's parts with cadflow's names, which cadflow puts as Onshape names them and checks on each dialog that opens: `:--dialog` for any feature dialog, `:--dialog(extrude)` for one kind, `:--dialog-title` for its title, `:--row` and `:--row(depth)` for its rows, and `:--label` for their labels. If a dialog is not as cadflow expects, a stylesheet that uses these names comes out of the page and the person is told once that part of cadflow is off. Anything else your CSS names is Onshape's own, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons.
 
+An address the CSS loads, such as a picture in `url()`, must be on a site your manifest's `asks` names, as for your page code's own pictures.
+
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: The CSS is not text, is longer than 100,000 characters, or uses a name that is not one of cadflow's.
+- `not-allowed`: The CSS loads an address from a site your manifest does not ask for. The message names it.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
 - `off`: Your package was turned off or stopped while its code still ran.
 
