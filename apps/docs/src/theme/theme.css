@@ -76,7 +76,8 @@
 }
 
 /* The home page: a faint grid in the accent colour behind the hero that fades out down the page,
-   and a large, tight title, after DogLog's home page. */
+   and a large, tight title, after DogLog's home page. The hero is one centred stack at every width,
+   logo over title over tagline, so a wide screen has no empty middle, and the boxes follow close. */
 .hero::before {
 	content: '';
 	position: absolute;
@@ -99,7 +100,26 @@
 	line-height: 1;
 }
 .hero > img {
-	width: clamp(8rem, 20vw, 14rem);
+	width: clamp(5rem, 3rem + 5vw, 8rem);
+}
+.hero .tagline {
+	font-size: clamp(var(--sl-text-lg), 1rem + 1vw, var(--sl-text-2xl));
+}
+@media (min-width: 50rem) {
+	.hero {
+		grid-template-columns: 100%;
+		gap: 1.5rem;
+		padding-block: clamp(2rem, 1rem + 5vmin, 4.5rem) 2.5rem;
+	}
+	.hero > img {
+		order: 0;
+	}
+	.hero .stack {
+		text-align: center;
+	}
+	.hero .copy {
+		align-items: center;
+	}
 }
 
 /* One look for every part: the app's two corner sizes, one border as the only edge, the accent for
