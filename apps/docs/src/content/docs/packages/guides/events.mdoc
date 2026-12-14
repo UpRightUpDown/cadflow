@@ -96,7 +96,7 @@ cadflow.events.on('command.running', { command: 'acme.turn' }, (event, next) => 
 
 If the command fails, `await next()` throws its error, with its `code`. Catch it to answer something else, or let it through.
 
-`tab.closing` works the same way: stop it, and the tab stays open. So does `model.changing`, which [Change the model](/packages/guides/changing-the-model/) describes.
+`tab.closing` works the same way: stop it, and the tab stays open. So does `model.changing`, which [Change or stop another package's step](/packages/guides/steps/#change-or-stop-another-packages-step) describes.
 
 ## The order handlers run in
 

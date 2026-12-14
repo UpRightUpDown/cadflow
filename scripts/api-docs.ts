@@ -322,8 +322,12 @@ const operationPages = [
   { slug: 'operations-packages', title: 'Operations: packages', description: 'The operations that install, load, turn on and off, check and remove packages.', words: ['packages'] },
 ];
 
-function renderOperations(operations: OperationDefinition[]): string {
+function renderOperations(operations: OperationDefinition[], page: (typeof operationPages)[number]): string {
+  // Each page names the other two, so a reader who lands on one can find any operation.
+  const others = operationPages.filter((other) => other !== page).map((other) => `[${other.title}](/packages/reference/${other.slug}/)`);
   const out = [
+    `The operations are on three pages by area: this one, ${others.join(' and ')}.`,
+    '',
     'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.',
     '',
   ];
@@ -377,7 +381,7 @@ export function renderReference(declarations: string): ReferencePage[] {
     ...renderCode(api),
     { slug: 'types', title: 'Types', description: 'Every type the functions take and answer, by area, each with a page of its own.', body: renderTypeIndex(api) },
     { slug: 'manifest', title: 'The manifest', description: "Every field of a package's manifest.json, with examples.", body: renderManifest(manifestSchema()) },
-    ...operationPages.map((page) => ({ ...page, body: renderOperations(operations.filter(({ name }) => page.words.includes(name.split('.')[0]!))) })),
+    ...operationPages.map((page) => ({ ...page, body: renderOperations(operations.filter(({ name }) => page.words.includes(name.split('.')[0]!)), page) })),
   ];
   return pages.map(({ slug, title, description, body }, index) => ({ slug, title, text: madePage(title, description, body, index + 1) }));
 }
