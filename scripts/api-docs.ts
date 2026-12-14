@@ -8,6 +8,7 @@ import type { OperationDefinition } from '@cadflow/contracts/operation';
 import * as packageModule from '@cadflow/contracts/package';
 import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
 import { root } from './run.ts';
+import { base, site } from '../apps/docs/src/site.ts';
 
 interface Schema {
   type?: string | string[];
@@ -415,7 +416,7 @@ const summary =
 // What an agent needs before it opens a guide. The guides and the reference hold the rest, so this
 // stays a few lines.
 const start = [
-  "This file says where each part of the docs is, for one version of cadflow. The running cadflow serves each file it links to by that path: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP. The same pages are on the docs site, https://uprightupdown.github.io/cadflow/packages/.",
+  `This file says where each part of the docs is, for one version of cadflow. The running cadflow serves each file it links to by that path: \`cadflow docs <path>\` prints one, and so does the \`docs.read\` operation over JSON-RPC and MCP. The same pages are on the docs site, ${site}${base}/packages/.`,
   '',
   '## Build a package',
   '',

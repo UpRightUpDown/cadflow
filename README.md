@@ -16,9 +16,9 @@
 
 <p align="center">
   <a href="https://github.com/UpRightUpDown/cadflow/releases/latest">Install</a> ·
-  <a href="https://uprightupdown.github.io/cadflow/use/">Use it</a> ·
-  <a href="https://uprightupdown.github.io/cadflow/packages/">Write a package</a> ·
-  <a href="https://uprightupdown.github.io/cadflow/contribute/">Contribute</a>
+  <a href="https://cadflow.dev/use/">Use it</a> ·
+  <a href="https://cadflow.dev/packages/">Write a package</a> ·
+  <a href="https://cadflow.dev/contribute/">Contribute</a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@ cadflow opens Onshape in tabs, like a browser. Run any action by name from the p
 - **Onshape keeps working.** If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
 
 > [!NOTE]
-> cadflow is early, and its package api can change between releases. [Api changes](https://uprightupdown.github.io/cadflow/packages/changes/) lists each change and what a package must do about it.
+> cadflow is early, and its package api can change between releases. [Api changes](https://cadflow.dev/packages/changes/) lists each change and what a package must do about it.
 
 ## Install
 
@@ -48,17 +48,17 @@ npm install
 npm run dev
 ```
 
-To build, check and release cadflow, see [Set up for development](https://uprightupdown.github.io/cadflow/contribute/development/).
+To build, check and release cadflow, see [Set up for development](https://cadflow.dev/contribute/development/).
 
 ## Docs
 
-The docs are at [uprightupdown.github.io/cadflow](https://uprightupdown.github.io/cadflow/), in three sections:
+The docs are at [cadflow.dev](https://cadflow.dev/), in three sections:
 
 | Section | For |
 | --- | --- |
-| [Use cadflow](https://uprightupdown.github.io/cadflow/use/) | Your keys, settings, packages and user folder |
-| [Write a package](https://uprightupdown.github.io/cadflow/packages/) | The guides and the package api's reference |
-| [Contribute](https://uprightupdown.github.io/cadflow/contribute/) | How to work on cadflow, and how it works inside |
+| [Use cadflow](https://cadflow.dev/use/) | Your keys, settings, packages and user folder |
+| [Write a package](https://cadflow.dev/packages/) | The guides and the package api's reference |
+| [Contribute](https://cadflow.dev/contribute/) | How to work on cadflow, and how it works inside |
 
 ## Contribute
 

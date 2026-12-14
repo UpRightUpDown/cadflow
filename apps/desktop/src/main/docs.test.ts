@@ -8,6 +8,6 @@ describe('appLink', () => {
     expect(appLink('/packages/types/standardview/')).toBe('types/standardview.md');
     expect(appLink('/packages/changes/')).toBe('changes.md');
     expect(appLink('/packages/')).toBe('llms.txt');
-    expect(appLink('/use/packages/')).toBe('https://uprightupdown.github.io/cadflow/use/packages/');
+    expect(appLink('/use/packages/')).toBe('https://cadflow.dev/use/packages/');
   });
 });
