@@ -25,7 +25,7 @@ const colors: Record<string, Source | [Source, Source]> = {
 
 const read = (body: string): Tokens => Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
 
-function readTokens(css: string): [light: Tokens, dark: Tokens] {
+export function readTokens(css: string): [light: Tokens, dark: Tokens] {
   const [light, dark] = css.replaceAll(/\/\*[\s\S]*?\*\//g, '').split(/@media \(prefers-color-scheme: dark\)/);
   return [read(light ?? ''), read(dark ?? '')];
 }

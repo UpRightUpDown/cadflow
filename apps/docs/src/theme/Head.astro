@@ -1,7 +1,34 @@
 ---
 import Default from '@astrojs/starlight/components/Head.astro';
 import headingFont from '@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url';
+
+// Each page's social card, which src/pages/og/[...route].ts draws. The 404 page has none.
+const { id } = Astro.locals.starlightRoute.entry;
+const card = id === '404' ? undefined : new URL(`${import.meta.env.BASE_URL}/og/${id || 'index'}.png`.replace('//', '/'), Astro.site);
 ---
 
 <Default><slot /></Default>
 <link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
+{
+	card && (
+		<>
+			<meta property="og:image" content={card.href} />
+			<meta property="og:image:width" content="1200" />
+			<meta property="og:image:height" content="630" />
+			<meta name="twitter:image" content={card.href} />
+		</>
+	)
+}
+
+<script>
+	// Esc hides a glossary word's meaning (theme.css) until the pointer or focus moves on.
+	const root = document.documentElement;
+	addEventListener('keydown', (event) => {
+		if (event.key === 'Escape') root.dataset.termsHidden = '';
+	});
+	const show = () => delete root.dataset.termsHidden;
+	addEventListener('focusin', show);
+	addEventListener('pointerover', (event) => {
+		if (!(event.target instanceof Element && event.target.closest('.cf-term'))) show();
+	});
+</script>

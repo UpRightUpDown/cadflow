@@ -29,9 +29,11 @@ export function brokenLinks(dist: string, sitePath: string, siteUrl = ''): strin
   const broken: string[] = [];
   for (const page of pages) {
     const pageUrl = `${sitePath}/${page.replace(/(^|\/)index\.html$/, '$1')}`;
-    // A canonical link names the page itself, and the 404 page's names an address nothing serves.
-    const html = readFileSync(join(dist, page), 'utf8').replaceAll(/<link rel="canonical"[^>]*>/g, '');
-    for (const [, link = ''] of html.matchAll(/\s(?:href|src)="([^"]*)"/g)) {
+    // The canonical link and og:url name the page itself, and the 404 page's name an address nothing serves.
+    const html = readFileSync(join(dist, page), 'utf8').replaceAll(/<link rel="canonical"[^>]*>|<meta property="og:url"[^>]*>/g, '');
+    // A meta tag's content counts only when it is an address, such as og:image's.
+    for (const [, attribute = '', link = ''] of html.matchAll(/\s(href|src|content)="([^"]*)"/g)) {
+      if (attribute === 'content' && !/^https?:/.test(link)) continue;
       const onSite = siteUrl && link.startsWith(`${siteUrl}${sitePath}/`) ? link.slice(siteUrl.length) : link;
       if (/^([a-z]+:|\/\/)/i.test(onSite)) continue;
       const [target = '', hash] = onSite.split('?')[0]!.split('#');

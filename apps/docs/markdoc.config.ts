@@ -1,8 +1,15 @@
 import { defineMarkdocConfig, Markdoc, nodes, type AstroMarkdocConfig } from '@astrojs/markdoc/config';
 import starlightMarkdoc from '@astrojs/starlight-markdoc';
+import { markTerms, readGlossary, term } from './src/glossary.ts';
 import { base } from './src/site.ts';
 
 const starlight = starlightMarkdoc();
+// Vite reads the glossary page when it renders the pages. Astro and knip also load this file outside Vite,
+// where only the tags' names are used.
+const glossaryPage = import.meta.env?.SSR
+  ? Object.values(import.meta.glob<string>('./src/content/docs/contribute/internals/glossary.mdoc', { query: '?raw', import: 'default', eager: true }))[0]
+  : undefined;
+const glossary = glossaryPage ? readGlossary(glossaryPage) : [];
 
 // Pages link to each other by their path on the site, as the app's plain-Markdown copy needs, and
 // the site is served under `base`. Each node or tag that takes an href adds it.
@@ -18,6 +25,20 @@ const onSite = (schema: Schema): Schema => ({
 
 export default defineMarkdocConfig({
   extends: [starlight],
-  nodes: { link: onSite({ ...nodes.link, render: 'a' }) },
-  tags: { linkcard: onSite(starlight.tags!.linkcard!), linkbutton: onSite(starlight.tags!.linkbutton!) },
+  nodes: {
+    link: onSite({ ...nodes.link, render: 'a' }),
+    document: {
+      ...nodes.document,
+      transform(node, config) {
+        markTerms(node, glossary, `${base}/contribute/internals/glossary/`);
+        return new Markdoc.Tag(this.render as string, node.transformAttributes(config), node.transformChildren(config));
+      },
+    },
+    tr: { ...nodes.tr, attributes: { id: { type: String } } },
+  },
+  tags: {
+    linkcard: onSite(starlight.tags!.linkcard!),
+    linkbutton: onSite(starlight.tags!.linkbutton!),
+    term,
+  },
 });
