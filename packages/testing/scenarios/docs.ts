@@ -12,7 +12,7 @@ import { quietStart } from '../src/onshape-session.ts';
 const repo = join(import.meta.dirname, '../../..');
 const read = (path: string) => readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n');
 // The files of packages/api are served as they are. Every page llms.txt links to is served as
-// plain Markdown made from the site's page; plain-markdown.test.ts checks how.
+// plain Markdown made from the site's page; apps/docs/src/plain-markdown.test.ts checks how.
 const onDisk: Record<string, string> = {
   'llms.txt': 'packages/api/llms.txt',
   'cadflow.d.ts': 'packages/api/cadflow.d.ts',
