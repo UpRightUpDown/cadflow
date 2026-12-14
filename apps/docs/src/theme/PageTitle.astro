@@ -20,9 +20,10 @@ import { markdownPath } from '../markdown.ts';
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		button.addEventListener('click', async () => {
 			// Safari copies only during the click, so the clipboard waits on the download instead.
-			const text = fetch(button.dataset.markdown!).then((answer) => {
+			// The file is served as text/markdown; the clipboard takes it as plain text.
+			const text = fetch(button.dataset.markdown!).then(async (answer) => {
 				if (!answer.ok) throw new Error(`${answer.status}`);
-				return answer.blob();
+				return new Blob([await answer.text()], { type: 'text/plain' });
 			});
 			try {
 				await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);

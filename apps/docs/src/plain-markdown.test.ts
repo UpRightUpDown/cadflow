@@ -40,6 +40,10 @@ describe('plainMarkdown', () => {
     expect(plainMarkdown(text)).toBe('# Build it\n\n[a](site:/packages/guides/first-package/#install-it) [b](https://onshape.com) [c](#here)\n- [Use](site:/use/)\n');
   });
 
+  it('names a picture kept beside the page, whose built address the Markdown cannot know', () => {
+    expect(plainMarkdown(page('![The palette](../assets/palette.png) ![Logo](https://x.org/a.png)'))).toBe('# Build it\n\n*Picture: The palette* ![Logo](https://x.org/a.png)\n');
+  });
+
   it("drops a code block's site annotations and leaves its code alone", () => {
     expect(plainMarkdown(page('```ts {% title="page.ts" %}', "const x = '{% kept %}';", '```'))).toBe("# Build it\n\n```ts\nconst x = '{% kept %}';\n```\n");
   });

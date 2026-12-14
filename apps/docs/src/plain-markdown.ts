@@ -61,7 +61,9 @@ export function plainMarkdown(page: string, link: (path: string) => string): str
       continue;
     }
     if (/\{%/.test(line.replaceAll(/`[^`]*`/g, ''))) throw new Error(`The docs page "${title ?? ''}" has a tag inside a line: ${line.trim()}`);
-    push(line.replaceAll(/\]\((\/[^)\s]*)\)/g, (_, path: string) => `](${target(path)})`));
+    // A picture beside the page is built to an address of its own, so the Markdown keeps what it shows.
+    const pictured = line.replaceAll(/!\[([^\]]*)\]\((?![a-z]+:|\/)[^)]*\)/g, (_, alt: string) => `*Picture: ${alt}*`);
+    push(pictured.replaceAll(/\]\((\/[^)\s]*)\)/g, (_, path: string) => `](${target(path)})`));
   }
   // A dropped tag leaves its blank lines behind; one blank line is enough.
   return `${out.join('\n').replaceAll(/\n{3,}/g, '\n\n').replaceAll(/\n>\n(?=\n|$)/g, '\n').trim()}\n`;
