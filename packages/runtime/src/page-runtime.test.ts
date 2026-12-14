@@ -368,7 +368,7 @@ describe('startPage', () => {
         fire: (type: string, fields: Record<string, unknown>) => {
           for (const fn of heard.get(type) ?? []) fn({ type, ...fields });
         },
-        of: <T extends PageMessage['type']>(type: T) => sent.filter((m): m is Extract<PageMessage, { type: T }> => m.type === type).map((m) => pageMessage.parse(m)),
+        of: <T extends PageMessage['type']>(type: T) => sent.filter((m): m is Extract<PageMessage, { type: T }> => m.type === type).map((m) => pageMessage.parse(m) as Extract<PageMessage, { type: T }>),
       };
     }
 
@@ -388,9 +388,10 @@ describe('startPage', () => {
 
     it('never throws into the page code for a value that cannot be written as text', async () => {
       const page = consoleTab();
-      await page.send(packages([pkg('acme.a', "console.log('odd', { toString() { throw new Error('no'); } }); globalThis.after = true;")]));
+      const code = "const revoked = Proxy.revocable({}, {}); revoked.revoke(); console.log('odd', { toString() { throw new Error('no'); } }); cadflow.log('gone', revoked.proxy); globalThis.after = true;";
+      await page.send(packages([pkg('acme.a', code)]));
       expect(page.context().after).toBe(true);
-      expect(page.of('log')).toEqual([{ type: 'log', package: 'acme.a', level: 'info', message: 'odd [object Object]' }]);
+      expect(page.of('log').map((m) => m.message)).toEqual(['odd [unprintable]', 'gone [unprintable]']);
     });
 
     it('sends an error nothing caught and a promise nothing handled, with their places in the page code', async () => {

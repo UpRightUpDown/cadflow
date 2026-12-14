@@ -201,7 +201,7 @@ const bootstrap = `(() => {
   let stopped = false;
   const g = globalThis;
   // The package's console writes to cadflow's log as well as the tab's. Nothing here throws into the page.
-  const words = (parts) => parts.map((part) => { try { return String(part); } catch { return Object.prototype.toString.call(part); } }).join(' ');
+  const words = (parts) => parts.map((part) => { try { return String(part); } catch { return '[unprintable]'; } }).join(' ');
   for (const [method, level] of [['log', 'info'], ['info', 'info'], ['debug', 'info'], ['warn', 'warn'], ['error', 'error']]) {
     const shown = g.console?.[method];
     if (typeof shown !== 'function') continue;
