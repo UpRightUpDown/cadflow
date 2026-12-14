@@ -1,0 +1,61 @@
+---
+title: "Architecture"
+description: "The four layers over Onshape's page and why they are drawn that way, what cadflow holds and what a package holds, the processes, and the profile."
+sidebar:
+  order: 0
+  label: Layers and processes
+---
+
+cadflow is four layers over Onshape's page. Each layer uses only the layer below it, so a change to how Onshape works inside is fixed in one place and nothing above it notices.
+
+```
+apps/desktop        the browser: window, tabs, shell screens
+   |       \
+packages/control    outside control: socket, MCP, command line
+   |       /
+packages/runtime    commands, events, packages, settings, hosts
+   |
+packages/toolkit    the only code that names anything inside Onshape
+   |
+Onshape's page and its WebSocket (not in the repo)
+
+packages/contracts and packages/ui are shared by every layer.
+packages/api holds the types developers write packages against.
+```
+
+[How packages run](/contribute/internals/architecture/packages/) and [getting packages and running hosts](/contribute/internals/architecture/hosts/) go on from this page.
+
+## Why the layers are drawn this way
+
+- **The browser knows nothing about CAD.** It shows pages, tabs and cadflow's own screens. The shell's screens call the runtime directly, the same way a package would.
+- **Outside control enters at the runtime.** An outside program sees the same commands and functions a package sees, so every capability is built once. Control never reaches the toolkit directly, or it would bypass the checks the runtime makes on every call.
+- **The runtime knows what a command, an event and a package are,** and nothing about what any of them do.
+- **The toolkit hides Onshape's page** behind plain, typed functions. Only this layer may name Onshape's internals, which the `onshape-only-in-toolkit` lint rule enforces.
+- **contracts** holds every message that crosses a process boundary, as a Zod schema. A message defined anywhere else cannot be checked at the edge.
+- **ui** holds the design tokens and the shared components, so a fix to a component reaches the shell and every package at once.
+- **api** holds the types of `cadflow` in page code, with the doc comments the reference is made from. It imports nothing. The desktop app builds it in as docs, so outside control serves the docs of the version that runs.
+
+The `layer-imports` lint rule fails any import that reaches up a layer or past its neighbour, and any relative import into another package.
+
+## What cadflow holds and what a package holds
+
+cadflow holds how things are done; a package holds what to do. When a package needs something the toolkit cannot do, the toolkit gains a primitive that any package could use, never a feature for that one package. A primitive has no default key, shows nothing until a package asks, and knows nothing of any field of work.
+
+The toolkit never guesses. If it is not sure it understands Onshape's page, it does not write to the model: a read that might be wrong is an error, and a write that might be wrong is not sent.
+
+Left out on purpose: a package template or scaffold, editor plugins, a log screen or console, telemetry or a server of cadflow's own, and going back to an earlier version of a package.
+
+cadflow starts no package in Onshape's own world, the one the toolkit uses, where code can reach Onshape's objects and the toolkit's own. A package that needs more of Onshape gets it as a toolkit primitive, or asks for `onshape`, which lets its page code send Onshape's site requests of its own, as the person, in every document they can open. Packages are code the person installs and agrees to, so they get what they ask for as long as the review says it plainly. No package loads code from outside its folder, because that code could change after the person agreed to it.
+
+## Processes
+
+| Process | Runs | Trust |
+|---|---|---|
+| Main | Electron's main process: windows, the user folder, outside control, hosts | Full |
+| Shell | cadflow's own screens: the window's page and the overlay above the tabs. They reach cadflow only through operations | Sandboxed, context isolated |
+| Tab | One page, usually Onshape | Sandboxed, context isolated. Each package's page code runs in its own isolated world |
+| Host | One process per package that asked for one: the app's own executable run as Node | Only the files, network and programs its manifest asked for, under Node's permission model |
+
+## The profile and the user folder
+
+Chromium's profile (cookies, so the Onshape sign-in, and caches) lives in the operating system's app data folder, under `cadflow`. A run from source uses `cadflow-dev` instead, because it cannot read the cookies an installed cadflow encrypts (see [Releases and updates](/contribute/internals/release/)), and Chromium deletes the cookies of a site whose cookie it cannot read. The profile is apart from the user folder because it is not something the person chose, and two computers sharing a user folder must not share a sign-in. The tabs and the window's place to restore next run are kept in the profile too, for the same reason: they belong to one computer.

@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Parameters"
+description: "A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude."
+editUrl: false
+---
+
+A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude.
+
+```ts
+export type Parameters = { [id: string]: ParameterValue };
+```
+
+**Types:** [`ParameterValue`](/packages/types/parametervalue/).
+
+**Used by:** [`FeatureDetails`](/packages/types/featuredetails/), [`NewFeature`](/packages/types/newfeature/), [`Change`](/packages/types/change/), [`AssemblyChange`](/packages/types/assemblychange/).

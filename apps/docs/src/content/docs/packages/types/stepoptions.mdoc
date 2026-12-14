@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "StepOptions"
+description: "Where a step of `partStudio.change` or `assembly.change` goes."
+editUrl: false
+---
+
+Where a step of `partStudio.change` or `assembly.change` goes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `tab` | `string` | The tab to change, by the name it shows or its id, as in its address after `/e/`. Without it, the step goes to the tab on screen. |
+
+**Used by:** [`cadflow.partStudio.change`](/packages/reference/part-studio/#cadflowpartstudiochange), [`cadflow.assembly.change`](/packages/reference/assembly/#cadflowassemblychange).

@@ -6,6 +6,12 @@ type Tokens = Record<string, string>;
 
 /** A token, or a mix of two in oklab, as `[a, b, percent of a]`. Pairs are [light, dark] where the roles differ. */
 type Source = string | [string, string, number];
+// A hue's fill, its tinted background, and its text: the fill pulled toward the text colour, as accent-high is.
+const hue = (name: string, fill: string, low: Source): Record<string, Source> => ({
+  [`${name}-low`]: low,
+  [name]: fill,
+  [`${name}-high`]: [fill, 'foreground', 65],
+});
 const colors: Record<string, Source | [Source, Source]> = {
   'accent-low': 'accent',
   accent: 'primary',
@@ -21,6 +27,12 @@ const colors: Record<string, Source | [Source, Source]> = {
   'gray-6': 'muted',
   'gray-7': ['background', 'surface'],
   black: ['surface', 'background'],
+  // Callouts, badges and cards: Starlight's hues, folded into the app's three. Tips and notes both take the accent.
+  ...hue('blue', 'primary', 'accent'),
+  ...hue('purple', 'primary', 'accent'),
+  ...hue('green', 'primary', 'accent'),
+  ...hue('orange', 'warning', ['warning', 'background', 14]),
+  ...hue('red', 'destructive', ['destructive', 'background', 14]),
 };
 
 const read = (body: string): Tokens => Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
@@ -45,5 +57,7 @@ export function starlightPalette(tokensCss: string): string {
     Object.entries(colors)
       .map(([name, source]) => `\t--sl-color-${name}: ${resolve(mode, isPair(source) ? source[mode] : source)};`)
       .join('\n');
-  return `:root {\n${declarations(1)}\n}\n\n:root[data-theme='light'] {\n${declarations(0)}\n}\n`;
+  // The app's two corner sizes: small parts take --cf-radius, boxes take --cf-radius-lg.
+  const radii = `\t--cf-radius: ${value(0, 'radius')};\n\t--cf-radius-lg: ${value(0, 'radius-lg')};`;
+  return `:root {\n${declarations(1)}\n${radii}\n}\n\n:root[data-theme='light'] {\n${declarations(0)}\n}\n`;
 }

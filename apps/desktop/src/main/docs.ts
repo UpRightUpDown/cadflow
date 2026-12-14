@@ -12,7 +12,7 @@ const pages = import.meta.glob<string>(['../../../docs/src/content/docs/packages
 /** A site path as the app serves it: `guides/x.md` for a page in the packages section, else its address on the site. */
 export function appLink(path: string): string {
   const [route = '', hash] = path.split('#');
-  const served = /^\/packages\/(guides\/[^/]+|reference\/[^/]+|changes)\/$/.exec(route)?.[1];
+  const served = /^\/packages\/(guides\/[^/]+|reference\/[^/]+|types\/[^/]+|changes)\/$/.exec(route)?.[1];
   const target = served ? `${served}.md` : route === '/packages/' ? 'llms.txt' : `${site}${base}${route}`;
   return hash === undefined ? target : `${target}#${hash}`;
 }

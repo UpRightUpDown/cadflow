@@ -4,39 +4,39 @@ description: "cadflow opens Onshape in tabs, like a browser, and adds nothing to
 template: splash
 hero:
   title: cadflow
-  tagline: The IDE for CAD. Bend Onshape to your workflow.
+  tagline: The IDE for CAD.
   image:
     file: ../../assets/logo.svg
-  actions:
-    - text: Install
-      link: https://github.com/UpRightUpDown/cadflow/releases/latest
-      icon: right-arrow
-    - text: Write a package
-      link: /cadflow/packages/
-      variant: minimal
 ---
 
+{% cardgrid %}
+{% section title="Use cadflow" subtitle="For working in Onshape" icon="laptop" %}
+Onshape in tabs, as in a browser, where every action is a command: press Ctrl+Shift+P (Cmd+Shift+P on macOS) to run one by name, or bind it to a key. If part of cadflow fails, that part turns itself off and Onshape carries on.
+
+{% linkbutton href="/use/install/" icon="right-arrow" %}Install cadflow{% /linkbutton %}
+{% linkbutton href="/use/" variant="minimal" %}Every page{% /linkbutton %}
+
 ![cadflow with the command palette open over an Onshape robot assembly](../../assets/palette.png)
+{% /section %}
 
-{% cardgrid %}
-{% card title="Every action is a command" icon="rocket" %}
-Press Ctrl+Shift+P (Cmd+Shift+P on macOS) to run any of them by name, or bind it to a key.
-{% /card %}
-{% card title="Keys and settings are files" icon="document" %}
-They live in your user folder as JSON with comments, and cadflow applies a change within a second of your save.
-{% /card %}
-{% card title="Outside programs can drive it" icon="laptop" %}
-The `cadflow` command line, a JSON-RPC socket and an MCP server run every command, so a script or an AI agent can work in Onshape with you.
-{% /card %}
-{% card title="Onshape keeps working" icon="approve-check" %}
-If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
-{% /card %}
+{% section title="Write a package" subtitle="For your own tools" icon="puzzle" %}
+A package adds commands, keys, settings and screens. Its page code reads and changes the model through the toolkit, and a script or an AI agent can run every command from outside.
+
+{% linkbutton href="/packages/guides/first-package/" icon="right-arrow" %}Build your first package{% /linkbutton %}
+{% linkbutton href="/packages/reference/cadflow/" variant="minimal" %}Reference{% /linkbutton %}
+
+```ts {% title="page.ts" %}
+cadflow.commands.handle('acme.top', async () => {
+  await cadflow.view.turnTo('top');
+  await cadflow.view.fit();
+});
+```
+{% /section %}
 {% /cardgrid %}
 
-## Read the docs
+{% section title="Contribute" subtitle="For working on cadflow itself" icon="github" %}
+Set up the repository, then read how cadflow's layers fit together and how it reaches Onshape's page.
 
-{% cardgrid %}
-{% linkcard title="Use cadflow" href="/use/" description="Set it up, add packages and open Onshape links in it." /%}
-{% linkcard title="Write a package" href="/packages/" description="Build your own commands, from a first key to a release on GitHub." /%}
-{% linkcard title="Contribute" href="/contribute/" description="Work on cadflow itself, and learn how it works inside." /%}
-{% /cardgrid %}
+{% linkbutton href="/contribute/development/" icon="right-arrow" %}Set up for development{% /linkbutton %}
+{% linkbutton href="https://github.com/UpRightUpDown/cadflow" icon="external" variant="minimal" %}GitHub{% /linkbutton %}
+{% /section %}

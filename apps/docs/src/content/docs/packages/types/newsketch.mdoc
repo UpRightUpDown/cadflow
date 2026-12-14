@@ -1,0 +1,20 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "NewSketch"
+description: "A sketch to add at the end of the feature list."
+editUrl: false
+---
+
+A sketch to add at the end of the feature list. It goes `on` a default plane or a planar face. On a face, the sketch's origin is where the model's origin falls on the face's plane, and its axes are Onshape's choice for that plane.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | `Geometry` | The plane or planar face it is drawn on. |
+| `name` | `string` | The name in the feature list. Left out, Onshape numbers it, such as `Sketch 2`. |
+| `ref` | `string` | A name later changes in the same step use for this sketch, and the answer's `refs` key. |
+| `entities` | `SketchEntity[]` | What it draws. |
+| `constraints` | `SketchConstraint[]` | Its constraints and dimensions. |
+
+**Types:** [`Geometry`](/packages/types/geometry/), [`SketchEntity`](/packages/types/sketchentity/), [`SketchConstraint`](/packages/types/sketchconstraint/).
+
+**Used by:** [`Change`](/packages/types/change/).

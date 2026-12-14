@@ -4,8 +4,15 @@ title: "Variable Studios"
 description: "Read and change a Variable Studio's variables."
 editUrl: false
 sidebar:
-  order: 4
+  order: 5
 ---
+
+| Function | What it does |
+|---|---|
+| [`cadflow.variableStudio.variables`](#cadflowvariablestudiovariables) | Answers the variables of the Variable Studio on screen, as its table lists them. |
+| [`cadflow.variableStudio.setVariable`](#cadflowvariablestudiosetvariable) | Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it. |
+| [`cadflow.variableStudio.addVariable`](#cadflowvariablestudioaddvariable) | Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them. |
+| [`cadflow.variableStudio.deleteVariable`](#cadflowvariablestudiodeletevariable) | Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does, and answers once the table no longer shows it. |
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
 
@@ -18,6 +25,8 @@ variables(): Promise<Variable[]>;
 Answers the variables of the Variable Studio on screen, as its table lists them.
 
 **Works in:** a Variable Studio.
+
+**Types:** [`Variable`](/packages/types/variable/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -42,6 +51,8 @@ setVariable(name: string, expression: string): Promise<Variable>;
 Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it. It is one entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back. An expression Onshape cannot build is set back and refused, which leaves two entries.
 
 **Works in:** a Variable Studio.
+
+**Types:** [`Variable`](/packages/types/variable/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -70,6 +81,8 @@ addVariable(name: string, expression: string, type?: VariableType): Promise<Vari
 Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them. Each is an entry in Onshape's undo list: the new row, its type unless it is a length, and its expression. A variable whose type or expression Onshape refuses or cannot build is taken out again and refused.
 
 **Works in:** a Variable Studio.
+
+**Types:** [`VariableType`](/packages/types/variabletype/), [`Variable`](/packages/types/variable/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -113,16 +126,4 @@ Deletes a variable of the Variable Studio on screen, as Delete on its row of the
 ```ts
 const spare = await cadflow.variableStudio.addVariable('spare', '1 mm');
 await cadflow.variableStudio.deleteVariable(spare.name);
-```
-
-## Types
-
-The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.
-
-### `VariableType`
-
-What a variable holds: a length, an angle, a plain number, or any value FeatureScript allows.
-
-```ts
-export type VariableType = 'length' | 'angle' | 'number' | 'any';
 ```

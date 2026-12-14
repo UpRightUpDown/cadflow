@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Emitted"
+description: "What a before-event's chain ended with, as `cadflow.events.emit` answers it."
+editUrl: false
+---
+
+What a before-event's chain ended with, as `cadflow.events.emit` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `Json` | What the chain answered: what your `final` answered, or what a handler answered in its place. |
+| `stoppedBy` | `string` | The package that stopped the event, if one did. Then your `final` did not run. |
+
+**Types:** [`Json`](/packages/types/json/).
+
+**Used by:** [`cadflow.events.emit`](/packages/reference/cadflow/#cadfloweventsemit).

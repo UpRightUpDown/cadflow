@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ViewItem"
+description: "Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included."
+editUrl: false
+---
+
+Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A text that is no part's or instance's name is read as an id, such as a face's, and one that several have throws `not-found`. The answer gives ids.
+
+```ts
+export type ViewItem = string | InstanceEntity;
+```
+
+**Types:** [`InstanceEntity`](/packages/types/instanceentity/).
+
+**Used by:** [`cadflow.view.highlight`](/packages/reference/view/#cadflowviewhighlight), [`cadflow.view.isolate`](/packages/reference/view/#cadflowviewisolate), [`PictureOptions`](/packages/types/pictureoptions/), [`FunctionMap`](/packages/types/functionmap/), [`HighlightGroup`](/packages/types/highlightgroup/).

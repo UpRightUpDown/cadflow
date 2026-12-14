@@ -1,0 +1,20 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "NewFeature"
+description: "A feature to add at the end of the feature list, before the rollback bar."
+editUrl: false
+---
+
+A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, or a custom feature's type that `partStudio.featureTypes` lists. Parameters left out are what Onshape's own dialog fills in, which can depend on the model: an extrude over a part adds to it unless its `operationType` is `'NEW'`. Give a `ref` to point at the feature from a later change in the same step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | `string` | The kind of feature, such as `extrude`, or a custom feature's, such as `hexShaft`. |
+| `from` | `string \| null` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. Needed only when the Part Studio knows the type from more than one. `null` is one of Onshape's own. |
+| `name` | `string` | The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. |
+| `ref` | `string` | A name later changes in the same step use for this feature, and the answer's `refs` key. |
+| `parameters` | `Parameters` | The parameters to set. |
+
+**Types:** [`Parameters`](/packages/types/parameters/).
+
+**Used by:** [`Change`](/packages/types/change/).

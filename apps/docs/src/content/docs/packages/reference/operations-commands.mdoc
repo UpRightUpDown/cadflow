@@ -1,0 +1,263 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Operations: commands, settings and programs"
+description: "The operations that list and run commands, change keys and settings, call packages' functions and pair outside programs."
+editUrl: false
+sidebar:
+  order: 13
+---
+
+The operations are on three pages by area: this one, [Operations: the app](/packages/reference/operations/) and [Operations: packages](/packages/reference/operations-packages/).
+
+Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.
+
+## `commands.list`
+
+List every command, with its keys and whether it can run now. Access: read.
+
+Arguments: none.
+
+Answers: `{ commands: { id: string; title: string; keys: string[]; available: boolean; package?: string; takes?: string }[] }`
+
+## `commands.run`
+
+Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, skip the chain, so no package can stop them, and need the access of the operation of the same name. A package's command runs in the tab on screen. Access: act.
+
+Arguments:
+
+- `id`: `string`.
+- `args` (optional): `{ [key: string]: JSON }`. Arguments for the command, which a package's command gets as an object. What one of cadflow's own must be given is its takes in commands.list. tabs.close may take a tab's id as id, and closes the tab on screen without one.
+
+Answers: `{ result?: JSON; stoppedBy?: string }`
+
+Errors:
+
+- `command-not-found`: There is no command with that id.
+- `not-available`: The command cannot run now, or not in the place on screen.
+- `not-allowed`: Only the person can run this command, from a key or the palette.
+- `refused`: The person refused a change the command made, or it may only read; what it did before that stays done.
+- `failed`: The command ran and failed. The message says why.
+
+## `functions.call`
+
+Call a package's function, as another package would, or one of the toolkit's by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back: a page function or the toolkit's in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call a package's functions, on the Packages screen; the toolkit's need no allowing. Access: act.
+
+Arguments:
+
+- `id`: `string`. The function's id, such as acme.features.
+- `args` (optional): `{ [key: string]: JSON }`. Its arguments, which must fit its manifest.
+- `tab` (optional): `number`. The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen.
+
+Answers: `{ result?: JSON; error?: { code: string; message: string } }`
+
+Errors:
+
+- `package-not-found`: No package in the packages folder offers the function.
+- `not-allowed`: The person has not let outside programs call the package's functions.
+- `package-off`: The package is off, missing or broken, or has not started in the tab on screen.
+- `function-not-found`: The package, or cadflow, offers no function with that id.
+- `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
+- `no-handler`: The package runs, but its code has not handed cadflow the function.
+- `not-available`: No tab is open, the tab you named has no page yet, the tab is not an Onshape document or not ready, or the part of Onshape's page the function needs is off.
+- `failed`: The function failed, answered something its manifest does not allow, or did not finish in time.
+- `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
+- `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+- `tab-not-found`: No open tab has that id.
+- `not-on-screen`: The tab you named is not on screen: switch to it first.
+
+## `keys.add`
+
+Bind keys to a command. The binding is saved to keys.json. A key runs its command as the person, without asking, so it needs full access. Access: full.
+
+Arguments:
+
+- `keys`: `string`. Such as Ctrl+Shift+T, or Ctrl+K Ctrl+S.
+- `command`: `string`.
+- `inText` (optional): `boolean`. Run it while typing in a text box too.
+
+Answers: `{}`
+
+Errors:
+
+- `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
+- `command-not-found`: There is no command with that id.
+- `invalid-keys`: cadflow cannot read those keys.
+
+## `keys.change`
+
+Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. A key runs its command as the person, without asking, so it needs full access. Access: full.
+
+Arguments:
+
+- `command`: `string`.
+- `from`: `string`. The keys it has now.
+- `to`: `string`. The new keys.
+- `source`: `"cadflow" | "you"`. Which binding: yours, or the one cadflow suggests.
+- `row` (optional): `{ entry: number; inText: boolean }`. For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since.
+
+Answers: `{}`
+
+Errors:
+
+- `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
+- `invalid-keys`: cadflow cannot read the new keys.
+- `binding-not-found`: No binding has those keys and that command.
+
+## `keys.list`
+
+List every binding with its command, keys, place and source, and any mistakes in keys.json. Access: read.
+
+Arguments: none.
+
+Answers: `{ bindings: ({ keys: string; command: string; place: "app"; source: "cadflow" | "you"; inText: boolean; runs: boolean; runsInText: boolean; clashesWith: string[]; entry?: number; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
+
+## `keys.remove`
+
+Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access. Access: full.
+
+Arguments:
+
+- `keys`: `string`.
+- `command`: `string`.
+- `source` (optional): `"cadflow" | "you"`. Which binding, when yours and cadflow's have the same keys. Without it, yours.
+- `row` (optional): `{ entry: number; inText: boolean }`. For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since.
+
+Answers: `{}`
+
+Errors:
+
+- `not-saved`: keys.json could not be written.
+- `binding-not-found`: No binding has those keys and that command.
+
+## `programs.approve`
+
+Pair the program waiting to pair, at the access it asked for or lower. Only the person can approve, on the Programs screen. Access: full.
+
+Arguments:
+
+- `access` (optional): `"read" | "act" | "full"`. The access to give it, no more than it asked for. Leave it out to give what it asked for.
+
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
+
+Errors:
+
+- `nothing-waiting`: No program is waiting to pair.
+- `not-allowed`: An outside program asked to approve. Only the person can.
+- `too-much`: The access is more than the program asked for.
+- `not-saved`: programs.json could not be written. Nothing was paired.
+
+## `programs.decline`
+
+Turn away the program waiting to pair. Access: full.
+
+Arguments: none.
+
+Answers: `{}`
+
+Errors:
+
+- `nothing-waiting`: No program is waiting to pair.
+
+## `programs.list`
+
+List the paired programs, and the program waiting to pair if one is. Access: full.
+
+Arguments: none.
+
+Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
+
+## `programs.revoke`
+
+Unpair a program: its token stops working at once and its open connections close. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{}`
+
+Errors:
+
+- `program-not-found`: No paired program has that id.
+- `not-saved`: programs.json could not be written. The program is unpaired until cadflow closes.
+
+## `programs.setChanges`
+
+Choose what a program at act access may do to models: read, ask before each change, or allow. With document, only in that document, and null changes forgets the choice there. Only the person can choose, on the Programs screen or the palette. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+- `changes`: `"read" | "ask" | "allow" | null`.
+- `document` (optional): `{ id: string; name: string }`.
+
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; changes: "read" | "ask" | "allow"; documents: ({ id: string; name: string; changes: "read" | "ask" | "allow" })[]; paired: string; lastActed: string | null } }`
+
+Errors:
+
+- `program-not-found`: No paired program has that id.
+- `not-allowed`: An outside program asked. Only the person can choose.
+- `not-act`: The program does not have act access: one at read access only reads, one at full access changes freely.
+- `invalid-args`: null changes needs a document: a program always has a choice of its own.
+- `not-saved`: programs.json could not be written. Nothing changed.
+
+## `settings.chooseFolder`
+
+Ask the person to choose a folder for a folder setting in a dialog, and set it. A package's host code may then read the files in it, and change them when the setting allows. Answers no setting when the person cancels. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+
+Errors:
+
+- `setting-not-found`: There is no setting with that id.
+- `not-saved`: settings.json could not be written.
+- `not-a-folder`: The setting is not a folder setting.
+- `invalid-value`: cadflow cannot give that folder to a package. The message says why.
+
+## `settings.list`
+
+List cadflow's settings with their values and defaults, and any mistakes in settings.json. Access: read.
+
+Arguments: none.
+
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
+
+## `settings.reset`
+
+Put a setting back to its default. For a secret, clear it. Access: act.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+
+Errors:
+
+- `setting-not-found`: There is no setting with that id.
+- `not-saved`: settings.json could not be written.
+- `not-allowed`: An outside program needs full access to clear a secret.
+
+## `settings.set`
+
+Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it. Access: act.
+
+Arguments:
+
+- `id`: `string`.
+- `value`: `boolean | string | number | string[]`.
+
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+
+Errors:
+
+- `setting-not-found`: There is no setting with that id.
+- `not-saved`: settings.json could not be written.
+- `invalid-value`: The value does not fit the setting.
+- `not-allowed`: A folder setting gives a package's host its files, and a secret is the person's to give a package or take away, so an outside program needs full access to set either.

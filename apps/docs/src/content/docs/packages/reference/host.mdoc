@@ -4,8 +4,19 @@ title: "Files, the network and programs"
 description: "What host code reaches as its manifest asks: files, the network and the person's programs."
 editUrl: false
 sidebar:
-  order: 8
+  order: 9
 ---
+
+| Function | What it does |
+|---|---|
+| [`cadflow.files.dataFolder`](#cadflowfilesdatafolder) | Answers the full path of your data folder, `data/<your id>` in the user folder, or null when your manifest does not ask for `data`. |
+| [`cadflow.files.pick`](#cadflowfilespick) | Asks the person to pick a file in a dialog, titled with your package's name, and answers it, or null when they cancel. |
+| [`cadflow.files.read`](#cadflowfilesread) | Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`. |
+| [`cadflow.files.write`](#cadflowfileswrite) | Writes a file, by path or as the person picked it to save, replacing one that is there and making the folders a path needs. |
+| [`cadflow.files.list`](#cadflowfileslist) | Lists the files and folders in a folder: your data folder, without a path. |
+| [`cadflow.files.remove`](#cadflowfilesremove) | Removes a file, or a folder and everything in it. |
+| [`cadflow.net.fetch`](#cadflownetfetch) | Sends a request over http or https to a host your manifest names, and answers what came back. |
+| [`cadflow.programs.run`](#cadflowprogramsrun) | Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends. |
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
 
@@ -39,6 +50,8 @@ Asks the person to pick a file in a dialog, titled with your package's name, and
 
 **Works in:** host code.
 
+**Types:** [`PickedFile`](/packages/types/pickedfile/), [`FilePickOptions`](/packages/types/filepickoptions/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The person picked a file in cadflow's own folders. The message says which.
@@ -62,6 +75,8 @@ read(path: string | PickedFile, options?: { as?: 'text' | 'base64' }): Promise<s
 Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
 
 **Works in:** host code.
+
+**Types:** [`PickedFile`](/packages/types/pickedfile/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -91,6 +106,8 @@ Writes a file, by path or as the person picked it to save, replacing one that is
 
 **Works in:** host code.
 
+**Types:** [`PickedFile`](/packages/types/pickedfile/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read, or the person picked it to open.
@@ -114,6 +131,8 @@ list(path?: string): Promise<FileEntry[]>;
 Lists the files and folders in a folder: your data folder, without a path.
 
 **Works in:** host code.
+
+**Types:** [`FileEntry`](/packages/types/fileentry/).
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -165,6 +184,8 @@ Sends a request over http or https to a host your manifest names, and answers wh
 
 **Works in:** host code.
 
+**Types:** [`FetchAnswer`](/packages/types/fetchanswer/), [`FetchBytes`](/packages/types/fetchbytes/), [`FetchOptions`](/packages/types/fetchoptions/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: Your manifest does not name the address's host, or the address is not http or https.
@@ -192,6 +213,8 @@ Runs a program on the person's computer by its name, as their command line finds
 
 **Works in:** host code.
 
+**Types:** [`ProgramAnswer`](/packages/types/programanswer/).
+
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: Your manifest does not name the program.
@@ -206,78 +229,3 @@ Runs a program on the person's computer by its name, as their command line finds
 const git = await cadflow.programs.run('git', ['--version']);
 cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 ```
-
-## Types
-
-The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.
-
-### `PickedFile`
-
-A file the person picked in a dialog, as `files.pick` answers it. Give it to `files.read` or `files.write` in place of a path. It reaches only that file, and only until your host stops.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `picked` | `number` | cadflow's number for it, in your host. |
-| `name` | `string` | The file's name, without its folder, such as `parts.csv`. |
-
-### `FilePickOptions`
-
-What `files.pick` asks for.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `save` | `boolean` | Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. |
-| `title` | `string` | The dialog's title, after your package's name. |
-| `filters` | `{ name: string; extensions: string[] }[]` | The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. |
-
-### `FileEntry`
-
-A file or folder inside a folder, as `files.list` answers it.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `name` | `string` | Its name, such as `parts.csv`. |
-| `folder` | `boolean` | Whether it is a folder. |
-
-### `FetchAnswer`
-
-What a request answered, as `net.fetch` gives it.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `status` | `number` | The status, such as 200. |
-| `ok` | `boolean` | Whether the status is from 200 to 299. |
-| `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `text` | `string` | The body, read as UTF-8 text. |
-
-### `FetchBytes`
-
-What a request answered when you asked for `as: 'base64'`.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `status` | `number` | The status, such as 200. |
-| `ok` | `boolean` | Whether the status is from 200 to 299. |
-| `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. |
-
-### `FetchOptions`
-
-What a request sends, beside its address.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `method` | `string` | Such as `POST`. Without it, `GET`. |
-| `headers` | `{ [name: string]: string }` | The headers to send, by name. |
-| `body` | `string` | The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. |
-| `as` | `'text' \| 'base64'` | `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. |
-
-### `ProgramAnswer`
-
-What a program did, as `programs.run` answers it.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `code` | `number \| null` | Its exit code, or null when it was stopped. |
-| `stdout` | `string` | What it wrote to its output, read as UTF-8 text. |
-| `stderr` | `string` | What it wrote to its error output. |

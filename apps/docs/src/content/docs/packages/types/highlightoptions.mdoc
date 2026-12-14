@@ -1,0 +1,15 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "HighlightOptions"
+description: "How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours."
+editUrl: false
+---
+
+How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outline` | `boolean` | Draws only the edges around each item. |
+| `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
+
+**Used by:** [`cadflow.view.highlight`](/packages/reference/view/#cadflowviewhighlight), [`HighlightGroup`](/packages/types/highlightgroup/).

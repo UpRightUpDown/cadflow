@@ -1,0 +1,18 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Graphics"
+description: "The values of Onshape's Graphics preferences, as its dialog shows them."
+editUrl: false
+---
+
+The values of Onshape's Graphics preferences, as its dialog shows them.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ambientOcclusion` | `number` | How strong the shading in corners is, from 0 to 100 percent. |
+| `shininess` | `number` | How shiny shaded faces are, from 1 to 100 percent. |
+| `specular` | `string` | The colour of the light's shine, as `#rrggbb`. |
+| `fieldOfView` | `number` | How wide a perspective view sees, from 1 to 90 degrees. |
+| `lineWidth` | `number` | How wide edges are drawn, from 0.1 to 3 pixels. |
+
+**Used by:** [`cadflow.view.graphics`](/packages/reference/view/#cadflowviewgraphics), [`cadflow.view.setGraphics`](/packages/reference/view/#cadflowviewsetgraphics), [`FunctionMap`](/packages/types/functionmap/).

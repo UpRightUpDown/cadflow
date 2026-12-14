@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "InstanceEntity"
+description: "A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the part."
+editUrl: false
+---
+
+A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the part. Name the instance at the top as `AssemblyChange` names it, as `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`, which reaches inside sub-assemblies; a path of one id is an instance at the top. Name it one way, not both. An `Item` that `screen.pick` or `cadflow.selection` gives in an Assembly is one as it is, since it has its `path`.
+
+```ts
+export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
+```
+
+**Types:** [`Item`](/packages/types/item/).
+
+**Used by:** [`cadflow.assembly.measure`](/packages/reference/assembly/#cadflowassemblymeasure), [`cadflow.assembly.geometry`](/packages/reference/assembly/#cadflowassemblygeometry), [`ConnectorSettings`](/packages/types/connectorsettings/), [`AssemblyChange`](/packages/types/assemblychange/), [`FunctionMap`](/packages/types/functionmap/), [`ViewItem`](/packages/types/viewitem/).

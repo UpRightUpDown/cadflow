@@ -1,0 +1,94 @@
+---
+// One of the site's sections on the home page: an icon, a title, who it is for, then what the page
+// puts inside, such as a sentence, buttons and a picture or a code sample. Modelled on DogLog's
+// product boxes. The boxes in one grid line up their rows, so their buttons sit level.
+import { Icon } from '@astrojs/starlight/components';
+import type { ComponentProps } from 'astro/types';
+
+interface Props {
+	title: string;
+	subtitle: string;
+	icon: ComponentProps<typeof Icon>['name'];
+}
+const { title, subtitle, icon } = Astro.props;
+---
+
+<section class="cf-section not-content">
+	<header>
+		<span class="icon"><Icon name={icon} size="1.75rem" /></span>
+		<div>
+			<h2>{title}</h2>
+			<p class="subtitle">{subtitle}</p>
+		</div>
+	</header>
+	<slot />
+</section>
+
+<style>
+	section {
+		display: grid;
+		grid-row: span 4;
+		grid-template-rows: subgrid;
+		grid-template-columns: minmax(0, 1fr);
+		align-content: start;
+		gap: 1.25rem;
+		padding: clamp(1.25rem, 2.5vw, 2rem);
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: var(--cf-radius-lg);
+		background: var(--sl-color-bg-nav);
+	}
+	/* A box after a grid of boxes keeps the grid's own gap. */
+	:global(.card-grid) + section {
+		margin-top: 1rem;
+	}
+	@media (min-width: 50rem) {
+		:global(.card-grid) + section {
+			margin-top: 1.5rem;
+		}
+	}
+	header {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+	.icon {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 3.25rem;
+		height: 3.25rem;
+		border-radius: var(--cf-radius);
+		background: var(--sl-color-accent-low);
+		color: var(--sl-color-text-accent);
+	}
+	h2 {
+		margin: 0;
+		font-size: clamp(1.5rem, 1rem + 1.3vw, 2rem);
+		font-weight: 700;
+		line-height: var(--sl-line-height-headings);
+		letter-spacing: -0.02em;
+		color: var(--sl-color-white);
+	}
+	.subtitle {
+		margin: 0;
+		color: var(--sl-color-text-accent);
+		font-weight: 600;
+	}
+	section > :global(p) {
+		margin: 0;
+		text-wrap: pretty;
+	}
+	/* The paragraph of buttons. */
+	section > :global(p:has(.sl-link-button)) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1rem;
+	}
+	section :global(img) {
+		width: 100%;
+		height: auto;
+		border-radius: var(--cf-radius);
+		border: 1px solid var(--sl-color-gray-5);
+	}
+</style>

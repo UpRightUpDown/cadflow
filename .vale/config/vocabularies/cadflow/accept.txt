@@ -11,6 +11,7 @@ Graebert
 (?i)initech
 insertables?
 jQuery
+(?i)json
 KWallet
 libsecret
 (?i)lucide

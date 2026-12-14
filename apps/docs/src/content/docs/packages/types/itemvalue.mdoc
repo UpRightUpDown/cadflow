@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ItemValue"
+description: "A value an array's item holds in one of its parameters: any value but another list of items."
+editUrl: false
+---
+
+A value an array's item holds in one of its parameters: any value but another list of items.
+
+```ts
+export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: ConfigurationValue };
+```
+
+**Types:** [`Geometry`](/packages/types/geometry/), [`FeatureReference`](/packages/types/featurereference/), [`ConfigurationValue`](/packages/types/configurationvalue/).
+
+**Used by:** [`ParameterValue`](/packages/types/parametervalue/).

@@ -1,0 +1,21 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "CommandFinishedEvent"
+description: "A command that finished, as `command.finished` carries it."
+editUrl: false
+---
+
+A command that finished, as `command.finished` carries it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command` | `string` | The command's id. |
+| `args` | `{ [key: string]: Json }` | The arguments it was asked to run with, before any handler changed them. |
+| `source` | `CommandSource` | Who asked for it. |
+| `result` | `Json` | What it answered, if it answered anything. |
+| `error` | `{ code: string; message: string }` | Why it failed, if it failed. |
+| `stoppedBy` | `string` | The package that stopped it before it ran, if one did. Then `result` is that package's answer. |
+
+**Types:** [`Json`](/packages/types/json/), [`CommandSource`](/packages/types/commandsource/).
+
+**Used by:** [`EventMap`](/packages/types/eventmap/).

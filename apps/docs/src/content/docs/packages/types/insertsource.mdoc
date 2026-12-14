@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "InsertSource"
+description: "What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of this document, a tab in a version of another document, or standard content; the part, for a Part Studio; and its `configuration`, a `ConfigurationValue` for each input."
+editUrl: false
+---
+
+What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of this document, a tab in a version of another document, or standard content; the part, for a Part Studio; and its `configuration`, a `ConfigurationValue` for each input.
+
+```ts
+export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
+```
+
+**Types:** [`ConfigurationValue`](/packages/types/configurationvalue/), [`OtherDocumentTab`](/packages/types/otherdocumenttab/), [`StandardContent`](/packages/types/standardcontent/).
+
+**Used by:** [`AssemblyChange`](/packages/types/assemblychange/).

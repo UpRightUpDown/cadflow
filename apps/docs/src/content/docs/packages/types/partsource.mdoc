@@ -1,0 +1,18 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "PartSource"
+description: "Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name when the tab is in this workspace."
+editUrl: false
+---
+
+Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name when the tab is in this workspace. A part's id is unique only within its tab, so two sources are of the same part only when all their ids match, though maybe in different configurations: `assembly.configuration` reads an instance's. These are read in a workspace; in a version of the document, Onshape may name the version in a row's source and not in an instance's.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `documentId` | `string` | The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. |
+| `versionId` | `string` | The version's id, or `''` when it follows a tab of a workspace or is at a point in a workspace's history, or the address is not read. |
+| `elementId` | `string` | The tab's id. |
+| `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version, a point in history, another workspace or another document, and for a tab this workspace no longer has. `documents.contents` names a version's tabs. |
+| `partId` | `string` | The part's id, or `''` for an Assembly. |
+
+**Used by:** [`BillOfMaterialsRow`](/packages/types/billofmaterialsrow/), [`Instance`](/packages/types/instance/).

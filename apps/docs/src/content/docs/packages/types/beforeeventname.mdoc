@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "BeforeEventName"
+description: "The events whose handlers run as a chain, just before something happens."
+editUrl: false
+---
+
+The events whose handlers run as a chain, just before something happens.
+
+```ts
+export type BeforeEventName = 'command.running' | 'tab.closing' | 'model.changing' | keyof PackageBeforeEvents;
+```
+
+**Used by:** [`Handler`](/packages/types/handler/).

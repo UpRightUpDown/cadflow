@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Step"
+description: "What a step in parts gives its function."
+editUrl: false
+---
+
+What a step in parts gives its function. Each `change` sends one part of the step and answers what that part added. A ref an earlier part gave works in a later one.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `change` | `change(changes: C[]): Promise<ChangeResult>;` | Sends one part of the step: the changes, in order, through the `model.changing` chain as any step's are. Send the next part only once this one answered. |
+
+**Types:** [`ChangeResult`](/packages/types/changeresult/).
+
+**Used by:** [`cadflow.partStudio.change`](/packages/reference/part-studio/#cadflowpartstudiochange), [`cadflow.assembly.change`](/packages/reference/assembly/#cadflowassemblychange).

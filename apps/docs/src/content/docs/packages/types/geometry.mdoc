@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Geometry"
+description: "Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, named as `Change` names a feature."
+editUrl: false
+---
+
+Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, named as `Change` names a feature.
+
+```ts
+export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
+```
+
+**Used by:** [`ItemValue`](/packages/types/itemvalue/), [`NewSketch`](/packages/types/newsketch/).

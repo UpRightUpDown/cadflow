@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "SectionPlane"
+description: "A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from."
+editUrl: false
+---
+
+A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `point` | `Point` | A point on the plane, in millimetres. |
+| `normal` | `[number, number, number]` | The direction square to the plane. |
+
+**Types:** [`Point`](/packages/types/point/).
+
+**Used by:** [`cadflow.view.section`](/packages/reference/view/#cadflowviewsection), [`cadflow.view.setSection`](/packages/reference/view/#cadflowviewsetsection), [`FunctionMap`](/packages/types/functionmap/).

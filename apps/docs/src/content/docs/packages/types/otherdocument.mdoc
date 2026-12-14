@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "OtherDocument"
+description: "A document the person can open, as `cadflow.documents.find` answers it."
+editUrl: false
+---
+
+A document the person can open, as `cadflow.documents.find` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in its address after `/documents/`. |
+| `name` | `string` | Its name. |
+| `modifiedAt` | `string` | When it last changed, as an ISO 8601 time. |
+| `latestVersion` | `{ id: string; name: string } \| null` | Its newest version, which the Insert dialog offers first, or null when it has none. |
+
+**Used by:** [`cadflow.documents.find`](/packages/reference/document/#cadflowdocumentsfind), [`FunctionMap`](/packages/types/functionmap/).

@@ -48,7 +48,7 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 | `model.changed` | After | The model changed, by an edit or an undo, by anyone | `elementId` |
 | `dialog.opened` | After | One of Onshape's feature dialogs opened, such as Extrude, a sketch or a mate, and its rows show | `feature`, `featureId`, `isNew`, `parameters` |
 
-[`EventMap` in the reference](/packages/reference/cadflow/#eventmap) gives each event's fields.
+[`EventMap` in the reference](/packages/types/eventmap/) gives each event's fields.
 
 A few things to know:
 
@@ -96,7 +96,7 @@ cadflow.events.on('command.running', { command: 'acme.turn' }, (event, next) => 
 
 If the command fails, `await next()` throws its error, with its `code`. Catch it to answer something else, or let it through.
 
-`tab.closing` works the same way: stop it, and the tab stays open. So does `model.changing`, which [Change the model](/packages/guides/changing-the-model/) describes.
+`tab.closing` works the same way: stop it, and the tab stays open. So does `model.changing`, which [Change or stop another package's step](/packages/guides/steps/#change-or-stop-another-packages-step) describes.
 
 ## The order handlers run in
 

@@ -1,0 +1,17 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Folder"
+description: "A folder in the feature list, or in the Assembly's instance list."
+editUrl: false
+---
+
+A folder in the feature list, or in the Assembly's instance list.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, which stays the same when it is renamed. |
+| `name` | `string` | Its name. |
+| `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
+| `holds` | `string[]` | The ids of the features, instances and folders directly in it, in order. |
+
+**Used by:** [`cadflow.partStudio.folders`](/packages/reference/part-studio/#cadflowpartstudiofolders), [`AssemblyTree`](/packages/types/assemblytree/), [`FunctionMap`](/packages/types/functionmap/).

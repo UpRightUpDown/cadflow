@@ -1,5 +1,5 @@
-// Makes the package api's docs from their sources: the reference pages of the docs site from the doc
-// comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
+// Makes the package api's docs from their sources: the reference pages and each type's page of the
+// docs site from the doc comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
 // packages/api/llms.txt, a map of the guides and that reference for agents. scripts/docs.ts writes
 // or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -119,10 +119,12 @@ const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
 // The reference's pages for the cadflow object: each takes the functions of some of its namespaces,
-// such as `view` for `cadflow.view.fit`, and the types they use. A new namespace must be placed here.
+// such as `view` for `cadflow.view.fit`. A new namespace must be placed here. Each type has a page of
+// its own, outside the sidebar, so an area's page holds only its functions.
 const codePages = [
   { slug: 'cadflow', title: 'The cadflow object', description: 'What every package gets: commands, settings, secrets, events, functions, tabs, notices, the log and the clipboard.', namespaces: ['commands', 'settings', 'secrets', 'events', 'functions', 'tabs', 'notify', 'log', 'clipboard'] },
-  { slug: 'document', title: 'Documents and selection', description: "Read and change the open document, find other documents, follow the selection and run Onshape's own commands.", namespaces: ['document', 'documents', 'selection', 'onshape', 'drawing'] },
+  { slug: 'document', title: 'Documents', description: 'Read and change the open document and its Drawings, and find other documents.', namespaces: ['document', 'documents', 'drawing'] },
+  { slug: 'selection', title: "Selection and Onshape's commands", description: "Follow and change the selection, and run Onshape's own commands.", namespaces: ['selection', 'onshape'] },
   { slug: 'part-studio', title: 'Part Studios', description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, and export it.", namespaces: ['partStudio'] },
   { slug: 'variable-studio', title: 'Variable Studios', description: "Read and change a Variable Studio's variables.", namespaces: ['variableStudio'] },
   { slug: 'assembly', title: 'Assemblies', description: "Read and change an Assembly's instances, mates, connectors and Bill of Materials.", namespaces: ['assembly'] },
@@ -134,65 +136,75 @@ const codePages = [
 const namespaceOf = (path: string) => path.split('.')[1] ?? '';
 const mentions = (text: string, name: string) => new RegExp(`\\b${name}\\b`).test(text);
 const typeText = (item: ApiItem) => [item.signature, ...item.members.map((member) => member.type ?? member.signature)].join('\n');
+const typeLink = (name: string) => `[\`${name}\`](/packages/types/${name.toLowerCase()}/)`;
+// The anchor Starlight gives a heading such as `cadflow.view.turnTo`.
+const anchor = (path: string) => path.toLowerCase().replaceAll('.', '');
 
-/** The page each type goes on: the first whose namespaces name it, else the page of a type that uses it, else the first. */
-function typePages(items: ApiItem[], pageText: string[]): Map<string, number> {
-  const namespaces = new Set(items.find((item) => item.name === 'Cadflow')?.members.filter((m) => !m.method).map((m) => m.type));
-  const types = items.filter((item) => item.name !== 'Cadflow' && !namespaces.has(item.name));
-  const placed = new Map<string, number>();
+/** The package api as the reference lays it out: its functions and types, and the page each goes on. */
+function readApi(items: ApiItem[]) {
+  const cadflow = items.find((item) => item.name === 'Cadflow');
+  const spaces = cadflow?.members.filter((m) => !m.method) ?? [];
+  const namespaceType = new Map(spaces.map((m) => [m.name, items.find((item) => item.name === m.type)]));
+  const types = items.filter((item) => item !== cadflow && ![...namespaceType.values()].includes(item));
+  const byLowerName = Map.groupBy(types, (type) => type.name.toLowerCase());
+  for (const [lower, same] of byLowerName) if (same.length > 1) throw new Error(`${same.map((t) => t.name).join(' and ')} would share the page types/${lower}. Rename one in packages/api/cadflow.d.ts.`);
+  const pageOf = (path: string) => {
+    const page = codePages.findIndex((p) => p.namespaces.includes(namespaceOf(path)));
+    if (page < 0) throw new Error(`${path}: add its namespace to a page in codePages in scripts/api-docs.ts.`);
+    return page;
+  };
+  const functions = apiFunctions(items).map((f) => ({ ...f, page: pageOf(f.path) }));
+  // A namespace's members that are not functions, such as `cadflow.screen.ui`.
+  const properties = spaces.flatMap((space) =>
+    (namespaceType.get(space.name)?.members ?? []).filter((m) => !m.method).map((m) => ({ path: `cadflow.${space.name}.${m.name}`, text: m.type ?? m.signature, page: pageOf(`cadflow.${space.name}`) })),
+  );
+  // Each type is listed under the area whose namespaces name it, else the area of a type that uses
+  // it, else the first. A namespace names types through its functions and its other members, so
+  // this reads the whole of each namespace's interface.
+  const areaText = codePages.map((page) => page.namespaces.map((name) => { const type = namespaceType.get(name); return type ? typeText(type) : ''; }).join('\n'));
+  const area = new Map<ApiItem, number>();
   for (const type of types) {
-    const page = pageText.findIndex((text) => mentions(text, type.name));
-    if (page >= 0) placed.set(type.name, page);
+    const page = areaText.findIndex((text) => mentions(text, type.name));
+    if (page >= 0) area.set(type, page);
   }
   for (let grew = true; grew; ) {
     grew = false;
     for (const type of types) {
-      if (placed.has(type.name)) continue;
-      const user = types.find((other) => placed.has(other.name) && mentions(typeText(other), type.name));
+      if (area.has(type)) continue;
+      const user = types.find((other) => area.has(other) && mentions(typeText(other), type.name));
       if (user) {
-        placed.set(type.name, placed.get(user.name)!);
+        area.set(type, area.get(user)!);
         grew = true;
       }
     }
   }
-  for (const type of types) if (!placed.has(type.name)) placed.set(type.name, 0);
-  return placed;
+  for (const type of types) if (!area.has(type)) area.set(type, 0);
+  return { cadflow, types, functions, properties, area };
 }
+type Api = ReturnType<typeof readApi>;
 
-function renderType(item: ApiItem): string[] {
-  const out = [`### \`${item.name}\``, '', item.doc?.text ?? '', ''];
-  if (item.kind === 'type') return [...out, fence('ts', item.signature), ''];
-  out.push('| Field | Type | Meaning |', '|---|---|---|');
-  for (const member of item.members) out.push(`| \`${member.name}\` | \`${cell(member.type ?? member.signature)}\` | ${cell(member.doc?.text ?? '')} |`);
-  return [...out, ''];
-}
+const functionLink = (api: Api, f: Api['functions'][number]) => `[\`${f.path}\`](/packages/reference/${codePages[f.page]!.slug}/#${anchor(f.path)})`;
+const typesIn = (api: Api, text: string, except?: ApiItem) => api.types.filter((type) => type !== except && mentions(text, type.name));
 
-/** The cadflow object's pages, each with its functions and then the types they take and answer. */
-function renderCode(items: ApiItem[]): { slug: string; title: string; description: string; body: string }[] {
-  const functions = apiFunctions(items);
-  for (const { path } of functions) {
-    if (!codePages.some((page) => page.namespaces.includes(namespaceOf(path)))) throw new Error(`${path}: add its namespace to a page in codePages in scripts/api-docs.ts.`);
-  }
-  const grouped = codePages.map((page) => functions.filter(({ path }) => page.namespaces.includes(namespaceOf(path))));
-  const cadflow = items.find((item) => item.name === 'Cadflow');
-  // A namespace names types through its functions and through its other members, such as
-  // `screen.ui`, so a page reads the whole of each of its namespaces' interfaces.
-  const namespaceType = new Map(cadflow?.members.filter((m) => !m.method).map((m) => [m.name, items.find((item) => item.name === m.type)]));
-  const placed = typePages(
-    items,
-    codePages.map((page) => page.namespaces.map((name) => { const type = namespaceType.get(name); return type ? typeText(type) : ''; }).join('\n')),
-  );
+/** The cadflow object's pages: a table of the area's functions, then each function in turn. */
+function renderCode(api: Api): { slug: string; title: string; description: string; body: string }[] {
   return codePages.map((page, index) => {
+    const functions = api.functions.filter((f) => f.page === index);
     const out: string[] = [
-      ...(index === 0 ? [cadflow?.doc?.text ?? '', ''] : []),
+      ...(index === 0 ? [api.cadflow?.doc?.text ?? '', ''] : []),
+      '| Function | What it does |',
+      '|---|---|',
+      ...functions.map(({ path, member }) => `| [\`${path}\`](#${anchor(path)}) | ${cell(firstSentence(member.doc?.text ?? ''))} |`),
+      '',
       "An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.",
       '',
     ];
-    for (const { path, member } of grouped[index]!) {
+    for (const { path, member } of functions) {
       const errors = tag(member.doc, 'throws').map((text) => {
         const [code, ...why] = text.split(' ');
         return `- \`${code}\`: ${why.join(' ')}`;
       });
+      const types = typesIn(api, member.signature);
       out.push(
         `## \`${path}\``,
         '',
@@ -204,6 +216,7 @@ function renderCode(items: ApiItem[]): { slug: string; title: string; descriptio
           .map((place) => placeNames[place] ?? place)
           .join(', ')}.`,
         '',
+        ...(types.length > 0 ? [`**Types:** ${types.map((type) => typeLink(type.name)).join(', ')}.`, ''] : []),
         ...(errors.length > 0 ? ['**Errors:** each is a `CadflowError` with this `code`.', '', ...errors, ''] : ['**Errors:** none.', '']),
         '**Example:**',
         '',
@@ -211,10 +224,38 @@ function renderCode(items: ApiItem[]): { slug: string; title: string; descriptio
         '',
       );
     }
-    const types = items.filter((item) => placed.get(item.name) === index);
-    if (types.length > 0) out.push('## Types', '', 'The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.', '', ...types.flatMap(renderType));
     return { slug: page.slug, title: page.title, description: page.description, body: out.join('\n') };
   });
+}
+
+/** Every type by the area that uses it, each with its first sentence. */
+function renderTypeIndex(api: Api): string {
+  const out = ['The types the functions take and answer, by the area that uses them. You seldom name one: TypeScript works them out from the functions. Each has a page of its own with its fields, the types it names and what uses it.', ''];
+  for (const [index, page] of codePages.entries()) {
+    const types = api.types.filter((type) => api.area.get(type) === index);
+    if (types.length > 0) out.push(`## ${page.title}`, '', '| Type | What it is |', '|---|---|', ...types.map((type) => `| ${typeLink(type.name)} | ${cell(firstSentence(type.doc?.text ?? ''))} |`), '');
+  }
+  return out.join('\n');
+}
+
+/** A type's own page: what it is, its fields or its declaration, the types it names and what uses it. */
+function renderType(api: Api, type: ApiItem): string {
+  const names = typesIn(api, typeText(type), type);
+  const usedBy = [
+    ...api.functions.filter((f) => mentions(f.member.signature, type.name)).map((f) => functionLink(api, f)),
+    ...api.properties.filter((p) => mentions(p.text, type.name)).map((p) => `[\`${p.path}\`](/packages/reference/${codePages[p.page]!.slug}/)`),
+    ...api.types.filter((other) => other !== type && mentions(typeText(other), type.name)).map((other) => typeLink(other.name)),
+  ];
+  const out = [type.doc?.text ?? '', ''];
+  if (type.kind === 'type') out.push(fence('ts', type.signature), '');
+  else {
+    out.push('| Field | Type | Meaning |', '|---|---|---|');
+    for (const member of type.members) out.push(`| \`${member.name}\` | \`${cell(member.type ?? member.signature)}\` | ${cell(member.doc?.text ?? '')} |`);
+    out.push('');
+  }
+  if (names.length > 0) out.push(`**Types:** ${names.map((other) => typeLink(other.name)).join(', ')}.`, '');
+  if (usedBy.length > 0) out.push(`**Used by:** ${usedBy.join(', ')}.`, '');
+  return out.join('\n');
 }
 
 function fieldTable(schema: Schema, prefix: string, skip: Set<string> = new Set()): string[] {
@@ -273,8 +314,20 @@ function renderManifest(schema: Schema): string {
   return out.join('\n');
 }
 
-function renderOperations(operations: OperationDefinition[]): string {
+// The operations' pages, each taking the operations whose names start with one of its words, such as
+// `tabs` for `tabs.open`. A new word must be placed here.
+const operationPages = [
+  { slug: 'operations', title: 'Operations: the app', description: "The operations that drive the window, its tabs and the shell, show things on Onshape's screen, and read the docs, logs and events.", words: ['app', 'window', 'tabs', 'shell', 'screen', 'toolkit', 'docs', 'logs', 'events'] },
+  { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, change keys and settings, call packages' functions and pair outside programs.", words: ['commands', 'keys', 'settings', 'functions', 'programs'] },
+  { slug: 'operations-packages', title: 'Operations: packages', description: 'The operations that install, load, turn on and off, check and remove packages.', words: ['packages'] },
+];
+
+function renderOperations(operations: OperationDefinition[], page: (typeof operationPages)[number]): string {
+  // Each page names the other two, so a reader who lands on one can find any operation.
+  const others = operationPages.filter((other) => other !== page).map((other) => `[${other.title}](/packages/reference/${other.slug}/)`);
   const out = [
+    `The operations are on three pages by area: this one, ${others.join(' and ')}.`,
+    '',
     'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.',
     '',
   ];
@@ -310,20 +363,33 @@ export interface ReferencePage {
   text: string;
 }
 
-/** The reference: the cadflow object's functions and types in pages by area, the manifest, and the operations. */
+// A made page has no source on the site to edit, so it shows no edit link. A page with no order is
+// in no sidebar.
+const madePage = (title: string, description: string, body: string, order?: number) =>
+  `---\n${generated}\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\neditUrl: false\n${order === undefined ? '' : `sidebar:\n  order: ${order}\n`}---\n\n${body}`
+    .replaceAll(/\n{3,}/g, '\n\n')
+    .trimEnd()
+    .concat('\n');
+
+/** The reference: the cadflow object's functions in pages by area, the list of types, the manifest, and the operations. */
 export function renderReference(declarations: string): ReferencePage[] {
-  const items = readDeclarations(declarations);
+  const api = readApi(readDeclarations(declarations));
+  for (const { name } of operations) {
+    if (!operationPages.some((page) => page.words.includes(name.split('.')[0]!))) throw new Error(`${name}: add its first word to a page in operationPages in scripts/api-docs.ts.`);
+  }
   const pages = [
-    ...renderCode(items),
+    ...renderCode(api),
+    { slug: 'types', title: 'Types', description: 'Every type the functions take and answer, by area, each with a page of its own.', body: renderTypeIndex(api) },
     { slug: 'manifest', title: 'The manifest', description: "Every field of a package's manifest.json, with examples.", body: renderManifest(manifestSchema()) },
-    { slug: 'operations', title: 'Outside control operations', description: 'Every operation the command line, JSON-RPC and MCP run, with its arguments, answer and errors.', body: renderOperations(operations) },
+    ...operationPages.map((page) => ({ ...page, body: renderOperations(operations.filter(({ name }) => page.words.includes(name.split('.')[0]!)), page) })),
   ];
-  return pages.map(({ slug, title, description, body }, index) => ({
-    slug,
-    title,
-    // A made page has no source on the site to edit, so it shows no edit link.
-    text: `---\n${generated}\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\neditUrl: false\nsidebar:\n  order: ${index + 1}\n---\n\n${body}`.replaceAll(/\n{3,}/g, '\n\n').trimEnd().concat('\n'),
-  }));
+  return pages.map(({ slug, title, description, body }, index) => ({ slug, title, text: madePage(title, description, body, index + 1) }));
+}
+
+/** Each type's own page, by the slug of its address under packages/types/. */
+export function renderTypes(declarations: string): ReferencePage[] {
+  const api = readApi(readDeclarations(declarations));
+  return api.types.map((type) => ({ slug: type.name.toLowerCase(), title: type.name, text: madePage(type.name, firstSentence(type.doc?.text ?? ''), renderType(api, type)) }));
 }
 
 /** The text of each Markdown heading at these levels, outside code. */
@@ -338,10 +404,10 @@ function headings(markdown: string, ...levels: number[]): string[] {
   return found;
 }
 
-const firstSentence = (text: string) => {
+function firstSentence(text: string): string {
   const flat = text.replaceAll(/\s+/g, ' ').trim();
   return /^.*?[.!?](?= |$)/.exec(flat)?.[0] ?? flat;
-};
+}
 
 const summary =
   '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, bindings and settings; its page code uses the toolkit to read and change the model and the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP.';
@@ -361,13 +427,14 @@ const start = [
 ];
 
 /** llms.txt: where each part of the docs is, small enough for an agent to read whole first. */
-export function renderLlms(sources: Sources, reference: ReferencePage[]): string {
+export function renderLlms(sources: Sources, reference: ReferencePage[], types: ReferencePage[]): string {
   const sentences = new Map(apiFunctions(readDeclarations(sources.declarations)).map(({ path, member }) => [path, firstSentence(member.doc?.text ?? '')]));
   const guides = sources.guides.map((guide) => `- [${pageInfo(guide.text).title ?? guide.file}](guides/${guide.file.replace(/\.mdoc$/, '.md')}): ${headings(guide.text, 2).join('; ')}.`);
   // Each section of the reference by its headings. A function also gets its first sentence, since
   // its name alone seldom says which one to read.
   const sections = reference.flatMap((page) => {
-    const names = headings(page.text, 2, 3).filter((name) => name !== 'Types');
+    if (page.slug === 'types') return [`### [Types](reference/types.md)`, '', types.map((type) => `[\`${type.title}\`](types/${type.slug}.md)`).join(', '), ''];
+    const names = headings(page.text, 2, 3);
     const functions = names.filter((name) => sentences.has(name));
     const rest = names.filter((name) => !sentences.has(name));
     const lines = [
@@ -388,7 +455,7 @@ export function renderLlms(sources: Sources, reference: ReferencePage[]): string
     '',
     '## Reference',
     '',
-    'The reference has every function, type, manifest field and operation, each under a heading named as below: the functions of the `cadflow` object in pages by area, each with the types they use, then the manifest and the operations. [changes.md](changes.md) lists what changed in each release.',
+    'The reference has every function, manifest field and operation, each under a heading named as below: the functions of the `cadflow` object in pages by area, then the types, each on a page of its own, then the manifest and the operations. [changes.md](changes.md) lists what changed in each release.',
     '',
     ...sections,
   ]
@@ -399,9 +466,11 @@ export function renderLlms(sources: Sources, reference: ReferencePage[]): string
 
 export function renderAll(sources: Sources): Record<string, string> {
   const reference = renderReference(sources.declarations);
+  const types = renderTypes(sources.declarations);
   return {
     ...Object.fromEntries(reference.map((page) => [`${packagesDocs}/reference/${page.slug}.mdoc`, page.text])),
-    'packages/api/llms.txt': renderLlms(sources, reference),
+    ...Object.fromEntries(types.map((page) => [`${packagesDocs}/types/${page.slug}.mdoc`, page.text])),
+    'packages/api/llms.txt': renderLlms(sources, reference, types),
     'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
   };
 }

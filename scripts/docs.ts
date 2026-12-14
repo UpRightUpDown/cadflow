@@ -3,13 +3,13 @@
 // an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript. The
 // examples run against Onshape in the api-examples scenario.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { packageTypes } from '@cadflow/runtime/package-docs';
-import { docsProblems, examplesOf, manifestSchema, readSources, renderAll, type Example } from './api-docs.ts';
+import { docsProblems, examplesOf, manifestSchema, packagesDocs, readSources, renderAll, type Example } from './api-docs.ts';
 import { root } from './run.ts';
 
 // Making a function from the code parses it without running it.
@@ -118,6 +118,11 @@ function exampleProblems(examples: Example[]): string[] {
 
 const sources = readSources();
 const files = renderAll(sources);
+// The made folders hold only made pages, so a page no longer made, such as a renamed type's, goes.
+const stale = ['reference', 'types'].flatMap((folder) => {
+  const dir = join(root, packagesDocs, folder);
+  return existsSync(dir) ? readdirSync(dir).map((file) => `${packagesDocs}/${folder}/${file}`).filter((file) => !(file in files)) : [];
+});
 
 if (process.argv.includes('--check')) {
   const problems = [...docsProblems(sources), ...exampleProblems(examplesOf(sources))];
@@ -125,6 +130,7 @@ if (process.argv.includes('--check')) {
     const path = join(root, file);
     if (!existsSync(path) || readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== text) problems.push(`${file} is out of date. Run \`npm run docs\`.`);
   }
+  for (const file of stale) problems.push(`${file} is no longer made. Run \`npm run docs\`, which deletes it.`);
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) process.exit(1);
   console.log(`docs: ${Object.keys(files).length} generated files are current and ${examplesOf(sources).filter((e) => e.lang !== 'sh').length} examples check.`);
@@ -135,6 +141,7 @@ if (process.argv.includes('--check')) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
   }
-  console.log(`Wrote ${Object.keys(files).join(', ')}.`);
+  for (const file of stale) rmSync(join(root, file));
+  console.log(`Wrote ${Object.keys(files).length} files${stale.length > 0 ? ` and deleted ${stale.join(', ')}` : ''}.`);
   if (problems.length > 0) process.exit(1);
 }

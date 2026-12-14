@@ -46,17 +46,17 @@ Run `npm run check:changed` before each commit. It lints, typechecks and tests o
 
 ## Make and check the package docs
 
-The package reference pages in `apps/docs/src/content/docs/packages/reference/`, `packages/api/llms.txt` and `packages/api/manifest.schema.json` are made by `npm run docs` from these sources:
+The package reference pages in `apps/docs/src/content/docs/packages/reference/`, the type pages in `apps/docs/src/content/docs/packages/types/`, `packages/api/llms.txt` and `packages/api/manifest.schema.json` are made by `npm run docs` from these sources:
 
 - the doc comments in `packages/api/cadflow.d.ts`
 - the manifest's schema in `packages/contracts/src/package.ts`
 - the operations
 - the guides
 
-Edit those, never the made files. After you change any of them, run `npm run docs`.
+Edit those, never the made files. After you change any of them, run `npm run docs`. It also deletes a made page it no longer makes, such as a renamed type's.
 
 {% aside type="note" title="Run it again after a merge" %}
-A merge never conflicts on the reference pages or `llms.txt`: it keeps your branch's copy. So run `npm run docs` after you merge `main`.
+A merge never conflicts on the reference pages, the type pages or `llms.txt`: it keeps your branch's copy. So run `npm run docs` after you merge `main`.
 {% /aside %}
 
 `npm run check:docs` fails when an api item has no doc comment or example, when an example does not type-check, or when the made files are out of date.

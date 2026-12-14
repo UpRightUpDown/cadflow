@@ -34,7 +34,6 @@
 	max-width: 20rem;
 	padding: 0.5rem 0.75rem;
 	border: 1px solid var(--sl-color-gray-5);
-	border-radius: 0.5rem;
 	background: var(--sl-color-black);
 	color: var(--sl-color-white);
 	font-size: var(--sl-text-sm);
@@ -74,4 +73,141 @@
 	.cf-term-tip {
 		transition: none;
 	}
+}
+
+/* The home page: a faint grid in the accent colour behind the hero that fades out down the page,
+   and a large, tight title, after DogLog's home page. */
+.hero::before {
+	content: '';
+	position: absolute;
+	inset: 0 0 auto;
+	height: 100vh;
+	z-index: -1;
+	background-image:
+		linear-gradient(var(--sl-color-text-accent) 1px, transparent 1px),
+		linear-gradient(90deg, var(--sl-color-text-accent) 1px, transparent 1px);
+	background-size: 3rem 3rem;
+	background-position: center top;
+	opacity: 0.1;
+	mask-image: linear-gradient(black 20%, transparent);
+	pointer-events: none;
+}
+.hero h1 {
+	font-size: clamp(3rem, 1.5rem + 5vw, 5.5rem);
+	font-weight: 800;
+	letter-spacing: -0.04em;
+	line-height: 1;
+}
+.hero > img {
+	width: clamp(8rem, 20vw, 14rem);
+}
+
+/* One look for every part: the app's two corner sizes, one border as the only edge, the accent for
+   hover, focus and "you are here". Small parts take --cf-radius, boxes take --cf-radius-lg; only
+   buttons and the section tabs are pills. */
+:focus-visible {
+	outline: 2px solid var(--sl-color-accent);
+	outline-offset: 2px;
+}
+.sl-markdown-content code:not(:where(.not-content *, pre *)),
+kbd,
+.cf-term-tip,
+site-search button,
+starlight-toc a,
+mobile-starlight-toc a,
+starlight-file-tree .highlight,
+#starlight__sidebar a {
+	border-radius: var(--cf-radius);
+}
+.starlight-aside,
+.sl-link-card,
+.pagination-links a,
+starlight-file-tree,
+.sl-markdown-content img:not(:where(.not-content *)) {
+	border-radius: var(--cf-radius-lg);
+}
+.sl-link-card,
+.pagination-links a {
+	box-shadow: none;
+}
+.sl-link-card:hover,
+.pagination-links a:hover,
+site-search button[data-open-modal]:hover {
+	border-color: var(--sl-color-accent);
+}
+
+/* A function's name as a heading reads as a heading, not as a grey chip, and in the heading's own
+   narrower face, so a long name fits a phone. */
+.sl-markdown-content :is(h1, h2, h3, h4) code {
+	padding: 0;
+	background: none;
+	font-family: inherit;
+	font-size: inherit;
+}
+@media (max-width: 50rem) {
+	.sl-markdown-content h2:has(> code:only-child) {
+		font-size: var(--sl-text-xl);
+	}
+}
+
+/* Callouts: a tinted box with a thin edge in their own colour, not a bar down one side. */
+.starlight-aside {
+	border: 1px solid color-mix(in oklab, var(--sl-color-asides-border) 45%, transparent);
+}
+
+/* The page you are on looks like the section tab you are in. */
+#starlight__sidebar a[aria-current='page'] {
+	background-color: var(--sl-color-accent-low);
+	color: var(--sl-color-text-accent);
+}
+/* A link at the top of a sidebar looks like every other link; only group names are large. */
+#starlight__sidebar a.large:not([aria-current='page']) {
+	color: var(--sl-color-gray-2);
+	font-weight: normal;
+}
+#starlight__sidebar a.large:not([aria-current='page']):hover {
+	color: var(--sl-color-white);
+}
+#starlight__sidebar a.large {
+	font-size: inherit;
+}
+@media (min-width: 50rem) {
+	#starlight__sidebar a.large {
+		font-size: var(--sl-text-sm);
+	}
+}
+
+/* Buttons: one fill, the accent, which moves toward the text colour under the pointer. */
+.sl-link-button.primary {
+	border-color: var(--sl-color-accent);
+	background: var(--sl-color-accent);
+	color: var(--sl-color-text-invert);
+	transition: background-color 150ms ease-out;
+}
+.sl-link-button.primary:hover {
+	background: color-mix(in oklab, var(--sl-color-accent) 85%, var(--sl-color-white));
+	color: var(--sl-color-text-invert);
+}
+.sl-link-button:is(.secondary, .minimal):hover {
+	color: var(--sl-color-text-accent);
+}
+starlight-tabs [role='tab']:not([aria-selected='true']):hover {
+	color: var(--sl-color-white);
+}
+
+/* The phone menu button is a plain icon, like search beside it. */
+.sl-menu-button,
+:root[data-theme='light'] .sl-menu-button {
+	background-color: transparent;
+	color: var(--sl-color-white);
+	box-shadow: none;
+}
+.sl-menu-button:hover,
+:root .sl-menu-button:has(~ :popover-open) {
+	background-color: var(--sl-color-gray-6);
+}
+
+/* The file tree sits on the same grey as a code block. */
+:root[data-theme='light'] starlight-file-tree {
+	background-color: var(--sl-color-gray-7);
 }

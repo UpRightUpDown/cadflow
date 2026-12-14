@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "IsolateOptions"
+description: "How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it."
+editUrl: false
+---
+
+How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. What you leave out stays as the person last set it in that panel.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `opacity` | `number` | How much of the rest shows, from 0, unseen, to 1, as solid as Onshape's slider allows. |
+| `internal` | `boolean` | Shows the inside of the rest, as the panel's Show internal geometry does. |
+| `selectable` | `boolean` | Lets the person pick the rest, as the panel's Select transparent geometry does. |
+
+**Used by:** [`cadflow.view.isolate`](/packages/reference/view/#cadflowviewisolate).

@@ -1,0 +1,20 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "SketchRead"
+description: "A sketch, as `partStudio.sketch` reads it."
+editUrl: false
+---
+
+A sketch, as `partStudio.sketch` reads it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The sketch's feature id. |
+| `name` | `string` | Its name in the feature list. |
+| `plane` | `{ origin: [number, number, number]; x: [number, number, number]; y: [number, number, number] }` | Its plane in the model: where its origin is, in millimetres, and which way its x and y point. A point `[a, b]` of the sketch is at `origin + a * x + b * y`. |
+| `entities` | `SketchEntityRead[]` | Its entities, in the order Onshape keeps them. |
+| `constraints` | `SketchConstraintRead[]` | Its constraints and dimensions, in the order Onshape keeps them. |
+
+**Types:** [`SketchEntityRead`](/packages/types/sketchentityread/), [`SketchConstraintRead`](/packages/types/sketchconstraintread/).
+
+**Used by:** [`cadflow.partStudio.sketch`](/packages/reference/part-studio/#cadflowpartstudiosketch), [`FunctionMap`](/packages/types/functionmap/).

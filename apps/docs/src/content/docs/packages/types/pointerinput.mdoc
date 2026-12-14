@@ -1,0 +1,20 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "PointerInput"
+description: "The pointer over the 3D view while your package held input: a press, a move, a release, or a click (a press and release in one place)."
+editUrl: false
+---
+
+The pointer over the 3D view while your package held input: a press, a move, a release, or a click (a press and release in one place). `x` and `y` are the page's, in pixels. `over` is Onshape's id of what is under the pointer; a click also has `at`, the point in the model clicked.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | `'down' \| 'move' \| 'up' \| 'click'` | What happened. |
+| `x` | `number` | Across the page, in pixels. |
+| `y` | `number` | Down the page, in pixels. |
+| `over` | `string \| null` | Onshape's id of what is under the pointer, or null. |
+| `at` | `Point \| null` | For a click: the point in the model under the pointer, or null over empty space. |
+
+**Types:** [`Point`](/packages/types/point/).
+
+**Used by:** [`cadflow.screen.takeInput`](/packages/reference/screen/#cadflowscreentakeinput).

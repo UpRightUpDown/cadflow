@@ -1,0 +1,53 @@
+---
+title: "Beyond the toolkit: what the tab holds"
+description: "What Onshape's tab already holds and how to read it: Assemblies, part geometry, Part Studios, the few reads that send a message, and meshes."
+sidebar:
+  order: 7
+---
+
+This page goes on from [Beyond the toolkit](/contribute/internals/onshape/beyond-the-toolkit/), which says how Onshape's page is put together and why these pages call Onshape's tabs elements.
+
+Almost every read comes from the tab's memory and sends nothing. On this page `manager` is `viewer.getModelViewManagers().getManager()`.
+
+## Assemblies
+
+- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in metres; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. The tree's node model also answers `getFixed()`. The instances inside a sub-assembly have occurrences of their own, keyed by their whole path without folders, and their transforms are already in the top Assembly's frame. An instance of an Assembly has no `partIds`, and a suppressed instance no occurrence.
+- **The tree**, `definition.assemblyTree.pathToNodes`, holds a sub-assembly's contents under its path, such as `S.child`, or `S.folder.child` inside a folder, beside `S.itemList` and `S.mateList`. A node's `type` is 1 for an instance of an Assembly and 0 for one of a part.
+- **Paths are the tab's, not REST's.** A copy a pattern made sits under `[patternId, instanceId]`, and a part of a whole Part Studio inserted at once under `[instanceId, partId]`. Queries sent over the socket need these paths.
+- **Names and sources**: the active element's `getAssemblyTreeNodeFromOccurrencePath(path)` gives `name_`, `documentId`, `documentVersionId`, `elementId`, `suppressed` and `iconName`. Tree helpers such as `toggleSuppressionOnNodes` take these node objects, not paths.
+- **A part's own mate connectors** in an Assembly: `manager.getPartStudioDataFromOccurrence(occurrence.occurrenceData.occurrence).mateConnectorComponent`, with `featureToIds` and `idToMetaData` by the connector's feature id. Their names are not there: only the part's Part Studio has them.
+- **Mates** of a part: `mateIndicatorData`, a map from a mate's feature id to its `mateType` and `mateConnectorIds`, and `mateConnectorData[id]`, the connector's path and frame in part space.
+- **What changed**: the viewer's `ASSEMBLY_DATA_PROCESSED` event lists the occurrences and mates added, changed and deleted by each update, so nothing needs comparing.
+
+## Part geometry
+
+`manager.getPartStudioDataFromOccurrence(occurrence).bodyComponent` holds a loaded Part Studio's geometry, in part space and metres.
+
+- `idToMetaData[deterministicId]`, per face, edge and vertex, has `bodyId`, `featureIds`, `geometries[0]` and `meshIncrement`. Deterministic ids are the same as REST's.
+  - A face's `surfaceType` is 0 plane, 1 cylinder, 2 cone, 3 sphere, 4 torus, 5 other, 6 revolved, 7 extruded, 8 mesh or 9 spline, with `surfaceParameters` holding its origin, normal or axis, x direction and radius.
+  - An edge's `edgeType` is 0 other, 1 line, 2 spline, 3 circle, 4 ellipse, 5 intersection, 6 curve on a surface, 7 polyline or 8 conic, with `isClosed`. Its points are only in `meshIncrement.points`; a circle is exact as the circle through three points far apart.
+- `bodyMetaData[partId]` has `name`, `bounds` (in part space), `isTessellationLoaded`, `isComposite`, `constituentBodyIds_`, `isSketchBody`, `isFlattenedSheetMetalBody`, `isBendCenterLineBody` and the part's appearance. A hidden part is loaded too. `bodyToEntity.get(partId)` lists a body's entities; a body packed lazily needs `getEntitiesForBody(partId)` first.
+- **Face loops are not kept**, but follow from the points: every point an edge is drawn with is also a point of both faces it bounds, and a vertex's point is one of its edges' points.
+- **There is no query for a line through the model.** `viewer.raycast` casts only from the camera through a pixel, against one mesh, so a line is tested against the faces' triangles.
+- **Edge points change layout**: a plain polyline until first drawn, then four points per segment for wide lines, and some open edges are stored there and back. Never keep a count of points.
+- **Only loaded studios have geometry**, and a body over the memory budget is a box with no entities. A part just inserted shows its geometry a moment after the answer: wait on `viewer.hasPendingBodiesToLoad()`.
+
+## Part Studios
+
+- **The feature list** is the active element's `nodes`, in tree order, one node per row including folders and the rollback bar. Each has `featureId`, `nodeId`, `featureType`, `name`, `namespace`, `featureMsg` (a `bsedit.GBTMFeature`, or a `bsedit.GBTMSketch`), `computedDataMsg`, `queryData`, `isSketch`, `isFolder`, `isRollbackBar`, `hasRegenError`, `suppressed` and `rolledBack`.
+- **Computed data** has `status`, `computedParameters`, `regenTime` and `writtenVariables`, the server's values of the variables a feature sets. A sketch's adds `planeMatrix`, `degreesOfFreedom` and `solveStatus`.
+- **Parts**, hidden ones too: the part list controller's `getPartListModel().getPartsArray()`, with `name`, `appearance`, `material`, `customProperties` (where the part number is) and `isReleased`.
+- **Studios the tab has visited** stay in `modelViewManagers[0].partStudios`, with their sketches, planes and mate connectors. One not visited in this page load reads empty.
+
+## Reads that send a message
+
+| Message | Reads | Watch for |
+|---|---|---|
+| `ui.GBTUiGetCurvatureCall` | Curvature and the b-spline net of faces | Costly for many faces |
+| `ui.GBTUiGetDihedralCall` | The angle between two faces along an edge | |
+| `ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest` | One feature's whole definition | The tab keeps no mate's parameters, so this is how they are read |
+
+## Meshes
+
+- A face's `meshIncrement` is `{points, indices, primitiveType}`. Type 3 is a list of triangles; anything else is a strip, where every other triangle is flipped and degenerate ones are skipped. Apply the occurrence's matrix, and flip the winding when its determinant is negative. A composite part draws through `constituentBodyIds_`.
+- Display data comes as `display.GBTPartStudioDisplayData` for one Part Studio and `assemblydisplay.GBTRootAssemblyDisplayData` for an Assembly, as changes after each rebuild. It is a binary stream of its own: faces on analytic surfaces come as quantized (u, v) pairs, edges as small integers in a box, faces as triangle strips. A connection hook sees each before the renderer does, which is a cheap sign that geometry changed.

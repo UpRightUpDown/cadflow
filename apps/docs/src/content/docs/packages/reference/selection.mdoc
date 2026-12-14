@@ -1,0 +1,238 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Selection and Onshape's commands"
+description: "Follow and change the selection, and run Onshape's own commands."
+editUrl: false
+sidebar:
+  order: 3
+---
+
+| Function | What it does |
+|---|---|
+| [`cadflow.selection.items`](#cadflowselectionitems) | Answers what is selected, in the order it was selected, each by its kind. |
+| [`cadflow.selection.pointer`](#cadflowselectionpointer) | Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page. |
+| [`cadflow.selection.set`](#cadflowselectionset) | Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would. |
+| [`cadflow.onshape.commands`](#cadflowonshapecommands) | Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open. |
+| [`cadflow.onshape.run`](#cadflowonshaperun) | Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. |
+| [`cadflow.onshape.closeDialog`](#cadflowonshapeclosedialog) | Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. |
+| [`cadflow.onshape.undo`](#cadflowonshapeundo) | Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it. |
+| [`cadflow.onshape.redo`](#cadflowonshaperedo) | Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back. |
+
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+
+## `cadflow.selection.items`
+
+```ts
+items(): Promise<Selected[]>;
+```
+
+Answers what is selected, in the order it was selected, each by its kind.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Types:** [`Selected`](/packages/types/selected/).
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the selection.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const items = await cadflow.selection.items();
+const faces = items.filter((item) => item.kind === 'face');
+cadflow.log(`${items.length} selected, ${faces.length} of them faces.`);
+```
+
+## `cadflow.selection.pointer`
+
+```ts
+pointer(): Promise<{ item: Selected | null; at: Point | null }>;
+```
+
+Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page. `selection.changed` says when the selection changes, and `pointer.moved` when the pointer moves onto another item; `at` changes as it moves over one item, so read again to follow it.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Types:** [`Point`](/packages/types/point/), [`Selected`](/packages/types/selected/).
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find what is under the pointer.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { item, at } = await cadflow.selection.pointer();
+if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)).join(', ')} mm.`);
+```
+
+## `cadflow.selection.set`
+
+```ts
+set(ids: string[], options?: { add?: boolean }): Promise<Selected[]>;
+```
+
+Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`, adds them to what is selected. No ids clears the selection. Answers what is selected then. A selection fills the box of an open dialog that takes one, as a click would, and an item the box does not take is left out of it and of the answer.
+
+**Works in:** a Part Studio.
+
+**Types:** [`Selected`](/packages/types/selected/).
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An id is not one this Part Studio has drawn, or `ids` is not a list of ids. Nothing was selected.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the selection.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+if (part) {
+  const selected = await cadflow.selection.set([part.id]);
+  cadflow.log(`Selected ${selected.length} item.`);
+  await cadflow.selection.set([]);
+}
+```
+
+## `cadflow.onshape.commands`
+
+```ts
+commands(): Promise<OnshapeCommand[]>;
+```
+
+Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open. In a Drawing, it lists the Drawing's own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labelled with its id, since the Drawing names them no other way. Onshape's own start with `OS`.
+
+**Works in:** a Part Studio, an Assembly, a Drawing.
+
+**Types:** [`OnshapeCommand`](/packages/types/onshapecommand/).
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing.
+- `busy`: Onshape is still loading the tab.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape refused the call, or the Drawing did not list its commands in time. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const commands = await cadflow.onshape.commands();
+cadflow.log(commands.map((command) => command.label).join(', '));
+```
+
+## `cadflow.onshape.run`
+
+```ts
+run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
+```
+
+Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person. In a Drawing, it runs one of the Drawing's commands and answers once the Drawing has started it, with `dialog` true while it stays open for a dialog or a pick on the sheet. A Drawing's commands take no `values`.
+
+**Works in:** a Part Studio, an Assembly, a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: Onshape offers no command with that id in the tab on screen.
+- `invalid-args`: A Drawing's command was given values, or a value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
+- `rejected`: Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and says whether cadflow closed the dialog.
+- `busy`: A dialog is open in Onshape, which running another command would commit, or a command is open in the Drawing: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in, or the Drawing did not start the command in time. The message says whether cadflow closed the dialog.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', oppositeDirection: true });
+// The person picks what to extrude and presses OK. To take the dialog back instead:
+if (dialog) await cadflow.onshape.closeDialog();
+```
+
+## `cadflow.onshape.closeDialog`
+
+```ts
+closeDialog(): Promise<{ closed: boolean }>;
+```
+
+Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one. In a Drawing, it cancels the command open there, as Escape does.
+
+**Works in:** a Part Studio, an Assembly, a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `busy`: Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape answered. Nothing was closed.
+- `not-available`: Onshape's page has changed and cadflow cannot find its dialogs, or the Drawing's editor has not loaded yet.
+- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time, or the Drawing has not closed its command in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { closed } = await cadflow.onshape.closeDialog();
+if (closed) cadflow.notify('Closed the open dialog.');
+```
+
+## `cadflow.onshape.undo`
+
+```ts
+undo(): Promise<{ entries: string[] }>;
+```
+
+Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it. Answers the entries it took back, newest first, as the undo list shows them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: There is nothing to undo.
+- `busy`: A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed before the undo was sent. Nothing was undone.
+- `not-available`: Onshape's page has changed and cadflow cannot find what undoing needs.
+- `failed`: Onshape did not show the undo in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { entries } = await cadflow.onshape.undo();
+cadflow.notify(`Undid ${entries.join(', ')}.`);
+```
+
+## `cadflow.onshape.redo`
+
+```ts
+redo(): Promise<{ entries: string[] }>;
+```
+
+Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back. Answers the entries it put back, newest first, as the undo list shows them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: There is nothing to redo.
+- `busy`: A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed before the redo was sent. Nothing was redone.
+- `not-available`: Onshape's page has changed and cadflow cannot find what redoing needs.
+- `failed`: Onshape did not show the redo in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.onshape.undo();
+await cadflow.onshape.redo();
+```

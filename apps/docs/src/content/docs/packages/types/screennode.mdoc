@@ -1,0 +1,16 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "ScreenNode"
+description: "What React draws: an element, text, a number, or nothing (`null`, `false`, `true` or `undefined`), or a list of them."
+editUrl: false
+---
+
+What React draws: an element, text, a number, or nothing (`null`, `false`, `true` or `undefined`), or a list of them.
+
+```ts
+export type ScreenNode = ScreenElement | string | number | boolean | null | undefined | ScreenNode[];
+```
+
+**Types:** [`ScreenElement`](/packages/types/screenelement/).
+
+**Used by:** [`cadflow.screen.show`](/packages/reference/screen/#cadflowscreenshow), [`cadflow.screen.panel`](/packages/reference/screen/#cadflowscreenpanel), [`cadflow.screen.dialogRow`](/packages/reference/screen/#cadflowscreendialogrow), [`Component`](/packages/types/component/), [`ReactApi`](/packages/types/reactapi/), [`ButtonProps`](/packages/types/buttonprops/), [`NativeSelectProps`](/packages/types/nativeselectprops/), [`Shown`](/packages/types/shown/).

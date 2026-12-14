@@ -5,8 +5,7 @@
 <h1 align="center">cadflow</h1>
 
 <p align="center">
-  <strong>The IDE for CAD.</strong><br>
-  Bend Onshape to your workflow.
+  <strong>The IDE for CAD.</strong>
 </p>
 
 <p align="center">

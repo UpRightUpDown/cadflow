@@ -1,0 +1,14 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "SettingValue"
+description: "A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest."
+editUrl: false
+---
+
+A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest.
+
+```ts
+export type SettingValue = boolean | string | number | string[];
+```
+
+**Used by:** [`cadflow.settings.get`](/packages/reference/cadflow/#cadflowsettingsget), [`cadflow.settings.set`](/packages/reference/cadflow/#cadflowsettingsset), [`EventMap`](/packages/types/eventmap/).
