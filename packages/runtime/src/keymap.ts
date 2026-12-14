@@ -69,11 +69,15 @@ export class Keymap {
 
   #fileProblems: Problem[] = [];
 
-  /** Works the bindings out again, as when a command is added. */
-  refresh(): void {
-    const { bindings, problems } = resolveBindings(this.#commands.suggested(), this.#entries, this.#platform, (id) =>
-      this.#commands.has(id),
-    );
+  #off: ReadonlyMap<string, readonly string[]> = new Map();
+
+  /**
+   * Works the bindings out again, as when a command is added. `off`: the commands of packages that
+   * are off, with the keys each suggests, kept until given again.
+   */
+  refresh(off = this.#off): void {
+    this.#off = off;
+    const { bindings, problems } = resolveBindings(this.#commands.suggested(), this.#entries, this.#platform, (id) => this.#commands.has(id), off);
     this.bindings = bindings;
     this.dispatcher.set(bindings);
     this.problems = [...this.#fileProblems, ...problems.map((p) => ({ file: this.#file.name, ...p }))].toSorted(

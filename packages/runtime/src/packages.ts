@@ -986,7 +986,15 @@ ${code}
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
     this.hosts.sync(this.#hostSpecs());
-    this.#keymap.refresh();
+    // The commands of the packages that are off, so a line in keys.json that takes away one of
+    // their suggested keys is not reported while they are off.
+    this.#keymap.refresh(
+      new Map(
+        next.flatMap(({ entry: { manifest: m }, removeCommands }) =>
+          !m || removeCommands ? [] : [...m.commands, ...panelCommandsOf(m), ...tabCommandsOf(m)].map((c) => [c.id, c.keys ?? []] as const),
+        ),
+      ),
+    );
     this.pages.sync();
   }
 

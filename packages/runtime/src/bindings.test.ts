@@ -96,6 +96,31 @@ describe('resolveBindings', () => {
       { line: 4, message: 'There is no command named no.such.' },
     ]);
   });
+
+  it('reports a removal whose keys match no suggestion of its command, and the keys it does suggest', () => {
+    const { bindings, problems } = resolveBindings(suggested, [
+      { keys: 'Ctrl+T', command: '-page.reload', line: 2 },
+      { keys: 'Ctrl+R', command: '-keys.open', line: 3 },
+      { keys: 'Ctrl+R', command: '-no.such', line: 4 },
+      { keys: 'Mod+R', command: '-page.reload', line: 5 },
+    ], 'win32', known);
+    expect(bindings.map((b) => `${b.keys} ${b.command}`)).toEqual(['Ctrl+T tabs.new', 'F5 page.reload']);
+    expect(problems).toEqual([
+      { line: 2, message: 'Ctrl+T takes nothing away: page.reload is suggested on Ctrl+R and F5.' },
+      { line: 3, message: 'Ctrl+R takes nothing away: keys.open has no suggested keys.' },
+      { line: 4, message: 'There is no command named no.such.' },
+    ]);
+  });
+
+  it("checks a removal for a package that is off against that package's suggestions", () => {
+    const off = new Map([['acme.views.turn', ['Alt+V']]]);
+    const { bindings, problems } = resolveBindings(suggested, [
+      { keys: 'Alt+V', command: '-acme.views.turn', line: 2 },
+      { keys: 'Alt+X', command: '-acme.views.turn', line: 3 },
+    ], 'win32', known, off);
+    expect(bindings.map((b) => b.command)).toEqual(['tabs.new', 'page.reload', 'page.reload']);
+    expect(problems).toEqual([{ line: 3, message: 'Alt+X takes nothing away: acme.views.turn is suggested on Alt+V.' }]);
+  });
 });
 
 const chord = (text: string) => parseKeys(text, 'win32')![0]!;

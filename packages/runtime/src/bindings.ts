@@ -37,12 +37,16 @@ function startsWith(long: Chord[], short: Chord[]): boolean {
  * one starts the other. The list is in the order that settles them: suggestions first, then the
  * person's, so of the same keys a later one wins; a key that starts a longer sequence waits for
  * it. Whether each one runs, outside and inside text boxes, is worked out by dispatching its keys.
+ *
+ * `off` holds the commands of packages that are off, with the keys each suggests. A line that takes
+ * away one of those suggestions waits for its package without a warning.
  */
 export function resolveBindings(
   suggested: readonly SuggestedBinding[],
   user: readonly UserBinding[],
   platform: string,
   isCommand: (id: string) => boolean,
+  off: ReadonlyMap<string, readonly string[]> = new Map(),
 ): { bindings: Binding[]; problems: BindingProblem[] } {
   const problems: BindingProblem[] = [];
   const entries: Entry[] = [];
@@ -58,12 +62,21 @@ export function resolveBindings(
     }
     const removes = command.startsWith('-');
     const id = removes ? command.slice(1) : command;
-    if (!isCommand(id)) {
+    const known = isCommand(id);
+    if (!known && !(removes && off.has(id))) {
       problems.push({ line, message: `There is no command named ${id}.` });
       continue;
     }
     const text = formatKeys(chords, platform);
     if (removes) {
+      const offered = (known ? suggested.filter((s) => s.command === id).map((s) => s.keys) : off.get(id)!).flatMap((offer) => {
+        const parsed = parseKeys(offer, platform);
+        return parsed ? [formatKeys(parsed, platform)] : [];
+      });
+      if (!offered.includes(text)) {
+        const has = offered.length > 0 ? `is suggested on ${new Intl.ListFormat('en').format(offered)}` : 'has no suggested keys';
+        problems.push({ line, message: `${text} takes nothing away: ${id} ${has}.` });
+      }
       for (let i = entries.length - 1; i >= 0; i--) {
         if (entries[i]!.source === 'cadflow' && entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
       }

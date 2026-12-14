@@ -68,7 +68,7 @@ A list of bindings, each with its keys and the command they run. Write keys as t
 ]
 ```
 
-A command written with `-` in front takes away a binding cadflow suggested, when its keys are the same as the suggestion's. A line whose keys match no suggestion of that command takes nothing away, and nothing warns you. Your bindings always win over cadflow's.
+A command written with `-` in front takes away a binding cadflow suggested, when its keys are the same as the suggestion's. A line whose keys match no suggestion of that command takes nothing away, so cadflow shows it as [a mistake in the file](/use/troubleshooting/#a-file-has-a-mistake) and names the keys that command is suggested on. While a package is off, a line that takes away one of its suggestions waits for it without a warning. Your bindings always win over cadflow's.
 
 A key that types a character, such as `G` or `Shift+1`, types it while you are in a text box. To make a binding run there too, add `"inText": true`.
 

@@ -154,6 +154,32 @@ describe('Packages', () => {
     expect(settings.list().map((s) => s.id)).toContain('acme.views.view');
   });
 
+  it("warns of a removal line that matches none of a package's suggestions, whether the package is on or off", () => {
+    const { folder, keymap, packages } = setUp();
+    writeFileSync(join(folder, 'keys.json'), '[\n  { "keys": "Alt+V", "command": "-acme.views.turn" },\n  { "keys": "Alt+X", "command": "-acme.views.turn" }\n]');
+    keymap.load();
+    const warns = (line: number, keys: string, suggested: string) => [{ file: 'keys.json', line, message: `${keys} takes nothing away: acme.views.turn is suggested on ${suggested}.` }];
+    expect(keymap.problems).toEqual(warns(3, 'Alt+X', 'Alt+V'));
+    packages.turnOn('acme.views');
+    expect(keymap.bindings).toEqual([]);
+    expect(keymap.problems).toEqual(warns(3, 'Alt+X', 'Alt+V'));
+    writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), JSON.stringify({ ...views, commands: [{ ...views.commands[0], keys: ['Alt+X'] }] }));
+    packages.load();
+    expect(keymap.problems).toEqual(warns(2, 'Alt+V', 'Alt+X'));
+    packages.turnOff('acme.views');
+    expect(keymap.problems).toEqual(warns(2, 'Alt+V', 'Alt+X'));
+  });
+
+  it("takes a package's panel and tab keys away without a warning while the package is off", () => {
+    const shown = { ...views, id: 'acme.shown', commands: [], settings: [], panels: [{ id: 'acme.shown.list', title: 'List', place: 'side', keys: ['Alt+L'] }], tabs: [{ id: 'acme.shown.board', title: 'Board', page: 'board.html', keys: ['Alt+B'] }] };
+    const { folder, keymap, packages } = setUp({ more: { shown } });
+    writeFileSync(join(folder, 'packages', 'shown', 'board.html'), '');
+    packages.load();
+    writeFileSync(join(folder, 'keys.json'), '[\n  { "keys": "Alt+L", "command": "-acme.shown.list.show" },\n  { "keys": "Alt+B", "command": "-acme.shown.board.show" }\n]');
+    keymap.load();
+    expect(keymap.problems).toEqual([]);
+  });
+
   it('refuses to turn on a package that cannot be used, or one that is not there', () => {
     const { packages } = setUp();
     expect(() => packages.turnOn('acme.broken')).toThrow(expect.objectContaining({ code: 'invalid' }));
