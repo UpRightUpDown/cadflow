@@ -11,19 +11,23 @@ Each page you open in cadflow, an Onshape document or any other site, is a tab. 
 
 Click **New tab**, the + at the end of the tab strip, or press Ctrl+T (Cmd+T on macOS). The new tab opens the address in the **New tab page** setting, Onshape's documents page unless you change it, and puts the cursor in the address bar.
 
+To change where new tabs open, change **New tab page** under **Tabs** on the **Settings** screen. It takes an address that starts with `http://` or `https://`. If you use an Onshape Enterprise account, set it to your Enterprise address, such as `https://acme.onshape.com/documents`.
+
 A link that a page opens in a new window, or one you middle-click, opens in a new tab.
 
 ## Switch and move tabs
 
-Click a tab to show it, or press Ctrl+Tab and Ctrl+Shift+Tab to go to the next or previous tab. To move a tab along the strip, drag it, or press Ctrl+Shift+PageUp and Ctrl+Shift+PageDown, the keys of **Move tab left** and **Move tab right**.
+Click a tab to show it, or press Ctrl+Tab and Ctrl+Shift+Tab to go to the next or previous tab. To move a tab along the strip, drag it, or press Ctrl+Shift+PageUp and Ctrl+Shift+PageDown, the keys of **Move tab left** and **Move tab right**. These keys are the same on macOS.
 
-When the tabs no longer fit, they shrink to their icons and then the strip scrolls. The tab on screen always stays in view.
+When the tabs no longer fit, they shrink to their icons and then the strip scrolls. Turn the mouse wheel over the strip to scroll it. The tab on screen always stays in view.
 
 ## Close and reopen a tab
 
-To close a tab, click its **Close tab** button, middle-click the tab, or press Ctrl+W (Cmd+W on macOS). The tab to its right comes on screen, or the one to its left if there is none. A package can keep a tab open, as to ask you something first.
+To close a tab, click its **Close tab** button, middle-click the tab, or press Ctrl+W (Cmd+W on macOS). The tab on screen always shows its button, and another tab shows it while the pointer is over that tab. The tab to its right comes on screen, or the one to its left if there is none. A package can keep a tab open, as to ask you something first.
 
-To bring back the tab you closed last, run **Reopen closed tab** or press Ctrl+Shift+T (Cmd+Shift+T on macOS). Run it again for the one closed before that.
+When you close the last tab, the window stays open and says **No tabs are open**. Click **New tab** there to open one.
+
+To bring back the tab you closed last, run **Reopen closed tab** or press Ctrl+Shift+T (Cmd+Shift+T on macOS). Run it again for the one closed before that. cadflow remembers only the tabs closed since it started.
 
 ## Pick up where you left off
 
@@ -35,20 +39,40 @@ The window comes back at the size and place it had, on any screen that is still 
 
 Click the address bar, or press Ctrl+L (Cmd+L on macOS), type, and press Enter:
 
-- An address, such as `cad.onshape.com`, opens. cadflow adds `https://` when you leave it out.
-- Anything else is searched for, with the engine in the **Search with** setting.
+- An address, such as `cad.onshape.com`, opens. When you leave out the start, cadflow adds `https://`, or `http://` for `localhost` and an address that starts with `127.`.
+- Anything else is searched for, with the engine in the **Search with** setting, under **Address bar** on the **Settings** screen.
 
-Esc puts back the address of the page on screen. Tabs show only web pages, so an address such as `file:///C:/notes.txt` is searched for, not opened.
+Esc puts back the address of the page on screen. Tabs show only web pages, so an address such as `file:///C:/notes.txt` is searched for, not opened. While you are not typing in it, the address bar leaves out `https://`, and the slash at the end of a bare site's address.
+
+## Go back, forward and reload
 
 The buttons to the left of the address bar go **Back**, go **Forward** and **Reload page**. While a page loads, **Reload page** becomes **Stop loading**.
 
+| Command | Windows and Linux | macOS |
+|---|---|---|
+| **Back** | Alt+Left | Cmd+[ |
+| **Forward** | Alt+Right | Cmd+] |
+| **Reload page** | Ctrl+R or F5 | Cmd+R or F5 |
+
 ## Hide the tabs and address bar
 
-To give the page the whole window, run **Hide the tabs and address bar** from the palette. The palette still opens with its key. To bring them back, run **Show the tabs and address bar**. The **Hide the tabs and address bar** setting, under **Window** on the **Settings** screen, does the same and keeps your choice for next time.
+To give the page the whole window, run **Hide the tabs and address bar** from the palette. To bring them back, run **Show the tabs and address bar**. The **Hide the tabs and address bar** setting, under **Window** on the **Settings** screen, does the same and keeps your choice for next time.
 
 On Windows and Linux, a bare strip stays at the top for the window's own buttons, and to move the window by. On macOS, the page takes the whole window.
 
-While they are hidden, the tour cannot start, and **Go to an address or search** does not run.
+Everything the address bar's row shows goes with it: warnings, package notices, the update button, the progress of a package's changes and the buttons packages add there. Only the bar that asks you to [answer a change](/use/outside-programs/#answer-a-change) from an outside program still shows. The palette still opens with its key, unless a package holds the keyboard, as while you pick in the 3D view. While the bars are hidden, the tour cannot start, and **Go to an address or search** does not run.
+
+## Light and dark
+
+cadflow's own screens follow your system's light or dark appearance, and change when it does. cadflow has no setting of its own for it.
+
+## What pages can do
+
+A page in a tab can go full screen, write to the clipboard and lock the pointer, as Onshape's 3D view does. cadflow refuses everything else a page asks for, without asking you: the camera, the microphone, your location, browser notifications, reading the clipboard and opening other apps. A link to another app, such as a `mailto:` email link, does nothing.
+
+cadflow has no download list. When a page downloads a file, such as an Onshape export, your system's Save dialog opens, and you choose where the file goes.
+
+cadflow adds no zoom, find in page, print or right-click menu of its own. Keys such as Ctrl+F and Ctrl+P go to the page, and Onshape's own right-click menus work as they do in a browser.
 
 ## Give a package's tab its own window
 
@@ -60,4 +84,4 @@ Until you move it back, the tab opens in its own window, where you left it, each
 
 cadflow has one main window, which holds the tab strip. Starting cadflow while it runs brings that window to the front, and an [Open in cadflow](/use/open-links/) link opens in a new tab there.
 
-On Windows and Linux, closing the window quits cadflow. On macOS, cadflow keeps running with its window closed, as Mac apps do. **New tab** or **Show all commands** in the menu bar opens the window again, and Cmd+Q quits. From the palette, **Quit cadflow** quits on any system.
+On Windows and Linux, closing the window quits cadflow. On macOS, cadflow keeps running with its window closed, as Mac apps do. Click cadflow in the Dock, or choose **New tab** or **Show all commands** in the menu bar, to open the window again. Cmd+Q quits. From the palette, **Quit cadflow** quits on any system. On macOS, the **View** menu can also put the window in full screen.

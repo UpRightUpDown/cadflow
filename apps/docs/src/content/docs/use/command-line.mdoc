@@ -7,11 +7,15 @@ sidebar:
 
 cadflow comes with a command line, `cadflow`, that does what you can do in the app: open tabs, run commands, take pictures, read the log, install packages. Scripts and AI agents use it to drive cadflow. Run `cadflow --help` to list its commands.
 
+The command line has your own access: it can do anything you can, and changes your models without asking. To give a program less, pair it, as [Outside programs](/use/outside-programs/) says.
+
 ## Put it on your PATH
 
 {% tabs %}
 {% tabitem label="Windows" %}
 The installer puts `cadflow` on your PATH. Open a new terminal after installing, and `cadflow --help` works. Uninstalling cadflow takes it off again.
+
+If your computer's policy blocks PowerShell scripts, the installer cannot change your PATH, and a terminal does not find `cadflow`. To add the folder yourself, open **Edit environment variables for your account** from the Start menu, and add the `resources\bin` folder inside cadflow's install folder, which is in `%LOCALAPPDATA%\Programs`, to your `Path`.
 {% /tabitem %}
 {% tabitem label="macOS" %}
 Add the folder that holds it to your PATH, in `~/.zshrc`:
@@ -40,7 +44,19 @@ The unpacked copy does not update itself. Unpack each new version the same way.
 
 ## Run a command
 
-Each command talks to the cadflow that is running on your user folder. `cadflow launch` starts it if it is not running.
+Each command talks to the cadflow that is running on your user folder: the one `--user-folder` names, or the one in the `CADFLOW_USER_FOLDER` environment variable, or `.cadflow` in your home folder. `cadflow launch` starts cadflow if it is not running.
+
+These are the commands you can use, besides installing packages:
+
+- `cadflow tabs` lists, opens, shows, closes, moves and reopens tabs. `cadflow tabs navigate` goes to an address or searches, as the address bar does.
+- `cadflow screenshot --out <file>` takes a picture of the tab on screen, or of the whole window with `--window`.
+- `cadflow logs` reads the log, as [Read the log](/use/troubleshooting/#read-the-log) says.
+- `cadflow events --follow` prints what happens in cadflow as it happens, such as tabs opening and commands running.
+- `cadflow call <operation>` runs any operation by name, with its arguments as JSON.
+
+`cadflow install <owner/repo>` gets a package ready to install, and `cadflow install ./folder` does the same for a folder. Either way, the package waits for you on the **Packages** screen, as [Packages](/use/packages/#get-a-package) says.
+
+## Try something on a folder of its own
 
 To try something without touching your own setup, give every command the same empty folder:
 
@@ -49,6 +65,14 @@ cadflow launch --user-folder ~/cadflow-try --url https://example.com
 cadflow tabs list --user-folder ~/cadflow-try
 cadflow quit --user-folder ~/cadflow-try
 ```
+
+A cadflow on another user folder gets a browser profile of its own, so it runs beside yours. Its profile starts signed out of Onshape, and it does not borrow your GitHub CLI sign-in, so private packages are out of its reach. To name the profile folder yourself, add `--profile <folder>` to `cadflow launch`.
+
+## Read the answers in a script
+
+A command exits with code 0 when it did what you asked, 1 when it failed, and 2 when it was used wrongly, as with an unknown command. With code 2, it also prints how to use it.
+
+Add `--json` to print each answer as JSON. A command that fails then prints its error as `{"error":{"code":"…","message":"…"}}`.
 
 ## Quit cadflow
 
@@ -66,6 +90,10 @@ cadflow tabs open '"https://example.com/?a=1&b=2"'
 
 In `cmd`, double quotes are enough.
 
+## When it says cadflow is not running
+
+If the command line says cadflow is not running while its window is open, check that both use the same user folder. If they do, outside control could not start when cadflow did, and the [log](/use/troubleshooting/#read-the-log) says why. Quit cadflow and start it again.
+
 ## Drive cadflow from a program
 
-Outside programs can also drive cadflow with JSON-RPC over a WebSocket, or through MCP. [Drive cadflow from outside](/packages/guides/outside-control/) covers both.
+Outside programs can also drive cadflow with JSON-RPC over a WebSocket, or through MCP. [Outside programs](/use/outside-programs/) says how you pair one and choose what it may do. [Drive cadflow from outside](/packages/guides/outside-control/) covers the protocols for developers.

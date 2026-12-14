@@ -2,10 +2,10 @@
 title: "Troubleshooting"
 description: "What to do when a package turns itself off, a file has a mistake, Onshape signs you out or changes its page, or cadflow does not start, and how to read the log and start afresh."
 sidebar:
-  order: 10
+  order: 11
 ---
 
-When part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser. This page says what you see when that happens, and what to do. Most problems show as a warning at the right end of the address bar.
+When part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser. This page says what you see when that happens, and what to do. Most problems show as a warning at the right end of the address bar. While the tabs and address bar are hidden, those warnings do not show, so [show the bars](/use/tabs-and-windows/#hide-the-tabs-and-address-bar) again, or read the [log](#read-the-log).
 
 ## A package turned itself off
 
@@ -19,11 +19,13 @@ Some failures stop less than the whole package:
 - If a package fails while it acts before a command, cadflow passes over it that once, runs the command, and names the package.
 - If a package's host stops twice, cadflow leaves it off. Turn the package off and on again on the **Packages** screen to start it.
 
-If you moved a package's panels and want them where the package put them, run **Put panels back** from the palette.
+If you moved a package's panels and want them where the package put them, run **Put panels back** from the palette. If cadflow says it could not keep where you put a panel, the message says why the place was not saved. Move the panel again to try once more.
 
 ## A file has a mistake
 
 If `settings.json`, `keys.json` or `packages.json` has a mistake, cadflow still starts, skips what it cannot read and uses the rest. The file and line show at the right end of the address bar, and on the **Settings**, **Keys** or **Packages** screen. Click the warning to open that screen.
+
+If the mistake breaks the file's JSON, such as a missing comma or bracket, the screens cannot save to that file until you fix it. A change you make there fails and says the file has a mistake on that line, and to fix it first. A setting written twice in `settings.json` blocks a change to that setting only, and a wrong value blocks nothing.
 
 Fix the line and save the file. cadflow reads it again within a second, and the warning goes. [The user folder](/use/user-folder/#edit-the-files-by-hand) shows how each file is written, and what to do about a `.lock` file left behind.
 
@@ -48,7 +50,9 @@ A fix for an Onshape change comes as an ordinary cadflow update. Run **Check for
 
 cadflow writes what it does and what fails to a log: one file a day in the `logs` folder of your user folder, named by the date, such as `cadflow-2026-12-13.log`. cadflow deletes the files after some days. Open one in any text editor.
 
-The [command line](/use/command-line/) reads the log too. `cadflow logs` prints it, `--grep <text>` keeps only the lines with that text, and `--follow` keeps printing new lines as they come:
+Times in the log are in UTC, not your own time zone, and a new day's file starts at midnight UTC. A problem from your evening may be in the next day's file.
+
+While cadflow runs, the [command line](/use/command-line/) reads the lines it wrote since it started, not the files of earlier runs. `cadflow logs` prints the latest of them, `--grep <text>` keeps only the lines with that text, whatever its case, and `--follow` keeps printing new lines as they come:
 
 ```sh
 cadflow logs --grep updates
@@ -58,7 +62,7 @@ To share the log, as with a package's developer or in a bug report, attach the f
 
 ## cadflow does not start
 
-Only one cadflow runs at a time. If you start it while it runs, the window it has comes to the front, and no second one opens. That includes a cadflow an outside program started out of sight: starting it yourself brings that window onto your screen.
+If you start cadflow while it runs, the window it has comes to the front, and no second one opens. That includes a cadflow an outside program started out of sight on your own user folder: starting it yourself brings that window onto your screen. A cadflow the command line starts on another user folder has a browser profile of its own, so it runs beside yours and does not stop yours from starting.
 
 If no window shows at all, check the first-start steps for your system in [Install and sign in](/use/install/#download-and-install), then read the last lines of the day's [log](#read-the-log) for an error. If an update did not install, the update button says so the next time cadflow starts. Click it to try again.
 
@@ -69,8 +73,8 @@ Go back only as far as you need:
 - **A setting.** Click **Reset** beside it on the **Settings** screen.
 - **A key.** Delete its line from `keys.json`. A key cadflow or a package suggested comes back once the line that took it away is gone.
 - **Everything you chose.** Quit cadflow, then rename or move the `.cadflow` folder in your home folder. The next start makes a new, empty one, as on the first start, with the tour. Your settings, keys and packages are in the old folder, should you want them back.
-- **This computer's data.** Quit cadflow, then delete the `cadflow` folder in your system's app data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `~/.config` on Linux. This signs you out of Onshape and deletes the saved login, the tabs cadflow reopens, the window's place and every package secret.
+- **This computer's data.** Quit cadflow, then delete the `cadflow` folder in your system's app data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `~/.config` on Linux. This signs you out of Onshape and deletes the saved login, the tabs cadflow reopens, the places of its windows, where you moved packages' panels, and every package secret.
 
 {% aside type="caution" %}
-Deleting the app data folder cannot be undone. You sign in to Onshape again and set every package secret again.
+Deleting the app data folder cannot be undone. You sign in to Onshape again, set every package secret again, and move your panels again.
 {% /aside %}

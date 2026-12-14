@@ -9,17 +9,21 @@ The loop is: change the code, build it, run the command, read what happened, and
 
 ## Before you begin
 
-Start a cadflow of its own for the work, so the loop never touches your own setup. To start it signed in, pass a copy of a signed-in browser profile with `--profile`.
+Start a cadflow of its own for the work, so the loop never touches your own setup:
 
 ```sh
-cadflow launch --user-folder /tmp/acme-run --profile /tmp/acme-profile --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
+cadflow launch --user-folder /tmp/acme-run --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
 ```
 
 Pass the same `--user-folder` to every command below.
 
+A launched user folder gets a browser profile of its own, which holds its Onshape sign-in. cadflow keeps that profile, in the system's temp folder, for the next launch on the same user folder. So sign in once: launch with `--show` so the window shows, sign in to Onshape in it, and close it with `cadflow quit`. Later launches on that folder start signed in. To start from a profile you already signed in elsewhere, pass a copy of it with `--profile`.
+
 {% aside type="caution" %}
 Never pass the profile your own cadflow uses. Pass a copy.
 {% /aside %}
+
+Secrets live in the profile, so a run on a profile of its own has none of yours. Set the ones your package needs in it, on the **Settings** screen or with the `settings.set` operation.
 
 ## Load your working folder
 
@@ -31,7 +35,9 @@ cadflow --user-folder /tmp/acme-run dev ./acme --follow
 
 This installs the folder where it is and turns it on. Nothing is copied. Run it again later and it starts the package again. With `--follow`, it keeps printing the package's log.
 
-`manifest.json` may name the page code in a folder of its own, such as `"page": "dist/page.js"`. cadflow reads `manifest.json`, the page code and its source map. Changes to anything else in the folder, such as `src` or `node_modules`, are ignored.
+`cadflow dev` fails with `installed` when the user folder already has a package with the same id, such as a copy you installed from GitHub or put in its `packages` folder. It fails the same way for an id that starts with an installed one and a dot, such as `acme.views` beside `acme`. Remove the installed package first.
+
+`manifest.json` may name the page code in a folder of its own, such as `"page": "dist/page.js"`. cadflow watches `manifest.json`, the page code and the host code, and reads the page code's source map again with them. Your own tabs' pages, with their scripts and styles, and the sound files your notices play are read from the folder each time they are used, so reload the tab to see a change to them. Changes to anything else in the folder, such as `src` or `node_modules`, are ignored.
 
 ## Change the code
 
@@ -83,13 +89,23 @@ cadflow --user-folder /tmp/acme-run logs --grep acme
 
 Add `--follow` to keep printing new lines as they come.
 
+In page code, use `cadflow.log`: `console` writes to no log cadflow keeps. In host code, `console` writes to cadflow's log as `cadflow.log` does, with `console.warn` and `console.error` at their own levels.
+
+cadflow logs an error that your handler for a command, an event or a function throws, and one a component of your interface throws as it draws. An error thrown anywhere else in page code reaches no log, as in a timer's callback, a listener you add to the page, or a promise nothing waits on. Catch it there and log it yourself:
+
+```ts
+setTimeout(() => {
+  cadflow.partStudio.features().catch((error) => cadflow.log(`Could not read the features: ${error.message}`));
+}, 1000);
+```
+
 ## Find what broke
 
 An error names the place in your own source, such as `src/count.ts:3:11`, when the page code has a source map. cadflow reads the map named by the page code's last `sourceMappingURL` comment: written into the page code, or a file inside the package folder. Without a map, it names the place in the page code.
 
 When something fails, you see one short notice that names the package. The details go to both logs: what failed, where, and the event or arguments it was given.
 
-If the page code throws as it starts, or the manifest has a mistake, the package stops. `packages.list` gives its state and the problem, with the file and line:
+If the page code throws as it starts, cadflow turns the package off in that tab, and the person sees a message naming it. It runs on in the tabs where it started. If the manifest has a mistake, cadflow uses the package nowhere. `packages.list` gives its state, `failed` when it failed in any tab or `invalid` for a mistake, and the problem, with the file and line:
 
 ```sh
 cadflow --user-folder /tmp/acme-run call packages.list
@@ -105,7 +121,7 @@ To try something without writing a command, run code in the package's world in t
 cadflow --user-folder /tmp/acme-run call packages.eval '{"id":"acme","code":"return (await cadflow.partStudio.features()).map((f) => f.name);"}'
 ```
 
-The answer has `result`, which must turn into JSON. If the code throws, the answer has `error` instead, with the error's `code`, such as a toolkit error's `wrong-place`, or `failed` when it has none, and its `message`. Add `"tab"` with an id from `tabs.list` to run it in another tab. This is how to read the model back after a change: ask the toolkit, through your own package, what is there now.
+The answer has `result`, which must turn into JSON. Code that has not finished within 60 seconds fails with `failed`. If the code throws, the answer has `error` instead, with the error's `code`, such as a toolkit error's `wrong-place`, or `failed` when it has none, and its `message`. Add `"tab"` with an id from `tabs.list` to run it in another tab. This is how to read the model back after a change: ask the toolkit, through your own package, what is there now.
 
 ## Look at it
 

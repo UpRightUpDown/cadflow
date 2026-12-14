@@ -12,15 +12,17 @@ The user folder holds everything you choose in cadflow: your settings, your keys
   - settings.json your settings
   - keys.json your bindings
   - packages.json the packages you turned on
+  - programs.json the outside programs you paired
   - control.json how outside programs reach cadflow, while it runs
   - packages/ one folder for each package
+  - .staging/ packages while cadflow checks them
   - data/ files that packages' hosts keep
   - logs/ one file a day
 {% /filetree %}
 
 ## What stays on the computer
 
-Your sign-in, your open tabs and the window's size and place are not in the user folder. They belong to one computer, so cadflow keeps them in its own app data folder.
+Some of what cadflow keeps belongs to one computer, so it is in cadflow's own app data folder, not the user folder: your Onshape sign-in, your open tabs, the size and place of cadflow's windows, where you put packages' panels, and whether an update is on its way.
 
 That includes the Onshape email and password you last signed in with, encrypted with your system's key store, so cadflow can sign you back in when Onshape ends your session. Signing out stops that until you next sign in. To delete the saved email and password, run **Forget the saved Onshape login** from the palette. cadflow saves a login again only when you next sign in yourself.
 
@@ -33,7 +35,7 @@ The secrets you give packages, such as an API key, stay on the computer too, enc
 If a file has a mistake, cadflow still starts. It skips what it cannot read, uses the rest, and shows the file and line at the right of the address bar and on the **Settings** or **Keys** screen. The line is also written to the log.
 
 {% aside type="note" title="Saving at the same moment" %}
-If you save a file by hand at the very moment cadflow saves the same file, one of the two saves can be lost. Two copies of cadflow that share the folder take turns. If cadflow stops in the instant it is saving, it can leave a file named `.settings.json.lock` or `.keys.json.lock` behind. The next save says so and names the file to delete.
+If you save a file by hand at the very moment cadflow saves the same file, one of the two saves can be lost. Two copies of cadflow that share the folder take turns. If cadflow stops in the instant it is saving, it can leave a file named `.settings.json.lock`, `.keys.json.lock` or `.packages.json.lock` behind. The next save says so and names the file to delete.
 {% /aside %}
 
 ## `settings.json`
@@ -50,18 +52,23 @@ One object. Each entry is a setting's id and its value. A setting you leave out 
 
 ## `keys.json`
 
-A list of bindings, each with its keys and the command they run. Write keys as the **Keys** screen shows them, such as `Ctrl+Shift+T`, or a sequence of up to three, such as `Ctrl+K Ctrl+S`. On macOS, `Cmd` is the Command key and `Option` the Option key.
+A list of bindings, each with its keys and the command they run. Write keys as the **Keys** screen shows them, such as `Ctrl+Shift+T`, or a sequence of up to three, such as `Ctrl+K Ctrl+S`.
+
+- `Mod` is `Ctrl`, or `Cmd` on macOS, so one line works on every system.
+- `Ctrl` can also be written `Control`, `Alt` as `Option`, and `Cmd` as `Command`, `Meta`, `Win` or `Super`. The Windows key, and the Super key on Linux, show as `Meta`.
+- Besides letters, digits and punctuation, cadflow knows `Space`, `Enter` or `Return`, `Escape` or `Esc`, `Tab`, `Backspace`, `Delete` or `Del`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the arrows `Left`, `Right`, `Up` and `Down`, and `F1` to `F24`.
+- A key goes by where it sits on the keyboard, as on a US layout. `Shift+1` is the key marked 1, whatever character it types. On another layout a letter can land on a different key, as [Bind keys to a command](/use/palette-and-keys/#bind-keys-to-a-command) says.
 
 ```jsonc
 [
-  // Reopen a closed tab with Ctrl+Shift+R.
-  { "keys": "Ctrl+Shift+R", "command": "tabs.reopen" },
-  // Take away the Ctrl+R that cadflow suggests for reloading.
-  { "keys": "Ctrl+R", "command": "-page.reload" },
+  // Reopen a closed tab with Ctrl+Shift+R, or Cmd+Shift+R on macOS.
+  { "keys": "Mod+Shift+R", "command": "tabs.reopen" },
+  // Take away the Ctrl+R (Cmd+R on macOS) that cadflow suggests for reloading.
+  { "keys": "Mod+R", "command": "-page.reload" },
 ]
 ```
 
-A command written with `-` in front takes away a binding cadflow suggested. Your bindings always win over cadflow's.
+A command written with `-` in front takes away a binding cadflow suggested, when its keys are the same as the suggestion's. A line whose keys match no suggestion of that command takes nothing away, and nothing warns you. Your bindings always win over cadflow's.
 
 A key that types a character, such as `G` or `Shift+1`, types it while you are in a text box. To make a binding run there too, add `"inText": true`.
 
@@ -73,11 +80,19 @@ The packages you turned on, in the order they run. [Packages](/use/packages/#pac
 
 cadflow writes this file while it runs and deletes it when it closes. It holds what the command line and other outside programs need to reach cadflow, so whoever can read it can do anything you can in cadflow. [Drive cadflow from outside](/packages/guides/outside-control/#how-a-client-finds-cadflow) says what is in it.
 
+## `programs.json`
+
+The outside programs you paired, each with its access and what it may change in your models. cadflow keeps only a fingerprint of each program's token, which cannot be turned back into the token. The **Programs** screen writes this file. Edit it there, not by hand: if the file cannot be read, cadflow treats every program as unpaired, and says nothing about it. [Outside programs](/use/outside-programs/) says how pairing works.
+
+The file travels with the user folder, so a program you paired is still paired after you copy the folder to another computer.
+
 ## `packages`
 
 One folder for each package. A package cadflow installed from GitHub holds `cadflow-release.json`, which names the repository its updates come from. Delete that file and cadflow stops updating the package.
 
-`.staging` holds packages while cadflow checks them, before they are installed or after they are removed. cadflow empties it when it starts.
+## `.staging`
+
+The packages cadflow is checking before it installs them, and those it is removing. It sits in the user folder, beside `packages`. cadflow empties it when it starts.
 
 ## `data`
 

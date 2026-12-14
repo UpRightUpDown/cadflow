@@ -10,7 +10,9 @@ This section is for you if you change cadflow itself, by hand or through a codin
 ## Set up and release
 
 {% cardgrid %}
+{% linkcard title="Goals and principles" href="/goals/" description="What cadflow is for, who it serves, the principles that settle arguments and what it will not do." /%}
 {% linkcard title="Set up for development" href="/contribute/development/" description="Run the app from source, drive it from outside, and check a change before you commit." /%}
+{% linkcard title="Write the docs" href="/contribute/docs/" description="Add a page, make the package reference from doc comments, record an API change and check the site." /%}
 {% linkcard title="Release cadflow" href="/contribute/releasing/" description="Tag a version, let the release workflow publish it, and try packaging on your own computer." /%}
 {% /cardgrid %}
 
@@ -32,8 +34,12 @@ Read the page for a layer before you change it.
 ## What a pull request needs
 
 - **One problem per PR,** with every change that fix needs across packages, tests and docs. Cleanups, refactors and a second fix go in their own PRs.
+- **A title in plain words,** as a conventional commit: `fix(toolkit): mates no longer land in error on big assemblies`.
+- **The template's sections,** from `.github/pull_request_template.md`: the problem, the change, the decisions and the verification. If an agent did the work, name the model and the harness.
 - **Proof that it works.** Scenario output, before-and-after pictures for anything visible, a short recording for motion. "Tests pass" is not proof. Upload it to the PR; never commit it.
 - **A decision log.** List each choice made without the maintainer, the options weighed and why this one.
-- **Checks.** Run `npm run check:changed` before you push. CI runs `npm run check` on Linux and Windows.
+- **A line on [API changes](/packages/changes/)** under **Unreleased**, if a package sees the change. See [Change the package API](/contribute/docs/#change-the-package-api).
+- **Checks.** Run `npm run check:changed` before you push. CI runs `npm run check` and a build on Linux and Windows. macOS is built only by the packaging and release workflows, so a break on macOS alone shows there.
+- **No growth in AGENTS.md** unless a maintainer agrees. A PR that makes it bigger fails CI until a maintainer adds the `accepted-context-increase` label, which runs the check again. Every agent reads that file on every task, so each line in it costs every run.
 
 Agents and people follow the same rules, in [AGENTS.md](https://github.com/UpRightUpDown/cadflow/blob/main/AGENTS.md). It also says which of the pages above to read before you change a layer.

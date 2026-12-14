@@ -160,4 +160,4 @@ If one of your components throws while it draws, your interface turns off in tha
 
 ## Write JSX
 
-To write JSX instead of `h` calls, build your page code with a bundler that turns JSX into calls to `cadflow.screen.React.createElement`, such as esbuild with `--jsx-factory=cadflow.screen.React.createElement` and `--jsx-fragment=cadflow.screen.React.Fragment`.
+To write JSX instead of `h` calls, build your page code with a bundler that turns JSX into calls to `cadflow.screen.React.createElement`, such as esbuild with `--jsx-factory=cadflow.screen.React.createElement` and `--jsx-fragment=cadflow.screen.React.Fragment`. Bundle it into one plain script, as with esbuild's `--bundle --format=iife`, since page code has no `import` or `export`.

@@ -41,7 +41,11 @@ Without `places`, it works in any Onshape document.
 
 ## Keys
 
-The keys in the manifest are suggested bindings. Each applies only where the person has no binding with the same keys, and the person can change or remove them on the **Keys** screen or in `keys.json`. Write keys as the **Keys** screen shows them, such as `Alt+Shift+C`.
+The keys in the manifest are suggested bindings. Each applies only where the person has no binding with the same keys, and the person can change or remove them on the **Keys** screen or in `keys.json`.
+
+Write keys as the **Keys** screen shows them, such as `Alt+Shift+C`. A sequence of up to three presses is written with a space between them, such as `Alt+A Alt+C`. `Mod` is `Ctrl` on Windows and Linux and `Cmd` on macOS, so `Mod+Shift+C` suits both. cadflow leaves out a suggested key it cannot read, with no error, so check that the **Keys** screen lists yours.
+
+While your command can run, its key is cadflow's: the key no longer reaches Onshape. So a key Onshape uses itself, such as one of its shortcuts, stops doing what the person expects in your command's places. Pick keys Onshape leaves free. In a text box, a key that types a character, such as `C` alone, still types it.
 
 ## What a command answers
 
@@ -58,6 +62,8 @@ cadflow.commands.handle('acme.count', async () => {
 ```
 
 A command runs in the tab on screen. If no tab is on screen, or the tab is not one of the command's places, the command does not run and outside control gets `not-available`.
+
+A command in page code has 60 seconds to answer. If the handler has not returned by then, the command fails with `failed`, and the message says it did not finish within 60 seconds. cadflow does not stop the handler, and drops what it returns later. Time the person spends deciding on an outside program's change does not count. Time spent waiting on a pick or a question counts, which is a bug: until it is fixed, a command that waits on the person for more than 60 seconds fails.
 
 ## Add a setting
 

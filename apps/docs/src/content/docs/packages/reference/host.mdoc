@@ -26,7 +26,7 @@ An example that is a whole `cadflow.commands.handle(...)` call goes straight int
 dataFolder(): string | null;
 ```
 
-Answers the full path of your data folder, `data/<your id>` in the user folder, or null when your manifest does not ask for `data`. The folder stays when your package updates.
+Answers the full path of your data folder, `data/<your id>` in the user folder, or null when your manifest does not ask for `data`. The folder stays when your package updates, and when the person removes your package.
 
 **Works in:** host code.
 
@@ -209,7 +209,7 @@ cadflow.log(`The picture is ${picture.data.length} characters of base64.`);
 run(name: string, args?: string[], options?: { input?: string }): Promise<ProgramAnswer>;
 ```
 
-Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends. It runs in your data folder, or the person's home folder. A program that runs for ten minutes is stopped.
+Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends. It runs in your data folder, or the person's home folder. A program that runs for ten minutes is stopped. Of its output, only the first 10 MB is kept.
 
 **Works in:** host code.
 

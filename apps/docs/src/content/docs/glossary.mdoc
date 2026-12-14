@@ -8,12 +8,14 @@ cadflow uses one word for one thing, in its screens, its API and its docs. Every
 | Word | Meaning |
 |---|---|
 | Package | What a person installs: a folder with a manifest, built code and data |
+| Manifest | A package's `manifest.json`, which declares what the package adds and what it asks to reach |
 | Page code | The part of a package that runs in a tab |
 | Host code | The part of a package that runs in its host |
 | Host | The separate process where a package does work outside the page |
 | Command | A named action that can be run, bound to a key, wrapped and run from outside |
+| Palette | The box, opened with Ctrl+Shift+P, where the person runs any command by name |
 | Binding | A key or sequence of keys tied to a command in a place |
-| Place | Where the person is: the app, an Onshape page, a Part Studio, an Assembly, a Drawing, or a named site |
+| Place | Where the person is: anywhere in the app, any Onshape document, a Part Studio, Assembly, Variable Studio or Drawing on screen, or a package's own tab |
 | Event | Something that happened (after) or is about to happen (before), which packages handle |
 | Chain | The handlers for one before-event, run in a fixed order |
 | Step | The changes to the model one `partStudio.change` or `assembly.change` makes, which one undo takes back |
@@ -22,13 +24,18 @@ cadflow uses one word for one thing, in its screens, its API and its docs. Every
 | Setting | A named value the person can change |
 | Panel | A package's own place on screen, beside the document or over a corner of the 3D view, declared in its manifest |
 | Toolkit | The functions a package uses to read the model, control the view, change the model and use the screen |
+| Primitive | A general thing the toolkit can do, which any package can build on. It has no default key and knows no field of work |
+| World | A separate JavaScript world in a tab, where one package's page code runs apart from Onshape's code and other packages' |
 | Outside control | The command line, socket and MCP server through which other programs drive cadflow |
+| Operation | One named thing outside control can do, such as `tabs.open`. The command line, JSON-RPC, MCP and the shell's own screens run the same list |
+| Access level | How much a paired program may do: read, act or full |
 | Paired program | An outside program the person approved, with its own token and access level |
 | Approval | A change a paired program asked for, waiting for the person to allow or refuse it |
 | Developer | Someone who builds packages, often through an AI agent |
 | Scenario | A script that drives the real app through outside control, used as a test |
 | Shell | cadflow's own screen around the tabs |
 | Bars | The tab strip and address bar at the top of the shell |
+| Notice | A short message in the shell that names who sent it, from cadflow or a package |
 | Tab | One page open in the window. In an Onshape document, also one Part Studio, Assembly, Drawing or Variable Studio, as Onshape's tab bar shows it; the toolkit names its id `elementId` |
 | User folder | The one folder that holds everything the person chose |
 | Profile | Chromium's own data for the app, such as cookies and caches. It is not part of the user folder |

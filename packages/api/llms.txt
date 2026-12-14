@@ -18,16 +18,17 @@ This file says where each part of the docs is, for one version of cadflow. The r
 - [Use the toolkit](guides/toolkit.md): Read the document and the model; Measure, and read mass properties; Control the view; Run Onshape's own commands; Places and errors; When Onshape changes.
 - [Drive cadflow from outside](guides/outside-control.md): How a client finds cadflow; Connect through the command line, MCP or JSON-RPC; Follow what happens; Read the docs of the running cadflow; Access; Changes the person allows.
 - [Change and check a package](guides/the-loop.md): Before you begin; Load your working folder; Change the code; Run the command and read the answer; Read the package's log; Find what broke; Run code in the package's world; Look at it; Finish.
-- [Hear and change what happens](guides/events.md): Listen for an event; The events; Wrap another package's command; The order handlers run in; When a handler fails; Check it.
+- [Hear and change what happens](guides/events.md): Listen for an event; The events; Wait for the document; Wrap another package's command; The order handlers run in; When a handler fails; Check it.
 - [Call another package](guides/calling.md): Offer a function; Call a function; Required and optional packages; Send your own events; Get a package's types and docs; Let outside programs call a function.
 - [Change the model](guides/changing-the-model.md): Add a sketch and a feature; Sketches; Features and their parameters; Change features; Variables; Build on the face the person picked; When Onshape refuses a step.
 - [Change an Assembly, configurations and parts](guides/assemblies-and-parts.md): Change an Assembly; Configurations; Parts: names, materials and colors; Folders.
 - [Steps in parts, other tabs and other packages](guides/steps.md): Read the model between changes; Change a tab that is not on screen; Change or stop another package's step; Changes for an outside program; Check it.
-- [Release a package](guides/releasing.md): What a release holds; Make a release; How people get it; How updates reach people; Keep people's settings; Try a release before you publish it.
+- [Release a package](guides/releasing.md): What a release holds; Make a release; Which cadflow your package needs; How people get it; How updates reach people; Keep people's settings; What removing a package leaves; Try a release before you publish it.
 - [Work outside the page](guides/hosts.md): Ask for what the host needs; Write host code; How a host lives.
 - [Show an interface](guides/screen.md): Show a panel beside the document; Label a point in the model; Ask the person to pick; Take the keyboard and pointer; Messages; Add to Onshape's toolbar and menu, and the top row; Add to Onshape's dialogs; Lay out your interface; Copy to the clipboard; When a component fails; Write JSX.
 - [Build a whole tool](guides/a-whole-tool.md): The manifest; The page code; Step 1: ask for the face; Step 2: make the change; Try it.
 - [Open a tab of your own](guides/tabs.md): Declare the tab; Write the page; Reach cadflow; In a window of its own; When the tab closes.
+- [Test a package](guides/testing.md): Test your own logic; Check the package in cadflow.
 
 ## Reference
 

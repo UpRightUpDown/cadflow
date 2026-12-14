@@ -3,6 +3,9 @@ import { isTest, workspaceOfFile } from './scope.ts';
 
 // cadflow acts through Onshape's page code and WebSocket, never by input a person did not give.
 // The scenario launcher drives the app as its user would, and tests stand in for a person's input.
+// Signing back in (apps/desktop/src/main/sign-in.ts) types the saved login on Onshape's sign-in
+// page through the tab's debugger, as a password manager would. It is the one exception, and never
+// acts on a document.
 const inputEvents = new Set(['MouseEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'TouchEvent', 'WheelEvent', 'DragEvent']);
 
 interface Member {

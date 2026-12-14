@@ -1,0 +1,75 @@
+---
+title: "Test a package"
+description: "Test your package's own logic with any test runner, and check the package in a real cadflow through the command line or JSON-RPC."
+sidebar:
+  order: 16
+---
+
+cadflow has no test library for packages. Test a package in two parts: the logic that needs no `cadflow`, with any test runner, and the package as a whole, in a cadflow started for the test and driven through outside control.
+
+## Test your own logic
+
+Your page code and host code get `cadflow` only when cadflow runs them, so a test runner cannot load them as they are. Keep the work that needs no `cadflow` in modules of its own, such as reading a parts list, working out a size or writing a message from an answer. Test those modules with any test runner, such as Vitest or Node.js's own. Your build bundles them into the page code or host code, as it bundles anything else.
+
+Your handlers then only read through `cadflow`, call your own functions and act on what they answer. What is left to check is how the package works with cadflow and Onshape, which the next section does.
+
+## Check the package in cadflow
+
+A check starts a cadflow on a user folder of its own, loads your package in dev mode, runs its commands and reads the answers, as [Change and check a package](/packages/guides/the-loop/) does by hand.
+
+### Before you begin
+
+- You have the `cadflow` command line, as in [Build your first package](/packages/guides/first-package/).
+- You have a user folder for tests whose profile is signed in to Onshape, as [Change and check a package](/packages/guides/the-loop/#before-you-begin) shows. The examples use `/tmp/acme-test`.
+- You have a document made for tests. The checks change it as the person would, so never point them at real work.
+
+### Run a check
+
+To check a package, do the following:
+
+{% steps %}
+1. Start cadflow on the test user folder, with the document open:
+
+   ```sh
+   cadflow launch --user-folder /tmp/acme-test --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
+   ```
+
+2. Wait for the document to open:
+
+   ```sh
+   cadflow --user-folder /tmp/acme-test call events.read '{"names":["document.opened"],"wait":true}' --json
+   ```
+
+   It answers once the document has opened, or with no events after 25 seconds.
+
+3. Load your package from its working folder, and give it the settings and secrets the check needs:
+
+   ```sh
+   cadflow --user-folder /tmp/acme-test dev ./acme
+   cadflow --user-folder /tmp/acme-test call settings.set '{"id":"acme.announce","value":false}'
+   ```
+
+4. Run a command and read its answer:
+
+   ```sh
+   cadflow --user-folder /tmp/acme-test call commands.run '{"id":"acme.count"}' --json
+   ```
+
+   Until the package has started in the tab, the command answers `not-available`, so try it again for a few seconds.
+
+5. Optional: read what the command changed with `packages.eval`, and the package's log with `packages.log`, as [Change and check a package](/packages/guides/the-loop/) shows.
+
+6. Close cadflow by its windows:
+
+   ```sh
+   cadflow --user-folder /tmp/acme-test quit
+   ```
+{% /steps %}
+
+With `--json`, each command prints its answer as JSON. A command that fails exits with code 1 and prints the error's code. So a test written for any test runner can run these commands, read what they print and check it.
+
+A test can also talk JSON-RPC to cadflow itself, with the port and token in the test user folder's `control.json`, as [Drive cadflow from outside](/packages/guides/outside-control/) describes. The operations, their arguments and their answers are the same.
+
+### Start each run the same way
+
+The user folder keeps what earlier runs left, such as settings, keys and the packages it has. To start each run from the same state, delete the user folder before you launch. Its profile is kept apart from it, in the system's temp folder, so the run still starts signed in.

@@ -1,0 +1,110 @@
+---
+title: "Outside programs"
+description: "Pair a program such as an AI agent with cadflow, choose what it may do, answer the changes it asks to make, and unpair it."
+sidebar:
+  order: 9
+---
+
+An outside program, such as an AI agent or a script, can drive cadflow while it runs: open tabs, run commands, take pictures and change your models. This page covers how you let a program in, how much it may do, and how you take it back.
+
+A program reaches cadflow in one of two ways:
+
+- **With your own access.** The `cadflow` command line, and any program that reads `control.json` in your user folder, can do anything you can, and changes your models without asking.
+- **As a paired program.** A program you pair gets a token of its own and the access you give it. Pair a program to give it less than everything.
+
+## Access levels
+
+When you pair a program, you give it one of these levels:
+
+| Access | What the program can do |
+|---|---|
+| **Read** | List tabs, take pictures and read the log. |
+| **Act** | Also run commands, and change your tabs and models. |
+| **Full** | Also install packages and change cadflow itself. |
+
+A program at **Act** changes your models only as you let it, as [Choose what a program may change](#choose-what-a-program-may-change) says. A program at **Full** changes them without asking, as you do.
+
+## Pair a program
+
+A program can ask to pair by itself, or you can ask for it from the command line. `--access` names the level it asks for, and **Read** is the default:
+
+```sh
+cadflow pair "My agent" --access act
+```
+
+When a program asks, the **Programs** screen opens and shows that it asks to pair. To pair it, do the following:
+
+{% steps %}
+1. Check that it is a program you started yourself a moment ago. If it is not, click **Turn away**.
+2. Optional: in **Access**, select a lower level. The list goes only as high as the level the program asked for.
+3. Click **Pair**.
+{% /steps %}
+
+The program gets its token. `cadflow pair` prints it. The token keeps working, across restarts, until you unpair the program.
+
+Only one program can wait to pair at a time, and another that asks meanwhile is refused. After you turn a program away, cadflow refuses every program that asks for a few seconds, so a program cannot keep its request on your screen.
+
+## Give an agent a paired token
+
+To run the `cadflow` command line as a paired program, set `CADFLOW_TOKEN` to its token. Each command then runs as that program, at its access. This is how you give an AI agent less than full access: pair it, then start the agent with `CADFLOW_TOKEN` set.
+
+An agent that uses MCP connects to `http://127.0.0.1:<port>/mcp`, with the header `Authorization: Bearer <token>`. The token stays the same, but the port changes each time cadflow starts, so give the agent the new port after each start. `control.json` holds it. [Drive cadflow from outside](/packages/guides/outside-control/) covers MCP and JSON-RPC for developers.
+
+{% aside type="caution" %}
+A paired token limits only a program that cannot read your user folder. Whoever reads `control.json` gets your own access, whatever token it was given.
+{% /aside %}
+
+cadflow refuses every request that comes from a web page, so a site open in a browser cannot reach it.
+
+## Open the Programs screen
+
+Run **Open paired programs** from the palette. On macOS, it is also in the **cadflow** menu. To close the screen, click its X or press Esc.
+
+Each row is a program you paired, with its access, what that access allows, when you paired it and when it last acted. The command line and programs that read `control.json` are not listed, because they hold your own access.
+
+## Choose what a program may change
+
+A program at **Act** has a **Changes to your models** list on the **Programs** screen:
+
+- **Read only** looks at your models and changes nothing. A change it asks for is refused at once, and the program is told why.
+- **Ask first** makes each change wait for you to allow it. A new program starts here.
+- **Allow** changes your models without asking.
+
+Reading the model, the view and the selection never waits, whatever you choose.
+
+You can choose differently for one document. Its row, named for the document, has its own list, and **Forget** takes it away, so the program's own choice applies there again. To make the choice for the document on screen, for every program at **Act**, run one of these from the palette:
+
+- **Let outside programs only read this document**
+- **Ask before outside programs change this document**
+- **Let outside programs change this document**
+
+They show in the palette only while a program at **Act** is paired and an Onshape document is on screen.
+
+## Answer a change
+
+When a program asks first, its change waits in its tab, and a bar under the address bar names the program, the document and what the change does. The bar shows while the tabs and address bar are hidden too. Click one of these:
+
+- **Allow** makes the change.
+- **Refuse** refuses it, and the program is told you refused.
+- **Always allow here** makes the change and lets the program change this document from now on without asking.
+- **Details** opens the **Programs** screen, which lists every line of the change.
+
+Changes wait in the order the programs asked, one at a time, and the bar counts how many more are waiting. From the palette, run **Allow the change a program asked for**, **Refuse the change a program asked for** or **Always allow the program that asked to change this document**. Only you can run these three: a program that tries is refused. They have no keys unless you bind some.
+
+cadflow refuses a waiting change for you, and tells the program why, when any of these happens:
+
+- You do not answer within 5 minutes.
+- Its tab closes or loads again.
+- You unpair the program, or set it to **Read only**.
+
+If **Always allow here** cannot be saved, the bar says so, nothing changes, and the change keeps waiting for your answer.
+
+## Unpair a program
+
+To unpair a program, click **Unpair** beside it on the **Programs** screen, then click **Unpair** again. Its token stops working at once, cadflow cuts its open connections, and any change of its that waits is refused. To let it in again, pair it again.
+
+cadflow keeps your paired programs in `programs.json` in your user folder, as [The user folder](/use/user-folder/#programsjson) says.
+
+## Let a program call a package
+
+A program at **Act** can call the toolkit's functions, such as reading the document, with no more from you. To let it call a package's own functions, turn on the **Outside programs can…** switch for that package, as [Packages](/use/packages/#let-outside-programs-call-a-package) says.

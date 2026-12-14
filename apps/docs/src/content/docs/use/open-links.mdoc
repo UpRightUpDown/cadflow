@@ -33,4 +33,4 @@ Percent-encode the address, or everything after its first `&` is lost.
 
 ## Remove the bookmarklet
 
-Delete the bookmark. On Windows, uninstalling cadflow also removes its link type. On Linux, cadflow keeps the link type in `~/.local/share/applications/cadflow-links.desktop`. Delete that file to remove it.
+Delete the bookmark. On Windows, uninstalling cadflow also removes its link type. On Linux, cadflow keeps the link type in `cadflow-links.desktop`, in the `applications` folder of `$XDG_DATA_HOME` when that is set, or else `~/.local/share/applications`. Delete that file to remove it.

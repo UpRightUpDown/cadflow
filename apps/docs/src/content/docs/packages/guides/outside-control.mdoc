@@ -40,7 +40,7 @@ cadflow --user-folder /tmp/acme-run docs
 cadflow --user-folder /tmp/acme-run quit
 ```
 
-`cadflow launch` starts cadflow and waits until it answers. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why; with `--json`, it also prints the error's code.
+`cadflow launch` starts cadflow and waits until it answers. A user folder named without `--profile` gets a browser profile of its own, which cadflow keeps for the next launch on that folder. It starts signed out of Onshape: [Change and check a package](/packages/guides/the-loop/#before-you-begin) says how to sign it in once. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why; with `--json`, it also prints the error's code.
 
 {% /tabitem %}
 

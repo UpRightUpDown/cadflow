@@ -37,7 +37,7 @@ Here the person chooses the parts folder in the package's settings, and the host
 
 ## Write the page
 
-The page and everything it loads come from your package folder, at an address of your package's own, such as `cadflow-package://acme/tabs/browser.html`. Load your scripts and styles by paths relative to the page, such as `<script src="browser.js" defer></script>` and `<link rel="stylesheet" href="browser.css">`. Here the package folder holds:
+The page and everything it loads come from your package folder, at an address of your package's own, such as `cadflow-package://acme/tabs/browser.html`. cadflow reads each file from the folder when the page asks for it, so to see a change, reload the tab with **Reload page** in the palette, or press Ctrl+R (Cmd+R on macOS). Load your scripts and styles by paths relative to the page, such as `<script src="browser.js" defer></script>` and `<link rel="stylesheet" href="browser.css">`. Here the package folder holds:
 
 {% filetree %}
 - acme/

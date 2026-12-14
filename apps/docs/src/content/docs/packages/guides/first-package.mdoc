@@ -96,7 +96,7 @@ cadflow.commands.handle('acme.turn', async () => {
 });
 ```
 
-The page code is a script, not a module: it has no `import` or `export`, and `cadflow` is already there. Each handler runs when the person runs its command, in the tab on screen. What it returns is the command's answer to outside control.
+The page code is a script, not a module: it has no `import` or `export`, and `cadflow` is already there. cadflow runs it as the body of a plain function, so `await` works only inside an async function, such as a handler: an `await` at the top level is a syntax error. Each handler runs when the person runs its command, in the tab on screen. What it returns is the command's answer to outside control.
 
 ## Build it
 
@@ -117,7 +117,7 @@ To build `page.js` with TypeScript, do the following in the working folder:
 {% /steps %}
 
 {% aside type="tip" %}
-Any other build tool works if it writes one plain script. To skip the build, write the same code in `page.js` directly.
+Any other build tool works if it writes one plain script, such as esbuild with `--bundle --format=iife`. cadflow refuses page code larger than 5 MB. To skip the build, write the same code in `page.js` directly.
 {% /aside %}
 
 ## Install it

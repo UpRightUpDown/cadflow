@@ -11,17 +11,25 @@ The palette runs any command by name, from cadflow itself or from a package you 
 
 Click **Show all commands**, the menu button at the right end of the address bar, or press Ctrl+Shift+P (Cmd+Shift+P on macOS). The key works while the tabs and address bar are hidden too.
 
+While a package holds the keyboard, as while you pick faces in the 3D view, every key goes to the page and no binding runs, the palette's key included. Press Esc to give the keyboard back.
+
 ## Run a command
 
-The palette lists every command that can run where you are, each with its keys. A package's command for Part Studios, for example, is not listed while an Assembly is on screen.
+The palette lists every command that can run where you are, each with the first of its keys. A package's command for Part Studios, for example, is not listed while an Assembly is on screen.
 
-To run a command, type part of its name, then press Enter or click it. The palette closes, and the command runs. Esc, or a click outside the palette, closes it without running anything.
+To run a command, type part of its name or its id, then press Enter or click it. The palette closes, and the command runs. Esc, or a click outside the palette, closes it without running anything.
 
-If a command fails, cadflow says why at the right end of the address bar.
+If a command fails, cadflow says why at the right end of the address bar, and writes it to the [log](/use/troubleshooting/#read-the-log).
 
 A few commands need more from you, such as which package to turn on. The palette leaves those out. Use their screen, such as **Packages**, or [the command line](/use/command-line/).
 
-On macOS, the menu bar holds every command as well. A package's commands are in the **Packages** menu, under the package's name.
+## Stop what is running
+
+While a package or an outside program changes your model, or a package's host runs a task that can be canceled, the palette offers **Stop what is running**. It stops the change and takes back what it made so far, or cancels the task. It has no key, and shows only while something can be stopped.
+
+## Menus on macOS
+
+On macOS, the menu bar holds cadflow's commands as well, in the **cadflow**, **File**, **Edit**, **View**, **Go** and **Help** menus. A package's commands are in the **Packages** menu, under the package's name. A few items, such as **Restart to update**, show only while they can run. Windows and Linux have no menu bar.
 
 ## The keys cadflow binds
 
@@ -40,6 +48,10 @@ Each row is a command, with its keys:
 
 Hold the pointer over a command's name to see its id, which `keys.json` uses. The search box finds a command by its name, its id or its keys.
 
+A command that needs more from you, such as which package to turn on, is not listed, since a key cannot give it that. It shows only if you bound keys to it in `keys.json`, so you can remove them.
+
+To close the **Keys** screen, or any other screen, click its X or press Esc. In a search box or another text box, the first Esc clears what you typed, and the next one closes the screen.
+
 ## Bind keys to a command
 
 To bind keys, do the following:
@@ -50,6 +62,10 @@ To bind keys, do the following:
 3. Press the keys. Backspace takes back the last press.
 4. Press Enter to keep the keys, or Esc to cancel.
 {% /steps %}
+
+Because Enter and Esc keep and cancel, the screen cannot record either of them pressed alone. To bind one of them, write it in `keys.json`.
+
+Keys go by where they sit on the keyboard, as on a US layout, not by the character they type. The **Keys** screen names them that way. On another layout this is a known bug: on an AZERTY keyboard, the key marked Z sits where a US keyboard has W, so Ctrl+Z, Onshape's undo, runs **Close tab** (Ctrl+W). Until it is fixed, give **Close tab** another key on the **Keys** screen, so Ctrl+Z reaches Onshape.
 
 If the keys already belong to another command, the screen says so before you keep them. Once kept, the row says which of the two runs, and a binding that never runs shows struck through. Your own bindings always win over the ones cadflow and packages suggest.
 
@@ -64,6 +80,8 @@ A sequence runs its command when you press its last key. After the first press, 
 To change a binding's keys, hold the pointer over it, click **Change** and press the new keys. To take a binding away, click **Remove**.
 
 Removing a binding that cadflow or a package suggested adds a line to `keys.json` that takes it away. To bring the binding back, delete that line.
+
+A binding of yours to a package's command needs that package on. While it is off, the **Keys** screen warns that there is no command of that name, and the warning goes once you turn the package on.
 
 ## Keys in text boxes
 
