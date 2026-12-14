@@ -1,6 +1,6 @@
 // The screen inside an Onshape tab: where the 3D view is, how points in the
 // model fall on it, Onshape's theme, what an item under the pointer is, and Onshape's own toolbar
-// and right-click menu. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
+// and right-click menu. apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says.
 

@@ -1,5 +1,5 @@
 // Onshape's own commands: the toolkit's code that lists them, runs them and fills their dialogs, so
-// it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
+// it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape/documents-and-tabs.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says.
 

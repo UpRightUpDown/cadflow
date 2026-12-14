@@ -1,6 +1,6 @@
 // What packages draw in the 3D view: meshes, the kit's solids and copies of parts, drawn by
 // Onshape's own renderer in the model's camera and depth. The toolkit's code for it, so it names
-// Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
+// Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says. Its pieces are its own, so one missing
 // turns off only shapes. Nothing here sends anything to Onshape or touches the model: shapes live

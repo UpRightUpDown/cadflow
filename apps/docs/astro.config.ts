@@ -7,6 +7,8 @@ import { base, repository, site } from './src/site.ts';
 import { cadflowTheme } from './src/theme/index.ts';
 
 const group = (folder: string, items: NonNullable<StarlightUserConfig['sidebar']>) => ({ label: sections.find((s) => s.base === folder)!.label, items });
+// The glossary belongs to no section: every section's sidebar ends with a link to it.
+const glossary = { label: 'Glossary', link: '/glossary/' };
 
 export default defineConfig({
   site,
@@ -20,20 +22,33 @@ export default defineConfig({
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
       editLink: { baseUrl: `${repository}/edit/main/apps/docs/` },
+      lastUpdated: true,
       plugins: [cadflowTheme()],
       sidebar: [
-        group('use', [{ autogenerate: { directory: 'use' } }]),
+        group('use', [{ autogenerate: { directory: 'use' } }, glossary]),
         group('packages', [
           { slug: 'packages' },
           { label: 'Guides', items: [{ autogenerate: { directory: 'packages/guides' } }] },
           { label: 'Reference', items: [{ autogenerate: { directory: 'packages/reference' } }] },
           { slug: 'packages/changes' },
+          glossary,
         ]),
         group('contribute', [
           { slug: 'contribute' },
           { slug: 'contribute/development' },
           { slug: 'contribute/releasing' },
-          { label: 'Internals', items: [{ autogenerate: { directory: 'contribute/internals' } }] },
+          {
+            label: 'Internals',
+            items: [
+              { slug: 'contribute/internals/architecture' },
+              { label: "Onshape's page", collapsed: true, items: [{ autogenerate: { directory: 'contribute/internals/onshape' } }] },
+              { slug: 'contribute/internals/control' },
+              { slug: 'contribute/internals/screen' },
+              { slug: 'contribute/internals/testing' },
+              { slug: 'contribute/internals/release' },
+            ],
+          },
+          glossary,
         ]),
       ],
     }),

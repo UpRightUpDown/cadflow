@@ -15,7 +15,7 @@ Build the smallest model that makes the right behaviour unsurprising. Do not kee
 
 ## Words
 
-Use one word for one thing, from [the glossary](apps/docs/src/content/docs/contribute/internals/glossary.mdoc). In docs and interface text, "you" is the person using cadflow. "The developer" builds packages. "We" is whoever maintains cadflow.
+Use one word for one thing, from [the glossary](apps/docs/src/content/docs/glossary.mdoc). In docs and interface text, "you" is the person using cadflow. "The developer" builds packages. "We" is whoever maintains cadflow.
 
 ## The ways to hurt yourself
 

@@ -1,7 +1,7 @@
 // The 3D view beyond turning and fitting it: the camera, named views, the render mode, section
 // planes, the graphics settings, a part's look, pictures of the view, and the effects packages put
 // on it, Onshape's own highlight and isolate. The toolkit's code for them, so it names Onshape's internals.
-// apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
+// apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
 // person's own settings, and nothing sends anything to Onshape but the named views' read.

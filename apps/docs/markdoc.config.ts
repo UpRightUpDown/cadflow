@@ -7,7 +7,7 @@ const starlight = starlightMarkdoc();
 // Vite reads the glossary page when it renders the pages. Astro and knip also load this file outside Vite,
 // where only the tags' names are used.
 const glossaryPage = import.meta.env?.SSR
-  ? Object.values(import.meta.glob<string>('./src/content/docs/contribute/internals/glossary.mdoc', { query: '?raw', import: 'default', eager: true }))[0]
+  ? Object.values(import.meta.glob<string>('./src/content/docs/glossary.mdoc', { query: '?raw', import: 'default', eager: true }))[0]
   : undefined;
 const glossary = glossaryPage ? readGlossary(glossaryPage) : [];
 
@@ -30,7 +30,7 @@ export default defineMarkdocConfig({
     document: {
       ...nodes.document,
       transform(node, config) {
-        markTerms(node, glossary, `${base}/contribute/internals/glossary/`);
+        markTerms(node, glossary, `${base}/glossary/`);
         return new Markdoc.Tag(this.render as string, node.transformAttributes(config), node.transformChildren(config));
       },
     },
