@@ -1598,7 +1598,7 @@ export interface EventMap extends PackageEvents {
   'selection.changed': { ids: string[] };
   /** After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. */
   'pointer.moved': { over: string | null };
-  /** Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. */
+  /** Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `canceled`. */
   'model.changing': ModelChangingEvent;
   /** After: the model changed, by an edit or an undo, by anyone. */
   'model.changed': { elementId: string };
@@ -2672,7 +2672,7 @@ export interface PartStudioTools {
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
    * @throws not-found A feature, folder, part, material, variable, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
-   * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
@@ -2893,7 +2893,7 @@ export interface AssemblyTools {
    * @example
    * const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge');
    * for (const edge of await cadflow.assembly.geometry(edges)) {
-   *   if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centred at ${edge.center?.join(', ')}.`);
+   *   if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centered at ${edge.center?.join(', ')}.`);
    * }
    */
   geometry(items: InstanceEntity[]): Promise<(Item | null)[]>;
@@ -2969,7 +2969,7 @@ export interface AssemblyTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { mass, centroid } = await cadflow.assembly.massProperties();
-   * if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${centroid.join(', ')} mm.`);
+   * if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centered at ${centroid.join(', ')} mm.`);
    */
   massProperties(instances?: string[]): Promise<MassProperties>;
   /**
@@ -2982,7 +2982,7 @@ export interface AssemblyTools {
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
    * @throws not-found A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
-   * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing, or a drive named a suppressed mate. Nothing of the step is left. The message says why.

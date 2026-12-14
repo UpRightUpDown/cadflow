@@ -193,13 +193,13 @@ const bootstrap = `'use strict';
       if (onCancel !== undefined && typeof onCancel !== 'function') throw fail('invalid-args', 'onCancel must be a function.');
       const task = nextNote++;
       notes.set(task, onCancel);
-      const cancellable = onCancel !== undefined;
-      send({ op: 'progress', task, text, cancellable });
+      const cancelable = onCancel !== undefined;
+      send({ op: 'progress', task, text, cancelable });
       return freeze({
         update: (next, done) => {
           if (typeof next !== 'string') throw fail('invalid-args', 'Give update the text to show.');
           if (done !== undefined && (typeof done !== 'number' || !Number.isFinite(done))) throw fail('invalid-args', 'done is a number from 0 to 1.');
-          if (notes.has(task)) send({ op: 'progress', task, text: next, cancellable, ...(done === undefined ? {} : { done: Math.min(1, Math.max(0, done)) }) });
+          if (notes.has(task)) send({ op: 'progress', task, text: next, cancelable, ...(done === undefined ? {} : { done: Math.min(1, Math.max(0, done)) }) });
         },
         end: () => { if (notes.delete(task)) send({ op: 'progressEnd', task }); },
       });
@@ -449,7 +449,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('service'), id, request: z.unknown() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
-  z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancellable: z.boolean() }),
+  z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancelable: z.boolean() }),
   z.object({ op: z.literal('progressEnd'), task: id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
   z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
@@ -551,7 +551,7 @@ export function startHost(port: HostPort): void {
         return;
       }
       case 'progress':
-        return port.post({ type: 'progress', task: m.task, text: m.text.slice(0, 300), ...(m.done === undefined ? {} : { done: m.done }), cancellable: m.cancellable });
+        return port.post({ type: 'progress', task: m.task, text: m.text.slice(0, 300), ...(m.done === undefined ? {} : { done: m.done }), cancelable: m.cancelable });
       case 'progressEnd':
         return port.post({ type: 'progressEnd', task: m.task });
       case 'untimer':

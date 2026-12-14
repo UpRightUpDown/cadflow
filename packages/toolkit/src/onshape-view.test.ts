@@ -396,13 +396,13 @@ describe('onshapeView', () => {
   it("puts back only the part of a look Onshape or the person changed, and keeps the rest cadflow's", () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    // The person hides the part in Onshape while cadflow holds its colour.
+    // The person hides the part in Onshape while cadflow holds its color.
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#ff0000' } });
     p.visibility.JID = 0;
     p.frame();
     view.call('view.endEffects', { owner: 'acme.look' });
     expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: true });
-    // Onshape draws the colour again from the model while cadflow holds the part hidden.
+    // Onshape draws the color again from the model while cadflow holds the part hidden.
     p.visibility.JID = 1;
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#ff0000', hidden: true } });
     p.rebuild();
@@ -433,7 +433,7 @@ describe('onshapeView', () => {
     await expect(view.call('view.camera', {})).toMatchObject({ value: { eye: [0, 0, -150], direction: [0, 0, 1], height: 100 } });
   });
 
-  it('turns the camera in millimetres and answers once Onshape shows it', async () => {
+  it('turns the camera in millimeters and answers once Onshape shows it', async () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
     await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] } })).resolves.toEqual({
@@ -446,7 +446,7 @@ describe('onshapeView', () => {
     await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it('cuts the view with planes given in millimetres, and with none takes the cut away', () => {
+  it('cuts the view with planes given in millimeters, and with none takes the cut away', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
     expect(view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] })).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
@@ -619,18 +619,18 @@ function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Recor
       updateActiveModeOpacity() {},
     },
   };
-  // Each kind of Onshape's highlight, with its own colour until something changes it.
+  // Each kind of Onshape's highlight, with its own color until something changes it.
   const defaults: Record<string, number[]> = { COMMENT: [0.26, 0.55, 0.79, 0.5], NO_CONNECTION_EDGES: [0.74, 0.19, 0.22, 1], FILTERED_ENTITIES: [1, 0.11, 0.02, 0.5], OPERATION_PERSISTENT: [0.95, 1, 0.5, 0.4], PROFILE_INSPECTOR: [0.74, 0.19, 0.22, 1], PROFILE_INSPECTOR_FOCUS: [0.95, 1, 0.5, 0.4] };
   const reference = {
     highlights: Object.fromEntries(Object.entries(defaults).map(([type, color]) => [type, { color1: [...color], colorBorder: [...color] }])) as Record<string, { color1: number[]; colorBorder: number[] }>,
     updateHighlightColor(type: string, rgb?: number[]) {
       const h = this.highlights[type]!;
-      // With no colour, only the colour comes back: what else cadflow changed in the look stays.
+      // With no color, only the color comes back: what else cadflow changed in the look stays.
       h.color1 = [...(rgb ?? defaults[type]!.slice(0, 3)), rgb ? defaults[type]![3]! : h.color1[3]!];
       h.colorBorder = [...h.color1];
     },
   };
-  // What a kind looks like now: its own colour, or the colour cadflow lent it, as #rrggbb.
+  // What a kind looks like now: its own color, or the color cadflow lent it, as #rrggbb.
   const hex = (type: string) => {
     const color = reference.highlights[type]!.color1;
     if (color.every((n, i) => n === defaults[type]![i])) return type;
@@ -665,7 +665,7 @@ function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Recor
       .filter(([name]) => name.startsWith('cadflow'))
       .flatMap(([, { selectionList, highlightType }]) => selectionList.models.map((s) => `${hex(highlightType)} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`))
       .toSorted();
-  // The kinds whose colour is not their own.
+  // The kinds whose color is not their own.
   const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
   change(reference.highlights);
   return { view: onshapeView({ fail }, root), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
@@ -767,11 +767,11 @@ describe('view.highlight', () => {
   });
 });
 
-describe('view.highlight in a colour', () => {
+describe('view.highlight in a color', () => {
   const amber = '#e6a23c';
   const lilac = '#9b6fe6';
 
-  it("draws a package's items in the colour it names, and gives Onshape back its colours once no package uses them", () => {
+  it("draws a package's items in the color it names, and gives Onshape back its colors once no package uses them", () => {
     const { view, shown, lent } = effectsPage();
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber })).toEqual({ value: undefined });
     view.call('view.highlight', { owner: 'initech', items: ['JJD'], color: lilac, outline: true });
@@ -785,7 +785,7 @@ describe('view.highlight in a colour', () => {
     expect(lent()).toEqual([]);
   });
 
-  it('draws groups in several colours in one call, which replaces the whole of the last, and an empty list clears every colour', () => {
+  it('draws groups in several colors in one call, which replaces the whole of the last, and an empty list clears every color', () => {
     const { view, shown, lent } = effectsPage();
     const groups = [{ items: ['JHD'], color: amber }, { items: ['JJD'], color: lilac, outline: true }, { items: ['JHC'] }];
     expect(view.call('view.highlight', { owner: 'acme', items: groups })).toEqual({ value: undefined });
@@ -803,20 +803,20 @@ describe('view.highlight in a colour', () => {
     const { view, shown } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD', { items: ['JHC'] }] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(view.call('view.highlight', { owner: 'acme', items: [{ items: ['JHC'], colour: amber }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ items: ['JHC'], hue: amber }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(view.call('view.highlight', { owner: 'acme', items: [{ items: ['JHC'] }], color: amber })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(view.call('view.highlight', { owner: 'acme', items: [{ items: ['JHC'], color: 'amber' }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(shown()).toEqual(['COMMENT JHD']);
   });
 
-  it("shows a highlight with no colour even when Onshape's colours cannot be found", () => {
+  it("shows a highlight with no color even when Onshape's colors cannot be found", () => {
     const { view, shown } = effectsPage(0, ['highlightColors']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: amber })).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("gives a lent kind its colour back when the tab changes, even after Onshape made its view manager anew", () => {
+  it("gives a lent kind its color back when the tab changes, even after Onshape made its view manager anew", () => {
     const { view, lent, manager, tab } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber });
     manager.removeSelectionListHandler = () => {
@@ -835,7 +835,7 @@ describe('view.highlight in a colour', () => {
     expect(lent()).toHaveLength(4);
   });
 
-  it('draws one colour named by two packages, in any case of its letters, once', () => {
+  it('draws one color named by two packages, in any case of its letters, once', () => {
     const { view, shown, lent } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber });
     view.call('view.highlight', { owner: 'initech', items: ['JJD'], color: amber.toUpperCase() });
@@ -843,20 +843,20 @@ describe('view.highlight in a colour', () => {
     expect(lent()).toHaveLength(1);
   });
 
-  it('refuses a colour past the ones a tab can show at once, and a colour that is not #rrggbb, and changes nothing', () => {
+  it('refuses a color past the ones a tab can show at once, and a color that is not #rrggbb, and changes nothing', () => {
     const { view, shown } = effectsPage();
     const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff'];
     colors.forEach((color, i) => expect(view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color })).toEqual({ value: undefined }));
     const before = shown();
     expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: '#ff00ff' })).toMatchObject({ error: { code: 'busy' } });
-    // Once a colour is cleared, another may take its place.
+    // Once a color is cleared, another may take its place.
     view.call('view.highlight', { owner: 'p0', items: [] });
     expect(view.call('view.highlight', { owner: 'p5', items: ['JHD'], color: '#ff00ff' })).toEqual({ value: undefined });
     expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: 'amber' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(shown()).toHaveLength(before.length);
   });
 
-  it('draws a colour again after Onshape clears the kind it lent with a list of its own', () => {
+  it('draws a color again after Onshape clears the kind it lent with a list of its own', () => {
     const { view, profileInspector, redrawn } = effectsPage();
     ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color }));
     view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac });
@@ -880,7 +880,7 @@ describe('view.highlight in a colour', () => {
     expect(shown()).toContain(`${lilac} JJD`);
   });
 
-  it('gives a colour back when Onshape refuses the first draw in it, and answers the error', () => {
+  it('gives a color back when Onshape refuses the first draw in it, and answers the error', () => {
     const { view, manager, lent, shown } = effectsPage();
     const handle = manager.handleSelectionListHighlights;
     manager.handleSelectionListHighlights = () => {
@@ -902,7 +902,7 @@ describe('view.highlight in a colour', () => {
     expect(redrawn).toContainEqual(['JHC']);
   });
 
-  it("leaves colours off when a kind's look is not in the shape cadflow knows, and the comment blue on", () => {
+  it("leaves colors off when a kind's look is not in the shape cadflow knows, and the comment blue on", () => {
     const { view, shown, lent } = effectsPage(0, [], (looks) => delete looks.FILTERED_ENTITIES!.colorBorder);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac })).toMatchObject({ error: { code: 'not-available' } });
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: undefined });
@@ -910,7 +910,7 @@ describe('view.highlight in a colour', () => {
     expect(lent()).toEqual([]);
   });
 
-  it("draws a face of an instance in a colour without Onshape's outline of its part, as a comment does", () => {
+  it("draws a face of an instance in a color without Onshape's outline of its part, as a comment does", () => {
     const { view, manager, derived } = effectsPage(1);
     view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Minst2', id: 'JHC' }], color: lilac });
     expect(derived.get('JHC.Minst2')).toBe(false);

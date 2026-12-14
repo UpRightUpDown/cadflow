@@ -76,7 +76,7 @@ try {
     await evaluate(tab, `return await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'shaft', configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'C', Size: 'Large' } } }]);`),
   );
   const shaft = insertion.refs.shaft!;
-  // Onshape keeps an instance's length in metres, read back in the input's own units.
+  // Onshape keeps an instance's length in meters, read back in the input's own units.
   const inserted = await configurationOf(shaft);
   assert.deepEqual(inserted, { List_cadflowSize: 'Large', Shaft_length: '5.90551181102 in', Count: '3', Chamfered: true, Label: 'C' });
   console.log(`  inserted in ${JSON.stringify(inserted)}`);

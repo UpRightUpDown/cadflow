@@ -1303,7 +1303,7 @@ describe('onshapeChanges', () => {
     expect(page.sent).toEqual([]);
   });
 
-  it('refuses a misspelt plane as a value of the wrong kind before sending anything', async () => {
+  it('refuses a misspelled plane as a value of the wrong kind before sending anything', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ add: { type: 'extrude', parameters: { entities: [{ plane: 'side' }] } } }]) })).toMatchObject({
@@ -1724,7 +1724,7 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     stop.now = () => void changes.call('step.stop', {});
     const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } }, { passThrough: 'size', to: 'FD' }]) });
-    expect(answer).toMatchObject({ error: { code: 'cancelled', message: expect.stringContaining('Stopped after') } });
+    expect(answer).toMatchObject({ error: { code: 'canceled', message: expect.stringContaining('Stopped after') } });
     expect(page.sent).not.toContain('ui.configuration.GBTUiConfigurePassThroughParameters');
   });
 
@@ -2147,7 +2147,7 @@ describe('onshapeChanges', () => {
     // Each still counts as done, and a stop after them says nothing was changed.
     expect(seen).toEqual([0, 1, 2]);
     const stopped = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
-    expect(stopped).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. Nothing was changed.' } });
+    expect(stopped).toEqual({ error: { code: 'canceled', message: 'Stopped after 1 of 2 changes. Nothing was changed.' } });
   });
 
   it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {
@@ -2350,7 +2350,7 @@ describe('onshapeChanges', () => {
         return new Promise<null>(() => {});
       };
       const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more });
-      expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+      expect(answer).toEqual({ error: { code: 'canceled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
       expect(page.features()).toEqual([]);
     });
   });
@@ -2371,9 +2371,9 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     expect(changes.call('step.stop', {})).toEqual({ value: { stopped: false } });
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: () => changes.call('step.stop', {}) })).toEqual({ error: { code: 'cancelled', message: 'Stopped before the first change. Nothing was changed.' } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: () => changes.call('step.stop', {}) })).toEqual({ error: { code: 'canceled', message: 'Stopped before the first change. Nothing was changed.' } });
     const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
-    expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. cadflow took them back.' } });
+    expect(answer).toEqual({ error: { code: 'canceled', message: 'Stopped after 1 of 2 changes. cadflow took them back.' } });
     expect(page.features()).toEqual([]);
     expect(page.lists.undoStrings).toEqual([]);
     expect(page.sent.filter((name) => name === 'ui.GBTUiAddFeatureCall')).toHaveLength(1);
@@ -2635,7 +2635,7 @@ describe('onshapeChanges', () => {
     expect(await go({ elementType: 1 })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
-  it('renames a part and gives it a material and a colour as one step, which one undo takes back and one redo puts back', async () => {
+  it('renames a part and gives it a material and a color as one step, which one undo takes back and one redo puts back', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]) });
@@ -2711,13 +2711,13 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
     expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
-    // A name spelt another way still finds the material it means.
+    // A name spelled another way still finds the material it means.
     expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
     expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
     expect(page.sent).toEqual([]);
   });
 
-  it('keeps a hidden part hidden when its colour or material changes', async () => {
+  it('keeps a hidden part hidden when its color or material changes', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) });
@@ -2725,7 +2725,7 @@ describe('onshapeChanges', () => {
     expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [255, 0, 0], opacity: 255, hidden: true }]);
   });
 
-  it("keeps a part's colour when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {
+  it("keeps a part's color when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', opacity: 0.5, material: { name: 'Oak', density: 700 } }]) });

@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/UpRightUpDown/cadflow/actions/workflows/check.yml"><img src="https://github.com/UpRightUpDown/cadflow/actions/workflows/check.yml/badge.svg?branch=main" alt="check"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Windows, macOS and Linux">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgray" alt="Windows, macOS and Linux">
 </p>
 
 <p align="center">

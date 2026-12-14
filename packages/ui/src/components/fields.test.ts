@@ -47,7 +47,7 @@ describe('ColorField', () => {
     expect(parseColor('#e0792')).toBeNull();
   });
 
-  it('turns a colour into hue, saturation and brightness and back without drifting', () => {
+  it('turns a color into hue, saturation and brightness and back without drifting', () => {
     expect(hexToHsv('#ff0000')).toEqual({ h: 0, s: 1, v: 1 });
     expect(hexToHsv('#000000')).toEqual({ h: 0, s: 0, v: 0 });
     expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe('#00ff00');
@@ -55,7 +55,7 @@ describe('ColorField', () => {
     for (const hex of ['#e0792f', '#3366cc', '#ffffff', '#123456', '#808080']) expect(hsvToHex(hexToHsv(hex))).toBe(hex);
   });
 
-  it('reads a colour in any form the hex box takes, and anything else as black', () => {
+  it('reads a color in any form the hex box takes, and anything else as black', () => {
     expect(hexToHsv('#f80')).toEqual(hexToHsv('#ff8800'));
     expect(hexToHsv('#E0792F')).toEqual(hexToHsv('#e0792f'));
     expect(hexToHsv('red')).toEqual({ h: 0, s: 0, v: 0 });
@@ -64,7 +64,7 @@ describe('ColorField', () => {
   it("opens cadflow's own picker from a swatch and shows the hex beside it", () => {
     const html = renderToStaticMarkup(h(ColorField, { id: 'mark', value: '#e0792f', onValueChange: noop }));
     expect(html).not.toContain('type="color"');
-    expect(html).toMatch(/<button[^>]*aria-label="Pick a colour"[^>]*aria-haspopup="dialog"|<button[^>]*aria-haspopup="dialog"[^>]*aria-label="Pick a colour"/);
+    expect(html).toMatch(/<button[^>]*aria-label="Pick a color"[^>]*aria-haspopup="dialog"|<button[^>]*aria-haspopup="dialog"[^>]*aria-label="Pick a color"/);
     expect(html).toMatch(/id="mark"[^>]*value="#e0792f"|value="#e0792f"[^>]*id="mark"/);
   });
 });

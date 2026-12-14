@@ -1,6 +1,6 @@
 // Changing the model by the names Onshape shows, on the scratch document: its Part Studio has
 // Part 1, and its Assembly starts empty. A package adds a block, then edits, renames, suppresses,
-// colours, hides and reads it by name only. In the Assembly it inserts Part 1 twice by the Part
+// colors, hides and reads it by name only. In the Assembly it inserts Part 1 twice by the Part
 // Studio's tab name and the part's name, mates them, then renames, edits, suppresses, fixes and hides
 // the instances, mate and connector by name, and changes the Part Studio from there by its tab's
 // name. A name nothing has, or two things have, is refused with not-found and what is there.
@@ -52,7 +52,7 @@ try {
   );
   const block = (await parts()).find((part) => part.name !== 'Part 1')!.name;
 
-  // Edited, renamed and coloured by the names the feature list and the parts list show.
+  // Edited, renamed and colored by the names the feature list and the parts list show.
   assert.equal(
     await change('partStudio', [
       { edit: 'Names block', parameters: { depth: '15 mm', endBound: 'Blind' } },

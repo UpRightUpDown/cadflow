@@ -1,5 +1,5 @@
 // A package draws in the 3D view of the scratch document's branch: a see-through bolt through the
-// part, moved and recoloured, and a see-through copy of the part beside it that a click passes
+// part, moved and recolored, and a see-through copy of the part beside it that a click passes
 // through. Outside control draws an arrow the same way. Turning the package off takes its shapes
 // away, nothing joins the parts or the features, shapes end when their tab moves to the Assembly,
 // and in the Assembly a copy of an instance draws beside it.
@@ -43,7 +43,7 @@ try {
   };
   // Where a model point is on the page: where cadflow pins a point label to it. Point labels are the
   // first slot of the view's layer, and a label's host has no size until it has drawn inside its
-  // closed shadow root. A point label stands centred above its point, its dot's foot 4 pixels below.
+  // closed shadow root. A point label stands centered above its point, its dot's foot 4 pixels below.
   const label = '[data-cadflow-screens] > :nth-child(2) > :nth-child(1) > [data-cadflow-screen]';
   const onPage = async (point: number[]) =>
     (await evaluate(
@@ -76,7 +76,7 @@ try {
   await app.screenshot('bolt');
   assert.equal((await scene()).ours, before.ours + 1, 'The bolt is one interface element in the scene.');
 
-  // 2. Moving it places it again without drawing its shapes again, and an update recolours it.
+  // 2. Moving it places it again without drawing its shapes again, and an update recolors it.
   await evaluate('acme.measure', `await cadflow.view.moveShapes(globalThis.bolt, { origin: [${cx + size / 3}, ${cy}, ${cz}] }); return null;`);
   await drawn('acme.measure');
   await app.screenshot('bolt-moved');

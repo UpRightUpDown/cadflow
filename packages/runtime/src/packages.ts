@@ -251,21 +251,21 @@ export class Packages {
       locate: (id, frames) => this.#locate(id, 'host', frames),
       onChange: options.onChange,
       // A note names its package, since it is not tied to the tab it shows in.
-      onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancellable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancellable }))),
+      onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancelable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancelable }))),
       callOut: (from, id, args) => this.#callOut(from, id, args),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Stops the step of changes in the tab on screen, which takes back what it made, or else the
-    // newest task of a package's host that can be cancelled, so it has no default key.
+    // newest task of a package's host that can be canceled, so it has no default key.
     options.commands.register({
       id: 'app.stop',
       title: 'Stop what is running',
-      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancellable),
+      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable),
       // What to stop is settled when asked, in the tab asked in: a step that ends while the chain
       // runs leaves nothing to stop, rather than a host task the person did not mean.
-      capture: () => ({ tab: this.pages.activeId(), task: this.pages.step() === null ? this.hosts.tasks().findLast((t) => t.cancellable)?.id : undefined }),
+      capture: () => ({ tab: this.pages.activeId(), task: this.pages.step() === null ? this.hosts.tasks().findLast((t) => t.cancelable)?.id : undefined }),
       run: (_args, captured) => {
         const { tab, task } = captured as { tab: number | null; task: string | undefined };
         if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');

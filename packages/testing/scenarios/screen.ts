@@ -33,8 +33,8 @@ const panelIs = async (id: string) => {
   const can = (command: string) => commands.find((c) => c.id === command)?.available;
   return can(`${id}.close`) ? 'open' : can(`${id}.show`) ? 'shut' : 'neither';
 };
-// The centre of one of cadflow's elements on the page, read in a package's world, which shares the page's DOM.
-const centre = async (selector: string, id = 'acme.measure') =>
+// The center of one of cadflow's elements on the page, read in a package's world, which shares the page's DOM.
+const center = async (selector: string, id = 'acme.measure') =>
   (await evaluate(id, `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`)) as { x: number; y: number } | null;
 const drawn = (id = 'acme.measure') => app.drawn(id);
 // A package's interface in a slot. The slots go in the order page-dom.ts appends them: the view is
@@ -100,12 +100,12 @@ try {
   await whileRunning(appears(messageSlot), surveying, 'its progress note showed');
   await drawn();
   await app.screenshot('progress');
-  const surveyed = (await surveying).result as { surveyed: number; cancelled: boolean };
-  assert.equal(surveyed.cancelled, false);
+  const surveyed = (await surveying).result as { surveyed: number; canceled: boolean };
+  assert.equal(surveyed.canceled, false);
   console.log(`  the note ran to the end over ${surveyed.surveyed} features`);
 
   // Acme's section in Onshape's toolbar.
-  assert.ok(await centre('[data-cadflow-tool="acme.measure"] .tool'), "Acme's toolbar section was not found.");
+  assert.ok(await center('[data-cadflow-tool="acme.measure"] .tool'), "Acme's toolbar section was not found.");
 
   // Globex's component throws: its interface goes, Acme's stays, and Globex's commands still run.
   await run('globex.panel.watch.show');
@@ -137,7 +137,7 @@ try {
   // Globex's own toolbar entry shows the toolbar is drawn again; Acme's is not in it.
   await appears('[data-cadflow-tool="globex.panel"]', 'globex.panel');
   await drawn('globex.panel');
-  assert.equal(await centre('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
+  assert.equal(await center('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
   await app.windowShot('measure-off');
 } finally {
   if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));

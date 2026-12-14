@@ -3,7 +3,7 @@ import { OperationError } from '@cadflow/runtime/operations';
 import type { ShellWindow } from './shell-window.ts';
 
 // Draws `top` over `bottom` at a row, blending by the top picture's alpha. Both bitmaps hold four
-// bytes a pixel with alpha last, whatever the colour order.
+// bytes a pixel with alpha last, whatever the color order.
 function blend(bottom: Buffer, width: number, top: Buffer, topWidth: number, topHeight: number, row: number, opaque: boolean): void {
   const columns = Math.min(width, topWidth);
   const rows = Math.min(topHeight, bottom.length / 4 / width - row);
@@ -23,11 +23,11 @@ function blend(bottom: Buffer, width: number, top: Buffer, topWidth: number, top
  * over both. Each is its own page, so they are pictured apart and put together here.
  */
 export async function windowPicture(shell: ShellWindow): Promise<{ png: string; width: number; height: number }> {
-  // A minimised window draws nothing new: its pages keep their last frame, or none.
-  if (shell.window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+  // A minimized window draws nothing new: its pages keep their last frame, or none.
+  if (shell.window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
   const parts = await shell.capture().catch((error: unknown) => {
     if (error instanceof OperationError) throw error;
-    throw new OperationError('not-on-screen', 'The window is not drawn: it is covered, minimised or on a locked screen.');
+    throw new OperationError('not-on-screen', 'The window is not drawn: it is covered, minimized or on a locked screen.');
   });
   const { width, height } = parts.shell.getSize();
   if (width === 0 || height === 0) throw new OperationError('not-on-screen', 'The window is not drawn.');

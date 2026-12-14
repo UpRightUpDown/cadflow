@@ -81,7 +81,7 @@ const other = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbbbbbb
 // names the choices of the next, a component's parameters are solved one call at a time, and the
 // content it makes comes back as a REST insertable and encoded data, read with the page's own
 // reader and parser.
-const catalogue: Record<string, Record<string, Record<string, Record<string, string>>>> = {
+const catalog: Record<string, Record<string, Record<string, Record<string, string>>>> = {
   'ANSI inch': { 'Bolts & screws': { 'Hex bolts': { 'Hex bolt': 'ansi-hex-bolt' } } },
   ISO: { Nuts: { 'Hex nuts': { 'Hex flange nut ISO 4161': 'iso-flange-nut', 'Hex nut grade A & B ISO 4032': 'iso-hex-nut' } } },
 };
@@ -125,8 +125,8 @@ function standardContent(options: { rateLimited?: number; retryAfter?: string } 
       observable(() => {
         calls.push('getHierarchy');
         limit();
-        if (!q.standard) return { standard: names(catalogue), category: names(catalogue['ANSI inch']), types: [], type: [] };
-        const categories = catalogue[q.standard];
+        if (!q.standard) return { standard: names(catalog), category: names(catalog['ANSI inch']), types: [], type: [] };
+        const categories = catalog[q.standard];
         if (!q.category) return { standard: null, category: names(categories), types: [], type: [] };
         const types = categories?.[q.category];
         if (!q.types) return { category: null, types: names(types), type: [] };
@@ -319,7 +319,7 @@ const inputs: Record<string, () => Message[]> = {
 // What an instance's configuration keeps of each value, as text: a quantity's expression.
 const kept = (parameters: Fields[]) =>
   Object.fromEntries(parameters.filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String((p as { getMessageName?: () => string }).getMessageName?.() === 'bsedit.GBTMParameterQuantity' ? p.expression : p.value)]));
-// An instance's definition holds each value as FeatureScript does: a length in metres, made by
+// An instance's definition holds each value as FeatureScript does: a length in meters, made by
 // multiplying, or by dividing when `divide` says so, as Onshape may.
 const held = (input: Message | undefined, value: string, divide = false) => {
   const kind = input?.getMessageName();
@@ -1166,7 +1166,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ replicate: { seeds: [refs.b!], mate: refs.b!, targets: [refs.plate!] } }])).toEqual({ error: { code: 'invalid-args', message: `${refs.b} is an instance, not a mate.` } });
   });
 
-  it("drives mates to values, reads each back in millimetres and degrees, and one undo takes the step back", async () => {
+  it("drives mates to values, reads each back in millimeters and degrees, and one undo takes the step back", async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
     const values = (mate: string) => changing.call('assembly.mateValues', { mate });
@@ -1298,7 +1298,7 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(page.state().instances[answer.value.refs.big!]!.configuration).toEqual({ List_size: 'Large' });
     expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Huge' } } }])).toMatchObject({ error: { code: 'not-found', message: 'Size has no option named Huge. Its options are Small, Large.' } });
-    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Colour: 'Red' } } }])).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('no configuration input named Colour') } });
+    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Color: 'Red' } } }])).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('no configuration input named Color') } });
   });
 
   it("inserts a part or an Assembly from a version of another document, configured by Onshape's ids, as one step", async () => {
@@ -1784,7 +1784,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
     const answer = await step(page, [{ mate: { type: 'width', tab: [{ instance: refs.b!, id: 'JTG', at: 'centroid' }, { instance: refs.b!, id: 'JTK', at: 'centroid' }], width: [{ origin: refs.a! }, { origin: refs.a! }] } }], changing);
-    expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow cancelled the change it had opened.' } });
+    expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow canceled the change it had opened.' } });
     expect(page.writes().at(-1)).toBe('ui.GBTUiCancel');
     expect(page.writes()).not.toContain('ui.GBTUiCommit');
   });
@@ -2072,7 +2072,7 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in made)) throw new Error(made.error.message);
     const g = made.value.refs.g!;
     expect(page.state().instances[g]!.configuration).toEqual({ Length: '2 in', Count: '3', Threaded: 'true', Note: 'cut' });
-    // The definition keeps the length in metres; the read gives it in the input's units.
+    // The definition keeps the length in meters; the read gives it in the input's units.
     const read = async () => ((await changing.call('assembly.configuration', { instance: g })) as { value: { inputs: unknown[]; values: unknown } }).value;
     expect((await read()).values).toEqual({ List_size: 'Small', Length: '50.8 mm', Count: '3', Threaded: true, Note: 'cut' });
     expect((await read()).inputs).toEqual([
@@ -2106,11 +2106,11 @@ describe('onshapeChanges in an Assembly', () => {
     const g = made.value.refs.g!;
     expect(await step(page, [{ configure: g, values: { Threaded: true } }], changing)).toHaveProperty('value');
     expect(page.state().instances[g]!.configuration?.Length).toBe('12.345678901234567 mm');
-    // A length metres leave noise in goes back as it was typed.
+    // A length meters leave noise in goes back as it was typed.
     expect(await step(page, [{ configure: g, values: { Length: '15.7 mm' } }], changing)).toHaveProperty('value');
     expect(await step(page, [{ configure: g, values: { Threaded: false } }], changing)).toHaveProperty('value');
     expect(page.state().instances[g]!.configuration?.Length).toBe('15.7 mm');
-    // Metres made by dividing differ by a hair, and the length still goes back as it was typed.
+    // Meters made by dividing differ by a hair, and the length still goes back as it was typed.
     const dividing = assembly({ divide: true });
     const dividingChanges = onshapeChanges({ fail: [] }, dividing.root);
     const typed = await step(dividing, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '10.05 mm' } } }], dividingChanges);

@@ -88,7 +88,7 @@ describe('planChanges', () => {
     });
   });
 
-  it('turns a rectangle into four lines joined at the corners, level and upright, in metres', () => {
+  it('turns a rectangle into four lines joined at the corners, level and upright, in meters', () => {
     const planned = planChanges([{ sketch: { on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [40, 20], to: [0, 0] }] } }]);
     if (!('plan' in planned)) throw new Error(planned.error.message);
     const sketch = (planned.plan[0] as { sketch: { plane: unknown; entities: unknown[]; constraints: unknown[] } }).sketch;
@@ -243,7 +243,7 @@ describe('planChanges', () => {
     expect(failure([{ insert: { from: { ...from, versionId: 'V3' }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
   });
 
-  it("plans a part's name, material and colour, and folders, in Onshape's terms", () => {
+  it("plans a part's name, material and color, and folders, in Onshape's terms", () => {
     expect(
       planChanges([
         { part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#FF0000' },
@@ -269,7 +269,7 @@ describe('planChanges', () => {
     });
   });
 
-  it('refuses a part change that changes nothing, and a colour or material it cannot read', () => {
+  it('refuses a part change that changes nothing, and a color or material it cannot read', () => {
     expect(failure([{ part: 'JID' }]).message).toBe('Change 1: give a part change at least one of name, material, color, opacity or hidden.');
     expect(failure([{ part: 'JID', name: '  ' }]).message).toBe('Change 1: give a part a name that is not only spaces.');
     expect(planChanges([{ part: 'JID', name: ' Bracket ' }])).toEqual({ plan: [{ part: 'JID', name: 'Bracket' }] });

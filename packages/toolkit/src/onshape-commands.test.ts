@@ -158,7 +158,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       getCommandDispatcher: () => ({
         trigger: (name: string, result: unknown) => {
           log.push(`${name} ${String(result)}`);
-          if (Object.keys(connections[shownTab]!).length > 0) log.push('cancelled while a call waited');
+          if (Object.keys(connections[shownTab]!).length > 0) log.push('canceled while a call waited');
           if (name !== 'command:closeAllDialogs' || !feature) return;
           const closed = feature;
           feature = null;
@@ -266,7 +266,7 @@ describe('onshapeCommands', () => {
     expect(log).toEqual([]);
   });
 
-  it('refuses a command Onshape has turned off, as it greys out its button', async () => {
+  it('refuses a command Onshape has turned off, as it grays out its button', async () => {
     const { root, log } = page({ disabled: ['fillet'] });
     expect(await run(root, { id: 'fillet' })).toEqual({ error: { code: 'rejected', message: expect.stringContaining('Onshape has turned off Fillet here') } });
     expect(log).toEqual([]);

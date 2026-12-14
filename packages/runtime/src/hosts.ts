@@ -51,7 +51,7 @@ export interface HostTask {
   /** How much is done, from 0 to 1, when the host's code says. */
   done?: number;
   /** Whether it has a Cancel. */
-  cancellable: boolean;
+  cancelable: boolean;
 }
 
 /** What a package's host is doing, as packages.list shows it. */
@@ -280,7 +280,7 @@ export class Hosts {
    * and the note goes. Answers whether there was one.
    */
   cancel(id?: string): boolean {
-    const task = id === undefined ? this.tasks().findLast((t) => t.cancellable) : this.tasks().find((t) => t.id === id && t.cancellable);
+    const task = id === undefined ? this.tasks().findLast((t) => t.cancelable) : this.tasks().find((t) => t.id === id && t.cancelable);
     const running = task && this.#running.get(task.package);
     if (!task || !running) return false;
     const n = Number(task.id.slice(task.package.length + 1));
@@ -403,9 +403,9 @@ export class Hosts {
         if (!shown && message.task <= running.lastTask) return;
         clearTimeout(running.idle);
         running.lastTask = Math.max(running.lastTask, message.task);
-        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancellable: message.cancellable, order: shown?.order ?? this.#nextTaskOrder++ });
+        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancelable: message.cancelable, order: shown?.order ?? this.#nextTaskOrder++ });
         this.#onTasks();
-        // Only a note that begins changes what can be cancelled.
+        // Only a note that begins changes what can be canceled.
         if (!shown) this.#onChange();
         return;
       }

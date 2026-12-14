@@ -309,7 +309,7 @@ Answers what each face, edge and vertex is, as `partStudio.geometry` does, on an
 ```ts
 const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge');
 for (const edge of await cadflow.assembly.geometry(edges)) {
-  if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centred at ${edge.center?.join(', ')}.`);
+  if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centered at ${edge.center?.join(', ')}.`);
 }
 ```
 
@@ -417,7 +417,7 @@ Answers the mass properties of instances at the top of the Assembly on screen to
 
 ```ts
 const { mass, centroid } = await cadflow.assembly.massProperties();
-if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${centroid.join(', ')} mm.`);
+if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centered at ${centroid.join(', ')} mm.`);
 ```
 
 ## `cadflow.assembly.change`
@@ -436,7 +436,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 
 - `invalid-args`: A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
 - `not-found`: A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
-- `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+- `canceled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
 - `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing, or a drive named a suppressed mate. Nothing of the step is left. The message says why.

@@ -155,7 +155,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     at(id, x, y, shown) {
       const host = hosts.get(id);
       if (!host) return;
-      // A point label stands centred above its point, with its dot on it; a pointer label sits below and right of the pointer.
+      // A point label stands centered above its point, with its dot on it; a pointer label sits below and right of the pointer.
       const anchor = host.slot === 'point' ? ' translate(-50%, calc(-100% + 4px))' : '';
       host.element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${anchor}`;
       host.element.style.visibility = shown ? 'visible' : 'hidden';

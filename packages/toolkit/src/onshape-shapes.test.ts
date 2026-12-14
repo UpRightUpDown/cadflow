@@ -121,13 +121,13 @@ function page(elementType = 0) {
     };
     return made;
   };
-  // Part JID of the Part Studio, drawn as Onshape draws it: its faces in their colour, and its edges.
-  const colour = { name: 'aVertexColor' };
+  // Part JID of the Part Studio, drawn as Onshape draws it: its faces in their color, and its edges.
+  const color = { name: 'aVertexColor' };
   const partColor = [0.6, 0.8, 0.9, 1];
   const leaf = (primitiveType: number, styled: boolean) => {
     const made = node(`leaf${primitiveType}`, primitiveType);
     const style = new Style();
-    if (styled) style.setAttribute(colour, partColor);
+    if (styled) style.setAttribute(color, partColor);
     made.properties = new NodeProperties({ primitiveType, isPickable: true });
     made.nodeOccurrences = { map: new Map([16, 17].map((occurrence) => [occurrence, { styledRanges: [{ style, meshRanges: `ranges${primitiveType}` }] }])) };
     return made;
@@ -160,13 +160,13 @@ function page(elementType = 0) {
     return node(id);
   } as unknown as typeof root.btTs.graphics.camera.Node;
   const fire = (name: string) => [...listeners].filter(([n]) => n === name).forEach(([, fn]) => fn());
-  return { root, elements, occurrences, names, shared, bodies, leaf, P, colour, fire, listeners, showTab: (id: string) => (elementId = id), showWorkspace: (id: string) => (workspaceId = id), draws: () => draws };
+  return { root, elements, occurrences, names, shared, bodies, leaf, P, color, fire, listeners, showTab: (id: string) => (elementId = id), showWorkspace: (id: string) => (workspaceId = id), draws: () => draws };
 }
 
 const first = <T>(set: Set<T>) => [...set][0]!;
 
 describe('onshapeShapes', () => {
-  it('draws triangles, lines and points in model millimetres, in its colour, where clicks pass through', () => {
+  it('draws triangles, lines and points in model millimeters, in its color, where clicks pass through', () => {
     const p = page();
     const kit = onshapeShapes({ fail: [] }, p.root);
     const answer = kit.call('view.addShapes', {
@@ -179,12 +179,12 @@ describe('onshapeShapes', () => {
     expect(meshes.map((m) => m.mesh.primitiveType).sort()).toEqual([p.P.POINTS, p.P.LINES, p.P.TRIANGLES].sort());
     const triangles = meshes.find((m) => m.mesh.primitiveType === p.P.TRIANGLES)!;
     expect(triangles.mesh.points).toEqual(new Float32Array([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0]));
-    // A face's normal, and its colour at every vertex.
+    // A face's normal, and its color at every vertex.
     expect(Array.from(triangles.mesh.normals!)).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
     expect(Array.from(triangles.mesh.colors!.slice(0, 4))).toEqual([255, 0, 0, 128]);
     expect(triangles.properties).toMatchObject({ isPickable: false, primitivesHaveTransparency: true });
     const lines = meshes.find((m) => m.mesh.primitiveType === p.P.LINES)!;
-    // Wide lines have more vertices than points: every one is coloured and sized.
+    // Wide lines have more vertices than points: every one is colored and sized.
     expect(lines.mesh.colors!.length).toBe(4 * lines.mesh.vertexCount());
     expect(Array.from(lines.mesh.primitiveSizes!)).toEqual([4, 4, 4, 4]);
   });
@@ -194,7 +194,7 @@ describe('onshapeShapes', () => {
     const kit = onshapeShapes({ fail: [] }, p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } }, frame: { origin: [10, 20, 30], z: [1, 0, 0] } }) as { value: { id: string } }).value;
     const element = first(p.elements);
-    // Columns x, y, z and the origin, in metres: z along the model's x.
+    // Columns x, y, z and the origin, in meters: z along the model's x.
     expect(Array.from(element.transform!).slice(8, 11)).toEqual([1, 0, 0]);
     expect(Array.from(element.transform!).slice(12)).toEqual([0.01, 0.02, 0.03, 1]);
     const meshes = element.meshes.get('shape0-lines')!.mesh;
@@ -251,7 +251,7 @@ describe('onshapeShapes', () => {
     expect(p.elements.size).toBe(0);
   });
 
-  it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a colour, and fills it again after a rebuild', () => {
+  it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a color, and fills it again after a rebuild', () => {
     const p = page();
     const kit = onshapeShapes({ fail: [] }, p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }).value;
@@ -264,8 +264,8 @@ describe('onshapeShapes', () => {
     expect(copied().map(([, , , ranges]) => ranges)).toEqual(['ranges4', 'ranges1']);
     const [faces, edges] = copied() as [NonNullable<ReturnType<typeof copied>[number]>, NonNullable<ReturnType<typeof copied>[number]>];
     expect(faces[0]).toMatchObject({ isPickable: false, primitivesHaveTransparency: true });
-    // The part's own colour, at the opacity asked for.
-    expect(faces[2]!.attributeSettings.map.get(p.colour)).toEqual([0.6, 0.8, 0.9, 0.4]);
+    // The part's own color, at the opacity asked for.
+    expect(faces[2]!.attributeSettings.map.get(p.color)).toEqual([0.6, 0.8, 0.9, 0.4]);
     // Edges keep their own look, see-through too.
     expect(edges[0]).toMatchObject({ isPickable: false, primitivesHaveTransparency: true });
     // Onshape draws the part again from new ranges after a rebuild: the copy follows.

@@ -7,7 +7,7 @@ import { tabId, tabNotFound } from './operations.ts';
 // screen library packages use, so it looks and behaves as theirs do.
 
 const inTab = tabId.optional().describe('The tab, from tabs.list. Without it, the tab on screen');
-const point = z.tuple([z.number(), z.number(), z.number()]).describe('A point in the model: [x, y, z], in millimetres');
+const point = z.tuple([z.number(), z.number(), z.number()]).describe('A point in the model: [x, y, z], in millimeters');
 const shownId = z.number().int().positive().describe('What screen.progress or screen.label answered');
 
 const noPage = {

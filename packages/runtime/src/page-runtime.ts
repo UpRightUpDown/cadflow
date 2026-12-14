@@ -59,7 +59,7 @@ export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>, fail: st
 
 /**
  * What cadflow's own world in a tab gets: the screen, a way to hand over what it does, and a way to
- * say the person cancelled a host's progress note.
+ * say the person canceled a host's progress note.
  */
 interface CadflowRaw {
   screen: ScreenRaw;
@@ -123,22 +123,22 @@ const cadflowBootstrap = `(() => {
   delete globalThis.__cadflowScreen;
   const shown = new Map();
   const hostNotes = new Map();
-  const cancelled = new Set();
+  const canceled = new Set();
   const coded = (code, message) => Object.assign(new Error(message), { code });
   const actions = {
     // All of the hosts' progress notes, each time they change: a note no longer in the list ended.
     tasks: ({ tasks }) => {
       const now = new Set(tasks.map((task) => task.id));
       for (const [id, note] of hostNotes) if (!now.has(id)) { hostNotes.delete(id); note.end(); }
-      for (const id of cancelled) if (!now.has(id)) cancelled.delete(id);
+      for (const id of canceled) if (!now.has(id)) canceled.delete(id);
       for (const task of tasks) {
-        if (cancelled.has(task.id)) continue;
+        if (canceled.has(task.id)) continue;
         // A note that cannot show leaves the others alone.
         try {
           let note = hostNotes.get(task.id);
           if (!note) {
-            const onCancel = () => { hostNotes.delete(task.id); cancelled.add(task.id); raw.cancel(task.id); };
-            note = screen.progress(task.text, task.cancellable ? { onCancel } : {});
+            const onCancel = () => { hostNotes.delete(task.id); canceled.add(task.id); raw.cancel(task.id); };
+            note = screen.progress(task.text, task.cancelable ? { onCancel } : {});
             hostNotes.set(task.id, note);
           }
           note.update(task.text, task.done);
@@ -1231,7 +1231,7 @@ export function startPage(host: PageHost): void {
       // The handlers that run for a program's own step do its work, so their changes wait too.
       const changing = () => listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept);
       return (pkg.id === outside.id ? forOutside({}, now, changing) : changing()).then(
-        (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
+        (outcome) => (done ? sent() : { error: { code: 'canceled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
         (error: unknown) => (done ? sent() : { error: thrownFailure(error) }),
       );
     };

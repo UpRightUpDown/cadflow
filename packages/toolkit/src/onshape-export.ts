@@ -27,7 +27,7 @@ export function exportKit(world: PageWorld): void {
   const extensions: Record<string, string> = { STEP: 'step', PARASOLID: 'x_t', IGES: 'iges' };
   const stlUnits = ['millimeter', 'centimeter', 'meter', 'inch', 'foot'];
   // What the dialog sends for each STL resolution: Onshape's export tolerances in radians and
-  // metres, and its dialog's facet widths, which it keeps in inches.
+  // meters, and its dialog's facet widths, which it keeps in inches.
   const inch = 0.0254;
   const tolerances: Record<string, { angleTolerance: number; chordTolerance: number; minFacetWidth: number }> = {
     coarse: { angleTolerance: 0.2181661564992912, chordTolerance: 24e-5, minFacetWidth: 0.025 * inch },

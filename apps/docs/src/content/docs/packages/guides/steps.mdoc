@@ -27,7 +27,7 @@ cadflow.commands.handle('acme.lid', async () => {
 
 Each part goes through `model.changing` on its own. Inside the function, `change` itself throws `busy`: send those changes with `step.change`. Undo, redo and the other calls that wait their turn in the tab throw `busy` there too. Another package's change waits until the step ends, so a `model.changing` handler that changes the model itself holds up a step in parts until it times out.
 
-While any step runs, cadflow's bars say how far it has got, and the person can stop it with **Stop what is running**, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `cancelled`.
+While any step runs, cadflow's bars say how far it has got, and the person can stop it with **Stop what is running**, from the palette, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `canceled`.
 
 ## Change a tab that is not on screen
 
@@ -45,7 +45,7 @@ cadflow.commands.handle('acme.circleAtHome', async () => {
 
 ## Change or stop another package's step
 
-Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep. An add whose `from` names a Feature Studio is a custom feature, which can share a type with one of Onshape's own, so the handler leaves those alone:
+Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `canceled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep. An add whose `from` names a Feature Studio is a custom feature, which can share a type with one of Onshape's own, so the handler leaves those alone:
 
 ```ts
 cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {

@@ -70,7 +70,7 @@ export function viewKit(world: PageWorld): void {
     };
     viewer: { requestDraw(): void };
   };
-  // Each kind of Onshape's highlight and its colour, fill then edge, red, green, blue and alpha from 0 to 1.
+  // Each kind of Onshape's highlight and its color, fill then edge, red, green, blue and alpha from 0 to 1.
   type Kinds = {
     reference: { highlights: Record<string, { color1: number[]; colorBorder: number[] } | undefined>; updateHighlightColor(type: string, rgb?: number[]): void };
     resources: { invalidateHighlightTexture(): void };
@@ -183,7 +183,7 @@ export function viewKit(world: PageWorld): void {
         return { manager, selections, viewer: found } as unknown as Highlights;
       },
     },
-    // Onshape draws each kind of highlight in one colour, which can be changed in this page alone.
+    // Onshape draws each kind of highlight in one color, which can be changed in this page alone.
     highlightColors: {
       places: ['partStudio', 'assembly'],
       find: () => {
@@ -315,7 +315,7 @@ export function viewKit(world: PageWorld): void {
         return (call(list, 'getPartsArray') as { id: unknown; name: unknown }[]).map((p) => ({ id: String(p.id), name: String(p.name) }));
       },
     },
-    // The Part Studio on screen as the view draws it, with a colour, opacity and visibility per part.
+    // The Part Studio on screen as the view draws it, with a color, opacity and visibility per part.
     partLooks: {
       places: ['partStudio'],
       find: () => {
@@ -370,9 +370,9 @@ export function viewKit(world: PageWorld): void {
         );
     });
 
-  // Onshape keeps metres; the api speaks millimetres, rounded to a nanometre.
+  // Onshape keeps meters; the api speaks millimeters, rounded to a nanometer.
   // Adding 0 makes -0 plain 0.
-  const mm = (metres: number) => Math.round(metres * 1e6) / 1e3 + 0;
+  const mm = (meters: number) => Math.round(meters * 1e6) / 1e3 + 0;
   const vectorOf = (given: unknown, what: string): Vector => {
     if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is three numbers, such as [0, 0, 1].`);
     return given as Vector;
@@ -400,7 +400,7 @@ export function viewKit(world: PageWorld): void {
     };
   }
 
-  // Whether the view shows a camera, in metres: where it looks from and along, its up, its projection,
+  // Whether the view shows a camera, in meters: where it looks from and along, its up, its projection,
   // and the height an orthographic view shows.
   const shows = (viewer: Viewer, want: { eye: ArrayLike<number>; direction: ArrayLike<number>; up: ArrayLike<number>; perspective: boolean; height: number }) => () => {
     const c = viewer.getCamera();
@@ -418,7 +418,7 @@ export function viewKit(world: PageWorld): void {
     if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new RangeError(`Give ${fn} a camera, such as { eye: [100, -100, 100], direction: [-1, 1, -1], up: [0, 0, 1] }.`);
     const camera = given as Any;
     for (const key of Object.keys(camera)) if (!allowed.includes(key)) throw new RangeError(`A camera for ${fn} has ${allowed.join(', ')}, not ${key}.`);
-    if (camera.height !== undefined && camera.height !== null && !(typeof camera.height === 'number' && Number.isFinite(camera.height) && camera.height > 0)) throw new RangeError('height is the millimetres the view shows top to bottom, more than 0.');
+    if (camera.height !== undefined && camera.height !== null && !(typeof camera.height === 'number' && Number.isFinite(camera.height) && camera.height > 0)) throw new RangeError('height is the millimeters the view shows top to bottom, more than 0.');
     return camera;
   }
   // Where a camera looks, as unit vectors. The up the view shows is the one square to where it looks.
@@ -614,7 +614,7 @@ export function viewKit(world: PageWorld): void {
       if (!Object.hasOwn(graphicsKeys, name)) throw new RangeError(`setGraphics sets ${Object.keys(graphicsKeys).join(', ')}, not ${name}.`);
       const range = ranges[name as GraphicsName];
       if (range === null) {
-        if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) throw new RangeError(`${name} is a colour, #rrggbb, such as #999999.`);
+        if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) throw new RangeError(`${name} is a color, #rrggbb, such as #999999.`);
         values[graphicsKeys[name as GraphicsName]] = value.toLowerCase();
       } else {
         if (typeof value !== 'number' || !(value >= range[0] && value <= range[1])) throw new RangeError(`${name} is a number from ${range[0]} to ${range[1]}.`);
@@ -684,7 +684,7 @@ export function viewKit(world: PageWorld): void {
         continue;
       }
       // What is drawn otherwise than cadflow left it, Onshape or the person drew again: that is the
-      // part's own now. Onshape draws a part's colour and opacity together, and its visibility apart.
+      // part's own now. Onshape draws a part's color and opacity together, and its visibility apart.
       const ours = drawnByUs.get(key);
       const was = before.get(key);
       if (!ours || !was) before.set(key, now);
@@ -951,33 +951,33 @@ export function viewKit(world: PageWorld): void {
     return made;
   }
 
-  // Packages' highlights with no colour are one list of cadflow's own, drawn as Onshape's comment
+  // Packages' highlights with no color are one list of cadflow's own, drawn as Onshape's comment
   // highlight. Onshape clears a highlight kind all at once, so packages share one list per kind and
-  // each change is made entry by entry. A colour needs a kind of its own: cadflow lends it one of
-  // Onshape's kinds that shows only in rare tools, under the person's selection, and recolours that
-  // kind in this page until no package uses the colour.
+  // each change is made entry by entry. A color needs a kind of its own: cadflow lends it one of
+  // Onshape's kinds that shows only in rare tools, under the person's selection, and recolors that
+  // kind in this page until no package uses the color.
   const commentKind = 'COMMENT';
   const spareKinds = ['NO_CONNECTION_EDGES', 'FILTERED_ENTITIES', 'OPERATION_PERSISTENT', 'PROFILE_INSPECTOR', 'PROFILE_INSPECTOR_FOCUS'];
   const listNameOf = (kind: string) => (kind === commentKind ? 'cadflow-highlight' : `cadflow-highlight-${kind.toLowerCase()}`);
   type Highlighted = { items: Item[]; outline: boolean; color: string | null };
-  // By caller: each call replaces its caller's whole highlight, every colour of it.
+  // By caller: each call replaces its caller's whole highlight, every color of it.
   const highlighted = new Map<string, Highlighted[]>();
-  // The kinds cadflow draws in now: each with its list and the colour lent to it, null for the comment's own.
+  // The kinds cadflow draws in now: each with its list and the color lent to it, null for the comment's own.
   const drawn = new Map<string, { list: List; color: string | null }>();
   // Onshape's own lists of a kind cadflow draws in, whose reset clears cadflow's entries too.
   let watchedResets = new WeakSet<List>();
   // The tab the effects were shown in: another tab's ids mean other things.
   let shownIn: unknown = null;
 
-  // The kind each colour in `wanted` takes: the one it has, or a free one. Throws when there are not enough.
-  // Onshape's own lists of a kind, which a lent kind's colour would show on too.
+  // The kind each color in `wanted` takes: the one it has, or a free one. Throws when there are not enough.
+  // Onshape's own lists of a kind, which a lent kind's color would show on too.
   const onshapeNamed = (kit: Highlights, kind: string) =>
     [...kit.manager.selectionListNameToListAndHighlightType]
       .filter(([name, entry]) => !name.startsWith('cadflow') && entry.highlightType === kind && entry.selectionList)
       .map(([name, entry]) => [name, entry.selectionList!] as const);
   const onshapeLists = (kit: Highlights, kind: string) => onshapeNamed(kit, kind).map(([, list]) => list);
 
-  // A free kind Onshape shows nothing in is lent first, so its tool's own items keep their colour.
+  // A free kind Onshape shows nothing in is lent first, so its tool's own items keep their color.
   function kindsFor(wanted: Map<string, Highlighted[]>, kit: Highlights): Map<string | null, string> {
     const shown = (kind: string) => onshapeLists(kit, kind).some((list) => list.models.length > 0);
     const spare = [...spareKinds].sort((a, b) => Number(shown(a)) - Number(shown(b)));
@@ -991,7 +991,7 @@ export function viewKit(world: PageWorld): void {
         continue;
       }
       const free = spare.find((kind) => ![...kinds.values()].includes(kind));
-      if (!free) throw fail('busy', `A tab shows highlights in at most ${spareKinds.length} colours at once, besides the comment blue. Use a colour already showing, or clear a highlight first.`);
+      if (!free) throw fail('busy', `A tab shows highlights in at most ${spareKinds.length} colors at once, besides the comment blue. Use a color already showing, or clear a highlight first.`);
       kinds.set(color, free);
     }
     return kinds;
@@ -1010,7 +1010,7 @@ export function viewKit(world: PageWorld): void {
     }
   }
 
-  // How see-through a lent kind was, which Onshape's restore of its colour leaves as cadflow set it.
+  // How see-through a lent kind was, which Onshape's restore of its color leaves as cadflow set it.
   const ownAlphas = new Map<string, { fill: number; edge: number }>();
   function paint(kind: string, color: string | null): void {
     const { reference, resources } = use('highlightColors') as Kinds;
@@ -1026,29 +1026,29 @@ export function viewKit(world: PageWorld): void {
     } else {
       if (!ownAlphas.has(kind)) ownAlphas.set(kind, { fill: look().color1[3]!, edge: look().colorBorder[3]! });
       reference.updateHighlightColor(kind, [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255));
-      // Every lent colour looks as the comment's does: half see-through, with a firmer edge.
+      // Every lent color looks as the comment's does: half see-through, with a firmer edge.
       look().color1[3] = 0.5;
       look().colorBorder[3] = 0.8;
     }
     resources.invalidateHighlightTexture();
   }
 
-  // Lets go of a kind when Onshape's view manager cannot be reached: its colour still goes back if it can.
+  // Lets go of a kind when Onshape's view manager cannot be reached: its color still goes back if it can.
   function forget(kind: string): void {
     const entry = drawn.get(kind);
     drawn.delete(kind);
     try {
       if (entry?.color != null) paint(kind, null);
     } catch {
-      // Onshape's colours are out of reach too.
+      // Onshape's colors are out of reach too.
     }
   }
 
-  // Takes a kind back from cadflow: its list goes, and a lent kind gets Onshape's colour again.
+  // Takes a kind back from cadflow: its list goes, and a lent kind gets Onshape's color again.
   function giveBack(kit: Highlights, kind: string): void {
     const entry = drawn.get(kind);
     drawn.delete(kind);
-    // The colour goes back even when Onshape's view manager was made anew and the list went with it.
+    // The color goes back even when Onshape's view manager was made anew and the list went with it.
     try {
       kit.manager.removeSelectionListHandler(listNameOf(kind));
       // Taking cadflow's list away clears its whole kind, so Onshape's own lists of it are drawn again.
@@ -1091,8 +1091,8 @@ export function viewKit(world: PageWorld): void {
         entry = { list: new kit.selections.SelectionList(listNameOf(kind)), color: null };
         drawn.set(kind, entry);
       }
-      // Known as lent before it is painted, so a failure from here on still gives the colour back.
-      // The comment's own blue is never painted, so a highlight with no colour needs nothing more.
+      // Known as lent before it is painted, so a failure from here on still gives the color back.
+      // The comment's own blue is never painted, so a highlight with no color needs nothing more.
       if (color !== null && entry.color !== color) {
         entry.color = color;
         paint(kind, color);
@@ -1368,7 +1368,7 @@ export function viewKit(world: PageWorld): void {
         const groups = highlightGroups(args);
         const kit = use('highlights') as Highlights;
         if (groups.some((group) => group.color !== null)) use('highlightColors');
-        // Every item is checked, and the colours counted, before anything changes.
+        // Every item is checked, and the colors counted, before anything changes.
         for (const item of groups.flatMap((group) => group.items)) selectionOf(item, kit);
         const shown = groups.filter((group) => group.items.length > 0);
         const next = new Map(highlighted);
@@ -1383,7 +1383,7 @@ export function viewKit(world: PageWorld): void {
         } catch (error) {
           if (previous) highlighted.set(owner, previous);
           else highlighted.delete(owner);
-          // What the failed draw changed, such as a kind it recoloured, goes back to what is held.
+          // What the failed draw changed, such as a kind it recolored, goes back to what is held.
           try {
             drawHighlights(kit);
           } catch {

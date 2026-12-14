@@ -231,9 +231,9 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
   );
 }
 
-// cadflow's own colour picker, the same on every system. It reports a colour once it is chosen.
-function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
-  // A refused colour draws the field afresh from the setting, so it shows what is kept.
+// cadflow's own color picker, the same on every system. It reports a color once it is chosen.
+function ColorSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
+  // A refused color draws the field afresh from the setting, so it shows what is kept.
   const [refused, setRefused] = useState(0);
   const set = (value: string) =>
     call(settingsSet, { id: setting.id, value }).then(
@@ -325,7 +325,7 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'number' && <NumberSetting setting={setting} onError={setError} />}
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
-        {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
+        {setting.type === 'color' && <ColorSetting setting={setting} onError={setError} />}
         {setting.type === 'secret' && <SecretSetting setting={setting} onError={setError} />}
         {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
       </div>

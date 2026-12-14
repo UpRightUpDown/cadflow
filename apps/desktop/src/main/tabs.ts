@@ -15,7 +15,7 @@ const pageOf = (url: string) => url.replace(/[?#].*$/, '');
 // tabs.open answers once the page has loaded, so a screenshot after it shows the page. A page that
 // keeps loading gets its answer after this long anyway.
 const longestLoad = 30_000;
-const notDrawn = 'The tab is not drawn: the window is covered, minimised or on a locked screen.';
+const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen.';
 // How long a picture waits for a page just opened to draw its first frame.
 const firstFrameWait = 2000;
 // Reopen remembers this many closed tabs.
@@ -177,7 +177,7 @@ export class Tabs {
       this.#places.set(this.#placeOf(entry), this.#places.get(before));
       this.#places.delete(before);
     }
-    // Asked for from a package's window, or with the main window minimised, the tab still comes on screen.
+    // Asked for from a package's window, or with the main window minimized, the tab still comes on screen.
     if (!entry.window) this.#options.raise(this.#window);
     return tab;
   }
@@ -388,9 +388,9 @@ export class Tabs {
     const live = this.#live(entry);
     // A tab in a window of its own is on screen with its window.
     const onScreen = () => target === this.#active || entry.window !== undefined;
-    const minimised = () => (entry.window ?? this.#window).isMinimized();
+    const minimized = () => (entry.window ?? this.#window).isMinimized();
     if (!onScreen() || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    if (minimised()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+    if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
     // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing. So does
     // one just opened, such as a reopened tab, until its first frame: that gets a moment to come.
     const end = Date.now() + firstFrameWait;
@@ -398,7 +398,7 @@ export class Tabs {
       const image = await live.capturePage().catch(() => null);
       // Another tab may have come on screen meanwhile; a picture of this one would be of a hidden page.
       if (live.isDestroyed() || !onScreen()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-      if (minimised()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+      if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
       if (image && !image.isEmpty()) return image;
       if (Date.now() >= end) throw new OperationError('not-on-screen', notDrawn);
       await new Promise((resolve) => setTimeout(resolve, 100));

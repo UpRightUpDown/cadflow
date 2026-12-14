@@ -5,14 +5,14 @@ import { Empty } from './empty.tsx';
 import { Notice } from './notice.tsx';
 
 describe('Notice', () => {
-  it('reads an error out at once, in the error colour', () => {
+  it('reads an error out at once, in the error color', () => {
     const html = renderToStaticMarkup(h(Notice, { tone: 'error' }, 'Could not save.'));
     expect(html).toContain('role="alert"');
     expect(html).toContain('text-destructive');
     expect(html).toContain('Could not save.');
   });
 
-  it('shows a warning with its icon, so colour is not the only sign, and reads it out only when asked', () => {
+  it('shows a warning with its icon, so color is not the only sign, and reads it out only when asked', () => {
     const html = renderToStaticMarkup(h(Notice, { tone: 'warning' }, 'Turned off.'));
     expect(html).not.toContain('role=');
     expect(renderToStaticMarkup(h(Notice, { tone: 'warning', role: 'status' }, 'Turned off.'))).toContain('role="status"');

@@ -1,5 +1,5 @@
 // A package's interface sits in shadow roots inside Onshape's page, where `:root` and the system's
-// colour scheme mean nothing: the host element says which of Onshape's themes to follow.
+// color scheme mean nothing: the host element says which of Onshape's themes to follow.
 
 /**
  * cadflow's tokens for a shadow root, from tokens.css as written: the light set on the host, and

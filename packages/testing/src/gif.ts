@@ -60,14 +60,14 @@ export function readPng(png: Buffer): Picture {
   return { width, height, rgba };
 }
 
-// A colour's bucket, to five bits a channel.
-const bucket = (colour: number) => ((colour >> 19) << 10) | (((colour >> 11) & 31) << 5) | ((colour >> 3) & 31);
+// A color's bucket, to five bits a channel.
+const bucket = (color: number) => ((color >> 19) << 10) | (((color >> 11) & 31) << 5) | ((color >> 3) & 31);
 const word = (n: number) => [n & 255, n >> 8];
 
 /**
- * The 256 colours a frame is drawn in, and each pixel's index into them. A frame of 256 colours
+ * The 256 colors a frame is drawn in, and each pixel's index into them. A frame of 256 colors
  * or fewer keeps them exactly. Otherwise the 208 most used, to five bits a channel, keep a
- * window's flat colours close, and 48 spread evenly keep a gradient or a photo from going far wrong.
+ * window's flat colors close, and 48 spread evenly keep a gradient or a photo from going far wrong.
  */
 function palette(rgba: Buffer): { table: Buffer; indices: Uint8Array } {
   const pixels = rgba.length / 4;
@@ -77,19 +77,19 @@ function palette(rgba: Buffer): { table: Buffer; indices: Uint8Array } {
   const table = Buffer.alloc(256 * 3);
   const indices = new Uint8Array(pixels);
   if (exact.size <= 256) {
-    for (const [colour, index] of exact) table.writeUIntBE(colour, index * 3, 3);
+    for (const [color, index] of exact) table.writeUIntBE(color, index * 3, 3);
     for (let i = 0; i < pixels; i++) indices[i] = exact.get(rgb(i))!;
     return { table, indices };
   }
   const counts = new Map<number, { n: number; r: number; g: number; b: number }>();
   for (let i = 0; i < pixels; i++) {
-    const colour = rgb(i);
-    const key = bucket(colour);
+    const color = rgb(i);
+    const key = bucket(color);
     const sum = counts.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
     sum.n++;
-    sum.r += colour >> 16;
-    sum.g += (colour >> 8) & 255;
-    sum.b += colour & 255;
+    sum.r += color >> 16;
+    sum.g += (color >> 8) & 255;
+    sum.b += color & 255;
     counts.set(key, sum);
   }
   const chosen: number[][] = [...counts.values()]
@@ -97,16 +97,16 @@ function palette(rgba: Buffer): { table: Buffer; indices: Uint8Array } {
     .slice(0, 208)
     .map((sum) => [Math.round(sum.r / sum.n), Math.round(sum.g / sum.n), Math.round(sum.b / sum.n)]);
   for (const r of [0, 85, 170, 255]) for (const g of [0, 85, 170, 255]) for (const b of [0, 127, 255]) chosen.push([r, g, b]);
-  chosen.forEach((colour, index) => table.set(colour, index * 3));
+  chosen.forEach((color, index) => table.set(color, index * 3));
   const nearest = new Map<number, number>();
   for (let i = 0; i < pixels; i++) {
-    const colour = rgb(i);
-    const key = bucket(colour);
+    const color = rgb(i);
+    const key = bucket(color);
     let index = nearest.get(key);
     if (index === undefined) {
       let best = Infinity;
       for (let j = 0; j < chosen.length; j++) {
-        const d = (table[j * 3]! - (colour >> 16)) ** 2 + (table[j * 3 + 1]! - ((colour >> 8) & 255)) ** 2 + (table[j * 3 + 2]! - (colour & 255)) ** 2;
+        const d = (table[j * 3]! - (color >> 16)) ** 2 + (table[j * 3 + 1]! - ((color >> 8) & 255)) ** 2 + (table[j * 3 + 2]! - (color & 255)) ** 2;
         if (d < best) [best, index] = [d, j];
       }
       nearest.set(key, index!);

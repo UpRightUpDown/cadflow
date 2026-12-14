@@ -55,7 +55,7 @@ export class KeyInput {
     });
     // A new document starts with nothing focused, and its preload only reports changes. This
     // fires when the main frame commits to another document, not before, so a navigation that is
-    // cancelled or still loading leaves the old page's state alone.
+    // canceled or still loading leaves the old page's state alone.
     contents.on('did-navigate', () => {
       this.#inText.set(id, false);
       this.#holding.set(id, false);

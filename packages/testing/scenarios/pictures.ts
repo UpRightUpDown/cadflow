@@ -1,4 +1,4 @@
-// Sites outside Onshape, on the scratch document. Acme catalogue's manifest names localhost, where
+// Sites outside Onshape, on the scratch document. Acme catalog's manifest names localhost, where
 // this run serves a part's picture, and example.com. Its host fetches the picture as base64 and its
 // page code shows it in a panel as a data: address. Its page code reaches example.com and not
 // example.org, and the host is refused the picture at an address the manifest does not name. Acme
@@ -21,7 +21,7 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, check]);
 }
 
-// A 32 by 32 PNG of a bolt's head: a grey hexagon with a hole, on clear.
+// A 32 by 32 PNG of a bolt's head: a gray hexagon with a hole, on clear.
 function boltPicture(): Buffer {
   const size = 32;
   const rows: number[] = [];
@@ -41,44 +41,44 @@ function boltPicture(): Buffer {
 }
 
 const picture = boltPicture();
-const catalogue = createServer((request, response) => {
+const catalog = createServer((request, response) => {
   if (request.method !== 'POST') return void response.writeHead(200, { 'content-type': 'image/png' }).end(picture);
   const chunks: Buffer[] = [];
   request.on('data', (part: Buffer) => chunks.push(part));
   request.on('end', () => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ bytes: Buffer.concat(chunks).length, part: 'M6 × 20' })));
 });
-const port = await new Promise<number>((resolve) => catalogue.listen(0, '127.0.0.1', () => resolve((catalogue.address() as { port: number }).port)));
+const port = await new Promise<number>((resolve) => catalog.listen(0, '127.0.0.1', () => resolve((catalog.address() as { port: number }).port)));
 
 const app = await launchOnshape({
-  packages: ['acme.catalogue'],
+  packages: ['acme.catalog'],
   files: {
-    'packages.json': '{ "on": ["acme.catalogue", "acme.account"] }\n',
+    'packages.json': '{ "on": ["acme.catalog", "acme.account"] }\n',
     // A made-up package that asks to reach Onshape as the person, and nothing else.
     'packages/acme.account/manifest.json': JSON.stringify({ id: 'acme.account', name: 'Acme account', version: '1.0.0', developer: 'Acme', page: 'page.js', asks: { onshape: true } }),
     'packages/acme.account/page.js': '',
   },
 });
 const { client, document } = app;
-const show = (url: string) => app.runCommand('acme.catalogue.show', { url, name: 'Hex bolt M6' });
+const show = (url: string) => app.runCommand('acme.catalog.show', { url, name: 'Hex bolt M6' });
 
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.catalogue: Started in a tab', mark);
+  await logLine(client, 'acme.catalog: Started in a tab', mark);
   await logLine(client, 'acme.account: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   // The host fetched the picture whole, and the page drew it at its own size.
   assert.deepEqual(await show(`http://localhost:${port}/bolt.png`), { shown: true, width: 32 });
-  console.log(`  the catalogue's picture came through the host as ${picture.length} bytes and drew in the document`);
+  console.log(`  the catalog's picture came through the host as ${picture.length} bytes and drew in the document`);
   // Two frames of the page, so the panel is on screen for the picture.
-  await app.drawn('acme.catalogue');
+  await app.drawn('acme.catalog');
   await app.windowShot('picture');
 
   // The picture goes back as bytes, and the quote's JSON, with a character outside ASCII, reads whole.
   const quote = await app.evaluate(
-    'acme.catalogue',
-    `return await cadflow.functions.call('acme.catalogue.quote', { url: ${JSON.stringify(`http://localhost:${port}/quote`)}, picture: ${JSON.stringify(picture.toString('base64'))} });`,
+    'acme.catalog',
+    `return await cadflow.functions.call('acme.catalog.quote', { url: ${JSON.stringify(`http://localhost:${port}/quote`)}, picture: ${JSON.stringify(picture.toString('base64'))} });`,
   );
   assert.deepEqual(quote, { bytes: picture.length, part: 'M6 × 20' });
   console.log(`  the host sent the picture back as ${picture.length} bytes and read the quote: ${JSON.stringify(quote)}`);
@@ -87,16 +87,16 @@ try {
   // the site answers, so only the world's policy can refuse it.
   const reaches = (id: string, url: string) =>
     app.evaluate(id, `try { await fetch(${JSON.stringify(url)}, { mode: 'no-cors' }); return true; } catch { return false; }`);
-  assert.equal(await reaches('acme.catalogue', 'https://example.com/'), true);
-  assert.equal(await reaches('acme.catalogue', 'https://example.org/'), false);
+  assert.equal(await reaches('acme.catalog', 'https://example.com/'), true);
+  assert.equal(await reaches('acme.catalog', 'https://example.org/'), false);
   console.log('  page code reached example.com, which its manifest names, and not example.org');
 
   // Only a world whose package asks for onshape may fetch Onshape's site.
   const sessionInfo = (id: string) =>
     app.evaluate(id, "try { return (await fetch('/api/users/sessioninfo')).status; } catch { return 'refused'; }");
   assert.equal(await sessionInfo('acme.account'), 200);
-  assert.equal(await sessionInfo('acme.catalogue'), 'refused');
-  console.log("  Acme account read Onshape's session info as the person; Acme catalogue, which did not ask, was refused");
+  assert.equal(await sessionInfo('acme.catalog'), 'refused');
+  console.log("  Acme account read Onshape's session info as the person; Acme catalog, which did not ask, was refused");
 
   // The same picture at an address the manifest does not name.
   await assert.rejects(show(`http://127.0.0.1:${port}/bolt.png`), (error: { message: string }) => {
@@ -106,5 +106,5 @@ try {
   });
 } finally {
   await app.quit();
-  catalogue.close();
+  catalog.close();
 }

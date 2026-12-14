@@ -194,7 +194,7 @@ export function changesKit(world: PageWorld): void {
       return found;
     },
     // A part's properties: Onshape's part list builds a rename, and its dialogs' messages carry a
-    // material or a colour.
+    // material or a color.
     partProperties: () => {
       classesFor('partProperties');
       const partList = call(use('documentController'), 'getActivePartListController');
@@ -1568,7 +1568,7 @@ export function changesKit(world: PageWorld): void {
       return { featureId, ...found };
     };
 
-    // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
+    // A part's name, material and color, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
     // Each part as it was before the step first changed it.
     const partsBefore = kept.parts;
@@ -1642,7 +1642,7 @@ export function changesKit(world: PageWorld): void {
         );
       }
       if (change.color || change.opacity !== undefined) {
-        // What is not asked for stays as it is: the part's own colour, or the one Onshape draws it in.
+        // What is not asked for stays as it is: the part's own color, or the one Onshape draws it in.
         const now = () => {
           const p = part(id);
           const own = Array.from(p.appearance?.color ?? []);
@@ -2253,7 +2253,7 @@ export function changesKit(world: PageWorld): void {
   // and z, and the turn about its z. A ball's cone angle is left out.
   // A fastened mate does not move; a ball mate moves by angles this table leaves out.
   const freedomsOf: Record<string, number[]> = { SLIDER: [2], REVOLUTE: [3], CYLINDRICAL: [2, 3], PIN_SLOT: [0, 3], PLANAR: [0, 1, 3], PARALLEL: [0, 1, 2, 3], FASTENED: [], BALL: [] };
-  // Where a mate holds its first side from its second, by degree of freedom, in metres and radians,
+  // Where a mate holds its first side from its second, by degree of freedom, in meters and radians,
   // as Onshape's mate value display works it out: the second side's frame undone from the first's.
   // A turn reads between -pi and pi.
   async function mateValuesOf(elementId: string, featureId: string): Promise<{ type: string; values: Record<number, number> }> {
@@ -2285,7 +2285,7 @@ export function changesKit(world: PageWorld): void {
   const replaceOperation = 5;
   // Onshape's names for the units a quantity in an Assembly can take.
   const units: Record<string, string> = { mm: 'millimeter', cm: 'centimeter', m: 'meter', in: 'inch', ft: 'foot', deg: 'degree', rad: 'radian' };
-  // How many millimetres or degrees each of Onshape's units is.
+  // How many millimeters or degrees each of Onshape's units is.
   const unitSize: Record<string, number> = { millimeter: 1, centimeter: 10, meter: 1000, inch: 25.4, foot: 304.8, degree: 1, radian: 180 / Math.PI };
   // A quantity's number with its unit, as an Assembly solves with it: its value in its units.
   const literal = (text: string, what: string) => {
@@ -2293,7 +2293,7 @@ export function changesKit(world: PageWorld): void {
     if (!found) throw new RangeError(`${what} takes a number with its unit, such as '10 mm' or '30 deg'.`);
     return { expression: text.trim(), value: Number(found[1]), units: units[found[2]!]! };
   };
-  // A quantity's text, such as '10 mm', in millimetres or degrees.
+  // A quantity's text, such as '10 mm', in millimeters or degrees.
   const quantityOf = (text: string) => {
     const { value, units: unit } = literal(text, 'A quantity');
     return value * (unitSize[unit] ?? 1);
@@ -2312,7 +2312,7 @@ export function changesKit(world: PageWorld): void {
     }
     return now;
   };
-  // A quantity parameter's value in millimetres or degrees.
+  // A quantity parameter's value in millimeters or degrees.
   const amountOf = (parameter: Msg | undefined) => Number(parameter?.value ?? 0) * (unitSize[String(parameter?.units)] ?? 1);
 
   // The kinds of mate Onshape's mate dialog offers each setting on, from the conditions in its spec.
@@ -2579,7 +2579,7 @@ export function changesKit(world: PageWorld): void {
       return { id, name, type: shownType, ...about, spec, fallback, set, choose, same };
     });
   // A configuration's value as a parameter, or an instance's definition, holds it, read as `set`
-  // answers it. A definition holds a length or an angle in metres or radians, given here in the
+  // answers it. A definition holds a length or an angle in meters or radians, given here in the
   // input's own units.
   const heldValue = (held: unknown, units: string, exact = false): Given | undefined => {
     const p = held as { getMessageName?: () => string; value?: unknown; expression?: unknown; units?: unknown } | null | undefined;
@@ -2588,8 +2588,8 @@ export function changesKit(world: PageWorld): void {
     if (kind === 'bsedit.GBTMParameterQuantity') return typeof p.expression === 'string' && p.expression !== '' ? p.expression : typeof p.value === 'number' ? expressionOf(p.value, String(p.units ?? '')) : undefined;
     if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
       const size = unitSizes[unitWords[units] ?? units] ?? 1;
-      // Metres back in inches or degrees carry noise in the last digits: rounded to 12 figures to
-      // read. Written back, the fewest figures up to 15 within one step of a double of the metres,
+      // Meters back in inches or degrees carry noise in the last digits: rounded to 12 figures to
+      // read. Written back, the fewest figures up to 15 within one step of a double of the meters,
       // however Onshape turned the typed value into them, or else all that give them exactly.
       const v = p.value;
       const at = (n: number) => Number((v / size).toPrecision(n));
@@ -4045,9 +4045,9 @@ export function changesKit(world: PageWorld): void {
     const still = (opened = false) => {
       if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
       if (kind !== 'assembly' || !foreign()) return;
-      const cancelled = 'cadflow cancelled the change it had opened';
-      if (made.length > 0) throw fail('failed', opened ? `${cancelled} and sent nothing more.` : 'cadflow sent nothing more.');
-      throw fail('failed', `Another edit was sent from this tab during the step, so ${opened ? `${cancelled}.` : 'cadflow sent nothing.'}`);
+      const canceled = 'cadflow canceled the change it had opened';
+      if (made.length > 0) throw fail('failed', opened ? `${canceled} and sent nothing more.` : 'cadflow sent nothing more.');
+      throw fail('failed', `Another edit was sent from this tab during the step, so ${opened ? `${canceled}.` : 'cadflow sent nothing.'}`);
     };
     // Whether the model shows a change; a look that fails is not yet a showing.
     const shown = async (pending: Prepared) => {
@@ -4065,7 +4065,7 @@ export function changesKit(world: PageWorld): void {
       const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId || value.ref).map(([key, value]) => [key, value.featureId]));
       return { added: [...new Set([...known.values()].filter((value) => value.kind !== 'input').map((value) => value.featureId))], refs };
     };
-    const stopped = (done: number, of: number) => fail('cancelled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
+    const stopped = (done: number, of: number) => fail('canceled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
     // A step in parts asks the package's function for its next part with what the last one added,
     // and waits for it no longer than a minute, or until the person stops the step. Once the
     // package has sent the part, the time the person takes to allow it is not the package's.
@@ -4307,7 +4307,7 @@ export function changesKit(world: PageWorld): void {
       } finally {
         clearInterval(looking);
       }
-      if (error instanceof Failure && codeOf(error) === 'cancelled') throw fail('cancelled', `${error.message} ${made.length > 0 ? 'cadflow took them back.' : 'Nothing was changed.'}`);
+      if (error instanceof Failure && codeOf(error) === 'canceled') throw fail('canceled', `${error.message} ${made.length > 0 ? 'cadflow took them back.' : 'Nothing was changed.'}`);
       throw error;
     }
     await remember(elementId, made, before, othersAtStart);
@@ -4329,7 +4329,7 @@ export function changesKit(world: PageWorld): void {
     return { inputs, values };
   }
 
-  // A mate's values, in millimetres and degrees, read as a step reads them once the 3D view shows the
+  // A mate's values, in millimeters and degrees, read as a step reads them once the 3D view shows the
   // model as it is.
   async function readMateValues(args: Record<string, unknown>): Promise<unknown> {
     const mate = args.mate;
@@ -4339,7 +4339,7 @@ export function changesKit(world: PageWorld): void {
     await quiet(() => idle() && viewCurrent());
     const { values } = await mateValuesOf(String(active().get('elementId')), id);
     const words = ['x', 'y', 'z', 'angle'];
-    // Rounded to a nanometre and a billionth of a degree, so 90 degrees reads as 90.
+    // Rounded to a nanometer and a billionth of a degree, so 90 degrees reads as 90.
     return Object.fromEntries(Object.entries(values).map(([dof, value]) => [words[Number(dof)]!, dof === '3' ? Number(((value * 180) / Math.PI).toFixed(9)) : Math.round(value * 1e6) / 1e3]));
   }
 

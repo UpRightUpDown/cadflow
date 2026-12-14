@@ -99,7 +99,7 @@ function Scrim({ children }: { children: ReactNode }) {
   );
 }
 
-// Grows from the control it points at, below the shell's rows, with its arrow on the control's centre.
+// Grows from the control it points at, below the shell's rows, with its arrow on the control's center.
 function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourStep; children: ReactNode }) {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
@@ -107,9 +107,9 @@ function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourSte
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const centre = anchor.x + anchor.width / 2;
-  const left = Math.min(Math.max(edge, centre - popoverWidth / 2), width - edge - popoverWidth);
-  const arrow = Math.min(Math.max(16, centre - left), popoverWidth - 16);
+  const center = anchor.x + anchor.width / 2;
+  const left = Math.min(Math.max(edge, center - popoverWidth / 2), width - edge - popoverWidth);
+  const arrow = Math.min(Math.max(16, center - left), popoverWidth - 16);
   return (
     <div
       key={step}

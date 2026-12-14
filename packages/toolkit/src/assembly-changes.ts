@@ -55,7 +55,7 @@ export interface PlannedSettings {
   align?: { primary?: PlannedEntity; secondary?: PlannedEntity } | null;
   between?: PlannedEntity | null;
 }
-/** A point in the Assembly, in metres. */
+/** A point in the Assembly, in meters. */
 type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
 type PlannedEntity = { instance: string; id: string } | { path: string[]; id: string };
@@ -81,7 +81,7 @@ export type PlannedAssemblyChange =
   | { mate: { type: 'WIDTH'; tab: [PlannedConnector, PlannedConnector]; width: [PlannedConnector, PlannedConnector]; name?: string; ref?: string } }
   | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } }
   | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } }
-  // A mate's values by Onshape's number for each degree of freedom, in metres and radians.
+  // A mate's values by Onshape's number for each degree of freedom, in meters and radians.
   | { drive: string; values: Partial<Record<(typeof freedoms)[keyof typeof freedoms], number>> }
   | { connector: { on: PlannedConnector; name?: string; ref?: string; settings: PlannedSettings } }
   | { edit: string; parameters: Record<string, PlannedValue> }
@@ -118,7 +118,7 @@ const place = z.union(
 const connector = z.union([...place.options, z.strictObject({ connector: id })], {
   error: "give { origin }, { instance, id, at }, { instance, partConnector }, { assemblyOrigin: 'x', 'y' or 'z' } or { connector }",
 });
-// A length in millimetres or an angle in degrees, as packages give them.
+// A length in millimeters or an angle in degrees, as packages give them.
 const amount = z.number().finite();
 const rotation = z.strictObject({ axis: z.enum(['x', 'y', 'z']), angle: amount });
 const limit = z.strictObject({ min: amount.nullable().optional(), max: amount.nullable().optional() });
@@ -211,7 +211,7 @@ const kinds = {
 };
 /** The keys that name a kind of change, one of which each change has. */
 export const assemblyKinds = Object.keys(kinds);
-const metres = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
+const meters = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
 const mm = (value: number) => `${value} mm`;
 const deg = (value: number) => `${value} deg`;
 const about = (axis: 'x' | 'y' | 'z') => `ABOUT_${axis.toUpperCase()}` as 'ABOUT_X' | 'ABOUT_Y' | 'ABOUT_Z';
@@ -219,7 +219,7 @@ const about = (axis: 'x' | 'y' | 'z') => `ABOUT_${axis.toUpperCase()}` as 'ABOUT
 function planPlace(given: z.infer<typeof place>): PlannedPlace {
   if ('at' in given) {
     const { at, ...rest } = given;
-    // Onshape finds a loop's centre and a rounded corner's virtual sharp from the flat face and one
+    // Onshape finds a loop's center and a rounded corner's virtual sharp from the flat face and one
     // edge, and nothing else from two.
     if (at === 'loopCenter' && rest.second === undefined) throw new Unplannable(': a loopCenter takes the face as id and one edge of the loop as second.');
     if (at === 'virtualSharp' && rest.second === undefined) throw new Unplannable(': a virtualSharp takes the flat face as id and the rounded edge of the corner as second.');
@@ -231,7 +231,7 @@ function planPlace(given: z.infer<typeof place>): PlannedPlace {
 }
 const planConnector = (given: z.infer<typeof connector>): PlannedConnector => ('connector' in given ? given : planPlace(given));
 
-// Settings as packages give them, in millimetres and degrees, as Onshape's expressions with units.
+// Settings as packages give them, in millimeters and degrees, as Onshape's expressions with units.
 function planSettings(given: { type?: keyof typeof mateTypes } & Partial<Record<keyof typeof mateSettings | keyof typeof tangentSettings | keyof typeof connectorSettings, unknown>>): PlannedSettings {
   const s = given as z.infer<z.ZodObject<typeof mateSettings & typeof tangentSettings & typeof connectorSettings>> & { type?: keyof typeof mateTypes };
   const planned: PlannedSettings = {};
@@ -274,7 +274,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
     const { at, onto, ...rest } = c.insert;
     if (at && onto) throw new Unplannable(': give an insert at or onto, not both.');
     if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
-    return { insert: { ...rest, at: metres(at ?? [0, 0, 0]), ...(onto ? { onto: planConnector(onto) } : {}) } };
+    return { insert: { ...rest, at: meters(at ?? [0, 0, 0]), ...(onto ? { onto: planConnector(onto) } : {}) } };
   }
   if ('replace' in c && typeof c.with.from === 'object' && 'standard' in c.with.from && c.with.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
   if ('mate' in c) {
@@ -321,7 +321,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
   }
   if ('edit' in c && 'settings' in c) return { edit: c.edit, settings: planSettings(c.settings) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
-  if ('move' in c && 'to' in c) return { move: c.move, to: metres(c.to) };
+  if ('move' in c && 'to' in c) return { move: c.move, to: meters(c.to) };
   if ('fix' in c) return { fix: c.fix, fixed: true };
   if ('unfix' in c) return { fix: c.unfix, fixed: false };
   if ('hide' in c) return { hide: c.hide, hidden: true };

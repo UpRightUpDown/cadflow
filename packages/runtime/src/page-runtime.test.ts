@@ -1234,10 +1234,10 @@ describe('startPage', () => {
         const handlers = page.worlds.find((w) => w.name === 'globex.b')!.context as { release?: () => void };
         await vi.waitFor(() => expect(handlers.release).toBeDefined());
         const out = page.worlds.find((w) => w.name === 'acme.a')!.context.out as Promise<unknown>;
-        stop({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
-        expect(await out).toEqual({ code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' });
+        stop({ error: { code: 'canceled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+        expect(await out).toEqual({ code: 'canceled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' });
         handlers.release!();
-        await vi.waitFor(() => expect(page.of('log').map((m) => m.message)).toEqual(['second cancelled']));
+        await vi.waitFor(() => expect(page.of('log').map((m) => m.message)).toEqual(['second canceled']));
       });
 
       it('answers a stop while the function waits between parts, and then takes plain changes again', async () => {
@@ -1261,8 +1261,8 @@ describe('startPage', () => {
         );
         const world = page.worlds.find((w) => w.name === 'acme.a')!.context as { waiting?: boolean; out?: Promise<unknown> };
         await vi.waitFor(() => expect(world.waiting).toBe(true));
-        stop({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
-        expect(await world.out).toMatchObject({ code: 'cancelled' });
+        stop({ error: { code: 'canceled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+        expect(await world.out).toMatchObject({ code: 'canceled' });
         // The function never returns, yet the package is no longer held in a step in parts.
         const after = runInContext(`cadflow.partStudio.change([{ add: { type: 'extrude' } }])`, world) as Promise<unknown>;
         expect(await after).toEqual({ added: ['F2'], refs: {} });
@@ -1297,14 +1297,14 @@ describe('startPage', () => {
       ]);
       await page.send({ type: 'stopStep' });
       expect(calls).toEqual(['partStudio.change', 'step.stop']);
-      finish({ error: { code: 'cancelled', message: 'Stopped after 1 of 3 changes. cadflow took them back.' } });
-      expect(await (page.worlds[0]?.context.out as Promise<unknown>)).toEqual({ code: 'cancelled', message: 'Stopped after 1 of 3 changes. cadflow took them back.' });
+      finish({ error: { code: 'canceled', message: 'Stopped after 1 of 3 changes. cadflow took them back.' } });
+      expect(await (page.worlds[0]?.context.out as Promise<unknown>)).toEqual({ code: 'canceled', message: 'Stopped after 1 of 3 changes. cadflow took them back.' });
       expect(page.of('step').at(-1)).toEqual({ type: 'step', step: null });
     });
 
     it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));");
-      expect(out).toEqual({ code: 'cancelled', message: 'globex.b stopped this change.' });
+      expect(out).toEqual({ code: 'canceled', message: 'globex.b stopped this change.' });
       expect(plans).toEqual([]);
     });
 
@@ -1340,7 +1340,7 @@ describe('startPage', () => {
     it("lets a handler stop setting a variable, and sends an instance's configuration through the chain", async () => {
       const stopper = "cadflow.events.on('model.changing', (event, next) => (event.changes.some((c) => c.setVariable) ? { stopped: true } : next()));";
       const set = await changing(stopper, "cadflow.partStudio.change([{ setVariable: 'width', expression: '60 mm' }])");
-      expect(set.out).toEqual({ code: 'cancelled', message: 'globex.b stopped this change.' });
+      expect(set.out).toEqual({ code: 'canceled', message: 'globex.b stopped this change.' });
       expect(set.plans).toEqual([]);
       const added = await changing(stopper, "cadflow.partStudio.change([{ addVariable: { name: 'width', expression: '40 mm' } }])");
       expect(added.plans).toEqual([{ name: 'partStudio.change', args: expect.objectContaining({ plan: [{ add: { type: 'assignVariable', parameters: { variableType: { text: 'LENGTH' }, name: { text: 'width' }, lengthValue: { text: '40 mm' } } } }] }) }]);
@@ -1393,7 +1393,7 @@ describe('startPage', () => {
 
     it('runs the chain for a change made through cadflow.functions.call too', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
-      expect(out).toMatchObject({ code: 'cancelled' });
+      expect(out).toMatchObject({ code: 'canceled' });
       expect(plans).toEqual([]);
     });
   });
@@ -2205,22 +2205,22 @@ describe("the progress notes of packages' hosts", () => {
     return { update: (t, d) => { note.text = t; note.done = d; }, end: () => { note.ended = true; } };
   } });`;
   type Note = { text: string; done?: number; ended: boolean; cancel?: () => void };
-  const task = (id: string, text: string, more: { done?: number; cancellable?: boolean } = {}) => ({ id, text, cancellable: false, ...more });
+  const task = (id: string, text: string, more: { done?: number; cancelable?: boolean } = {}) => ({ id, text, cancelable: false, ...more });
 
   it('shows each note in a world of its own, keeps it up to date, ends it when it goes, and sends its Cancel', async () => {
     const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
-    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { cancellable: true }), task('globex/1', 'Globex: Reading')] });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { cancelable: true }), task('globex/1', 'Globex: Reading')] });
     await page.settle();
     const notes = () => page.worlds[0]!.context.notes as Note[];
     expect(page.worlds.map((w) => w.name)).toEqual(['cadflow']);
     expect(notes().map((n) => [n.text, n.ended, typeof n.cancel])).toEqual([['Acme: Counting', false, 'function'], ['Globex: Reading', false, 'undefined']]);
-    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancelable: true })] });
     await page.settle();
     expect(notes().map((n) => [n.text, n.done, n.ended])).toEqual([['Acme: Counting 2 of 3', 2 / 3, false], ['Globex: Reading', undefined, true]]);
     notes()[0]!.cancel!();
     expect(page.of('cancelHostTask')).toEqual([{ type: 'cancelHostTask', id: 'acme/1' }]);
-    // A note cancelled here that the main process still lists is not shown again.
-    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    // A note canceled here that the main process still lists is not shown again.
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancelable: true })] });
     await page.settle();
     expect(notes()).toHaveLength(2);
   });

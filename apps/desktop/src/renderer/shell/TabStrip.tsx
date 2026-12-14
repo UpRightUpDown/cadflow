@@ -17,7 +17,7 @@ interface Drag {
   dx: number;
   moved: boolean;
   // The middle of each tab when the drag began, in strip order.
-  centres: number[];
+  centers: number[];
 }
 
 /**
@@ -62,8 +62,8 @@ export function TabStrip({ tabs, newTabKeys, closeTabKeys }: { tabs: Tab[]; newT
 
   const target = (d: Drag) => {
     const index = tabs.findIndex((tab) => tab.id === d.id);
-    const centre = d.centres[index]! + d.dx;
-    return d.centres.filter((c, i) => i !== index && c < centre).length;
+    const center = d.centers[index]! + d.dx;
+    return d.centers.filter((c, i) => i !== index && c < center).length;
   };
 
   const press = (event: ReactPointerEvent<HTMLDivElement>, tab: Tab) => {
@@ -71,12 +71,12 @@ export function TabStrip({ tabs, newTabKeys, closeTabKeys }: { tabs: Tab[]; newT
     if (event.button !== 0) return;
     // A tab switches on press, not release.
     if (!tab.active) void call(tabsSwitch, { id: tab.id });
-    const centres = [...(list.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((el) => {
+    const centers = [...(list.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((el) => {
       const box = el.getBoundingClientRect();
       return box.left + box.width / 2;
     });
     event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ id: tab.id, startX: event.clientX, dx: 0, moved: false, centres });
+    setDrag({ id: tab.id, startX: event.clientX, dx: 0, moved: false, centers });
   };
 
   const move = (event: ReactPointerEvent) => {

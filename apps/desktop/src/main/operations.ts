@@ -110,7 +110,7 @@ export function registerBrowserOperations(
   operations.handle(tabsReopen, async (_args, caller) => {
     if (!tabs().canReopen) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
     const { value, stoppedBy } = await commands.run('tabs.reopen', { source: sourceOf(caller) });
-    if (stoppedBy) throw new OperationError('cancelled', `${stoppedBy} stopped it.`);
+    if (stoppedBy) throw new OperationError('canceled', `${stoppedBy} stopped it.`);
     return { tab: value as Tab };
   });
   operations.handle(tabsNavigate, ({ id, to }) => ({

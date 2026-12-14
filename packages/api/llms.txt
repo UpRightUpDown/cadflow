@@ -175,7 +175,7 @@ The reference has every function, manifest field and operation, each under a hea
 
 ### [The manifest](reference/manifest.md)
 
-`Commands`, `Settings`, `boolean`, `choice`, `text`, `number`, `choices`, `key`, `colour`, `list`, `folder`, `secret`, `Panels`, `Functions`, `Events`, `Needs`, `Tabs`, `Value types`, `A whole manifest`
+`Commands`, `Settings`, `boolean`, `choice`, `text`, `number`, `choices`, `key`, `color`, `list`, `folder`, `secret`, `Panels`, `Functions`, `Events`, `Needs`, `Tabs`, `Value types`, `A whole manifest`
 
 ### [Operations: the app](reference/operations.md)
 

@@ -91,7 +91,7 @@ try {
   assert.deepEqual(await run('acme.cancel'), { closed: true });
   assert.deepEqual(await run('acme.cancel'), { closed: false });
   await assert.rejects(run('acme.nothing'), (error: Error) => (console.log(`  unknown: ${error.message}`), error.message.includes('offers no command NOSUCHCOMMAND')));
-  await app.screenshot('drawing-hatch-cancelled');
+  await app.screenshot('drawing-hatch-canceled');
 
   // Back in the Part Studio, the place follows and the Drawing's command is not offered.
   await client.call(tabsSwitch, { id: partStudio });

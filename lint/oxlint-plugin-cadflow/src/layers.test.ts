@@ -24,7 +24,7 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/runtime'), '@cadflow/control/server')).toMatch(/runtime may not/);
   });
 
-  it('stops a layer reaching past its neighbour', () => {
+  it('stops a layer reaching past its neighbor', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/toolkit/selection')).toMatch(/desktop may not/);
     expect(importProblem(file('packages/control'), '@cadflow/toolkit/selection')).toMatch(/control may not/);
   });

@@ -1,6 +1,6 @@
 // Acme supplier, an example package. As its code starts in each tab, before Onshape has opened the
 // document, it asks for a Supplier row after Depth in every Extrude dialog and keeps what is typed
-// there for each feature. It colours the labels of Extrude's dialogs through the names cadflow gives
+// there for each feature. It colors the labels of Extrude's dialogs through the names cadflow gives
 // a dialog's parts, so the stylesheet does not break when Onshape renames its own.
 const { React, ui } = cadflow.screen;
 const h = React.createElement;

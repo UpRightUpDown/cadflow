@@ -765,10 +765,10 @@ export function documentKit(world: PageWorld): void {
   }
 
   // Measurements and mass properties are worked out by Onshape's server, which its Measure and Mass
-  // properties tools ask over the tab's connection. Onshape answers in metres, kilograms and
-  // radians; the api speaks millimetres and degrees. Rounded to 12 figures, so 60 mm reads as 60.
+  // properties tools ask over the tab's connection. Onshape answers in meters, kilograms and
+  // radians; the api speaks millimeters and degrees. Rounded to 12 figures, so 60 mm reads as 60.
   const round = (n: number) => Number(n.toPrecision(12));
-  const mm = (metres: number) => round(metres * 1e3);
+  const mm = (meters: number) => round(meters * 1e3);
   const tabOf = (type: number, name: string) => {
     const tab = (use('documentModel') as Model).getActiveElement() as ({ get(key: string): unknown } & Any) | null;
     if (!tab || tab.get('elementType') !== type) throw fail('wrong-place', `This works only in ${name}, and the tab on screen is not one.`);
@@ -779,7 +779,7 @@ export function documentKit(world: PageWorld): void {
     return value as string[];
   };
   // Onshape's kinds of measurement, by its number for each, and how each is told: a distance in
-  // millimetres from one point to another, a length in millimetres, an angle in degrees or an area.
+  // millimeters from one point to another, a length in millimeters, an angle in degrees or an area.
   // Positions and the curvature deviation are left out.
   const measurementKinds: Record<number, [string, 'distance' | 'length' | 'angle' | 'area']> = {
     2: ['centerDistance', 'distance'],
@@ -881,7 +881,7 @@ export function documentKit(world: PageWorld): void {
   // Onshape gives each quantity as its value then the least and most it may be, and the inertia as
   // nine values about the centroid then the least and most of each. With densities and a part with
   // no material, it has no mass and its centroid is nonsense, so the centroid is then asked for
-  // again without densities, which gives the centre of volume.
+  // again without densities, which gives the center of volume.
   type MassAnswer = { error?: unknown; massProp: { volume: number[]; surfaceArea: number[]; centroid: number[]; inertia: number[]; mass: number[]; hasMass: boolean }; entitiesMissingMass?: string[] };
   const nothing = { mass: 0, volume: 0, area: 0, centroid: [0, 0, 0], inertia: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], withoutMaterial: [] };
   // Both questions go to the tab's own connection, even if another tab shows by then.

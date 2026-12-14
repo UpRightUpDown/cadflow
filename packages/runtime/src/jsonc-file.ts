@@ -132,7 +132,7 @@ function take(lock: string, owner: string): boolean {
 }
 
 // Takes one entry out of a list, or one property out of an object, with the comma between it and
-// its neighbour. jsonc-parser's own removal leaves a stray character, or a lone comma, behind in
+// its neighbor. jsonc-parser's own removal leaves a stray character, or a lone comma, behind in
 // some layouts. Only the entry and one comma go: its own, or for a last entry without one, the
 // comma before it. Every comment stays, and a line left holding nothing is taken out.
 function remove(text: string, path: JSONPath): string {

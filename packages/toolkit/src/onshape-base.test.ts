@@ -30,7 +30,7 @@ describe('the shared base of the toolkit', () => {
         'lamp.on': { needs: [], run: () => world.use('lamp') },
         'lamp.refused': { needs: [], run: () => Promise.reject(new Error('No.')) },
         'lamp.code': { needs: [], run: () => { throw fail('busy', 'A dialog is open.'); } },
-        'lamp.args': { needs: [], run: () => { throw new RangeError('Give it a colour.'); } },
+        'lamp.args': { needs: [], run: () => { throw new RangeError('Give it a color.'); } },
         'lamp.drawing': { places: ['drawing'], needs: [], run: () => 1 },
         'lamp.needs': { needs: ['lamp'], run: () => 1 },
       },
@@ -39,7 +39,7 @@ describe('the shared base of the toolkit', () => {
     expect(world.call('lamp.on', {})).toEqual({ error: { code: 'not-available', message: 'lamp.on is off: cadflow could not find the lamp. Not found. Onshape itself is fine.' } });
     expect(await world.call('lamp.refused', {})).toEqual({ error: { code: 'failed', message: 'Onshape refused lamp.refused: No.' } });
     expect(world.call('lamp.code', {})).toEqual({ error: { code: 'busy', message: 'A dialog is open.' } });
-    expect(world.call('lamp.args', {})).toEqual({ error: { code: 'invalid-args', message: 'Give it a colour.' } });
+    expect(world.call('lamp.args', {})).toEqual({ error: { code: 'invalid-args', message: 'Give it a color.' } });
     expect(world.call('lamp.drawing', {})).toEqual({ error: { code: 'wrong-place', message: 'lamp.drawing works only in a Drawing, and the tab on screen is a Part Studio.' } });
     // The self-test turns the piece off, and with it only what needs it.
     expect(world.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toContain('lamp');

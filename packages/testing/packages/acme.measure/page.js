@@ -42,7 +42,7 @@ function Panel() {
       h(ui.Button, { variant: 'outline', disabled: faces.length === 0, onClick: () => void clear() }, 'Clear labels'),
     ),
     faces.length === 0
-      ? h('p', { className: 'text-muted-foreground' }, 'The faces you pick show here, each labelled in the model where you clicked it.')
+      ? h('p', { className: 'text-muted-foreground' }, 'The faces you pick show here, each labeled in the model where you clicked it.')
       : h(
           'div',
           { className: 'flex flex-col gap-1' },
@@ -64,7 +64,7 @@ cadflow.screen.panel('acme.measure.panel', () => h(Panel), {
 
 async function pick() {
   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face to measure' });
-  if (face === null) return { cancelled: true };
+  if (face === null) return { canceled: true };
   const label = face.at ? cadflow.screen.show({ place: 'point', at: face.at }, `${prefix} ${picked.length + 1}: ${nameOf(face)}`) : null;
   picked.push({ ...face, label });
   changed();
@@ -89,17 +89,17 @@ async function survey() {
     cadflow.notify('This Part Studio has no features to survey.');
     return { surveyed: 0 };
   }
-  let cancelled = false;
-  const note = cadflow.screen.progress(`Surveying ${features.length} features`, { onCancel: () => (cancelled = true) });
+  let canceled = false;
+  const note = cadflow.screen.progress(`Surveying ${features.length} features`, { onCancel: () => (canceled = true) });
   let surveyed = 0;
   for (const feature of features) {
-    if (cancelled) break;
+    if (canceled) break;
     note.update(`Surveying ${feature.name}`, surveyed / features.length);
     await new Promise((resolve) => setTimeout(resolve, 700));
     surveyed += 1;
   }
   note.end();
-  return { surveyed, cancelled };
+  return { surveyed, canceled };
 }
 
 // Takes the keyboard and pointer over the view until Esc, and shows what reached it.
