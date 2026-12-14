@@ -1,6 +1,6 @@
 /* cadflow's design tokens, named by role. The shell and every package's screens draw from these
    and nothing else. Names follow shadcn/ui so its components work as they come.
-   The rules behind the values are in docs/internals/05_screen.md. */
+   The rules behind the values are in apps/docs/src/content/docs/contribute/internals/screen.mdoc. */
 
 :root {
   color-scheme: light dark;

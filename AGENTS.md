@@ -15,7 +15,7 @@ Build the smallest model that makes the right behaviour unsurprising. Do not kee
 
 ## Words
 
-Use one word for one thing, from [docs/internals/00_glossary.md](docs/internals/00_glossary.md). In docs and interface text, "you" is the person using cadflow. "The developer" builds packages. "We" is whoever maintains cadflow.
+Use one word for one thing, from [the glossary](apps/docs/src/content/docs/contribute/internals/glossary.mdoc). In docs and interface text, "you" is the person using cadflow. "The developer" builds packages. "We" is whoever maintains cadflow.
 
 ## The ways to hurt yourself
 
@@ -59,7 +59,8 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - When a decision changes, rewrite the text that states it. A doc never tells the story of how it got here.
 - A local reason goes in a comment next to the code, one to four lines. A doc is for reasons that cross modules.
 - No plans, research or scratch files in the repo. A merged PR is the record.
-- `npm run docs` makes `docs/api/` from doc comments and `guides/`. Edit those, never the output.
+- Every doc is a page of the docs site in `apps/docs`, under `src/content/docs`. `npm run docs:dev` serves it.
+- `npm run docs` makes the reference pages and `llms.txt` from doc comments and the guides. Edit those, never the output.
 
 ## Where code lives
 
@@ -70,18 +71,13 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - `packages/ui`: design tokens and the shared components, for the shell and for packages.
 - `packages/control`: outside control, meaning the JSON-RPC socket, the MCP server and the `cadflow` command line.
 - `packages/testing`: the scenario launcher and its helpers.
-- `packages/api`: the package api's types and doc comments, which `docs/api/` is made from.
+- `packages/api`: the package api's types and doc comments, which the reference is made from.
 - `lint/oxlint-plugin-cadflow`: cadflow's own lint rules, each with a test.
 - `scripts`: build, release and check scripts, in TypeScript.
 
 ## Read first
 
-| Before changing | Read |
-|---|---|
-| How the layers and processes fit | [docs/internals/01_architecture.md](docs/internals/01_architecture.md) |
-| Anything on screen, `packages/ui` | [docs/internals/05_screen.md](docs/internals/05_screen.md) |
-| Tests and scenarios | [docs/internals/06_testing.md](docs/internals/06_testing.md) |
-| Releases and updates | [docs/internals/07_release.md](docs/internals/07_release.md) |
+Each is in `apps/docs/src/content/docs/contribute/internals/`. Before changing how the layers and processes fit, read `architecture.mdoc`; anything on screen or `packages/ui`, `screen.mdoc`; tests and scenarios, `testing.mdoc`; releases and updates, `release.mdoc`.
 
 Before changing code under `packages/` or `apps/`, check that folder for an `AGENTS.md` and read it.
 

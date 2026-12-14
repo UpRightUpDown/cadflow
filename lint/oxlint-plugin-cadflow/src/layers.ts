@@ -3,7 +3,7 @@ import { dirname, relative, resolve } from 'node:path';
 
 // The layers. Each workspace may import only the ones listed: the layer below it and the
 // shared packages. apps/desktop calls the runtime directly; outside control calls the runtime,
-// never the toolkit. docs/internals/01_architecture.md explains why. api is the types developers
+// never the toolkit. apps/docs/src/content/docs/contribute/internals/architecture.mdoc explains why. api is the types developers
 // use, which the desktop app ships as docs.
 const allowed: Record<string, readonly string[]> = {
   desktop: ['control', 'runtime', 'contracts', 'ui', 'api'],

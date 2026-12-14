@@ -1,7 +1,7 @@
 import type { Rule } from './rule.ts';
 
 // Onshape never answers these, and every later call to the element then waits for minutes, even
-// across a reload. See "Traps" in docs/internals/02_onshape.md.
+// across a reload. See "Traps" in apps/docs/src/content/docs/contribute/internals/onshape.mdoc.
 const wedging = 'GBTUniqueMatrixTransformOccurrences';
 
 interface Expression {

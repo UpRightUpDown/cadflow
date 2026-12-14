@@ -1,0 +1,9 @@
+---
+// Starlight's sidebar. On a narrow screen the header has no room for the section tabs, so they
+// lead the menu instead.
+import Default from '@astrojs/starlight/components/Sidebar.astro';
+import SectionTabs from './SectionTabs.astro';
+---
+
+<div class="lg:sl-hidden"><SectionTabs stacked /></div>
+<Default><slot /></Default>

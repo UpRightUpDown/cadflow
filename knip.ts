@@ -24,6 +24,13 @@ const config: KnipConfig = {
       // screen-build.ts bundles the package screen in a build of its own, which knip cannot read.
       entry: ['src/package-screen/world.tsx'],
     },
+    'apps/docs': {
+      // Starlight loads its component overrides and route middleware by path. cookie pins Astro's
+      // own version over the older one hoisted to the root.
+      entry: ['src/components/*.astro', 'src/theme/Head.astro', 'src/route-data.ts'],
+      includeEntryExports: false,
+      ignoreDependencies: ['cookie'],
+    },
     // The package api's types are for package developers; tsc reads the type checks beside them.
     'packages/api': {
       entry: ['*.check.ts'],

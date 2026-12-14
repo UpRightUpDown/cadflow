@@ -1,0 +1,42 @@
+---
+title: cadflow
+description: "cadflow opens Onshape in tabs, like a browser, and adds nothing to your model on its own. Every tool comes from a package that you install or write."
+template: splash
+hero:
+  title: cadflow
+  tagline: The IDE for CAD. Bend Onshape to your workflow.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Install
+      link: https://github.com/UpRightUpDown/cadflow/releases/latest
+      icon: right-arrow
+    - text: Write a package
+      link: /cadflow/packages/
+      variant: minimal
+---
+
+![cadflow with the command palette open over an Onshape robot assembly](../../assets/palette.png)
+
+{% cardgrid %}
+{% card title="Every action is a command" icon="rocket" %}
+Press Ctrl+Shift+P (Cmd+Shift+P on macOS) to run any of them by name, or bind it to a key.
+{% /card %}
+{% card title="Keys and settings are files" icon="document" %}
+They live in your user folder as JSON with comments, and cadflow applies a change within a second of your save.
+{% /card %}
+{% card title="Outside programs can drive it" icon="laptop" %}
+The `cadflow` command line, a JSON-RPC socket and an MCP server run every command, so a script or an AI agent can work in Onshape with you.
+{% /card %}
+{% card title="Onshape keeps working" icon="approve-check" %}
+If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
+{% /card %}
+{% /cardgrid %}
+
+## Read the docs
+
+{% cardgrid %}
+{% linkcard title="Use cadflow" href="/use/" description="Set it up, add packages and open Onshape links in it." /%}
+{% linkcard title="Write a package" href="/packages/" description="Build your own commands, from a first key to a release on GitHub." /%}
+{% linkcard title="Contribute" href="/contribute/" description="Work on cadflow itself, and learn how it works inside." /%}
+{% /cardgrid %}

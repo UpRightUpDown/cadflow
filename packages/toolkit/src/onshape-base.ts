@@ -1,6 +1,6 @@
 // What every part of the toolkit in Onshape's page shares: its pieces, the place on screen, the
 // self-test, and the one table of functions a package calls by name, with one way to answer them.
-// docs/internals/02_onshape.md says what it relies on and why.
+// apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on and why.
 //
 // This code runs in the page's own world, where Onshape's objects are. Each kit (onshape-page.ts,
 // onshape-changes.ts and the rest) adds its pieces and functions to one `PageWorld`, and the build

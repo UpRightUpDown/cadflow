@@ -3,9 +3,9 @@
 // an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript. The
 // examples run against Onshape in the api-examples scenario.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { packageTypes } from '@cadflow/runtime/package-docs';
@@ -131,7 +131,10 @@ if (process.argv.includes('--check')) {
 } else {
   const problems = docsProblems(sources);
   for (const problem of problems) console.error(problem);
-  for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
   console.log(`Wrote ${Object.keys(files).join(', ')}.`);
   if (problems.length > 0) process.exit(1);
 }

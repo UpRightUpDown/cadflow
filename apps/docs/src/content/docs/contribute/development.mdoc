@@ -1,0 +1,78 @@
+---
+title: "Set up for development"
+description: "Run cadflow from source, drive it from outside, check a change, and make and check the package docs."
+---
+
+## Before you begin
+
+You need Node.js 24 or later and Git.
+
+## Run the app
+
+To run cadflow from source, do the following:
+
+{% steps %}
+1. Clone the repository.
+2. Run `npm install`. It also downloads Electron's binary.
+3. Run `npm run dev`. The app opens with hot reload for the shell.
+{% /steps %}
+
+A run from source keeps its own profile, `cadflow-dev` in the app data folder, apart from an installed cadflow's. To start on an empty profile instead, set `CADFLOW_PROFILE_DIR` to an empty folder:
+
+```sh
+CADFLOW_PROFILE_DIR=/tmp/cadflow-run npm run dev
+```
+
+## Drive the app from outside
+
+To start the built app on a user folder and profile of its own, run:
+
+```sh
+npm run build
+npx cadflow launch --user-folder /tmp/cadflow-run --url https://example.com
+```
+
+The command returns once the app answers. An installed cadflow carries the same command line as `cadflow` (see [The command line](/use/command-line/)).
+
+- `npx cadflow --help` lists the commands for tabs, screenshots, logs and quitting. Pass the same `--user-folder` to each.
+- `npx cadflow screenshot --window --out <file>.png` pictures the shell as well as the page.
+- `npm run scenario` builds the app and runs the scenarios in `packages/testing/scenarios`.
+
+To picture the shell in light or dark whatever your system uses, set `CADFLOW_THEME` to `light` or `dark` before you start the app. An empty user folder starts with the first-run tour over the page; `npx cadflow call commands.run '{"id":"tour.end"}'` ends it.
+
+## Check a change
+
+Run `npm run check:changed` before each commit. It lints, typechecks and tests only what your branch changed against `origin/main`, then runs the checks that look at the whole repo: the api docs, unused code and the size of AGENTS.md. `npm run check` runs everything, as CI does.
+
+## Make and check the package docs
+
+The package reference pages in `apps/docs/src/content/docs/packages/reference/`, `packages/api/llms.txt` and `packages/api/manifest.schema.json` are made by `npm run docs` from these sources:
+
+- the doc comments in `packages/api/cadflow.d.ts`
+- the manifest's schema in `packages/contracts/src/package.ts`
+- the operations
+- the guides
+
+Edit those, never the made files. After you change any of them, run `npm run docs`.
+
+{% aside type="note" title="Run it again after a merge" %}
+A merge never conflicts on the reference pages or `llms.txt`: it keeps your branch's copy. So run `npm run docs` after you merge `main`.
+{% /aside %}
+
+`npm run check:docs` fails when an api item has no doc comment or example, when an example does not type-check, or when the made files are out of date.
+
+In a guide, mark a code block to have it checked or run:
+
+| Mark | What happens |
+|---|---|
+| ```` ```json manifest ````, `command` or `setting` | The check validates the block as a manifest, a command or a setting |
+| ```` ```ts host ```` | The `api-examples` scenario runs the block in a host |
+
+Two scenarios run the docs against Onshape:
+
+- `api-examples` runs every example on the scratch document, except those that wait on the person, such as a pick.
+- `worked-example` runs the whole tool in [Build a whole tool](/packages/guides/a-whole-tool/), and answers its pick as a person would.
+
+## Preview the docs site
+
+`npm run docs:dev` serves the docs site on your computer, so you can read a page as it will look before you push it.

@@ -1,0 +1,49 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import headingFont from '@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url';
+
+// Each page's social card, which src/pages/og/[...route].ts draws. The 404 page has none.
+const { id } = Astro.locals.starlightRoute.entry;
+const card = id === '404' ? undefined : new URL(`${import.meta.env.BASE_URL}/og/${id || 'index'}.png`.replace('//', '/'), Astro.site);
+---
+
+<Default><slot /></Default>
+<link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
+{
+	card && (
+		<>
+			<meta property="og:image" content={card.href} />
+			<meta property="og:image:width" content="1200" />
+			<meta property="og:image:height" content="630" />
+			<meta name="twitter:image" content={card.href} />
+		</>
+	)
+}
+
+<script>
+	// Esc hides a glossary word's meaning (theme.css) until the pointer or focus moves on.
+	const root = document.documentElement;
+	addEventListener('keydown', (event) => {
+		if (event.key === 'Escape') root.dataset.termsHidden = '';
+	});
+	const show = () => delete root.dataset.termsHidden;
+	// A meaning that would run past the right edge moves left to fit, as far as the left edge allows.
+	const fit = (word: Element) => {
+		const tip = word.querySelector<HTMLElement>('.cf-term-tip');
+		if (!tip) return;
+		tip.style.removeProperty('--cf-shift');
+		const { left, right } = tip.getBoundingClientRect();
+		const over = Math.min(right - (root.clientWidth - 16), left - 16);
+		if (over > 0) tip.style.setProperty('--cf-shift', `${-over}px`);
+	};
+	addEventListener('focusin', (event) => {
+		show();
+		const word = event.target instanceof Element && event.target.closest('.cf-term');
+		if (word) fit(word);
+	});
+	addEventListener('pointerover', (event) => {
+		const word = event.target instanceof Element && event.target.closest('.cf-term');
+		if (word) fit(word);
+		else show();
+	});
+</script>

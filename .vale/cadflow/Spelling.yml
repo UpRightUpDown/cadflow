@@ -1,0 +1,7 @@
+# Vale's own spelling check, except that a possessive such as "toolkit's" counts as its word: the
+# dictionary lists few possessives.
+extends: spelling
+message: "Did you really mean '%s'?"
+level: error
+filters:
+  - "[\\p{L}-]+'s"

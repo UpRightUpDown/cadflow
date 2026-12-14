@@ -12,13 +12,17 @@ const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=test', '-c
 const write = (file: string, text: string) => writeFileSync(join(dir, file), text);
 const read = (file: string) => readFileSync(join(dir, file), 'utf8');
 
+// Two files npm run docs makes, and the api changes.
+const made = ['apps/docs/src/content/docs/packages/reference/types.mdoc', 'packages/api/llms.txt'];
+const changes = 'apps/docs/src/content/docs/packages/changes.mdoc';
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'cadflow-merge-'));
   git('init', '-q', '-b', 'main');
   copyFileSync(join(import.meta.dirname, '..', '.gitattributes'), join(dir, '.gitattributes'));
-  mkdirSync(join(dir, 'docs', 'api'), { recursive: true });
-  for (const file of ['reference.md', 'llms.txt']) write(`docs/api/${file}`, '# Made\n\n- one\n');
-  write('docs/api/changes.md', '# Api changes\n\n## Unreleased\n\n- New: one.\n');
+  for (const file of [...made, changes]) mkdirSync(join(dir, file, '..'), { recursive: true });
+  for (const file of made) write(file, '# Made\n\n- one\n');
+  write(changes, '# Api changes\n\n## Unreleased\n\n- New: one.\n');
   git('add', '.');
   git('commit', '-q', '-m', 'base');
   const setup = spawnSync(process.execPath, [join(import.meta.dirname, 'merge-drivers.ts')], { cwd: dir, encoding: 'utf8' });
@@ -30,12 +34,12 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 /** Two branches that each add a line to every file, where the other adds its own. */
 function branches() {
   git('checkout', '-q', '-b', 'other');
-  for (const file of ['reference.md', 'llms.txt']) write(`docs/api/${file}`, '# Made\n\n- one\n- theirs\n');
-  write('docs/api/changes.md', '# Api changes\n\n## Unreleased\n\n- New: one.\n- New: theirs.\n');
+  for (const file of made) write(file, '# Made\n\n- one\n- theirs\n');
+  write(changes, '# Api changes\n\n## Unreleased\n\n- New: one.\n- New: theirs.\n');
   git('commit', '-q', '-am', 'theirs');
   git('checkout', '-q', 'main');
-  for (const file of ['reference.md', 'llms.txt']) write(`docs/api/${file}`, '# Made\n\n- one\n- ours\n');
-  write('docs/api/changes.md', '# Api changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n');
+  for (const file of made) write(file, '# Made\n\n- one\n- ours\n');
+  write(changes, '# Api changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n');
   git('commit', '-q', '-am', 'ours');
 }
 
@@ -43,12 +47,11 @@ it('merges the files npm run docs makes without a conflict, keeping this branchâ
   branches();
   const merge = git('merge', '-q', '--no-edit', 'other');
   expect([merge.status, merge.stdout + merge.stderr]).toEqual([0, expect.stringContaining('npm run docs')]);
-  expect(read('docs/api/reference.md')).toBe('# Made\n\n- one\n- ours\n');
-  expect(read('docs/api/llms.txt')).toBe('# Made\n\n- one\n- ours\n');
+  for (const file of made) expect(read(file)).toBe('# Made\n\n- one\n- ours\n');
 }, slow);
 
 it('keeps both branchesâ€™ lines in the api changes', () => {
   branches();
   expect(git('merge', '-q', '--no-edit', 'other').status).toBe(0);
-  expect(read('docs/api/changes.md')).toBe('# Api changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n- New: theirs.\n');
+  expect(read(changes)).toBe('# Api changes\n\n## Unreleased\n\n- New: one.\n- New: ours.\n- New: theirs.\n');
 }, slow);

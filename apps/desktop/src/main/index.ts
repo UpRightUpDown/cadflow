@@ -92,7 +92,7 @@ const firstRun = isNew(folder);
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
-// Only an installed build encrypts cookies (docs/internals/07_release.md). Read before Chromium opens its cookie store.
+// Only an installed build encrypts cookies (apps/docs/src/content/docs/contribute/internals/release.mdoc). Read before Chromium opens its cookie store.
 const encrypting = cookiesToEncrypt(app.getPath('userData'), app.isPackaged, (message) => log.write('warn', 'cadflow', message));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.

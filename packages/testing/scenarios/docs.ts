@@ -11,14 +11,14 @@ import { quietStart } from '../src/onshape-session.ts';
 
 const repo = join(import.meta.dirname, '../../..');
 const read = (path: string) => readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n');
-// llms.txt, each file it links to by the path it links with, and the two files of packages/api.
-const links = [...read('docs/api/llms.txt').matchAll(/\]\((?!https?:)([^)#]+)\)/g)].map((m) => m[1]!);
+// The files of packages/api are served as they are. Every page llms.txt links to is served as
+// plain Markdown made from the site's page; plain-markdown.test.ts checks how.
 const onDisk: Record<string, string> = {
-  'llms.txt': 'docs/api/llms.txt',
-  ...Object.fromEntries(links.map((link) => [link, `docs/api/${link}`])),
+  'llms.txt': 'packages/api/llms.txt',
   'cadflow.d.ts': 'packages/api/cadflow.d.ts',
   'manifest.schema.json': 'packages/api/manifest.schema.json',
 };
+const links = [...read('packages/api/llms.txt').matchAll(/\]\((?!https?:)([^)#]+)\)/g)].map((m) => m[1]!);
 const version = JSON.parse(readFileSync(join(repo, 'apps/desktop/package.json'), 'utf8')).version as string;
 const app = await launchApp({ files: { 'settings.json': quietStart } });
 
@@ -30,8 +30,14 @@ try {
     assert.equal(answer.text, read(path));
     console.log(`  docs.read ${file}: ${answer.text.length} characters, version ${answer.version}`);
   }
-  await assert.rejects(app.client.call(docsRead, { file: '01_first-package.md' }), { code: 'no-file', message: /guides\// });
-  console.log('  docs.read 01_first-package.md: refused with no-file, pointing to guides/');
+  for (const file of new Set(links)) {
+    const { text } = await app.client.call(docsRead, { file });
+    assert.match(text, /^# \S/, `${file} starts with its title`);
+    assert.doesNotMatch(text.replaceAll(/```[\s\S]*?```/g, ''), /\{%/, `${file} has no Markdoc tags left`);
+  }
+  console.log(`  docs.read: the ${new Set(links).size} pages llms.txt links to are served as plain Markdown`);
+  await assert.rejects(app.client.call(docsRead, { file: 'first-package.md' }), { code: 'no-file', message: /guides\// });
+  console.log('  docs.read first-package.md: refused with no-file, pointing to guides/');
 
   // The command line prints llms.txt as it is, and any file it links to.
   let printed = '';
@@ -40,9 +46,9 @@ try {
   assert.equal(printed, (await app.client.call(docsRead, {})).text);
   console.log(`  cadflow docs printed llms.txt, starting "${printed.split('\n')[0]}"`);
   printed = '';
-  assert.equal(await main(['docs', 'guides/03_toolkit.md', '--user-folder', app.userFolder], out), 0);
-  assert.equal(printed, read('docs/api/guides/03_toolkit.md'));
-  console.log(`  cadflow docs guides/03_toolkit.md printed "${printed.split('\n')[0]}"`);
+  assert.equal(await main(['docs', 'guides/toolkit.md', '--user-folder', app.userFolder], out), 0);
+  assert.equal(printed, (await app.client.call(docsRead, { file: 'guides/toolkit.md' })).text);
+  console.log(`  cadflow docs guides/toolkit.md printed "${printed.split('\n')[0]}"`);
 
   // MCP: docs.read is a tool, and answers the same text.
   const control = readControlFile(app.userFolder)!;

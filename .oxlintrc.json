@@ -22,7 +22,7 @@
     "**/out/**",
     "**/dist/**",
     "**/fixtures/**",
-    "docs/api/**"
+    "**/.astro/**"
   ],
   "options": {
     "reportUnusedDisableDirectives": "error"
