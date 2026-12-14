@@ -11,7 +11,7 @@ What a package's code gets as the global `cadflow`. Page code runs in every Onsh
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.
 
-## cadflow.commands.handle
+## `cadflow.commands.handle`
 
 ```ts
 handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
@@ -43,7 +43,7 @@ cadflow.commands.handle('acme.turn', async (args) => {
 });
 ```
 
-## cadflow.commands.run
+## `cadflow.commands.run`
 
 ```ts
 run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
@@ -68,7 +68,7 @@ const answer = await cadflow.commands.run('acme.count');
 cadflow.log('acme.count answered', answer);
 ```
 
-## cadflow.settings.get
+## `cadflow.settings.get`
 
 ```ts
 get(id: string): SettingValue;
@@ -92,7 +92,7 @@ const view = cadflow.settings.get('acme.view');
 cadflow.log(`The view to turn to is ${view}.`);
 ```
 
-## cadflow.settings.set
+## `cadflow.settings.set`
 
 ```ts
 set(id: string, value: SettingValue): Promise<SettingValue>;
@@ -118,7 +118,7 @@ const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('ac
 cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
 ```
 
-## cadflow.secrets.get
+## `cadflow.secrets.get`
 
 ```ts
 get(id: string): Promise<string | null>;
@@ -141,7 +141,7 @@ const token = await cadflow.secrets.get('acme.token');
 if (!token) cadflow.notify('Acme needs its token: add it on the Settings screen.');
 ```
 
-## cadflow.secrets.set
+## `cadflow.secrets.set`
 
 ```ts
 set(id: string, value: string | null): Promise<null>;
@@ -166,7 +166,7 @@ await cadflow.secrets.set('acme.token', null);
 cadflow.notify('Acme forgot its token.');
 ```
 
-## cadflow.tabs.open
+## `cadflow.tabs.open`
 
 ```ts
 open(url: string): Promise<number>;
@@ -189,7 +189,7 @@ const tab = await cadflow.tabs.open('https://example.com/quote');
 cadflow.log(`The quote opened in tab ${tab}.`);
 ```
 
-## cadflow.events.on
+## `cadflow.events.on`
 
 ```ts
 on<N extends EventName>(name: N, ...filterAndHandler: [handler: Handler<N>] | [filter: Filter<N>, handler: Handler<N>]): () => void;
@@ -227,7 +227,7 @@ const stop = cadflow.events.on('setting.changed', (event) => {
 stop();
 ```
 
-## cadflow.events.emit
+## `cadflow.events.emit`
 
 ```ts
 emit<N extends string>(name: N, data: N extends keyof EventMap ? EventMap[N] : JsonObject, final?: (event: N extends keyof EventMap ? EventMap[N] : JsonObject) => unknown): Promise<Emitted>;
@@ -255,7 +255,7 @@ cadflow.commands.handle('acme.turn', async (args) => {
 });
 ```
 
-## cadflow.functions.handle
+## `cadflow.functions.handle`
 
 ```ts
 handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
@@ -283,7 +283,7 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 });
 ```
 
-## cadflow.functions.call
+## `cadflow.functions.call`
 
 ```ts
 call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
@@ -316,7 +316,7 @@ const info = await cadflow.functions.call('cadflow.document.info');
 cadflow.notify(`${info.elementName} is open.`);
 ```
 
-## cadflow.document.info
+## `cadflow.document.info`
 
 ```ts
 info(): Promise<DocumentInfo>;
@@ -339,7 +339,7 @@ const info = await cadflow.document.info();
 cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.`);
 ```
 
-## cadflow.document.name
+## `cadflow.document.name`
 
 ```ts
 name(): Promise<string>;
@@ -362,7 +362,7 @@ const name = await cadflow.document.name();
 cadflow.notify(`${name} is open.`);
 ```
 
-## cadflow.document.tabs
+## `cadflow.document.tabs`
 
 ```ts
 tabs(): Promise<DocumentTab[]>;
@@ -384,7 +384,7 @@ const studios = (await cadflow.document.tabs()).filter((tab) => tab.type === 'pa
 cadflow.log(`Part Studios: ${studios.map((tab) => tab.name).join(', ')}.`);
 ```
 
-## cadflow.document.workspaces
+## `cadflow.document.workspaces`
 
 ```ts
 workspaces(): Promise<DocumentWorkspace[]>;
@@ -410,7 +410,7 @@ const workspaces = await cadflow.document.workspaces();
 cadflow.log(`Workspaces: ${workspaces.map((workspace) => workspace.name).join(', ')}.`);
 ```
 
-## cadflow.document.units
+## `cadflow.document.units`
 
 ```ts
 units(): Promise<Units>;
@@ -433,7 +433,7 @@ const units = await cadflow.document.units();
 cadflow.log(`Lengths are in ${units.length}.`);
 ```
 
-## cadflow.document.setUnits
+## `cadflow.document.setUnits`
 
 ```ts
 setUnits(units: Partial<Units>): Promise<Units>;
@@ -460,7 +460,7 @@ await cadflow.document.setUnits({ length: 'millimeter' });
 await cadflow.document.setUnits({ length: before.length });
 ```
 
-## cadflow.document.switchWorkspace
+## `cadflow.document.switchWorkspace`
 
 ```ts
 switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
@@ -490,7 +490,7 @@ await cadflow.document.switchWorkspace('Main');
 await cadflow.document.switchWorkspace(workspaceId);
 ```
 
-## cadflow.document.addVariableStudio
+## `cadflow.document.addVariableStudio`
 
 ```ts
 addVariableStudio(): Promise<{ elementId: string; name: string }>;
@@ -516,7 +516,7 @@ const studio = await cadflow.document.addVariableStudio();
 cadflow.log(`Made ${studio.name}.`);
 ```
 
-## cadflow.document.featureStudios
+## `cadflow.document.featureStudios`
 
 ```ts
 featureStudios(): Promise<FeatureStudio[]>;
@@ -540,7 +540,7 @@ const studios = await cadflow.document.featureStudios();
 cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
 ```
 
-## cadflow.document.import
+## `cadflow.document.import`
 
 ```ts
 import(file: FileToImport, options?: ImportOptions): Promise<ImportResult>;
@@ -569,7 +569,7 @@ const made = await cadflow.document.import({ name: step.name, data: step.data ??
 cadflow.log(`${made.file.name} made ${made.tabs.map((tab) => tab.name).join(', ')}.`);
 ```
 
-## cadflow.documents.find
+## `cadflow.documents.find`
 
 ```ts
 find(options?: { search?: string; limit?: number }): Promise<OtherDocument[]>;
@@ -595,7 +595,7 @@ const found = await cadflow.documents.find({ search: 'bracket', limit: 5 });
 cadflow.log(found.map((d) => d.name).join(', '));
 ```
 
-## cadflow.documents.versions
+## `cadflow.documents.versions`
 
 ```ts
 versions(document: string): Promise<DocumentVersion[]>;
@@ -623,7 +623,7 @@ const versions = await cadflow.documents.versions(first.id);
 cadflow.log(`${first.name} has ${versions.length} versions.`);
 ```
 
-## cadflow.documents.contents
+## `cadflow.documents.contents`
 
 ```ts
 contents(document: string, version: string): Promise<VersionTab[]>;
@@ -653,7 +653,7 @@ if (first.latestVersion) {
 }
 ```
 
-## cadflow.partStudio.features
+## `cadflow.partStudio.features`
 
 ```ts
 features(): Promise<Feature[]>;
@@ -678,7 +678,7 @@ const failing = features.filter((feature) => feature.state === 'error');
 cadflow.log(`${failing.length} of ${features.length} features failed.`);
 ```
 
-## cadflow.partStudio.feature
+## `cadflow.partStudio.feature`
 
 ```ts
 feature(feature: string): Promise<FeatureDetails>;
@@ -706,7 +706,7 @@ if (extrude) {
 }
 ```
 
-## cadflow.partStudio.sketch
+## `cadflow.partStudio.sketch`
 
 ```ts
 sketch(sketch: string): Promise<SketchRead>;
@@ -736,7 +736,7 @@ if (first) {
 }
 ```
 
-## cadflow.partStudio.parts
+## `cadflow.partStudio.parts`
 
 ```ts
 parts(): Promise<Part[]>;
@@ -761,7 +761,7 @@ const bare = parts.filter((part) => part.material === null);
 cadflow.log(`${bare.length} of ${parts.length} parts have no material.`);
 ```
 
-## cadflow.partStudio.geometry
+## `cadflow.partStudio.geometry`
 
 ```ts
 geometry(ids: string[]): Promise<(Item | null)[]>;
@@ -793,7 +793,7 @@ cadflow.events.on('selection.changed', async ({ ids }) => {
 });
 ```
 
-## cadflow.partStudio.partGeometry
+## `cadflow.partStudio.partGeometry`
 
 ```ts
 partGeometry(part: string): Promise<PartGeometry>;
@@ -821,7 +821,7 @@ const [top] = faces.filter((face) => face.surface === 'plane' && face.normal?.[2
 if (top) await cadflow.partStudio.change([{ sketch: { on: { id: top.id }, entities: [{ circle: 'pin', center: [0, 0], radius: 2 }] } }]);
 ```
 
-## cadflow.partStudio.alongLine
+## `cadflow.partStudio.alongLine`
 
 ```ts
 alongLine(line: Line): Promise<{ hits: LineHit[]; unread: string[] }>;
@@ -847,7 +847,7 @@ const { hits } = await cadflow.partStudio.alongLine({ through: [10, 10, 1000], d
 for (const hit of hits) cadflow.log(`Face ${hit.face} of part ${hit.part}, at a height of ${1000 - hit.from} mm.`);
 ```
 
-## cadflow.partStudio.folders
+## `cadflow.partStudio.folders`
 
 ```ts
 folders(): Promise<Folder[]>;
@@ -871,7 +871,7 @@ const folders = await cadflow.partStudio.folders();
 cadflow.log(folders.map((folder) => `${folder.name}: ${folder.holds.length}`).join(', '));
 ```
 
-## cadflow.partStudio.variables
+## `cadflow.partStudio.variables`
 
 ```ts
 variables(): Promise<Variable[]>;
@@ -895,7 +895,7 @@ const variables = await cadflow.partStudio.variables();
 cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
 ```
 
-## cadflow.partStudio.configuration
+## `cadflow.partStudio.configuration`
 
 ```ts
 configuration(): Promise<Configuration>;
@@ -919,7 +919,7 @@ const { inputs, values } = await cadflow.partStudio.configuration();
 for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? input.type}`);
 ```
 
-## cadflow.partStudio.featureTypes
+## `cadflow.partStudio.featureTypes`
 
 ```ts
 featureTypes(): Promise<FeatureType[]>;
@@ -944,7 +944,7 @@ const fillet = types.find((t) => t.type === 'fillet');
 cadflow.log(fillet ? fillet.parameters.map((p) => `${p.id} (${p.kind})`).join(', ') : 'No fillet here.');
 ```
 
-## cadflow.partStudio.measure
+## `cadflow.partStudio.measure`
 
 ```ts
 measure(ids: string[]): Promise<Measurement[]>;
@@ -974,7 +974,7 @@ if (first !== null && second !== null) {
 }
 ```
 
-## cadflow.partStudio.massProperties
+## `cadflow.partStudio.massProperties`
 
 ```ts
 massProperties(parts?: string[]): Promise<MassProperties>;
@@ -1000,7 +1000,7 @@ const { mass, volume, withoutMaterial } = await cadflow.partStudio.massPropertie
 cadflow.log(mass === null ? `${withoutMaterial.length} parts have no material; the volume is ${volume} mm³.` : `The parts weigh ${mass} kg.`);
 ```
 
-## cadflow.partStudio.change
+## `cadflow.partStudio.change`
 
 ```ts
 change(changes: Change[] | ((step: Step<Change>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
@@ -1041,7 +1041,7 @@ cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
 await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
 ```
 
-## cadflow.partStudio.export
+## `cadflow.partStudio.export`
 
 ```ts
 export(options: PartStudioExportOptions): Promise<ExportedFile>;
@@ -1068,7 +1068,7 @@ const { name, data } = await cadflow.partStudio.export({ format: 'stl', units: '
 cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
 ```
 
-## cadflow.assembly.tree
+## `cadflow.assembly.tree`
 
 ```ts
 tree(): Promise<AssemblyTree>;
@@ -1103,7 +1103,7 @@ if (a && b) {
 }
 ```
 
-## cadflow.assembly.configuration
+## `cadflow.assembly.configuration`
 
 ```ts
 configuration(instance: string): Promise<Configuration>;
@@ -1133,7 +1133,7 @@ for (const instance of tree.instances) {
 }
 ```
 
-## cadflow.assembly.mate
+## `cadflow.assembly.mate`
 
 ```ts
 mate(mate: string): Promise<MateDetails>;
@@ -1163,7 +1163,7 @@ if (first) {
 }
 ```
 
-## cadflow.assembly.connector
+## `cadflow.assembly.connector`
 
 ```ts
 connector(connector: string): Promise<ConnectorDetails>;
@@ -1190,7 +1190,7 @@ const [first] = (await cadflow.assembly.tree()).connectors;
 if (first) cadflow.log(JSON.stringify((await cadflow.assembly.connector(first.id)).on));
 ```
 
-## cadflow.assembly.mateValues
+## `cadflow.assembly.mateValues`
 
 ```ts
 mateValues(mate: string): Promise<MateValues>;
@@ -1220,7 +1220,7 @@ for (const mate of tree.mates.filter((m) => m.type === 'revolute' && m.state ===
 }
 ```
 
-## cadflow.assembly.billOfMaterials
+## `cadflow.assembly.billOfMaterials`
 
 ```ts
 billOfMaterials(): Promise<BillOfMaterialsRow[]>;
@@ -1244,7 +1244,7 @@ const rows = await cadflow.assembly.billOfMaterials();
 cadflow.log(rows.map((row) => `${row.name}: ${row.partNumber || 'no number'}`).join(', '));
 ```
 
-## cadflow.assembly.setPartNumber
+## `cadflow.assembly.setPartNumber`
 
 ```ts
 setPartNumber(row: string, partNumber: string): Promise<BillOfMaterialsRow>;
@@ -1272,7 +1272,7 @@ const [row] = await cadflow.assembly.billOfMaterials();
 if (row) await cadflow.assembly.setPartNumber(row.id, row.partNumber);
 ```
 
-## cadflow.assembly.measure
+## `cadflow.assembly.measure`
 
 ```ts
 measure(entities: InstanceEntity[]): Promise<Measurement[]>;
@@ -1309,7 +1309,7 @@ if (a && b) {
 }
 ```
 
-## cadflow.assembly.geometry
+## `cadflow.assembly.geometry`
 
 ```ts
 geometry(items: InstanceEntity[]): Promise<(Item | null)[]>;
@@ -1337,7 +1337,7 @@ for (const edge of await cadflow.assembly.geometry(edges)) {
 }
 ```
 
-## cadflow.assembly.partGeometry
+## `cadflow.assembly.partGeometry`
 
 ```ts
 partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
@@ -1370,7 +1370,7 @@ if (plate) {
 }
 ```
 
-## cadflow.assembly.alongLine
+## `cadflow.assembly.alongLine`
 
 ```ts
 alongLine(line: Line): Promise<{ hits: (LineHit & { path: string[] })[]; unread: string[][] }>;
@@ -1412,7 +1412,7 @@ if (shaft) {
 }
 ```
 
-## cadflow.assembly.massProperties
+## `cadflow.assembly.massProperties`
 
 ```ts
 massProperties(instances?: string[]): Promise<MassProperties>;
@@ -1438,7 +1438,7 @@ const { mass, centroid } = await cadflow.assembly.massProperties();
 if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${centroid.join(', ')} mm.`);
 ```
 
-## cadflow.assembly.change
+## `cadflow.assembly.change`
 
 ```ts
 change(changes: AssemblyChange[] | ((step: Step<AssemblyChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
@@ -1474,7 +1474,7 @@ cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
 await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
 ```
 
-## cadflow.assembly.export
+## `cadflow.assembly.export`
 
 ```ts
 export(options: ExportOptions): Promise<ExportedFile>;
@@ -1501,7 +1501,7 @@ const { name } = await cadflow.assembly.export({ format: 'step' });
 cadflow.log(`Exported ${name}.`);
 ```
 
-## cadflow.variableStudio.variables
+## `cadflow.variableStudio.variables`
 
 ```ts
 variables(): Promise<Variable[]>;
@@ -1525,7 +1525,7 @@ const variables = await cadflow.variableStudio.variables();
 cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
 ```
 
-## cadflow.variableStudio.setVariable
+## `cadflow.variableStudio.setVariable`
 
 ```ts
 setVariable(name: string, expression: string): Promise<Variable>;
@@ -1553,7 +1553,7 @@ const [first] = await cadflow.variableStudio.variables();
 if (first) await cadflow.variableStudio.setVariable(first.name, first.expression);
 ```
 
-## cadflow.variableStudio.addVariable
+## `cadflow.variableStudio.addVariable`
 
 ```ts
 addVariable(name: string, expression: string, type?: VariableType): Promise<Variable>;
@@ -1580,7 +1580,7 @@ const depth = await cadflow.variableStudio.addVariable('depth', '12 mm');
 cadflow.log(`#${depth.name} = ${depth.expression}`);
 ```
 
-## cadflow.variableStudio.deleteVariable
+## `cadflow.variableStudio.deleteVariable`
 
 ```ts
 deleteVariable(name: string): Promise<void>;
@@ -1607,7 +1607,7 @@ const spare = await cadflow.variableStudio.addVariable('spare', '1 mm');
 await cadflow.variableStudio.deleteVariable(spare.name);
 ```
 
-## cadflow.view.turnTo
+## `cadflow.view.turnTo`
 
 ```ts
 turnTo(view: StandardView): Promise<void>;
@@ -1631,7 +1631,7 @@ Turns the view to a standard view, as Onshape's view cube does, and answers once
 await cadflow.view.turnTo('top');
 ```
 
-## cadflow.view.fit
+## `cadflow.view.fit`
 
 ```ts
 fit(): Promise<void>;
@@ -1654,7 +1654,7 @@ Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 await cadflow.view.fit();
 ```
 
-## cadflow.view.camera
+## `cadflow.view.camera`
 
 ```ts
 camera(): Promise<Camera>;
@@ -1677,7 +1677,7 @@ const camera = await cadflow.view.camera();
 cadflow.log(`Looking from ${camera.eye.join(', ')} mm.`);
 ```
 
-## cadflow.view.setCamera
+## `cadflow.view.setCamera`
 
 ```ts
 setCamera(camera: Partial<Pick<Camera, 'perspective' | 'height'>> & Pick<Camera, 'eye' | 'direction' | 'up'>): Promise<Camera>;
@@ -1703,7 +1703,7 @@ await cadflow.view.setCamera({ eye: [0, -300, 0], direction: [0, 1, 0], up: [0, 
 await cadflow.view.setCamera(before);
 ```
 
-## cadflow.view.namedViews
+## `cadflow.view.namedViews`
 
 ```ts
 namedViews(): Promise<string[]>;
@@ -1727,7 +1727,7 @@ const names = await cadflow.view.namedViews();
 cadflow.log(`This tab has ${names.length} named views.`);
 ```
 
-## cadflow.view.showNamedView
+## `cadflow.view.showNamedView`
 
 ```ts
 showNamedView(name: string): Promise<void>;
@@ -1753,7 +1753,7 @@ const [first] = await cadflow.view.namedViews();
 if (first !== undefined) await cadflow.view.showNamedView(first);
 ```
 
-## cadflow.view.renderMode
+## `cadflow.view.renderMode`
 
 ```ts
 renderMode(): Promise<RenderMode | 'analysis'>;
@@ -1776,7 +1776,7 @@ const mode = await cadflow.view.renderMode();
 cadflow.log(`The view is ${mode}.`);
 ```
 
-## cadflow.view.setRenderMode
+## `cadflow.view.setRenderMode`
 
 ```ts
 setRenderMode(mode: RenderMode): Promise<RenderMode>;
@@ -1801,7 +1801,7 @@ await cadflow.view.setRenderMode('wireframe');
 await cadflow.view.setRenderMode('shaded');
 ```
 
-## cadflow.view.section
+## `cadflow.view.section`
 
 ```ts
 section(): Promise<SectionPlane[]>;
@@ -1824,7 +1824,7 @@ const planes = await cadflow.view.section();
 cadflow.log(planes.length === 0 ? 'The view is not cut.' : `${planes.length} planes cut the view.`);
 ```
 
-## cadflow.view.setSection
+## `cadflow.view.setSection`
 
 ```ts
 setSection(planes: SectionPlane[]): Promise<SectionPlane[]>;
@@ -1848,7 +1848,7 @@ await cadflow.view.setSection([{ point: [0, 0, 10], normal: [0, 0, -1] }]);
 await cadflow.view.setSection([]);
 ```
 
-## cadflow.view.graphics
+## `cadflow.view.graphics`
 
 ```ts
 graphics(): Promise<Graphics>;
@@ -1871,7 +1871,7 @@ const graphics = await cadflow.view.graphics();
 cadflow.log(`Edges are ${graphics.lineWidth} px wide.`);
 ```
 
-## cadflow.view.setGraphics
+## `cadflow.view.setGraphics`
 
 ```ts
 setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
@@ -1895,7 +1895,7 @@ await cadflow.view.setGraphics({ lineWidth: 2, shininess: 40 });
 await cadflow.view.setGraphics(null);
 ```
 
-## cadflow.view.setPartLook
+## `cadflow.view.setPartLook`
 
 ```ts
 setPartLook(part: string, look: PartLook | null): Promise<void>;
@@ -1931,7 +1931,7 @@ if (!origin.hidden) {
 }
 ```
 
-## cadflow.view.highlight
+## `cadflow.view.highlight`
 
 ```ts
 highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;
@@ -1961,7 +1961,7 @@ await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 
 await cadflow.view.highlight([]);
 ```
 
-## cadflow.view.isolate
+## `cadflow.view.isolate`
 
 ```ts
 isolate(items: ViewItem[], options?: IsolateOptions): Promise<void>;
@@ -1989,7 +1989,7 @@ cadflow.log(`Isolated ${part.name}.`);
 await cadflow.view.isolate([]);
 ```
 
-## cadflow.view.picture
+## `cadflow.view.picture`
 
 ```ts
 picture(options?: PictureOptions): Promise<Picture>;
@@ -2015,7 +2015,7 @@ const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: 
 cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
 ```
 
-## cadflow.view.addShapes
+## `cadflow.view.addShapes`
 
 ```ts
 addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<{ id: string }>;
@@ -2047,7 +2047,7 @@ await cadflow.view.updateShapes(id, bolt.map((shape) => ({ ...shape, color: '#3c
 await cadflow.view.removeShapes(id);
 ```
 
-## cadflow.view.updateShapes
+## `cadflow.view.updateShapes`
 
 ```ts
 updateShapes(id: string, shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<void>;
@@ -2073,7 +2073,7 @@ await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 4 }, 
 await cadflow.view.removeShapes(id);
 ```
 
-## cadflow.view.moveShapes
+## `cadflow.view.moveShapes`
 
 ```ts
 moveShapes(id: string, frame: Frame): Promise<void>;
@@ -2098,7 +2098,7 @@ await cadflow.view.moveShapes(id, { origin: [5, 0, 0], z: [1, 0, 0] });
 await cadflow.view.removeShapes(id);
 ```
 
-## cadflow.view.removeShapes
+## `cadflow.view.removeShapes`
 
 ```ts
 removeShapes(id: string): Promise<void>;
@@ -2119,7 +2119,7 @@ const { id } = await cadflow.view.addShapes({ box: { from: [0, 0, 0], to: [10, 1
 await cadflow.view.removeShapes(id);
 ```
 
-## cadflow.selection.items
+## `cadflow.selection.items`
 
 ```ts
 items(): Promise<Selected[]>;
@@ -2143,7 +2143,7 @@ const faces = items.filter((item) => item.kind === 'face');
 cadflow.log(`${items.length} selected, ${faces.length} of them faces.`);
 ```
 
-## cadflow.selection.pointer
+## `cadflow.selection.pointer`
 
 ```ts
 pointer(): Promise<{ item: Selected | null; at: Point | null }>;
@@ -2166,7 +2166,7 @@ const { item, at } = await cadflow.selection.pointer();
 if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)).join(', ')} mm.`);
 ```
 
-## cadflow.selection.set
+## `cadflow.selection.set`
 
 ```ts
 set(ids: string[], options?: { add?: boolean }): Promise<Selected[]>;
@@ -2194,7 +2194,7 @@ if (part) {
 }
 ```
 
-## cadflow.drawing.selection
+## `cadflow.drawing.selection`
 
 ```ts
 selection(): Promise<string[]>;
@@ -2218,7 +2218,7 @@ const selected = await cadflow.drawing.selection();
 cadflow.log(`${selected.length} selected`);
 ```
 
-## cadflow.drawing.entities
+## `cadflow.drawing.entities`
 
 ```ts
 entities(): Promise<DrawingEntity[]>;
@@ -2242,7 +2242,7 @@ const views = (await cadflow.drawing.entities()).filter((entity) => entity.type 
 cadflow.log(`${views.length} views on this sheet`);
 ```
 
-## cadflow.onshape.commands
+## `cadflow.onshape.commands`
 
 ```ts
 commands(): Promise<OnshapeCommand[]>;
@@ -2267,7 +2267,7 @@ const commands = await cadflow.onshape.commands();
 cadflow.log(commands.map((command) => command.label).join(', '));
 ```
 
-## cadflow.onshape.run
+## `cadflow.onshape.run`
 
 ```ts
 run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
@@ -2297,7 +2297,7 @@ const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', opposi
 if (dialog) await cadflow.onshape.closeDialog();
 ```
 
-## cadflow.onshape.closeDialog
+## `cadflow.onshape.closeDialog`
 
 ```ts
 closeDialog(): Promise<{ closed: boolean }>;
@@ -2322,7 +2322,7 @@ const { closed } = await cadflow.onshape.closeDialog();
 if (closed) cadflow.notify('Closed the open dialog.');
 ```
 
-## cadflow.onshape.undo
+## `cadflow.onshape.undo`
 
 ```ts
 undo(): Promise<{ entries: string[] }>;
@@ -2349,7 +2349,7 @@ const { entries } = await cadflow.onshape.undo();
 cadflow.notify(`Undid ${entries.join(', ')}.`);
 ```
 
-## cadflow.onshape.redo
+## `cadflow.onshape.redo`
 
 ```ts
 redo(): Promise<{ entries: string[] }>;
@@ -2376,7 +2376,7 @@ await cadflow.onshape.undo();
 await cadflow.onshape.redo();
 ```
 
-## cadflow.screen.show
+## `cadflow.screen.show`
 
 ```ts
 show(where: Where, node: ScreenNode): Shown;
@@ -2401,7 +2401,7 @@ label.render('Moved');
 label.close();
 ```
 
-## cadflow.screen.panel
+## `cadflow.screen.panel`
 
 ```ts
 panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
@@ -2432,7 +2432,7 @@ done = true;
 panel.render();
 ```
 
-## cadflow.screen.progress
+## `cadflow.screen.progress`
 
 ```ts
 progress(text: string, options?: { onCancel?: () => void }): ProgressNote;
@@ -2460,7 +2460,7 @@ for (let part = 1; part <= 3 && !stopped; part++) {
 note.end();
 ```
 
-## cadflow.screen.ask
+## `cadflow.screen.ask`
 
 ```ts
 ask(question: string, choices: string[]): Promise<string | null>;
@@ -2484,7 +2484,7 @@ const choice = await cadflow.screen.ask('Replace the 3 bolts?', ['Replace bolts'
 cadflow.log(choice === null ? 'The person pressed Esc.' : `The person chose ${choice}.`);
 ```
 
-## cadflow.screen.pick
+## `cadflow.screen.pick`
 
 ```ts
 pick<K extends PickKind, C extends PickCount | undefined = undefined>(options: { kind: K | K[]; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean>; count?: C }): Promise<(C extends PickCount ? (ItemOf<K> & { at: Point | null })[] : ItemOf<K> & { at: Point | null }) | null>;
@@ -2514,7 +2514,7 @@ const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick
 if (ends !== null) cadflow.notify(`You picked ${ends.length}.`);
 ```
 
-## cadflow.screen.takeInput
+## `cadflow.screen.takeInput`
 
 ```ts
 takeInput(handlers: { key?: (press: KeyPress) => void; pointer?: (event: PointerInput) => void; end?: () => void }): () => void;
@@ -2549,7 +2549,7 @@ await new Promise((done) => {
 });
 ```
 
-## cadflow.screen.topRow
+## `cadflow.screen.topRow`
 
 ```ts
 topRow(item: TopRowItem | null): void;
@@ -2573,7 +2573,7 @@ cadflow.screen.topRow({ text: `${features.length} features`, icon: 'list', comma
 cadflow.screen.topRow(null);
 ```
 
-## cadflow.screen.toolbar
+## `cadflow.screen.toolbar`
 
 ```ts
 toolbar(entries: OnshapeEntry[]): void;
@@ -2596,7 +2596,7 @@ cadflow.screen.toolbar([{ command: 'acme.count', icon: 'list' }, { command: 'acm
 cadflow.screen.toolbar([]);
 ```
 
-## cadflow.screen.menu
+## `cadflow.screen.menu`
 
 ```ts
 menu(entries: OnshapeEntry[]): void;
@@ -2619,7 +2619,7 @@ cadflow.screen.menu([{ command: 'acme.count' }]);
 cadflow.screen.menu([]);
 ```
 
-## cadflow.screen.css
+## `cadflow.screen.css`
 
 ```ts
 css(text: string): void;
@@ -2644,7 +2644,7 @@ cadflow.screen.css(':--dialog(extrude) :--dialog-title { font-style: italic; } :
 cadflow.screen.css('');
 ```
 
-## cadflow.screen.dialogRow
+## `cadflow.screen.dialogRow`
 
 ```ts
 dialogRow(options: { feature?: string | string[]; after?: string }, draw: (dialog: OpenDialog) => ScreenNode): DialogRow;
@@ -2680,7 +2680,7 @@ const row = cadflow.screen.dialogRow({ feature: 'extrude', after: 'depth' }, (di
 );
 ```
 
-## cadflow.files.dataFolder
+## `cadflow.files.dataFolder`
 
 ```ts
 dataFolder(): string | null;
@@ -2700,7 +2700,7 @@ Answers the full path of your data folder, `data/<your id>` in the user folder, 
 cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
 ```
 
-## cadflow.files.pick
+## `cadflow.files.pick`
 
 ```ts
 pick(options?: FilePickOptions): Promise<PickedFile | null>;
@@ -2724,7 +2724,7 @@ const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [
 if (file) cadflow.log(`${file.name} has ${(await cadflow.files.read(file)).split('\n').length} lines.`);
 ```
 
-## cadflow.files.read
+## `cadflow.files.read`
 
 ```ts
 read(path: string | PickedFile, options?: { as?: 'text' | 'base64' }): Promise<string>;
@@ -2752,7 +2752,7 @@ if (folder) {
 }
 ```
 
-## cadflow.files.write
+## `cadflow.files.write`
 
 ```ts
 write(path: string | PickedFile, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
@@ -2776,7 +2776,7 @@ Writes a file, by path or as the person picked it to save, replacing one that is
 await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
 ```
 
-## cadflow.files.list
+## `cadflow.files.list`
 
 ```ts
 list(path?: string): Promise<FileEntry[]>;
@@ -2800,7 +2800,7 @@ const entries = await cadflow.files.list();
 cadflow.log(`The data folder holds ${entries.filter((entry) => !entry.folder).length} files.`);
 ```
 
-## cadflow.files.remove
+## `cadflow.files.remove`
 
 ```ts
 remove(path: string): Promise<void>;
@@ -2824,7 +2824,7 @@ await cadflow.files.write('old.txt', 'Made to be removed.');
 await cadflow.files.remove('old.txt');
 ```
 
-## cadflow.net.fetch
+## `cadflow.net.fetch`
 
 ```ts
 fetch(url: string, options: FetchOptions & { as: 'base64' }): Promise<FetchBytes>;
@@ -2853,7 +2853,7 @@ const picture = await cadflow.net.fetch('https://example.com/bolt.png', { as: 'b
 cadflow.log(`The picture is ${picture.data.length} characters of base64.`);
 ```
 
-## cadflow.programs.run
+## `cadflow.programs.run`
 
 ```ts
 run(name: string, args?: string[], options?: { input?: string }): Promise<ProgramAnswer>;
@@ -2878,7 +2878,7 @@ const git = await cadflow.programs.run('git', ['--version']);
 cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 ```
 
-## cadflow.clipboard.writeText
+## `cadflow.clipboard.writeText`
 
 ```ts
 writeText(text: string): Promise<void>;
@@ -2901,7 +2901,7 @@ await cadflow.clipboard.writeText(JSON.stringify(info, null, 2));
 cadflow.log('Copied the document info.');
 ```
 
-## cadflow.notify
+## `cadflow.notify`
 
 ```ts
 notify(text: string, options?: NoticeOptions): void;
@@ -2923,7 +2923,7 @@ cadflow.notify('Acme is ready.');
 cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
 ```
 
-## cadflow.log
+## `cadflow.log`
 
 ```ts
 log(...parts: unknown[]): void;

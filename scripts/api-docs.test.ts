@@ -51,7 +51,7 @@ describe('renderReference', () => {
 
   it('gives each function its signature, places, errors and example', () => {
     const text = page('page-code');
-    const turnTo = text.slice(text.indexOf('## cadflow.view.turnTo'), text.indexOf('## cadflow.view.fit'));
+    const turnTo = text.slice(text.indexOf('## `cadflow.view.turnTo`'), text.indexOf('## `cadflow.view.fit`'));
     expect(turnTo).toContain('turnTo(view: StandardView): Promise<void>;');
     expect(turnTo).toContain('**Works in:** a Part Studio, an Assembly.');
     expect(turnTo).toContain('- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.');
@@ -61,8 +61,8 @@ describe('renderReference', () => {
   it('has every manifest field and every operation', () => {
     expect(page('manifest')).toContain('| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio" \\| "drawing")[]` | no |');
     expect(page('manifest')).toContain('### choice');
-    expect(page('operations')).toContain('## packages.reload');
-    expect(page('operations')).toContain('## docs.read');
+    expect(page('operations')).toContain('## `packages.reload`');
+    expect(page('operations')).toContain('## `docs.read`');
   });
 });
 

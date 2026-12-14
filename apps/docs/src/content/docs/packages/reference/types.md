@@ -9,7 +9,7 @@ sidebar:
 
 The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.
 
-## Place
+## `Place`
 
 A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there. `tab` is a page of your package's own tab, which the manifest's `tabs` declares; a command never runs there, so a manifest does not name it.
 
@@ -17,7 +17,7 @@ A place a function or command works in. `onshape` is any Onshape document. `part
 export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing' | 'tab';
 ```
 
-## SettingValue
+## `SettingValue`
 
 A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest.
 
@@ -25,7 +25,7 @@ A setting's value: `true` or `false` for an on/off setting, a number for a numbe
 export type SettingValue = boolean | string | number | string[];
 ```
 
-## Json
+## `Json`
 
 A value that travels as JSON, as a command's arguments and answer do.
 
@@ -33,7 +33,7 @@ A value that travels as JSON, as a command's arguments and answer do.
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 ```
 
-## CommandSource
+## `CommandSource`
 
 Who asked for a command: a key, cadflow's shell (the palette, or one of its buttons), or an outside program.
 
@@ -41,7 +41,7 @@ Who asked for a command: a key, cadflow's shell (the palette, or one of its butt
 export type CommandSource = 'key' | 'shell' | 'outside';
 ```
 
-## FeatureState
+## `FeatureState`
 
 A feature's state in the feature list. `info`, `warning` and `error` match Onshape's marks.
 
@@ -49,7 +49,7 @@ A feature's state in the feature list. `info`, `warning` and `error` match Onsha
 export type FeatureState = 'ok' | 'info' | 'warning' | 'error' | 'suppressed';
 ```
 
-## StandardView
+## `StandardView`
 
 A standard view of the model. `top`, `front` and `right` look along the model's Z, Y and X axes.
 
@@ -57,7 +57,7 @@ A standard view of the model. `top`, `front` and `right` look along the model's 
 export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'front' | 'right';
 ```
 
-## RenderMode
+## `RenderMode`
 
 How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and no faces; Onshape's menu does not offer it, but its renderer has it.
 
@@ -65,7 +65,7 @@ How Onshape draws the model, as its view menu's render modes do. `wireframe` dra
 export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
 ```
 
-## Camera
+## `Camera`
 
 Where the 3D view looks from, in the model's coordinates, in millimetres.
 
@@ -77,7 +77,7 @@ Where the 3D view looks from, in the model's coordinates, in millimetres.
 | `perspective` | `boolean` | Whether the view is in perspective. |
 | `height` | `number \| null` | How much of the model it shows top to bottom, or null in perspective, which shows more the further away. |
 
-## PictureOptions
+## `PictureOptions`
 
 What `view.picture` draws. Left out, the picture is the view as the person sees it.
 
@@ -87,7 +87,7 @@ What `view.picture` draws. Left out, the picture is the view as the person sees 
 | `items` | `ViewItem[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out, everything the view shows. |
 | `fit` | `boolean` | Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. |
 
-## Picture
+## `Picture`
 
 A picture of the 3D view.
 
@@ -98,7 +98,7 @@ A picture of the 3D view.
 | `width` | `number` | Its width in pixels, the view's own. |
 | `height` | `number` | Its height in pixels, the view's own. |
 
-## SectionPlane
+## `SectionPlane`
 
 A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from.
 
@@ -107,7 +107,7 @@ A plane that cuts the 3D view, as Onshape's section view does, keeping what is o
 | `point` | `Point` | A point on the plane, in millimetres. |
 | `normal` | `[number, number, number]` | The direction square to the plane. |
 
-## Graphics
+## `Graphics`
 
 The values of Onshape's Graphics preferences, as its dialog shows them.
 
@@ -119,7 +119,7 @@ The values of Onshape's Graphics preferences, as its dialog shows them.
 | `fieldOfView` | `number` | How wide a perspective view sees, from 1 to 90 degrees. |
 | `lineWidth` | `number` | How wide edges are drawn, from 0.1 to 3 pixels. |
 
-## PartLook
+## `PartLook`
 
 How a part looks in the 3D view. What is left out stays as Onshape draws it.
 
@@ -129,7 +129,7 @@ How a part looks in the 3D view. What is left out stays as Onshape draws it.
 | `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
 | `hidden` | `boolean` | Whether it is hidden. |
 
-## CadflowError
+## `CadflowError`
 
 The error every `cadflow` function throws. `code` says what went wrong, as listed with each function, and `message` says it in words a person can read.
 
@@ -137,7 +137,7 @@ The error every `cadflow` function throws. `code` says what went wrong, as liste
 |---|---|---|
 | `code` | `string` | Such as `wrong-place` or `not-available`. |
 
-## PickedFile
+## `PickedFile`
 
 A file the person picked in a dialog, as `files.pick` answers it. Give it to `files.read` or `files.write` in place of a path. It reaches only that file, and only until your host stops.
 
@@ -146,7 +146,7 @@ A file the person picked in a dialog, as `files.pick` answers it. Give it to `fi
 | `picked` | `number` | cadflow's number for it, in your host. |
 | `name` | `string` | The file's name, without its folder, such as `parts.csv`. |
 
-## FilePickOptions
+## `FilePickOptions`
 
 What `files.pick` asks for.
 
@@ -156,7 +156,7 @@ What `files.pick` asks for.
 | `title` | `string` | The dialog's title, after your package's name. |
 | `filters` | `{ name: string; extensions: string[] }[]` | The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. |
 
-## FileEntry
+## `FileEntry`
 
 A file or folder inside a folder, as `files.list` answers it.
 
@@ -165,7 +165,7 @@ A file or folder inside a folder, as `files.list` answers it.
 | `name` | `string` | Its name, such as `parts.csv`. |
 | `folder` | `boolean` | Whether it is a folder. |
 
-## FetchAnswer
+## `FetchAnswer`
 
 What a request answered, as `net.fetch` gives it.
 
@@ -176,7 +176,7 @@ What a request answered, as `net.fetch` gives it.
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
 | `text` | `string` | The body, read as UTF-8 text. |
 
-## FetchBytes
+## `FetchBytes`
 
 What a request answered when you asked for `as: 'base64'`.
 
@@ -187,7 +187,7 @@ What a request answered when you asked for `as: 'base64'`.
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
 | `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. |
 
-## FetchOptions
+## `FetchOptions`
 
 What a request sends, beside its address.
 
@@ -198,7 +198,7 @@ What a request sends, beside its address.
 | `body` | `string` | The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. |
 | `as` | `'text' \| 'base64'` | `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. |
 
-## ProgramAnswer
+## `ProgramAnswer`
 
 What a program did, as `programs.run` answers it.
 
@@ -208,7 +208,7 @@ What a program did, as `programs.run` answers it.
 | `stdout` | `string` | What it wrote to its output, read as UTF-8 text. |
 | `stderr` | `string` | What it wrote to its error output. |
 
-## DocumentInfo
+## `DocumentInfo`
 
 The document open in the tab, and the tab of it on screen.
 
@@ -221,7 +221,7 @@ The document open in the tab, and the tab of it on screen.
 | `place` | `Exclude<Place, 'tab'>` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
-## DocumentTab
+## `DocumentTab`
 
 A tab of the open workspace.
 
@@ -231,7 +231,7 @@ A tab of the open workspace.
 | `name` | `string` | Its name, such as `Part Studio 1`. |
 | `type` | `'partStudio' \| 'assembly' \| 'drawing' \| 'variableStudio' \| 'featureStudio' \| 'other'` | What kind of tab it is. `other` is an imported file or another app's tab. |
 
-## DocumentWorkspace
+## `DocumentWorkspace`
 
 A workspace of the open document, as Onshape's Versions and history panel lists it.
 
@@ -240,7 +240,7 @@ A workspace of the open document, as Onshape's Versions and history panel lists 
 | `id` | `string` | Its id, as in the address after `/w/`. |
 | `name` | `string` | Its name, such as `Main`. |
 
-## PartSource
+## `PartSource`
 
 Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name when the tab is in this workspace. A part's id is unique only within its tab, so two sources are of the same part only when all their ids match, though maybe in different configurations: `assembly.configuration` reads an instance's. These are read in a workspace; in a version of the document, Onshape may name the version in a row's source and not in an instance's.
 
@@ -252,7 +252,7 @@ Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and
 | `tab` | `string \| null` | The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a version, a point in history, another workspace or another document, and for a tab this workspace no longer has. `documents.contents` names a version's tabs. |
 | `partId` | `string` | The part's id, or `''` for an Assembly. |
 
-## Units
+## `Units`
 
 The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace units dialog sets them.
 
@@ -262,7 +262,7 @@ The units a workspace shows and takes values in, by the names Onshape gives them
 | `angle` | `'degree' \| 'radian'` | The unit of angle. |
 | `mass` | `'kilogram' \| 'gram' \| 'pound' \| 'ounce'` | The unit of mass. |
 
-## Feature
+## `Feature`
 
 One feature in a Part Studio's feature list.
 
@@ -273,7 +273,7 @@ One feature in a Part Studio's feature list.
 | `type` | `string` | The kind of feature, such as `extrude` or `newSketch`. |
 | `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
 
-## FeatureDetails
+## `FeatureDetails`
 
 A feature with its parameters, as `partStudio.feature` reads it. Each parameter holds the value a change would set it to, so a value read can be given back to `partStudio.change`.
 
@@ -282,7 +282,7 @@ A feature with its parameters, as `partStudio.feature` reads it. Each parameter 
 | `from` | `string \| null` | For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. `null` for one of Onshape's own. |
 | `parameters` | `Parameters` | Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a sketch. A parameter cadflow cannot read so that setting it back keeps it, such as a reference to another document or a list whose items' selections Onshape does not give, is left out. |
 
-## Geometry
+## `Geometry`
 
 Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, named as `Change` names a feature.
 
@@ -290,7 +290,7 @@ Geometry a change points at: one of the default planes, an item by Onshape's id 
 export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
 ```
 
-## FeatureReference
+## `FeatureReference`
 
 A feature in a feature list, such as the features a pattern copies, named as `Change` names a feature.
 
@@ -298,7 +298,7 @@ A feature in a feature list, such as the features a pattern copies, named as `Ch
 export type FeatureReference = { feature: string };
 ```
 
-## ParameterValue
+## `ParameterValue`
 
 A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`, or the name its dialog shows, such as `'Through all'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items. - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's, takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs to check each value before anything is sent; one it cannot read takes its inputs by id, and so does a feature an earlier change in the same part of a step adds, which is not there yet. Inputs left out keep their values. An input passed through from this Part Studio's configuration takes the value and follows it no more. cadflow sets only a reference that points at a Part Studio already, as Onshape's dialog makes one.
 
@@ -306,7 +306,7 @@ A feature parameter's value, by the kind `partStudio.featureTypes` gives the par
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 ```
 
-## ItemValue
+## `ItemValue`
 
 A value an array's item holds in one of its parameters: any value but another list of items.
 
@@ -314,7 +314,7 @@ A value an array's item holds in one of its parameters: any value but another li
 export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: ConfigurationValue };
 ```
 
-## ConfigurationValue
+## `ConfigurationValue`
 
 The value a configuration input is set to, by the input's type: - `list`: an option, by its id or its name. - `checkbox`: `true` or `false`. - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a number in the input's own units. - `integer` and `real`: a number, or an expression with no units. - `text`: its text.
 
@@ -322,7 +322,7 @@ The value a configuration input is set to, by the input's type: - `list`: an opt
 export type ConfigurationValue = string | number | boolean;
 ```
 
-## FeatureTypeParameter
+## `FeatureTypeParameter`
 
 A parameter of a kind of feature, as `partStudio.featureTypes` lists it.
 
@@ -334,7 +334,7 @@ A parameter of a kind of feature, as `partStudio.featureTypes` lists it.
 | `options` | `{ id: string; name: string }[]` | A choice's options, by the id that sets it and the name Onshape shows. |
 | `items` | `FeatureTypeParameter[]` | A list's parameters, which each of its items has. |
 
-## FeatureType
+## `FeatureType`
 
 A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
 
@@ -345,7 +345,7 @@ A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
 | `from` | `string \| null` | For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own. |
 | `parameters` | `FeatureTypeParameter[]` | Its parameters, in the order of its dialog. |
 
-## Parameters
+## `Parameters`
 
 A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude.
 
@@ -353,7 +353,7 @@ A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `
 export type Parameters = { [id: string]: ParameterValue };
 ```
 
-## NewFeature
+## `NewFeature`
 
 A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, or a custom feature's type that `partStudio.featureTypes` lists. Parameters left out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from a later change in the same step.
 
@@ -365,7 +365,7 @@ A feature to add at the end of the feature list, before the rollback bar. `type`
 | `ref` | `string` | A name later changes in the same step use for this feature, and the answer's `refs` key. |
 | `parameters` | `Parameters` | The parameters to set. |
 
-## VariableType
+## `VariableType`
 
 What a variable holds: a length, an angle, a plain number, or any value FeatureScript allows.
 
@@ -373,7 +373,7 @@ What a variable holds: a length, an angle, a plain number, or any value FeatureS
 export type VariableType = 'length' | 'angle' | 'number' | 'any';
 ```
 
-## NewVariable
+## `NewVariable`
 
 A variable to add with a Variable feature at the end of the feature list, as Onshape's Variable tool adds one. A feature uses it only if the Variable feature comes before it: put it first with `{ move: ref, after: null }` in the same step.
 
@@ -384,7 +384,7 @@ A variable to add with a Variable feature at the end of the feature list, as Ons
 | `type` | `VariableType` | What it holds. Left out, a length, as Onshape's Variable tool starts with. |
 | `ref` | `string` | A name later changes in the same step use for its Variable feature, and the answer's `refs` key. |
 
-## Variable
+## `Variable`
 
 A variable set with an expression: by a Variable feature in a Part Studio, or in a Variable Studio's table.
 
@@ -396,7 +396,7 @@ A variable set with an expression: by a Variable feature in a Part Studio, or in
 | `description` | `string` | Its description, or `''`. |
 | `feature` | `string` | In a Part Studio, the id of the Variable feature that sets it. A Variable Studio's variable has none. |
 
-## ConfigurationInput
+## `ConfigurationInput`
 
 A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a number or text, with its default as `Configuration` gives values.
 
@@ -411,7 +411,7 @@ A configuration input of a Part Studio, as its configuration panel lists it: a l
 | `max` | `number` | The largest value a number takes, in its units. |
 | `default` | `string \| boolean` | Its default: a list's option id, a checkbox's `true` or `false`, a number's expression or a text's text. |
 
-## Configuration
+## `Configuration`
 
 A configuration: the inputs, and the value each is set to, by the input's id: a list's option id, a checkbox's `true` or `false`, a number's expression such as `'4 in'`, and a text's text.
 
@@ -420,7 +420,7 @@ A configuration: the inputs, and the value each is set to, by the input's id: a 
 | `inputs` | `ConfigurationInput[]` | The inputs, in the order of the configuration panel. |
 | `values` | `{ [input: string]: string \| boolean }` | The value each input is set to, by the input's id. |
 
-## SketchEntity
+## `SketchEntity`
 
 An entity of a new sketch. Positions are millimetres in the sketch's own plane.
 
@@ -436,7 +436,7 @@ Splines, slots and text are drawn by Onshape's own sketch tools, which add the c
 export type SketchEntity = | { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] } | { arc: string; center: [number, number]; from: [number, number]; to: [number, number]; radius?: number; clockwise?: boolean; construction?: boolean } | { point: string; at: [number, number]; construction?: boolean } | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean } | { spline: [number, number][]; closed?: boolean; construction?: boolean } | { slot: string; width: number; construction?: boolean } | { text: string; at: [number, number]; height: number; font?: string; construction?: boolean };
 ```
 
-## SketchConstraint
+## `SketchConstraint`
 
 A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's `value` is an expression with its unit, such as `'40 mm'`. `distance` measures between two points or entities, at the shortest, or only across (`horizontal`) or up (`vertical`).
 
@@ -444,7 +444,7 @@ A constraint or dimension in a sketch, naming the entities or points it holds. A
 export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
 ```
 
-## SketchEntityRead
+## `SketchEntityRead`
 
 An entity of a sketch, as `partStudio.sketch` reads it, where Onshape solved it to. Positions are millimetres in the sketch's own plane, as the 3D view draws them, to a ten-thousandth of a millimetre. A line and a circle read as a new sketch takes them. An arc runs from `from` to `to`, counter-clockwise unless `clockwise`. A point is a point of its own, not an end of a curve. Ellipses, splines, conics, text and images are `other`, with their kind and no positions.
 
@@ -452,7 +452,7 @@ An entity of a sketch, as `partStudio.sketch` reads it, where Onshape solved it 
 export type SketchEntityRead = | { line: string; from: [number, number]; to: [number, number]; construction: boolean } | { circle: string; center: [number, number]; radius: number; construction: boolean } | { arc: string; center: [number, number]; radius: number; from: [number, number]; to: [number, number]; clockwise: boolean; construction: boolean } | { point: string; at: [number, number] } | { other: string; kind: 'ellipse' | 'spline' | 'conic' | 'text' | 'image' | 'curve'; construction: boolean };
 ```
 
-## SketchConstraintRead
+## `SketchConstraintRead`
 
 A constraint or dimension of a sketch, as `partStudio.sketch` reads it. A dimension has a `value`.
 
@@ -465,7 +465,7 @@ A constraint or dimension of a sketch, as `partStudio.sketch` reads it. A dimens
 | `value` | `string` | A dimension's expression, as it was typed, such as `'40 mm'` or `'#width'`. |
 | `direction` | `string` | Which way a distance measures: `minimum`, `horizontal` or `vertical`. |
 
-## SketchRead
+## `SketchRead`
 
 A sketch, as `partStudio.sketch` reads it.
 
@@ -477,7 +477,7 @@ A sketch, as `partStudio.sketch` reads it.
 | `entities` | `SketchEntityRead[]` | Its entities, in the order Onshape keeps them. |
 | `constraints` | `SketchConstraintRead[]` | Its constraints and dimensions, in the order Onshape keeps them. |
 
-## NewSketch
+## `NewSketch`
 
 A sketch to add at the end of the feature list. It goes `on` a default plane or a planar face. On a face, the sketch's origin is where the model's origin falls on the face's plane, and its axes are Onshape's choice for that plane.
 
@@ -489,7 +489,7 @@ A sketch to add at the end of the feature list. It goes `on` a default plane or 
 | `entities` | `SketchEntity[]` | What it draws. |
 | `constraints` | `SketchConstraint[]` | Its constraints and dimensions. |
 
-## Material
+## `Material`
 
 A part's material, as Onshape's material dialog sets one:
 
@@ -501,7 +501,7 @@ A library material comes from the library's latest version, with every property 
 export type Material = { name: string } | { name: string; library: string } | { name: string; density: number } | { from: string };
 ```
 
-## PartChange
+## `PartChange`
 
 A part's properties to set. Each one given is one entry in Onshape's undo list, and the step's one undo takes them all back. A property left out stays as it is.
 
@@ -514,7 +514,7 @@ A part's properties to set. Each one given is one entry in Onshape's undo list, 
 | `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
 | `hidden` | `boolean` | Whether it is hidden, as the parts list's own Hide and Show set it: saved in the workspace and seen by everyone in it. To hide a part from this view alone, use `view.setPartLook`. |
 
-## NewFolder
+## `NewFolder`
 
 A folder in the feature list, around features that sit together in it, and folders in it. Give a `ref` to point at the folder from a later change in the same step.
 
@@ -524,7 +524,7 @@ A folder in the feature list, around features that sit together in it, and folde
 | `holds` | `string[]` | The features and folders it holds. They must sit together in the feature list. |
 | `ref` | `string` | A name later changes in the same step use for this folder, and the answer's `refs` key. |
 
-## Change
+## `Change`
 
 One change to the Part Studio. A feature, folder, part, configuration input or option is named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for it, as `partStudio.features`, `partStudio.parts` and `partStudio.configuration` give it, or the name Onshape shows, when exactly one has it. Names are read when the step starts, so something an earlier change in the step made or renamed is named by its ref or id. A name none or several have throws `not-found`, which lists the names there are or the ids of the several.
 
@@ -542,7 +542,7 @@ A variable is named without its `#`. `addVariable` adds a Variable feature; `set
 export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string } | { addInput: NewInput } | { addOption: string; name: string } | { renameInput: string; name: string } | { deleteInput: string } | { configuration: { [input: string]: ConfigurationValue } } | { passThrough: string; to: string } | { useVariableStudio: string } | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: ConfigurationValue }; name?: string; ref?: string } };
 ```
 
-## NewInput
+## `NewInput`
 
 A configuration input to add, by its name, with a `ref` a later change can name it by: - a list, with its `options` by name, the first its default; - a `checkbox`, with its `default`, `false` if left out; - `text`, with its `default`, empty if left out; - a `length` or `angle`, with its `default`, `min` and `max` in its `units`, millimetres or degrees if left out; - an `integer` or a `real` number, with its `default`, `min` and `max`.
 
@@ -552,7 +552,7 @@ An input that is not a list takes its id from its name, as Onshape's dialog does
 export type NewInput = { name: string; ref?: string } & ( | { options: string[] } | { type: 'checkbox'; default?: boolean } | { type: 'text'; default?: string } | { type: 'length'; default: number; min: number; max: number; units?: Units['length'] } | { type: 'angle'; default: number; min: number; max: number; units?: Units['angle'] } | { type: 'integer' | 'real'; default: number; min: number; max: number } );
 ```
 
-## Part
+## `Part`
 
 A part in the Part Studio on screen.
 
@@ -565,7 +565,7 @@ A part in the Part Studio on screen.
 | `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
 | `hidden` | `boolean` | Whether it is hidden, as the parts list's Hide sets it. |
 
-## Folder
+## `Folder`
 
 A folder in the feature list, or in the Assembly's instance list.
 
@@ -576,7 +576,7 @@ A folder in the feature list, or in the Assembly's instance list.
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
 | `holds` | `string[]` | The ids of the features, instances and folders directly in it, in order. |
 
-## Step
+## `Step`
 
 What a step in parts gives its function. Each `change` sends one part of the step and answers what that part added. A ref an earlier part gave works in a later one.
 
@@ -584,7 +584,7 @@ What a step in parts gives its function. Each `change` sends one part of the ste
 |---|---|---|
 | `change` | `change(changes: C[]): Promise<ChangeResult>;` | Sends one part of the step: the changes, in order, through the `model.changing` chain as any step's are. Send the next part only once this one answered. |
 
-## StepOptions
+## `StepOptions`
 
 Where a step of `partStudio.change` or `assembly.change` goes.
 
@@ -592,7 +592,7 @@ Where a step of `partStudio.change` or `assembly.change` goes.
 |---|---|---|
 | `tab` | `string` | The tab to change, by the name it shows or its id, as in its address after `/e/`. Without it, the step goes to the tab on screen. |
 
-## ChangeResult
+## `ChangeResult`
 
 What `partStudio.change` and `assembly.change` answer: what the step added.
 
@@ -601,7 +601,7 @@ What `partStudio.change` and `assembly.change` answer: what the step added.
 | `added` | `string[]` | The ids of the features, sketches and folders, or the instances, mates, mate connectors and folders, the step added, in order. |
 | `refs` | `{ [ref: string]: string }` | The id of each thing the step gave a `ref`, by its ref. |
 
-## Point
+## `Point`
 
 A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y, z]`.
 
@@ -609,7 +609,7 @@ A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y,
 export type Point = [number, number, number];
 ```
 
-## MateType
+## `MateType`
 
 The kinds of mate `assembly.change` makes between two connectors. Tangent and width mates take other sides: see `AssemblyChange`.
 
@@ -617,7 +617,7 @@ The kinds of mate `assembly.change` makes between two connectors. Tangent and wi
 export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'pinSlot' | 'planar' | 'ball' | 'parallel';
 ```
 
-## RelationType
+## `RelationType`
 
 The kinds of mate relation `assembly.change` makes.
 
@@ -625,7 +625,7 @@ The kinds of mate relation `assembly.change` makes.
 export type RelationType = 'gear' | 'rackAndPinion' | 'screw' | 'linear';
 ```
 
-## MateValues
+## `MateValues`
 
 Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along its own axes, in millimetres, and `angle` about its z axis, in degrees. A slider moves by z, a revolute by angle, a cylindrical by z and angle, a pin slot by x and angle, a planar by x, y and angle, and a parallel by all four. A fastened mate moves by none.
 
@@ -636,7 +636,7 @@ Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along
 | `z` | `number` | Along the mate's z axis, in millimetres. |
 | `angle` | `number` | About the mate's z axis, in degrees. |
 
-## InferredPoint
+## `InferredPoint`
 
 A point Onshape infers on a face, edge or vertex of an instance, as its mate and mate connector dialogs offer them. A connector there has its z along the face's normal or the edge's axis.
 
@@ -646,7 +646,7 @@ A point Onshape infers on a face, edge or vertex of an instance, as its mate and
 export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axisTop' | 'axisMiddle' | 'axisBottom' | 'loopCenter' | 'virtualSharp';
 ```
 
-## Connector
+## `Connector`
 
 Where a mate or mate connector attaches, as Onshape's own mate dialog lets you pick it. An instance or connector is named as `AssemblyChange` names it.
 
@@ -656,7 +656,7 @@ Where a mate or mate connector attaches, as Onshape's own mate dialog lets you p
 export type Connector = | { origin: string } | { instance: string; id: string; at: InferredPoint; second?: string } | { instance: string; partConnector: string } | { assemblyOrigin: 'x' | 'y' | 'z' } | { connector: string };
 ```
 
-## Rotation
+## `Rotation`
 
 A turn about one of a connector's or mate's own axes, in degrees.
 
@@ -665,7 +665,7 @@ A turn about one of a connector's or mate's own axes, in degrees.
 | `axis` | `'x' \| 'y' \| 'z'` | The axis it turns about. |
 | `angle` | `number` | How far, in degrees. |
 
-## ConnectorSettings
+## `ConnectorSettings`
 
 How a mate connector is turned and moved from where it sits, as the settings of Onshape's mate connector dialog. A setting left out stays as it is.
 
@@ -678,7 +678,7 @@ How a mate connector is turned and moved from where it sits, as the settings of 
 | `align` | `{ primary?: InstanceEntity; secondary?: InstanceEntity } \| null` | Lines its z axis up with `primary` and its x axis with `secondary`, faces or edges of instances, as Realign does. In an edit, an axis left out stays as it is. `null` takes that away. |
 | `between` | `InstanceEntity \| null` | Puts it halfway between where it sits and this face, as the dialog's Between entities does. `null` takes that away. |
 
-## MateLimit
+## `MateLimit`
 
 The least and most a mate may move along or about one axis, in millimetres or degrees. An end left out or `null` is no limit that way, except in an edit to a mate whose limits are already on, where an end left out stays as it is. An end given alone is checked against the one it keeps.
 
@@ -687,7 +687,7 @@ The least and most a mate may move along or about one axis, in millimetres or de
 | `min` | `number \| null` | The least, or `null` for none. |
 | `max` | `number \| null` | The most, or `null` for none. |
 
-## MateSettings
+## `MateSettings`
 
 The settings of a mate between two connectors, as Onshape's mate dialog has them. A setting left out stays as it is. Onshape offers each only on the kinds of mate it fits, and a setting a kind does not have is refused before anything is sent:
 
@@ -701,7 +701,7 @@ The settings of a mate between two connectors, as Onshape's mate dialog has them
 | `rotation` | `Rotation \| null` | Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. |
 | `limits` | `{ x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } \| null` | How far the mate may move, in millimetres and degrees. `null` takes its limits away. |
 
-## TangentSettings
+## `TangentSettings`
 
 The settings of a tangent mate. A setting left out stays as it is.
 
@@ -710,7 +710,7 @@ The settings of a tangent mate. A setting left out stays as it is.
 | `flip` | `boolean` | Turns which side of the face or edge the other touches, as Flip primary axis does. |
 | `propagate` | `boolean` | Carries the touch on across faces tangent to the one given, as Tangent propagation does. |
 
-## InstanceEntity
+## `InstanceEntity`
 
 A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the part. Name the instance at the top as `AssemblyChange` names it, as `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`, which reaches inside sub-assemblies; a path of one id is an instance at the top. Name it one way, not both. An `Item` that `screen.pick` or `cadflow.selection` gives in an Assembly is one as it is, since it has its `path`.
 
@@ -718,7 +718,7 @@ A face, edge or vertex of an instance of a part in an Assembly, with Onshape's i
 export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
 ```
 
-## Measurement
+## `Measurement`
 
 One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A distance's `value` is in millimetres, with `from` and `to` the two points it runs between; a length, diameter or radius is in millimetres, an angle in degrees and an area in square millimetres. Which measurements come depends on what is measured: two parallel faces give their minimum, maximum and parallel distances and their areas, two faces at an angle give that angle.
 
@@ -726,7 +726,7 @@ One of Onshape's measurements of what `measure` was given, as its Measure tool l
 export type Measurement = | { type: 'minDistance' | 'maxDistance' | 'parallelDistance' | 'perpendicularDistance' | 'centerDistance' | 'axisPerpendicularDistance' | 'parallelAxisDistance' | 'centerAxisDistance'; value: number; from: Point; to: Point } | { type: 'length' | 'diameter' | 'radius' | 'maxRadius' | 'minRadius' | 'area' | 'angle' | 'perpendicularPlaneAngle' | 'perpendicularAxisAngle' | 'perpendicularLineAngle' | 'tangentAngle' | 'intersectionAngle'; value: number };
 ```
 
-## MassProperties
+## `MassProperties`
 
 The mass properties of parts or instances together, as Onshape's Mass properties tool works them out from each part's material.
 
@@ -739,7 +739,7 @@ The mass properties of parts or instances together, as Onshape's Mass properties
 | `inertia` | `[Point, Point, Point] \| null` | The inertia tensor about the centroid, in kg·mm², as three rows, or null when `mass` is null. |
 | `withoutMaterial` | `string[]` | The parts, or in an Assembly the instances, that have no material. |
 
-## BillOfMaterialsRow
+## `BillOfMaterialsRow`
 
 A row of an Assembly's Bill of Materials: a part in one configuration.
 
@@ -750,7 +750,7 @@ A row of an Assembly's Bill of Materials: a part in one configuration.
 | `partNumber` | `string` | Its part number in this row's configuration, or `''` when it has none. |
 | `source` | `PartSource & { configuration: string }` | Where the part comes from, as an instance's `source` says, and its configuration as Onshape encodes it, such as `List_size=Large`, or `''` for the default one. An instance's source has no configuration, so when one part is in the Bill of Materials in two configurations, its rows cannot be told apart by an instance's source alone. |
 
-## OtherDocumentTab
+## `OtherDocumentTab`
 
 A tab in a version of another document, by Onshape's ids, as in its address: `/documents/<documentId>/v/<versionId>/e/<elementId>`.
 
@@ -760,7 +760,7 @@ A tab in a version of another document, by Onshape's ids, as in its address: `/d
 | `versionId` | `string` | The id of the version to insert from: Onshape inserts from another document only at a version. |
 | `elementId` | `string` | The tab's id: a Part Studio or an Assembly. |
 
-## StandardContent
+## `StandardContent`
 
 A component of Onshape's standard content, by the four choices of the Insert dialog's Standard content tab, as Onshape names them: `{ standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' }`.
 
@@ -771,7 +771,7 @@ A component of Onshape's standard content, by the four choices of the Insert dia
 | `type` | `string` | The type in that category, such as `Hex nuts`. |
 | `component` | `string` | The component of that type, as the dialog lists it. |
 
-## ExportFormat
+## `ExportFormat`
 
 A file format Onshape's Export dialog makes: a mesh (`stl`) or a CAD file.
 
@@ -779,7 +779,7 @@ A file format Onshape's Export dialog makes: a mesh (`stl`) or a CAD file.
 export type ExportFormat = 'stl' | 'step' | 'parasolid' | 'iges';
 ```
 
-## ExportOptions
+## `ExportOptions`
 
 What to export and how.
 
@@ -790,7 +790,7 @@ What to export and how.
 | `units` | `'millimeter' \| 'centimeter' \| 'meter' \| 'inch' \| 'foot'` | An STL file's units, millimetres if left out. Only STL takes units. |
 | `resolution` | `'coarse' \| 'medium' \| 'fine'` | How finely an STL file follows curves, as the dialog's Resolution sets it: medium if left out. Only STL takes it. |
 
-## PartStudioExportOptions
+## `PartStudioExportOptions`
 
 What to export of a Part Studio and how.
 
@@ -798,7 +798,7 @@ What to export of a Part Studio and how.
 |---|---|---|
 | `parts` | `string[]` | The parts to export, by id, as `partStudio.parts` gives them. Every part if left out. |
 
-## ExportedFile
+## `ExportedFile`
 
 An exported file.
 
@@ -807,7 +807,7 @@ An exported file.
 | `name` | `string` | The file's name, as Onshape named it. |
 | `data` | `string` | The file's contents in base64. Left out when the file was saved. |
 
-## FileToImport
+## `FileToImport`
 
 A file to import: its name, whose extension tells Onshape what kind of file it is, and its contents.
 
@@ -816,7 +816,7 @@ A file to import: its name, whose extension tells Onshape what kind of file it i
 | `name` | `string` | The file's name, such as `bracket.step`. Onshape names the new tabs after it. |
 | `data` | `string` | The file's contents in base64, as an export gives them, at most 50 MB. |
 
-## ImportOptions
+## `ImportOptions`
 
 The choices Onshape's Import dialog offers for a file imported into a document. Each is left as the dialog first shows it when left out.
 
@@ -831,7 +831,7 @@ The choices Onshape's Import dialog offers for a file imported into a document. 
 | `joinSurfaces` | `boolean` | Join surfaces whose edges meet into one. Not with `singlePartStudio`. |
 | `igesPostprocessing` | `boolean` | Clean up an IGES file's shapes, which can take longer. |
 
-## ImportedTab
+## `ImportedTab`
 
 A Part Studio or Assembly an import made.
 
@@ -841,7 +841,7 @@ A Part Studio or Assembly an import made.
 | `name` | `string` | The tab's name. |
 | `type` | `'partStudio' \| 'assembly'` | The kind of tab. |
 
-## ImportResult
+## `ImportResult`
 
 What an import made.
 
@@ -850,7 +850,7 @@ What an import made.
 | `file` | `{ elementId: string; name: string }` | The tab that holds the file itself, which Onshape makes for every file it imports. |
 | `tabs` | `ImportedTab[]` | The Part Studios and Assemblies Onshape made from the file. Empty for a file it does not translate into a model, such as an image or a PDF. |
 
-## InsertSource
+## `InsertSource`
 
 What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of this document, a tab in a version of another document, or standard content; the part, for a Part Studio; and its `configuration`, a `ConfigurationValue` for each input.
 
@@ -858,7 +858,7 @@ What an Assembly's `insert` brings in, and what `replace` puts in an instance's 
 export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
 ```
 
-## AssemblyChange
+## `AssemblyChange`
 
 One change to the Assembly. An instance, mate, mate connector, relation, pattern or folder is named by name, id or ref: the `ref` an earlier change in the same step gave it, Onshape's id for it, as `assembly.tree` gives it, or the name Onshape shows, such as `Bolt <1>`, when exactly one of that kind in the Assembly's own tree or mate list has it, not inside a sub-assembly. A tab, part, configuration input or option is named by the name Onshape shows or its id too. Names are read when the step starts, so something an earlier change in the step made is named by its ref. A name none or several have throws `not-found`, which lists the names there are or the ids of the several.
 
@@ -876,7 +876,7 @@ A step reads what it inserts or replaces with from Onshape once, however many ti
 export type AssemblyChange = | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } } | { replace: string; with: InsertSource; all?: boolean } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } & MateSettings } | { mate: { type: 'tangent'; between: [InstanceEntity, InstanceEntity]; name?: string; ref?: string } & TangentSettings } | { mate: { type: 'width'; tab: [Connector, Connector]; width: [Connector, Connector]; name?: string; ref?: string } } | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } } | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } } | { drive: string; to: MateValues } | { connector: { on: string | Connector; name?: string; ref?: string } & ConnectorSettings } | { edit: string; parameters: Parameters } | { edit: string; settings: (MateSettings & { type?: MateType }) | TangentSettings | ConnectorSettings } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: ConfigurationValue } } | { update: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
-## Instance
+## `Instance`
 
 An instance in the Assembly on screen: at its top, in one of its folders, or inside an instance of another Assembly. Every instance's `position` and `axes` are in the frame of the Assembly on screen, wherever it sits.
 
@@ -895,7 +895,7 @@ An instance in the Assembly on screen: at its top, in one of its folders, or ins
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
 | `instances` | `Instance[]` | For an instance of an Assembly, the instances in it, in the order of its instance list. An instance of a part has none: check that it is there before going through it. |
 
-## Mate
+## `Mate`
 
 A mate in the Assembly on screen.
 
@@ -910,7 +910,7 @@ A mate in the Assembly on screen.
 | `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
 | `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
-## MateConnector
+## `MateConnector`
 
 A mate connector at the top of the Assembly on screen.
 
@@ -924,7 +924,7 @@ A mate connector at the top of the Assembly on screen.
 | `hidden` | `boolean` | Whether it is hidden, as the eye of its row in the mate list sets it. |
 | `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
-## MateRelation
+## `MateRelation`
 
 A mate relation in the Assembly on screen.
 
@@ -938,7 +938,7 @@ A mate relation in the Assembly on screen.
 | `message` | `string` | Onshape's message about it, if it has one. |
 | `folder` | `string \| null` | The id of the mate list's folder it is in, or null at the top. |
 
-## AssemblyTree
+## `AssemblyTree`
 
 What `assembly.tree` answers: what is in the Assembly, at the top and in folders.
 
@@ -953,7 +953,7 @@ What `assembly.tree` answers: what is in the Assembly, at the top and in folders
 | `mateFolders` | `Folder[]` | The folders of the mate list. |
 | `patterns` | `AssemblyPattern[]` | The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. |
 
-## EntityRead
+## `EntityRead`
 
 A face or edge of an instance as `assembly.mate` and `assembly.connector` read it back: the instance's id, or for one inside a sub-assembly its path from the top. Onshape answers no id for the face or edge, so only its instance is known.
 
@@ -961,7 +961,7 @@ A face or edge of an instance as `assembly.mate` and `assembly.connector` read i
 export type EntityRead = { instance: string } | { path: string[] };
 ```
 
-## ConnectorRead
+## `ConnectorRead`
 
 Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as Onshape answers no id for the face, edge or vertex.
 
@@ -969,7 +969,7 @@ Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connec
 export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint };
 ```
 
-## MateDetails
+## `MateDetails`
 
 What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes them. A side Onshape holds in a way cadflow does not name is null.
 
@@ -977,7 +977,7 @@ What `assembly.mate` answers: a mate's sides and settings, in the shapes `assemb
 export type MateDetails = | ({ id: string; name: string; type: MateType; between: [ConnectorRead | null, ConnectorRead | null] } & Required<Pick<MateSettings, 'flip' | 'reorient' | 'offset'>> & { rotation: Rotation | null; limits: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null }) | ({ id: string; name: string; type: 'tangent'; between: [EntityRead | null, EntityRead | null] } & Required<TangentSettings>) | { id: string; name: string; type: 'width'; tab: [ConnectorRead | null, ConnectorRead | null]; width: [ConnectorRead | null, ConnectorRead | null] };
 ```
 
-## ConnectorDetails
+## `ConnectorDetails`
 
 What `assembly.connector` answers: where a mate connector made in the Assembly sits, and its settings.
 
@@ -993,7 +993,7 @@ What `assembly.connector` answers: where a mate connector made in the Assembly s
 | `align` | `{ primary?: EntityRead; secondary?: EntityRead } \| null` | The faces or edges its axes are lined up with, or null when they are not. |
 | `between` | `EntityRead \| null` | The face it sits halfway to, or null. |
 
-## AssemblyPattern
+## `AssemblyPattern`
 
 A pattern, mirror or replicate in an Assembly.
 
@@ -1004,7 +1004,7 @@ A pattern, mirror or replicate in an Assembly.
 | `state` | `FeatureState` | Whether it builds, is suppressed or fails. |
 | `message` | `string` | Onshape's message when it has one. |
 
-## ModelChangingEvent
+## `ModelChangingEvent`
 
 A step about to be sent to Onshape, as `model.changing` carries it: the changes, as the package wrote them, for the place they go to. A handler can pass on changed ones.
 
@@ -1012,7 +1012,7 @@ A step about to be sent to Onshape, as `model.changing` carries it: the changes,
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 ```
 
-## NoticeOptions
+## `NoticeOptions`
 
 How a notice reaches the person besides cadflow's shell.
 
@@ -1021,7 +1021,7 @@ How a notice reaches the person besides cadflow's shell.
 | `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
 | `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. |
 
-## CommandEvent
+## `CommandEvent`
 
 A command about to run, as `command.running` carries it.
 
@@ -1031,7 +1031,7 @@ A command about to run, as `command.running` carries it.
 | `args` | `{ [key: string]: Json }` | The arguments it runs with. A handler can pass on changed ones. Most of cadflow's own take none; the rest take an id, such as a tab's. |
 | `source` | `CommandSource` | Who asked for it. |
 
-## CommandFinishedEvent
+## `CommandFinishedEvent`
 
 A command that finished, as `command.finished` carries it.
 
@@ -1044,7 +1044,7 @@ A command that finished, as `command.finished` carries it.
 | `error` | `{ code: string; message: string }` | Why it failed, if it failed. |
 | `stoppedBy` | `string` | The package that stopped it before it ran, if one did. Then `result` is that package's answer. |
 
-## EventMap
+## `EventMap`
 
 The events, by name, with what each carries: cadflow's, and those of the packages whose types you saved beside your code, which `packages.docs` makes. `command.running` and `tab.closing` happen just before something, and their handlers run as a chain that can change or stop it. The rest happened already, and each handler is told.
 
@@ -1066,7 +1066,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
 | `dialog.opened` | `OpenDialog` | After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. A dialog with no rows is not told. To add a row of your own to it, use `screen.dialogRow`, which cadflow places and checks. Your code may also change the dialog in Onshape's page itself, as any script on it can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in `data-parameter-id`, names Onshape may change without notice. cadflow checks each dialog that opens: if one is not as it expects, the event stops coming and the person is told once that part of cadflow is off. |
 
-## EventName
+## `EventName`
 
 The name of one of cadflow's events.
 
@@ -1074,7 +1074,7 @@ The name of one of cadflow's events.
 export type EventName = keyof EventMap;
 ```
 
-## BeforeEventName
+## `BeforeEventName`
 
 The events whose handlers run as a chain, just before something happens.
 
@@ -1082,7 +1082,7 @@ The events whose handlers run as a chain, just before something happens.
 export type BeforeEventName = 'command.running' | 'tab.closing' | 'model.changing' | keyof PackageBeforeEvents;
 ```
 
-## Emitted
+## `Emitted`
 
 What a before-event's chain ended with, as `cadflow.events.emit` answers it.
 
@@ -1091,7 +1091,7 @@ What a before-event's chain ended with, as `cadflow.events.emit` answers it.
 | `value` | `Json` | What the chain answered: what your `final` answered, or what a handler answered in its place. |
 | `stoppedBy` | `string` | The package that stopped the event, if one did. Then your `final` did not run. |
 
-## JsonObject
+## `JsonObject`
 
 Arguments, or an event's fields, as JSON.
 
@@ -1099,7 +1099,7 @@ Arguments, or an event's fields, as JSON.
 export type JsonObject = { [key: string]: Json };
 ```
 
-## Next
+## `Next`
 
 Passes a before-event on to the rest of its chain, and in the end to what it is about, such as running the command. Give it a changed event to pass that on instead. It answers what the rest answered, or throws its error.
 
@@ -1107,7 +1107,7 @@ Passes a before-event on to the rest of its chain, and in the end to what it is 
 export type Next<E> = (event?: E) => Promise<Json | undefined>;
 ```
 
-## Filter
+## `Filter`
 
 Plain values an event must have for a handler to run, such as `{ command: 'acme.count' }`. A field left out matches anything.
 
@@ -1115,7 +1115,7 @@ Plain values an event must have for a handler to run, such as `{ command: 'acme.
 export type Filter<N extends EventName> = { [K in keyof EventMap[N]]?: EventMap[N][K] extends string | number | boolean | null ? EventMap[N][K] : never };
 ```
 
-## Handler
+## `Handler`
 
 What runs for an event. A before-event's handler also gets `next`: call it to let the event go ahead, and return what it answers, or something else in its place. Not calling it stops the event.
 
@@ -1123,7 +1123,7 @@ What runs for an event. A before-event's handler also gets `next`: call it to le
 export type Handler<N extends EventName> = N extends BeforeEventName ? (event: EventMap[N], next: Next<EventMap[N]>) => unknown : (event: EventMap[N]) => unknown;
 ```
 
-## FunctionMap
+## `FunctionMap`
 
 The functions you can call with `cadflow.functions.call`, by id, with the arguments each takes and what it answers: cadflow's toolkit, under the name `cadflow`, and the functions of the packages whose types you saved beside your code, which `packages.docs` makes.
 
@@ -1206,7 +1206,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.onshape.undo` | `{ args: Record<string, never>; result: { entries: string[] } }` | The same as `cadflow.onshape.undo()`. |
 | `cadflow.onshape.redo` | `{ args: Record<string, never>; result: { entries: string[] } }` | The same as `cadflow.onshape.redo()`. |
 
-## ArgsOf
+## `ArgsOf`
 
 The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list. An id that may be one of several takes none until your code narrows it to one.
 
@@ -1214,7 +1214,7 @@ The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object fo
 export type ArgsOf<F extends string> = string extends F ? JsonObject : (F extends unknown ? (id: F) => void : never) extends (id: infer One) => void ? ([One] extends [never] ? never : F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject) : never;
 ```
 
-## CallInfo
+## `CallInfo`
 
 Who called one of your functions: a package's id, or `outside` for an outside program.
 
@@ -1222,7 +1222,7 @@ Who called one of your functions: a package's id, or `outside` for an outside pr
 |---|---|---|
 | `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
 
-## FeatureStudio
+## `FeatureStudio`
 
 A Feature Studio of the document and its FeatureScript.
 
@@ -1232,7 +1232,7 @@ A Feature Studio of the document and its FeatureScript.
 | `name` | `string` | Its tab's name, such as `Feature Studio 1`. |
 | `text` | `string` | Its whole text, or `''` when it has none. |
 
-## OtherDocument
+## `OtherDocument`
 
 A document the person can open, as `cadflow.documents.find` answers it.
 
@@ -1243,7 +1243,7 @@ A document the person can open, as `cadflow.documents.find` answers it.
 | `modifiedAt` | `string` | When it last changed, as an ISO 8601 time. |
 | `latestVersion` | `{ id: string; name: string } \| null` | Its newest version, which the Insert dialog offers first, or null when it has none. |
 
-## DocumentVersion
+## `DocumentVersion`
 
 A version of a document.
 
@@ -1254,7 +1254,7 @@ A version of a document.
 | `createdAt` | `string` | When it was made, as an ISO 8601 time. |
 | `description` | `string` | Its description, or `''`. |
 
-## VersionPartStudio
+## `VersionPartStudio`
 
 A Part Studio in a version of a document.
 
@@ -1265,7 +1265,7 @@ A Part Studio in a version of a document.
 | `type` | `'partStudio'` | What kind of tab it is. |
 | `parts` | `{ id: string; name: string }[]` | Its parts, by id and name. |
 
-## VersionAssembly
+## `VersionAssembly`
 
 An Assembly in a version of a document.
 
@@ -1275,7 +1275,7 @@ An Assembly in a version of a document.
 | `name` | `string` | Its name, such as `Assembly 1`. |
 | `type` | `'assembly'` | What kind of tab it is. |
 
-## VersionTab
+## `VersionTab`
 
 A Part Studio or Assembly in a version of a document.
 
@@ -1283,7 +1283,7 @@ A Part Studio or Assembly in a version of a document.
 export type VersionTab = VersionPartStudio | VersionAssembly;
 ```
 
-## ViewItem
+## `ViewItem`
 
 Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A text that is no part's or instance's name is read as an id, such as a face's, and one that several have throws `not-found`. The answer gives ids.
 
@@ -1291,7 +1291,7 @@ Something in the 3D view: in a Part Studio, a part by its name or id, or a face 
 export type ViewItem = string | InstanceEntity;
 ```
 
-## HighlightOptions
+## `HighlightOptions`
 
 How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours.
 
@@ -1300,7 +1300,7 @@ How `view.highlight` draws: filled, or with `outline` only the edges around each
 | `outline` | `boolean` | Draws only the edges around each item. |
 | `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
 
-## HighlightGroup
+## `HighlightGroup`
 
 Items that `view.highlight` draws in one look, beside groups in other looks.
 
@@ -1308,7 +1308,7 @@ Items that `view.highlight` draws in one look, beside groups in other looks.
 |---|---|---|
 | `items` | `ViewItem[]` | The items to draw in this group's look. |
 
-## IsolateOptions
+## `IsolateOptions`
 
 How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. What you leave out stays as the person last set it in that panel.
 
@@ -1318,7 +1318,7 @@ How `view.isolate` shows the rest of the model, as the controls of Onshape's Iso
 | `internal` | `boolean` | Shows the inside of the rest, as the panel's Show internal geometry does. |
 | `selectable` | `boolean` | Lets the person pick the rest, as the panel's Select transparent geometry does. |
 
-## ShapeLook
+## `ShapeLook`
 
 How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
 
@@ -1328,7 +1328,7 @@ How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is a
 | `opacity` | `number` | How opaque it is, from 0, clear, to 1, the default. |
 | `width` | `number` | How many pixels wide its lines and points are drawn, from 1 to 20. 2 by default. |
 
-## Shape
+## `Shape`
 
 One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
 
@@ -1338,7 +1338,7 @@ One shape `view.addShapes` draws, in millimetres in its group's own frame: one o
 export type Shape = | (ShapeLook & { box: { from: Point; to: Point } }) | (ShapeLook & { cylinder: { from: Point; to: Point; radius: number; sides?: number } }) | (ShapeLook & { cone: { from: Point; to: Point; radius: number; toRadius?: number; sides?: number } }) | (ShapeLook & { sphere: { center: Point; radius: number } }) | (ShapeLook & { line: { from: Point; to: Point } }) | (ShapeLook & { arrow: { from: Point; to: Point } }) | (ShapeLook & { copy: string | string[] }) | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
 ```
 
-## Frame
+## `Frame`
 
 Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own z and x directions. Its shapes are given in this frame, so a bolt drawn once along z is moved onto a hole by its frame alone. Without one, the group sits at the model's origin, in the model's axes. Without `x`, the model's x is taken, or its y when `z` is along x; an `x` not square to `z` is made square.
 
@@ -1348,7 +1348,7 @@ Where a group of shapes sits in the model, as a mate connector does: its own ori
 | `z` | `Point` | Its z direction, `[0, 0, 1]` by default. |
 | `x` | `Point` | Its x direction. |
 
-## OnshapeCommand
+## `OnshapeCommand`
 
 One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen.
 
@@ -1358,7 +1358,7 @@ One of Onshape's own commands, as Onshape's tool search offers it in the tab on 
 | `label` | `string` | The name Onshape shows for it, such as `Extrude`. |
 | `feature` | `string` | For one of Onshape's own Part Studio features, its kind, which an `add` in `partStudio.change` takes as its `type` to make the feature with no dialog, such as `extrude`. |
 
-## DrawingEntity
+## `DrawingEntity`
 
 One thing on the sheet a Drawing shows.
 
@@ -1369,7 +1369,7 @@ One thing on the sheet a Drawing shows.
 | `layer` | `string` | The name of its layer, such as `Viewports` or `TITLE_BLOCK`. |
 | `hidden` | `boolean` | Whether the Drawing hides it. |
 
-## ScreenElement
+## `ScreenElement`
 
 What React made with `createElement`.
 
@@ -1379,7 +1379,7 @@ What React made with `createElement`.
 | `props` | `unknown` | What it was given. |
 | `key` | `string \| null` | The key that tells it apart from its neighbours in a list. |
 
-## ScreenNode
+## `ScreenNode`
 
 What React draws: an element, text, a number, or nothing (`null`, `false`, `true` or `undefined`), or a list of them.
 
@@ -1387,7 +1387,7 @@ What React draws: an element, text, a number, or nothing (`null`, `false`, `true
 export type ScreenNode = ScreenElement | string | number | boolean | null | undefined | ScreenNode[];
 ```
 
-## Component
+## `Component`
 
 A component: a function that takes its props and answers what to draw.
 
@@ -1395,7 +1395,7 @@ A component: a function that takes its props and answers what to draw.
 export type Component<P> = (props: P) => ScreenNode;
 ```
 
-## ElementPointerEvent
+## `ElementPointerEvent`
 
 A press, move or release of the pointer on one of your elements. For a drag, call `currentTarget.setPointerCapture(pointerId)` on the press, so the moves and the release still come while the pointer is outside the element.
 
@@ -1413,7 +1413,7 @@ A press, move or release of the pointer on one of your elements. For a drag, cal
 | `currentTarget` | `{ setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; getBoundingClientRect(): { left: number; top: number; width: number; height: number } }` | The element the handler is on. |
 | `preventDefault` | `() => void` | Stops the browser's own reaction, such as selecting text while dragging. |
 
-## ElementProps
+## `ElementProps`
 
 What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release.
 
@@ -1421,7 +1421,7 @@ What a plain element such as `div`, `span` or `img` takes. `className` takes the
 export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 ```
 
-## ReactApi
+## `ReactApi`
 
 React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every other package's. These are the parts most packages use; the rest of React's api is there too.
 
@@ -1434,7 +1434,7 @@ React 19, as `cadflow.screen.React`. Your package's page code gets its own copy,
 | `useRef` | `<T>(initial: T) => { current: T }` | A box that keeps a value between draws without drawing again when it changes. |
 | `useMemo` | `<T>(make: () => T, deps: readonly unknown[]) => T` | A value worked out again only when one of `deps` changed. |
 
-## ButtonProps
+## `ButtonProps`
 
 A button's props. Pick a `variant` and `size`; the look comes from cadflow's design.
 
@@ -1448,7 +1448,7 @@ A button's props. Pick a `variant` and `size`; the look comes from cadflow's des
 | `aria-label` | `string` | What a screen reader says, for a button with only an icon. |
 | `children` | `ScreenNode` | What the button shows: a label that names its action, and an icon if you like. |
 
-## InputProps
+## `InputProps`
 
 A text box's props.
 
@@ -1461,7 +1461,7 @@ A text box's props.
 | `disabled` | `boolean` | Greys the box out. |
 | `aria-label` | `string` | What a screen reader says the box is for. |
 
-## TextareaProps
+## `TextareaProps`
 
 A text box for several lines' props. Enter starts a new line.
 
@@ -1474,7 +1474,7 @@ A text box for several lines' props. Enter starts a new line.
 | `disabled` | `boolean` | Greys the box out. |
 | `aria-label` | `string` | What a screen reader says the box is for. |
 
-## SwitchProps
+## `SwitchProps`
 
 A switch's props.
 
@@ -1485,7 +1485,7 @@ A switch's props.
 | `disabled` | `boolean` | Greys the switch out. |
 | `aria-label` | `string` | What a screen reader says the switch turns on and off. |
 
-## NativeSelectProps
+## `NativeSelectProps`
 
 A list's props: the system's own select, with `option` elements as its children.
 
@@ -1497,7 +1497,7 @@ A list's props: the system's own select, with `option` elements as its children.
 | `disabled` | `boolean` | Greys the list out. |
 | `aria-label` | `string` | What a screen reader says the list is for. |
 
-## Components
+## `Components`
 
 cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme.
 
@@ -1511,7 +1511,7 @@ cadflow's components, as the shell uses them, in cadflow's design and Onshape's 
 | `Switch` | `Component<SwitchProps>` | An on and off switch. |
 | `Textarea` | `Component<TextareaProps>` | A text box for several lines, such as notes or a longer prompt. |
 
-## Where
+## `Where`
 
 Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your manifest and drawn with `screen.panel`.
 
@@ -1519,7 +1519,7 @@ Where `screen.show` puts a label: `point` pins it to a point in the model, and i
 export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
 ```
 
-## Panel
+## `Panel`
 
 A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its close button, work on it too. The person moves a `float` panel by its title and sizes it from its lower right corner, or with the arrow keys on its title, and cadflow shows it where they last left it, in every tab, until they choose Put panels back.
 
@@ -1530,7 +1530,7 @@ A panel your manifest declares, as `screen.panel` answers it. Its show and close
 | `render` | `() => void` | Calls your function again and draws what it answers, while it shows. |
 | `shown` | `boolean` | Whether it shows now. |
 
-## Shown
+## `Shown`
 
 Something `screen.show` put on screen.
 
@@ -1540,7 +1540,7 @@ Something `screen.show` put on screen.
 | `move` | `(at: Point) => void` | Moves a `point` label to another point. |
 | `close` | `() => void` | Takes it off the screen. Closing it twice does nothing. |
 
-## ProgressNote
+## `ProgressNote`
 
 A progress note that `screen.progress` showed.
 
@@ -1549,7 +1549,7 @@ A progress note that `screen.progress` showed.
 | `update` | `(text: string, done?: number) => void` | Changes its text, and how much of the task is done, from 0 to 1. Without `done`, no bar shows. |
 | `end` | `() => void` | Takes the note away, when the task is done or stopped. |
 
-## PickKind
+## `PickKind`
 
 The kinds of item `screen.pick` asks for.
 
@@ -1557,7 +1557,7 @@ The kinds of item `screen.pick` asks for.
 export type PickKind = 'face' | 'edge' | 'vertex';
 ```
 
-## Item
+## `Item`
 
 A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it, with Onshape's id for it, such as `selection.changed` gives. cadflow reads a face, edge or vertex of a part the same way however it was found: the same face picked and listed by `partGeometry` has the same fields, beside pick's `at` and how `partGeometry` says they meet, a face's `loops` and an edge's `faces` and `vertices`, which only it gives. Positions are points in the model, directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a plane or a sketch is on no part. `feature` is the feature that made it.
 
@@ -1569,7 +1569,7 @@ A round face's `axis` runs through `origin`. A cylinder's `hole` is true when th
 export type Item = ( | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; hole?: boolean; ends?: [Point, Point] } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point?: Point } ) & { part?: string; feature?: string; path?: string[] };
 ```
 
-## PartGeometry
+## `PartGeometry`
 
 Every face, edge and vertex of one part, each an `Item`, with how they meet. An edge has the `faces` it bounds and its `vertices`, a line's from its start to its end. A face has its `loops`.
 
@@ -1579,7 +1579,7 @@ Every face, edge and vertex of one part, each an `Item`, with how they meet. An 
 | `edges` | `(ItemOf<'edge'> & { faces: string[]; vertices: string[] })[]` | The part's edges, each with the faces it bounds and its vertices. |
 | `vertices` | `ItemOf<'vertex'>[]` | The part's vertices. |
 
-## Loop
+## `Loop`
 
 A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. An edge that closes on itself, such as a whole circle, is a loop alone, with no vertex. A face's largest loop comes first. On a flat face that is its outline, which runs anticlockwise seen from the side the face faces, and the loops inside it, its holes and cutouts, run clockwise.
 
@@ -1588,7 +1588,7 @@ A run of a face's edges joined end to end, by their ids, with the vertex each ed
 | `edges` | `string[]` | The edges in order around the loop. |
 | `vertices` | `string[]` | The vertex each edge starts at, in the same order. |
 
-## Line
+## `Line`
 
 A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimetres. With a `radius`, a rod of that radius around the line.
 
@@ -1598,7 +1598,7 @@ A line through the model: the point it passes `through` and its `direction`, whi
 | `direction` | `Point` | The way the line runs. |
 | `radius` | `number` | The rod's radius, in millimetres. None, or 0, for the line alone. |
 
-## LineHit
+## `LineHit`
 
 Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part` it is on, and how far along the line the meeting starts and stops, in millimetres from the line's point in its direction: the line runs both ways, so a meeting behind the point is less than 0. A line that crosses a face meets it at one point, so `from` and `to` are the same. A line that crosses a face twice, as across a hole, meets it twice.
 
@@ -1609,7 +1609,7 @@ Where a line, or the rod around it, meets a face of a part: Onshape's id of the 
 | `from` | `number` | Where along the line the meeting starts. |
 | `to` | `number` | Where along the line the meeting stops. |
 
-## PickCount
+## `PickCount`
 
 How many items `screen.pick` asks for: exactly a number, or at least `min` and at most `max`.
 
@@ -1617,7 +1617,7 @@ How many items `screen.pick` asks for: exactly a number, or at least `min` and a
 export type PickCount = number | { min?: number; max?: number };
 ```
 
-## ItemOf
+## `ItemOf`
 
 The item of a kind: a face for `face`, and so on.
 
@@ -1625,7 +1625,7 @@ The item of a kind: a face for `face`, and so on.
 export type ItemOf<K extends PickKind> = Extract<Item, { kind: K }>;
 ```
 
-## Selected
+## `Selected`
 
 Something selected in the Part Studio or Assembly on screen, or under the pointer, by its kind, with Onshape's id for it. A face, edge or vertex is an `Item`. A `point` is one Onshape finds on an edge, such as its midpoint, by the edge's id. A `part` has the id `partStudio.parts` gives, and an `instance` or a `pattern` (a pattern, mirror or replicate) the id `assembly.tree` gives; an instance's `path` is its own path from the top of the Assembly, ending with its id. A `feature` is one of the feature list's or an Assembly's mates, mate connectors and groups, by its id, with Onshape's `type` for it, such as `extrude` or `mate`.
 
@@ -1633,7 +1633,7 @@ Something selected in the Part Studio or Assembly on screen, or under the pointe
 export type Selected = Item | { kind: 'point'; id: string; point?: Point; path?: string[] } | { kind: 'part'; id: string; name: string } | { kind: 'instance'; id: string; name: string; path: string[] } | { kind: 'pattern'; id: string; name: string } | { kind: 'feature'; id: string; type: string } | { kind: 'folder'; id: string } | { kind: 'other'; id: string };
 ```
 
-## KeyPress
+## `KeyPress`
 
 A key the person pressed while your package held input. `key` is the key as typed, such as `a`, `A` or `ArrowUp`.
 
@@ -1647,7 +1647,7 @@ A key the person pressed while your package held input. `key` is the key as type
 | `meta` | `boolean` | Whether the Windows or Command key was held. |
 | `repeat` | `boolean` | Whether the key is held down and repeating. |
 
-## PointerInput
+## `PointerInput`
 
 The pointer over the 3D view while your package held input: a press, a move, a release, or a click (a press and release in one place). `x` and `y` are the page's, in pixels. `over` is Onshape's id of what is under the pointer; a click also has `at`, the point in the model clicked.
 
@@ -1659,7 +1659,7 @@ The pointer over the 3D view while your package held input: a press, a move, a r
 | `over` | `string \| null` | Onshape's id of what is under the pointer, or null. |
 | `at` | `Point \| null` | For a click: the point in the model under the pointer, or null over empty space. |
 
-## TopRowItem
+## `TopRowItem`
 
 A button or readout in the shell's top row, beside the address bar, while a tab where your code runs is on screen.
 
@@ -1670,7 +1670,7 @@ A button or readout in the shell's top row, beside the address bar, while a tab 
 | `command` | `string` | One of your commands, which a click runs. Without it, the item is a readout. |
 | `title` | `string` | The tooltip. |
 
-## OpenDialog
+## `OpenDialog`
 
 One of Onshape's feature dialogs, as `dialog.opened` and `screen.dialogRow` tell of it.
 
@@ -1681,7 +1681,7 @@ One of Onshape's feature dialogs, as `dialog.opened` and `screen.dialogRow` tell
 | `isNew` | `boolean` | Whether the dialog makes a new feature, not edits one. |
 | `parameters` | `string[]` | The ids of the rows it shows as it opens, such as `depth`, which change as the person works. |
 
-## DialogRow
+## `DialogRow`
 
 A row `screen.dialogRow` puts in Onshape's dialogs.
 
@@ -1690,7 +1690,7 @@ A row `screen.dialogRow` puts in Onshape's dialogs.
 | `render` | `() => void` | Calls your function again for each dialog it shows in, and draws what it answers. |
 | `remove` | `() => void` | Takes it out of the dialogs it shows in, and out of the dialogs that open later. Removing it twice does nothing. |
 
-## OnshapeEntry
+## `OnshapeEntry`
 
 An entry in Onshape's toolbar or right-click menu: one of your commands, which a click runs, named by its title.
 

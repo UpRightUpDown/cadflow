@@ -47,10 +47,14 @@ if (plan.everything) {
 
 // These ask about the whole repo, not the changed files: the docs are made from sources across
 // packages, a change anywhere can leave an export unused, and the budget weighs AGENTS.md.
+const npm = (name: string) => spawnSync('npm', ['run', name], { cwd: root, stdio: 'inherit', shell: true }).status === 0;
 const script = (file: string, ...args: string[]) =>
   spawnSync(process.execPath, [join(root, 'scripts', file), ...args], { cwd: root, stdio: 'inherit' }).status === 0;
 ok = script('docs.ts', '--check') && ok;
 ok = script('check-context-budget.ts') && ok;
+ok = npm('check:prose') && ok;
+// The site takes a build, so it is checked only when something it is made from changed.
+if (changed.some((file) => file.startsWith('apps/docs/') || file === 'packages/ui/src/tokens.css')) ok = npm('check:site') && ok;
 ok = runBin('knip', ['--no-progress']) && ok;
 
 process.exit(ok ? 0 : 1);

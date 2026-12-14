@@ -132,7 +132,7 @@ function renderFunctions(items: ApiItem[]): string {
       return `- \`${code}\`: ${why.join(' ')}`;
     });
     out.push(
-      `## ${path}`,
+      `## \`${path}\``,
       '',
       fence('ts', member.signature),
       '',
@@ -158,7 +158,7 @@ function renderTypes(items: ApiItem[]): string {
   const out = ['The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.', ''];
   for (const item of items) {
     if (item.name === 'Cadflow' || namespaces.has(item.name)) continue;
-    out.push(`## ${item.name}`, '', item.doc?.text ?? '', '');
+    out.push(`## \`${item.name}\``, '', item.doc?.text ?? '', '');
     if (item.kind === 'type') out.push(fence('ts', item.signature), '');
     else {
       out.push('| Field | Type | Meaning |', '|---|---|---|');
@@ -238,7 +238,7 @@ function renderOperations(operations: OperationDefinition[]): string {
     );
     const errors = Object.entries(operation.errors).map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
     out.push(
-      `## ${operation.name}`,
+      `## \`${operation.name}\``,
       '',
       `${operation.description} Access: ${operation.access}.`,
       '',
@@ -284,7 +284,7 @@ function headings(markdown: string, ...levels: number[]): string[] {
   for (const line of markdown.split('\n')) {
     if (line.startsWith('```')) code = !code;
     const heading = code ? null : /^(#+) (.*)$/.exec(line);
-    if (heading && levels.includes(heading[1]!.length)) found.push(heading[2]!.trim());
+    if (heading && levels.includes(heading[1]!.length)) found.push(heading[2]!.replaceAll('`', '').trim());
   }
   return found;
 }
