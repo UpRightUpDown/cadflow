@@ -154,7 +154,7 @@ export class PageScreen {
     framesOf?: (pkg: PagePackage, stack: string) => Frame[];
     /** The id of the tab of the document on screen, as Onshape names it. */
     element?: () => string | null;
-    /** The paired programs whose work runs in the tab, whose an entry the package's own code clicks is too. */
+    /** The paired programs whose work runs in the tab. A click on a package's entry then counts for them too, since its own code can click it. */
     atWork?: () => readonly string[];
   }) {
     this.#element = options.element ?? (() => null);
