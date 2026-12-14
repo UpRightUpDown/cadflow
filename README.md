@@ -53,11 +53,13 @@ To build, check and release cadflow, see [Set up for development](https://uprigh
 
 ## Docs
 
-| Part | For |
+The docs are at [uprightupdown.github.io/cadflow](https://uprightupdown.github.io/cadflow/), in three sections:
+
+| Section | For |
 | --- | --- |
-| [Using cadflow](https://uprightupdown.github.io/cadflow/use/) | Your keys, settings and user folder |
-| [Writing packages](https://uprightupdown.github.io/cadflow/packages/) | The package API, made from the code |
-| [Changing cadflow](AGENTS.md) | The principles, the layout of the code and how to check a change |
+| [Use cadflow](https://uprightupdown.github.io/cadflow/use/) | Your keys, settings, packages and user folder |
+| [Write a package](https://uprightupdown.github.io/cadflow/packages/) | The guides and the package api's reference |
+| [Contribute](https://uprightupdown.github.io/cadflow/contribute/) | How to work on cadflow, and how it works inside |
 
 ## Contribute
 
