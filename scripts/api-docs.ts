@@ -273,7 +273,8 @@ export function renderReference(declarations: string): ReferencePage[] {
   return pages.map(({ slug, title, description, body }, index) => ({
     slug,
     title,
-    text: `---\ntitle: ${title}\ndescription: ${description}\nsidebar:\n  order: ${index + 1}\n---\n\n${generated}\n\n${body}`.replaceAll(/\n{3,}/g, '\n\n').trimEnd().concat('\n'),
+    // A made page has no source on the site to edit, so it shows no edit link.
+    text: `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\neditUrl: false\nsidebar:\n  order: ${index + 1}\n---\n\n${generated}\n\n${body}`.replaceAll(/\n{3,}/g, '\n\n').trimEnd().concat('\n'),
   }));
 }
 

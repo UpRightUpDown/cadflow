@@ -19,7 +19,7 @@ export default defineConfig({
       logo: { src: './src/assets/logo.svg', alt: 'cadflow' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
-      editLink: { baseUrl: `${repository}/edit/main/` },
+      editLink: { baseUrl: `${repository}/edit/main/apps/docs/` },
       plugins: [cadflowTheme()],
       sidebar: [
         group('use', [{ autogenerate: { directory: 'use' } }]),

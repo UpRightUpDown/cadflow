@@ -1,6 +1,7 @@
 ---
-title: Types
-description: The types the functions of the cadflow object take and answer.
+title: "Types"
+description: "The types the functions of the cadflow object take and answer."
+editUrl: false
 sidebar:
   order: 2
 ---

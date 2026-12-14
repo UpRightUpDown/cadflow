@@ -1,6 +1,7 @@
 ---
-title: Outside control operations
-description: Every operation the command line, JSON-RPC and MCP run, with its arguments, answer and errors.
+title: "Outside control operations"
+description: "Every operation the command line, JSON-RPC and MCP run, with its arguments, answer and errors."
+editUrl: false
 sidebar:
   order: 4
 ---

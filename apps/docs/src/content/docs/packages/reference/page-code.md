@@ -1,6 +1,7 @@
 ---
-title: Page code
-description: Every function of the cadflow object, where it works, what it throws and an example.
+title: "Page code"
+description: "Every function of the cadflow object, where it works, what it throws and an example."
+editUrl: false
 sidebar:
   order: 1
 ---

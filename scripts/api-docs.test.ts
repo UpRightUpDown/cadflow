@@ -44,9 +44,9 @@ describe('renderReference', () => {
   const pages = renderReference(declarations);
   const page = (slug: string) => pages.find((p) => p.slug === slug)?.text ?? '';
 
-  it('splits the reference into pages, each with a title for the site', () => {
+  it('splits the reference into pages, each with a title for the site and no edit link', () => {
     expect(pages.map((p) => p.slug)).toEqual(['page-code', 'types', 'manifest', 'operations']);
-    for (const { text } of pages) expect(text).toMatch(/^---\ntitle: .+\ndescription: .+\nsidebar:\n {2}order: \d\n---\n/);
+    for (const { text } of pages) expect(text).toMatch(/^---\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d\n---\n/);
   });
 
   it('gives each function its signature, places, errors and example', () => {

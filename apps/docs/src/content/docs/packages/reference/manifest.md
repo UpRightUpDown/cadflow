@@ -1,6 +1,7 @@
 ---
-title: The manifest
-description: Every field of a package's manifest.json, with examples.
+title: "The manifest"
+description: "Every field of a package's manifest.json, with examples."
+editUrl: false
 sidebar:
   order: 3
 ---
