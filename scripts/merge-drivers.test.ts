@@ -13,7 +13,7 @@ const write = (file: string, text: string) => writeFileSync(join(dir, file), tex
 const read = (file: string) => readFileSync(join(dir, file), 'utf8');
 
 // Two files npm run docs makes, and the api changes.
-const made = ['apps/docs/src/content/docs/packages/reference/types.md', 'packages/api/llms.txt'];
+const made = ['apps/docs/src/content/docs/packages/reference/types.mdoc', 'packages/api/llms.txt'];
 const changes = 'apps/docs/src/content/docs/packages/changes.mdoc';
 
 beforeEach(() => {

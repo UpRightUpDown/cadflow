@@ -46,7 +46,7 @@ describe('renderReference', () => {
 
   it('splits the reference into pages, each with a title for the site and no edit link', () => {
     expect(pages.map((p) => p.slug)).toEqual(['page-code', 'types', 'manifest', 'operations']);
-    for (const { text } of pages) expect(text).toMatch(/^---\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d\n---\n/);
+    for (const { text } of pages) expect(text).toMatch(/^---\n# Made by `npm run docs`.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d\n---\n/);
   });
 
   it('gives each function its signature, places, errors and example', () => {

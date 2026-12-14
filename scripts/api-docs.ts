@@ -251,8 +251,9 @@ function renderOperations(operations: OperationDefinition[]): string {
   return out.join('\n');
 }
 
+// A YAML comment in the frontmatter, so neither the site nor the in-app docs show it.
 const generated =
-  '<!-- Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file. -->';
+  '# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.';
 
 /** One page of the reference, as the site and the in-app docs serve it. */
 export interface ReferencePage {
@@ -274,7 +275,7 @@ export function renderReference(declarations: string): ReferencePage[] {
     slug,
     title,
     // A made page has no source on the site to edit, so it shows no edit link.
-    text: `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\neditUrl: false\nsidebar:\n  order: ${index + 1}\n---\n\n${generated}\n\n${body}`.replaceAll(/\n{3,}/g, '\n\n').trimEnd().concat('\n'),
+    text: `---\n${generated}\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\neditUrl: false\nsidebar:\n  order: ${index + 1}\n---\n\n${body}`.replaceAll(/\n{3,}/g, '\n\n').trimEnd().concat('\n'),
   }));
 }
 
@@ -347,7 +348,7 @@ export function renderLlms(sources: Sources, reference: ReferencePage[]): string
 export function renderAll(sources: Sources): Record<string, string> {
   const reference = renderReference(sources.declarations);
   return {
-    ...Object.fromEntries(reference.map((page) => [`${packagesDocs}/reference/${page.slug}.md`, page.text])),
+    ...Object.fromEntries(reference.map((page) => [`${packagesDocs}/reference/${page.slug}.mdoc`, page.text])),
     'packages/api/llms.txt': renderLlms(sources, reference),
     'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
   };

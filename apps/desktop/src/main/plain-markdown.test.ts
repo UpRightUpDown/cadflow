@@ -49,7 +49,7 @@ describe('plainMarkdown', () => {
 
   it('converts every page the app serves', () => {
     const folder = join(import.meta.dirname, '../../../docs/src/content/docs/packages');
-    const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.mdoc?$/.test(file));
+    const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(?:md|mdoc)$/.test(file));
     expect(files.length).toBeGreaterThan(10);
     for (const file of files) {
       const text = plainMarkdown(readFileSync(join(folder, file), 'utf8'));
