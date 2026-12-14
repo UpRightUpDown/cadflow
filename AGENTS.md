@@ -71,7 +71,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - `packages/ui`: design tokens and the shared components, for the shell and for packages.
 - `packages/control`: outside control, meaning the JSON-RPC socket, the MCP server and the `cadflow` command line.
 - `packages/testing`: the scenario launcher and its helpers.
-- `packages/api`: the package api's types and doc comments, which the reference is made from.
+- `packages/api`: the package API's types and doc comments, which the reference is made from.
 - `lint/oxlint-plugin-cadflow`: cadflow's own lint rules, each with a test.
 - `scripts`: build, release and check scripts, in TypeScript.
 

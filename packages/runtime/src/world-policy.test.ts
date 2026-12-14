@@ -6,7 +6,7 @@ describe('worldPolicy', () => {
     expect(worldPolicy({ network: [], onshape: false })).toBe("default-src 'none'; img-src data: blob:");
   });
 
-  it('lets page code reach the sites it names, by https and wss only', () => {
+  it('lets page code reach the sites it names, over HTTPS and WSS only', () => {
     expect(worldPolicy({ network: ['api.acme.example'], onshape: false })).toBe(
       "default-src 'none'; img-src data: blob: https://api.acme.example; connect-src https://api.acme.example wss://api.acme.example",
     );
@@ -67,7 +67,7 @@ describe('styleRefusal', () => {
       "This style loads https://cad.onshape.com/api/thumbnail.png from Onshape's site, and your manifest does not ask for onshape.",
     );
     expect(refused('.a { background: url(http://example.com/a.png) }', { network: ['*'], onshape: false })).toBe(
-      'This style loads http://example.com/a.png, and page code loads only by https.',
+      'This style loads http://example.com/a.png, and page code loads only over HTTPS.',
     );
     expect(refused('.a { background: url(https://example.com:8443/a.png) }', { network: ['example.com'], onshape: false })).toBe(
       "This style loads https://example.com:8443/a.png, and page code reaches a site only on https's usual port.",

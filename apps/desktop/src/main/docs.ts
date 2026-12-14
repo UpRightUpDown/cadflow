@@ -6,7 +6,7 @@ import schema from '@cadflow/api/manifest.schema.json?raw';
 import { plainMarkdown } from '../../../docs/src/plain-markdown';
 import { base, site } from '../../../docs/src/site';
 
-// The docs site's pages for package developers: the guides, the reference and the api changes.
+// The docs site's pages for package developers: the guides, the reference and the API changes.
 const pages = import.meta.glob<string>(['../../../docs/src/content/docs/packages/**/*.{md,mdoc}', '!**/index.mdoc'], { query: '?raw', import: 'default', eager: true });
 
 /** A site path as the app serves it: `guides/x.md` for a page in the packages section, else its address on the site. */

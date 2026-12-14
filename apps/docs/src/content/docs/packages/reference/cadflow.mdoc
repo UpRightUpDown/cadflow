@@ -17,7 +17,7 @@ What a package's code gets as the global `cadflow`. Page code runs in every Onsh
 | [`cadflow.settings.set`](#cadflowsettingsset) | Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. |
 | [`cadflow.secrets.get`](#cadflowsecretsget) | Answers your secret, or null while none is saved. |
 | [`cadflow.secrets.set`](#cadflowsecretsset) | Saves your secret, as host code does with a token it gets from signing in, or clears it with null. |
-| [`cadflow.tabs.open`](#cadflowtabsopen) | Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. |
+| [`cadflow.tabs.open`](#cadflowtabsopen) | Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. |
 | [`cadflow.events.on`](#cadfloweventson) | Calls `handler` each time the event happens, while your package is on, and answers a function that stops it. |
 | [`cadflow.events.emit`](#cadfloweventsemit) | Sends one of your package's own events, which its manifest declares, to the packages that listen for it in this tab, with the same filters and the same chain as cadflow's events. |
 | [`cadflow.functions.handle`](#cadflowfunctionshandle) | Gives cadflow the code for one of the functions your manifest declares. |
@@ -197,13 +197,13 @@ cadflow.notify('Acme forgot its token.');
 open(url: string): Promise<number>;
 ```
 
-Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. An Onshape document's address opens the document, with your package's code in it.
+Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. An Onshape document's address opens the document, with your package's code in it.
 
 **Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The address cannot be read, or is not http or https.
+- `invalid-args`: The address cannot be read, or is not HTTP or HTTPS.
 - `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
 - `off`: Your package was turned off or stopped while its code still ran.
 

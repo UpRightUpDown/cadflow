@@ -18,7 +18,7 @@ export const GET: APIRoute = async () => {
     '',
     '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, keys, settings and screens; outside programs drive cadflow through a command line, JSON-RPC and MCP.',
     '',
-    `Each page below is plain Markdown. For the package api, [packages/llms.txt](${site}${markdownPath('packages').replace(/\.md$/, '/llms.txt')}) lists every function, type and operation.`,
+    `Each page below is plain Markdown. For the package API, [packages/llms.txt](${site}${markdownPath('packages').replace(/\.md$/, '/llms.txt')}) lists every function, type and operation.`,
     ...sections.flatMap((section) => ['', `## ${section.label}`, '', ...pages.filter((page) => sectionOf(page.id) === section).map(line)]),
     '',
     '## Optional',

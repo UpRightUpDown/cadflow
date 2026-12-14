@@ -421,7 +421,7 @@ const manifestAsks = z
       .array(site.describe('A host name, such as api.acme.example, or * for any site'))
       .max(20)
       .default([])
-      .describe('The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each by https. Each is exactly that host; * is any site, Onshape included'),
+      .describe('The sites your code may reach. Host code sends requests to each over HTTP or HTTPS; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each over HTTPS. Each is exactly that host; * is any site, Onshape included'),
     onshape: z.boolean().default(false).describe("Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open"),
     programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
   })

@@ -1,4 +1,4 @@
-(?i)api
+API
 bookmarklet
 bool
 cadflow
@@ -7,7 +7,7 @@ chamfer
 Esc
 gh
 Graebert
-(?i)https?
+HTTPS?
 (?i)initech
 insertables?
 jQuery
@@ -29,9 +29,7 @@ scrollbar
 Segoe
 semibold
 shaders
-subassembly
 subprotocol
-typechecks
 (?i)ui
 undoable
 (?i)unpair(ing)?
@@ -39,5 +37,5 @@ unpartitioned
 unsuppress
 viewport
 Wireframe
-wss
+WSS
 Zod

@@ -1519,10 +1519,10 @@ export interface Secrets {
 /** Your package's own tabs, each showing a page you want the person to see. */
 export interface Tabs {
   /**
-   * Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing`
+   * Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id, as `tab.closing`
    * names it. An Onshape document's address opens the document, with your package's code in it.
    * @places onshape, app
-   * @throws invalid-args The address cannot be read, or is not http or https.
+   * @throws invalid-args The address cannot be read, or is not HTTP or HTTPS.
    * @throws not-allowed Ten tabs your package opened are still open. Code that opens a document as
    * your package starts runs again in that document's tab, so it would open another, and another.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2029,11 +2029,11 @@ export interface Files {
 /** The network, in host code. Your host code reaches only the hosts your manifest's `asks` names in `network`. */
 export interface Network {
   /**
-   * Sends a request over http or https to a host your manifest names, and answers what came back.
+   * Sends a request over HTTP or HTTPS to a host your manifest names, and answers what came back.
    * A redirect is followed only to a host your manifest names. It carries no cookies: the person's
    * Onshape session never leaves their tabs.
    * @places app
-   * @throws not-allowed Your manifest does not name the address's host, or the address is not http or https.
+   * @throws not-allowed Your manifest does not name the address's host, or the address is not HTTP or HTTPS.
    * @throws invalid-args The address cannot be read.
    * @throws too-large The answer is larger than 50 MB.
    * @throws failed The request could not be sent, or got no answer within a minute.
@@ -3293,7 +3293,7 @@ export interface ViewTools {
    * The item still shows while Onshape highlights it, as Onshape's own hidden items do. To hide one
    * for everyone, use `hide` in `assembly.change`.
    * @places partStudio, assembly
-   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right;
+   * @throws invalid-args The look has none of `color`, `opacity` and `hidden`, or one of them is not right;
    * in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw,
    * such as a mate relation.
    * @throws not-found The Part Studio on screen has no part by that name or id, or the Assembly no
@@ -3698,7 +3698,7 @@ export type ElementProps = { className?: string; title?: string; src?: string; a
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every
- * other package's. These are the parts most packages use; the rest of React's api is there too.
+ * other package's. These are the parts most packages use; the rest of React's API is there too.
  */
 export interface ReactApi {
   /** Makes an element: a tag name such as `'div'` with its props, or a component with its props, and its children. */

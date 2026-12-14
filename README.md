@@ -33,7 +33,7 @@ cadflow opens Onshape in tabs, like a browser. Run any action by name from the p
 - **Onshape keeps working.** If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
 
 > [!NOTE]
-> cadflow is early, and its package api can change between releases. [Api changes](https://cadflow.dev/packages/changes/) lists each change and what a package must do about it.
+> cadflow is early, and its package API can change between releases. [API changes](https://cadflow.dev/packages/changes/) lists each change and what a package must do about it.
 
 ## Install
 
@@ -57,7 +57,7 @@ The docs are at [cadflow.dev](https://cadflow.dev/), in three sections:
 | Section | For |
 | --- | --- |
 | [Use cadflow](https://cadflow.dev/use/) | Your keys, settings, packages and user folder |
-| [Write a package](https://cadflow.dev/packages/) | The guides and the package api's reference |
+| [Write a package](https://cadflow.dev/packages/) | The guides and the package API's reference |
 | [Contribute](https://cadflow.dev/contribute/) | How to work on cadflow, and how it works inside |
 
 ## Contribute

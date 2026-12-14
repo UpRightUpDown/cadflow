@@ -354,7 +354,7 @@ In an Assembly, `part` is an instance, a mate or a mate connector, by its name o
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The look has none of color, opacity and hidden, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
+- `invalid-args`: The look has none of `color`, `opacity` and `hidden`, or one of them is not right; in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw, such as a mate relation.
 - `not-found`: The Part Studio on screen has no part by that name or id, or the Assembly no such item, or several have that name.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find how it draws parts. Giving `null` in an Assembly still takes yours back.

@@ -1,4 +1,4 @@
-// The slice of oxlint's ESLint-compatible plugin api these rules use.
+// The slice of oxlint's ESLint-compatible plugin API these rules use.
 interface RuleContext {
   filename: string;
   sourceCode: {

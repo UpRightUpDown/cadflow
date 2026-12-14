@@ -1,5 +1,5 @@
-// `npm run docs` writes the package api's generated docs. `npm run check:docs` (part of `npm run
-// check` and CI) fails when they are stale, when an api item has no doc comment or example, or when
+// `npm run docs` writes the package API's generated docs. `npm run check:docs` (part of `npm run
+// check` and CI) fails when they are stale, when an API item has no doc comment or example, or when
 // an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript. The
 // examples run against Onshape in the api-examples scenario.
 import { spawnSync } from 'node:child_process';
@@ -16,7 +16,7 @@ import { root } from './run.ts';
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as (code: string) => unknown;
 
 /**
- * Type-checks every ts example as the body of an async function, with only the api's types in
+ * Type-checks every ts example as the body of an async function, with only the API's types in
  * scope, and acme's, as packages.docs makes them, so an example that calls acme is checked too.
  */
 function typeProblems(examples: Example[]): string[] {

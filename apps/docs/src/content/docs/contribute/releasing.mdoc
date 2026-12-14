@@ -8,8 +8,8 @@ description: "Publish a new version of cadflow by tagging a merge commit, and tr
 To publish a new version, do the following:
 
 {% steps %}
-1. In `apps/desktop/package.json`, set `version` to the new version, for example `0.2.0`. In `apps/docs/src/content/docs/packages/changes.mdoc` ([Api changes](/packages/changes/)), rename **Unreleased** to the same version, and write "No api changes." under it if it is empty. Merge both changes.
-2. On the merge commit, run the scenarios on the shared test session and the scratch document, as [Testing](/contribute/internals/testing/) says. They include `api-examples`, which runs the examples in the api docs. CI cannot run them, because they need a signed-in Onshape account. Release only if they pass.
+1. In `apps/desktop/package.json`, set `version` to the new version, for example `0.2.0`. In `apps/docs/src/content/docs/packages/changes.mdoc` ([API changes](/packages/changes/)), rename **Unreleased** to the same version, and write "No API changes." under it if it is empty. Merge both changes.
+2. On the merge commit, run the scenarios on the shared test session and the scratch document, as [Testing](/contribute/internals/testing/) says. They include `api-examples`, which runs the examples in the API docs. CI cannot run them, because they need a signed-in Onshape account. Release only if they pass.
 3. Tag the merge commit and push the tag:
 
    ```sh
@@ -26,7 +26,7 @@ If the workflow failed, the release stays a draft. Delete it, as it may hold ins
 
 ## What the workflow does
 
-The workflow builds the installers on Windows, macOS and Linux and uploads them to a draft, with the version's api changes as the release notes and the `latest*.yml` files the updater reads. It publishes the draft once all three have passed.
+The workflow builds the installers on Windows, macOS and Linux and uploads them to a draft, with the version's API changes as the release notes and the `latest*.yml` files the updater reads. It publishes the draft once all three have passed.
 
 The workflow fails in any of these cases:
 

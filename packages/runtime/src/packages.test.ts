@@ -1826,7 +1826,7 @@ describe("packages asking cadflow for its services", () => {
     expect(settings.secret('acme.switches.key')).toBeNull();
   });
 
-  it('opens an http or https address in a new tab and answers its id, and refuses any other', async () => {
+  it('opens an HTTP or HTTPS address in a new tab and answers its id, and refuses any other', async () => {
     const { desktop, ask } = running();
     expect(await ask(1, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/quote' })).toEqual({ type: 'answer', call: 1, value: 11 });
     expect(await ask(2, 'acme.switches', { name: 'tabs.open', url: 'file:///C:/Windows/win.ini' })).toMatchObject({ error: { code: 'invalid-args' } });

@@ -95,7 +95,7 @@ const ownCommands = (m: Manifest): { id: string; title: string }[] =>
 
 /** What packages reach of the computer through cadflow. The desktop app gives it; without it, packages reach none of it. */
 export interface Desktop {
-  /** Opens an http or https address in a new tab, shows it, and answers the tab's id. */
+  /** Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id. */
   openTab(url: string): Promise<number>;
   /** The ids of the tabs open now. */
   tabs(): number[];
@@ -1152,7 +1152,7 @@ ${code}
           } catch {
             return failure('invalid-args', `${request.url} is not an address.`);
           }
-          if (url.protocol !== 'https:' && url.protocol !== 'http:') return failure('invalid-args', 'A tab opens only an http or https address.');
+          if (url.protocol !== 'https:' && url.protocol !== 'http:') return failure('invalid-args', 'A tab opens only an HTTP or HTTPS address.');
           if (!this.#desktop) return failure('not-available', 'cadflow has no tabs here.');
           const mine = this.#tabsOpened.get(id) ?? new Set();
           this.#tabsOpened.set(id, mine);

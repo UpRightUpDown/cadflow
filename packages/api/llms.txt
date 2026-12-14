@@ -41,7 +41,7 @@ The reference has every function, manifest field and operation, each under a hea
 - `cadflow.settings.set`: Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved.
 - `cadflow.secrets.get`: Answers your secret, or null while none is saved.
 - `cadflow.secrets.set`: Saves your secret, as host code does with a token it gets from signing in, or clears it with null.
-- `cadflow.tabs.open`: Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it.
+- `cadflow.tabs.open`: Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it.
 - `cadflow.events.on`: Calls `handler` each time the event happens, while your package is on, and answers a function that stops it.
 - `cadflow.events.emit`: Sends one of your package's own events, which its manifest declares, to the packages that listen for it in this tab, with the same filters and the same chain as cadflow's events.
 - `cadflow.functions.handle`: Gives cadflow the code for one of the functions your manifest declares.
@@ -166,7 +166,7 @@ The reference has every function, manifest field and operation, each under a hea
 - `cadflow.files.write`: Writes a file, by path or as the person picked it to save, replacing one that is there and making the folders a path needs.
 - `cadflow.files.list`: Lists the files and folders in a folder: your data folder, without a path.
 - `cadflow.files.remove`: Removes a file, or a folder and everything in it.
-- `cadflow.net.fetch`: Sends a request over http or https to a host your manifest names, and answers what came back.
+- `cadflow.net.fetch`: Sends a request over HTTP or HTTPS to a host your manifest names, and answers what came back.
 - `cadflow.programs.run`: Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends.
 
 ### [Types](reference/types.md)
