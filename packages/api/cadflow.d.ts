@@ -311,7 +311,8 @@ export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | {
 export type FeatureReference = { feature: string };
 
 /**
- * A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter:
+ * A feature parameter's value. Its form depends on the kind `partStudio.featureTypes` gives the
+ * parameter:
  * - `boolean`: `true` or `false`.
  * - `choice`: the option's id, such as `'THROUGH_ALL'`, or the name its dialog shows, such as `'Through all'`.
  * - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`.
@@ -337,7 +338,7 @@ export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: ConfigurationValue };
 
 /**
- * The value a configuration input is set to, by the input's type:
+ * The value a configuration input is set to. Its form depends on the input's type:
  * - `list`: an option, by its id or its name.
  * - `checkbox`: `true` or `false`.
  * - `length` and `angle`: an expression with its units, such as `'12.5 in'` or `'30 deg'`, or a
@@ -588,7 +589,7 @@ export interface NewSketch {
 }
 
 /**
- * A part's material, as Onshape's material dialog sets one:
+ * A part's material, as Onshape's material dialog sets one. It takes one of these forms:
  *
  * - `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such
  *   as `'Aluminum - 6061'`.
@@ -704,7 +705,8 @@ export type Change =
   | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: ConfigurationValue }; name?: string; ref?: string } };
 
 /**
- * A configuration input to add, by its name, with a `ref` a later change can name it by:
+ * A configuration input to add, by its name, with a `ref` a later change can name it by. It is one
+ * of these:
  * - a list, with its `options` by name, the first its default;
  * - a `checkbox`, with its `default`, `false` if left out;
  * - `text`, with its `default`, empty if left out;
@@ -3523,9 +3525,8 @@ export interface DrawingEntity {
 }
 
 /**
- * The Drawing on screen. Part of the toolkit. A Drawing's editor is a program of its own, in a
- * frame of its own: cadflow reads what it holds through the editor's own code. `cadflow.onshape`
- * lists, runs and closes its commands.
+ * The Drawing on screen. Part of the toolkit. `cadflow.onshape` lists, runs and closes its
+ * commands.
  */
 export interface DrawingTools {
   /**
@@ -3557,8 +3558,8 @@ export interface DrawingTools {
 
 /**
  * Onshape's own commands: what its toolbar and tool search offer. Part of the toolkit. Running one
- * does what its button does, through Onshape's own code, so most open Onshape's dialog for the
- * person to finish, and the model changes only when they do.
+ * does what its button does, so most open Onshape's dialog for the person to finish, and the model
+ * changes only when they do.
  */
 export interface OnshapeTools {
   /**
@@ -3797,7 +3798,7 @@ export interface NativeSelectProps {
   'aria-label'?: string;
 }
 
-/** cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme. */
+/** cadflow's components, the same ones the shell uses, in Onshape's theme. */
 export interface Components {
   /** A button. */
   readonly Button: Component<ButtonProps>;
