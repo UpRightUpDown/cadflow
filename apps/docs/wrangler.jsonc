@@ -1,0 +1,12 @@
+// The docs site on Cloudflare: a Worker that serves only the built site, on cadflow.dev.
+// .github/workflows/docs.yml deploys it. www.cadflow.dev is not the Worker's: a redirect rule on the
+// cadflow.dev zone sends it here.
+{
+  "name": "cadflow-docs",
+  "compatibility_date": "2026-12-14",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "cadflow.dev", "custom_domain": true }]
+}

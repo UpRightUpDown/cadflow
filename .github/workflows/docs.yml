@@ -1,4 +1,5 @@
-# Publishes the docs site in apps/docs to GitHub Pages on every push to main that changes it.
+# Publishes the docs site in apps/docs to cadflow.dev, a Cloudflare Worker, on every push to main
+# that changes it.
 name: docs
 
 on:
@@ -9,16 +10,18 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deploy at a time, and a newer push waits rather than cutting a deploy off halfway.
 concurrency:
-  group: pages
+  group: docs
   cancel-in-progress: false
 
 jobs:
-  build:
+  deploy:
+    # The Cloudflare secrets live in this environment, which only main may deploy from.
+    environment:
+      name: cadflow.dev
+      url: https://cadflow.dev
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -34,16 +37,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:site
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: apps/docs/dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v5
+      # Wrangler runs from npx, pinned, rather than as a dependency, so every other job's npm ci
+      # skips its download.
+      - run: npx --yes wrangler@4.173.1 deploy
+        working-directory: apps/docs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
