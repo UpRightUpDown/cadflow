@@ -1,5 +1,5 @@
 // The docs site on Cloudflare: a Worker that serves only the built site, on cadflow.dev.
-// .github/workflows/docs.yml deploys it.
+// .github/workflows/docs.yml deploys it. www serves the same pages, whose canonical links name cadflow.dev.
 {
   "name": "cadflow-docs",
   "compatibility_date": "2026-12-14",
@@ -7,5 +7,8 @@
     "directory": "./dist",
     "not_found_handling": "404-page"
   },
-  "routes": [{ "pattern": "cadflow.dev", "custom_domain": true }]
+  "routes": [
+    { "pattern": "cadflow.dev", "custom_domain": true },
+    { "pattern": "www.cadflow.dev", "custom_domain": true }
+  ]
 }
