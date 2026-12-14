@@ -1,27 +1,19 @@
-import { base, site } from '../../../docs/src/site';
-
 // The docs site writes its pages in Markdoc, whose tags draw callouts, steps, tabs and cards. An
-// agent reads the same pages through `cadflow docs`, so they are served as plain Markdown: each
-// tag becomes the Markdown that says the same thing, and links point to the files the app serves.
-// A tag this does not know throws, and a test converts every page, so a new tag cannot slip past.
-
-const siteUrl = `${site}${base}`;
-
-/** A site path as the app serves it: `guides/x.md` for a page in the packages section, else its address on the site. */
-function linkTarget(path: string): string {
-  if (!path.startsWith('/')) return path;
-  const [route = '', hash] = path.split('#');
-  const served = /^\/packages\/(guides\/[^/]+|reference\/[^/]+|changes)\/$/.exec(route)?.[1];
-  const target = served ? `${served}.md` : route === '/packages/' ? 'llms.txt' : `${siteUrl}${route}`;
-  return hash === undefined ? target : `${target}#${hash}`;
-}
+// agent reads the same pages as plain Markdown, from the app through `cadflow docs` and from the
+// site as each page's .md, so each tag becomes the Markdown that says the same thing. A tag this
+// does not know throws, and a test converts every page, so a new tag cannot slip past.
 
 const attribute = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
 
 // Tags that only arrange what they hold, so the Markdown keeps their content and drops them.
 const wrappers = new Set(['steps', 'tabs', 'cardgrid', 'filetree']);
 
-export function plainMarkdown(page: string): string {
+/**
+ * A page as plain Markdown. `link` turns a path on the site, such as `/use/packages/#turn-one-on`,
+ * into where the reader finds that page.
+ */
+export function plainMarkdown(page: string, link: (path: string) => string): string {
+  const target = (path: string) => (path.startsWith('/') ? link(path) : path);
   const text = page.replaceAll('\r\n', '\n');
   const front = /^---\n([\s\S]*?)\n---\n/.exec(text);
   const rawTitle = /^title: (.+)$/m.exec(front?.[1] ?? '')?.[1]?.trim();
@@ -64,12 +56,14 @@ export function plainMarkdown(page: string): string {
         else push(`**${attribute(rest, name === 'card' ? 'title' : 'label') ?? ''}**`, '');
       } else if (name === 'linkcard') {
         const description = attribute(rest, 'description');
-        push(`- [${attribute(rest, 'title') ?? ''}](${linkTarget(attribute(rest, 'href') ?? '')})${description ? `: ${description}` : ''}`);
+        push(`- [${attribute(rest, 'title') ?? ''}](${target(attribute(rest, 'href') ?? '')})${description ? `: ${description}` : ''}`);
       } else throw new Error(`The docs page "${title ?? ''}" uses the tag {% ${name} %}, which plainMarkdown does not know.`);
       continue;
     }
     if (/\{%/.test(line.replaceAll(/`[^`]*`/g, ''))) throw new Error(`The docs page "${title ?? ''}" has a tag inside a line: ${line.trim()}`);
-    push(line.replaceAll(/\]\((\/[^)\s]*)\)/g, (_, path: string) => `](${linkTarget(path)})`));
+    // A picture beside the page is built to an address of its own, so the Markdown keeps what it shows.
+    const pictured = line.replaceAll(/!\[([^\]]*)\]\((?![a-z]+:|\/)[^)]*\)/g, (_, alt: string) => `*Picture: ${alt}*`);
+    push(pictured.replaceAll(/\]\((\/[^)\s]*)\)/g, (_, path: string) => `](${target(path)})`));
   }
   // A dropped tag leaves its blank lines behind; one blank line is enough.
   return `${out.join('\n').replaceAll(/\n{3,}/g, '\n\n').replaceAll(/\n>\n(?=\n|$)/g, '\n').trim()}\n`;

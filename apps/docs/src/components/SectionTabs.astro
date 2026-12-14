@@ -1,5 +1,7 @@
 ---
+import { Icon } from '@astrojs/starlight/components';
 import { sectionOf, sections } from '../sections.ts';
+import { repository } from '../site.ts';
 
 interface Props {
 	/** In the sidebar: one tab per row. */
@@ -19,6 +21,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 			</a>
 		))
 	}
+	<a href={`${repository}/releases`} class="releases">Releases<Icon name="external" size="0.875rem" /></a>
 </nav>
 
 <style>
@@ -38,6 +41,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	a:hover {
 		color: var(--sl-color-white);
 		background: var(--sl-color-gray-6);
+	}
+	.releases {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
 	}
 	a[aria-current='page'] {
 		color: var(--sl-color-text-accent);

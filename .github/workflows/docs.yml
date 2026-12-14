@@ -4,7 +4,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: ['apps/docs/**', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml']
+    paths: ['apps/docs/**', 'packages/api/llms.txt', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,7 +24,10 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
+      # Each page's "last updated" date comes from its last commit, so the build needs the history.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24

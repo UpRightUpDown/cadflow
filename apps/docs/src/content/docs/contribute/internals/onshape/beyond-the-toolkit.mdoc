@@ -1,8 +1,8 @@
 ---
-title: "Onshape's page, beyond the toolkit"
+title: "Beyond the toolkit"
 description: "The rest of Onshape's page, to read before a toolkit function reaches somewhere new: its socket, what a tab holds, the 3D view and Onshape's own screen."
 sidebar:
-  order: 3
+  order: 4
 ---
 
 [Onshape's page](/contribute/internals/onshape/) holds what the toolkit relies on today. This page holds the rest of Onshape's page: how it is put together, its socket, what the tab already holds, the 3D view and Onshape's own screen. Read it before a toolkit function reaches somewhere new.
@@ -101,7 +101,7 @@ An answer proves nothing: the server answers edits it drops. These pushes can fo
 | `assemblydisplay.GBTRootAssemblyDisplayData` | No | Positions in the view are right from here |
 | `ui.assembly.GBTUiAssemblyItemInfoList` | No: its `infos` carry the `requestId` of the instance list's subscription | The instance list's view of the change has come |
 
-- These are signs, not proof. A write has landed when what it changed reads back from the tab, as [Onshape's page](/contribute/internals/onshape/#changing-the-model) describes for each change. `GBTErrorMessage` with the write's `messageId` is a failure. A mate started before the previous rebuild has finished can fail.
+- These are signs, not proof. A write has landed when what it changed reads back from the tab, as [Onshape's page](/contribute/internals/onshape/changing-the-model/) describes for each change. `GBTErrorMessage` with the write's `messageId` is a failure. A mate started before the previous rebuild has finished can fail.
 - In a Part Studio, the sign is `ui.document.GBTUiUpdateDocumentMicroversionMessage` naming the studio, or `GBTElementRequestCompletion` for it. Feature states come in `ui.GBTUiComputedData` (status 0 ok, 1 info, 2 warning, 3 error), and the whole feature tree in `ui.GBTUiPartStudio`.
 - In a run of writes sent back to back, only the last one's id is echoed.
 - `ui.GBTUiUpdateUiState` with both lists empty and a new microversion means Onshape emptied the history, as a workspace switch does.
@@ -166,7 +166,7 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ## Changing the model, beyond the toolkit
 
-[Onshape's page](/contribute/internals/onshape/#changing-the-model) has the messages the toolkit sends. These are the others Onshape's interface sends, and what is known about each.
+[Onshape's page](/contribute/internals/onshape/changing-the-model/) has the messages the toolkit sends. These are the others Onshape's interface sends, and what is known about each.
 
 ### The rules every edit follows
 
@@ -248,7 +248,7 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 - One `<canvas id="canvas">` in `div#viewerdiv.canvas-container`, made with `preserveDrawingBuffer`, so `toDataURL()` gives the last frame.
 - `viewer.requestDraw()` asks for one frame, and each frame fires `VIEW_WILL_DRAW` then `VIEW_DID_DRAW`. Orbiting draws a frame per pointer move, and a full frame a moment after release. `viewer.draw(undefined)` draws one now, in the same task.
 - `viewer.draw(time, { camera, forPrint })` draws with a camera other than the view's, which stays as it was, and fires both events with that camera. `forPrint` lets it draw while Onshape prints. `printToCanvas` and `retrievePrintedCanvasPixels` draw the view in tiles this way into a canvas of their own, then put the view's canvas back and draw it again. `retrieveViewportAsImage({ width, height })` fits the model, clears to white, hides the view cube and reads the pixels, then puts the camera back but does not draw again, so the view's canvas holds the picture until the next frame.
-- A page that gets no animation frames, such as a hidden tab, draws only when something calls `draw` itself: `requestDraw` waits for a frame that never comes. It still loads a document, more slowly (see [A tab that is not shown](/contribute/internals/onshape/#a-tab-that-is-not-shown)).
+- A page that gets no animation frames, such as a hidden tab, draws only when something calls `draw` itself: `requestDraw` waits for a frame that never comes. It still loads a document, more slowly (see [A tab that is not shown](/contribute/internals/onshape/changing-the-model/#a-tab-that-is-not-shown)).
 - Use `viewer.getEffectiveDevicePixelRatio()`, not `window.devicePixelRatio`, which Onshape ignores except on Apple silicon.
 
 ### Events
@@ -277,12 +277,12 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 - Selection lists drive highlights: `manager.handleSelectionListHighlights(name, list, type)` registers a list of the page's own and highlights it natively, with types such as `PRE`, `ENTITY`, `PART`, `SECONDARY` and `ERROR`. Resetting a list clears every highlight of its type, so take entries out one by one.
 - `viewer.getReferenceHighlights().updateHighlightColor(type, [r, g, b])` recolours a type on the page; with no colour it restores it. `btTs.selectionMgr.setCommentHighlightForDeterministicIds(ids, path)` highlights any entities, and `clearCommentHighlights()` clears them.
 - `setOccurrenceAlphaModifier(occurrence, alpha)` keeps an alpha for an occurrence, which still takes clicks unless it is also hidden from picks. In a Part Studio it draws no differently: an opaque body stays opaque. The alpha is lost on a rebuild and when another element is shown.
-- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [The view](/contribute/internals/onshape/#the-view)).
+- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [The view](/contribute/internals/onshape/view-and-screen/#the-view)).
 
 ### Shapes and copies in the scene
 
-- **Interface elements**: `new btTs.graphics.camera.UIElement(viewer)`, then `updateMeshIncrement(name, '', mesh, nodeProperties)`, `setTransform`, `show`, `hide` and `remove`. Meshes come from `createLine`, `createLines`, `createPoint`, `createTriangles`, `createCircle`, `createArrow`, or `new MeshIncrement(primitiveType, points, indices, id)`. Their colour and width are the mesh's `colors` and `primitiveSizes`, not the material's (see [Shapes in the 3D view](/contribute/internals/onshape/#shapes-in-the-3d-view)). Picks and depth reads do not see them. `Object.keys(viewer.uiElements).length` finds leaks.
-- **A copy of a loaded part** draws the part's own GPU ranges at an occurrence of the page's own, as `view.addShapes` does (see [Shapes in the 3D view](/contribute/internals/onshape/#shapes-in-the-3d-view)). Nothing is copied and it costs little a frame. With a null style it draws black; give the range's own style. The shared body node serves every element of the document, so such a copy outlives a switch to another element unless code takes it away; `view.addShapes` takes its copies away itself when another tab shows.
+- **Interface elements**: `new btTs.graphics.camera.UIElement(viewer)`, then `updateMeshIncrement(name, '', mesh, nodeProperties)`, `setTransform`, `show`, `hide` and `remove`. Meshes come from `createLine`, `createLines`, `createPoint`, `createTriangles`, `createCircle`, `createArrow`, or `new MeshIncrement(primitiveType, points, indices, id)`. Their colour and width are the mesh's `colors` and `primitiveSizes`, not the material's (see [Shapes in the 3D view](/contribute/internals/onshape/view-and-screen/#shapes-in-the-3d-view)). Picks and depth reads do not see them. `Object.keys(viewer.uiElements).length` finds leaks.
+- **A copy of a loaded part** draws the part's own GPU ranges at an occurrence of the page's own, as `view.addShapes` does (see [Shapes in the 3D view](/contribute/internals/onshape/view-and-screen/#shapes-in-the-3d-view)). Nothing is copied and it costs little a frame. With a null style it draws black; give the range's own style. The shared body node serves every element of the document, so such a copy outlives a switch to another element unless code takes it away; `view.addShapes` takes its copies away itself when another tab shows.
 - `NodeProperties` sets `primitiveType`, `isPickable`, `isTwoSided`, `primitivesHaveTransparency`, `isShowThrough`, `isDepthTested`, `priority`, `zOffset`, `clippedBySectionPlanes`, `addsToBounds` and `material: new Material({color, lineWidth})`, whose colour and width an interface element ignores.
 - Adding a real body occurrence with an alpha modifier looks right but enters depth reads and takes picks: do not.
 - A feature preview is display data from the server, drawn in the preview scene graph; an added feature with no dialog makes one, and `viewer.destroyPreviewGraphics()` clears it.

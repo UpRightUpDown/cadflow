@@ -1,5 +1,5 @@
 // Exports a Part Studio's parts or an Assembly to a file, as Onshape's Export dialog does. The
-// toolkit's code for it, so it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
+// toolkit's code for it, so it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape/documents-and-tabs.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says.
 

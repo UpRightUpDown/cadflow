@@ -1,5 +1,5 @@
 // The document's own settings: its name, its units and which of its workspaces is open, its Variable Studios,
-// an Assembly's Bill of Materials, and what Onshape's server measures; and other documents, read as Onshape's Insert dialog reads them. The toolkit's code for them, so it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape.mdoc says what it relies on.
+// an Assembly's Bill of Materials, and what Onshape's server measures; and other documents, read as Onshape's Insert dialog reads them. The toolkit's code for them, so it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape/documents-and-tabs.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says.
 

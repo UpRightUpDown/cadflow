@@ -1,0 +1,799 @@
+---
+# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.
+title: "Documents and selection"
+description: "Read and change the open document, find other documents, follow the selection and run Onshape's own commands."
+editUrl: false
+sidebar:
+  order: 2
+---
+
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+
+## `cadflow.document.info`
+
+```ts
+info(): Promise<DocumentInfo>;
+```
+
+Answers which document, workspace and tab are open, and whether the person can change the document.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read it.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const info = await cadflow.document.info();
+cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.`);
+```
+
+## `cadflow.document.name`
+
+```ts
+name(): Promise<string>;
+```
+
+Answers the open document's name, as Onshape's top bar shows it.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not finished opening the document, or its page has changed and cadflow cannot read the name.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const name = await cadflow.document.name();
+cadflow.notify(`${name} is open.`);
+```
+
+## `cadflow.document.tabs`
+
+```ts
+tabs(): Promise<DocumentTab[]>;
+```
+
+Answers the tabs of the open workspace, in the order of the tab bar.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read its tabs.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studios = (await cadflow.document.tabs()).filter((tab) => tab.type === 'partStudio');
+cadflow.log(`Part Studios: ${studios.map((tab) => tab.name).join(', ')}.`);
+```
+
+## `cadflow.document.workspaces`
+
+```ts
+workspaces(): Promise<DocumentWorkspace[]>;
+```
+
+Answers the open document's workspaces, as Onshape's Versions and history panel lists them.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The person cannot read this document's workspaces.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const workspaces = await cadflow.document.workspaces();
+cadflow.log(`Workspaces: ${workspaces.map((workspace) => workspace.name).join(', ')}.`);
+```
+
+## `cadflow.document.units`
+
+```ts
+units(): Promise<Units>;
+```
+
+Answers the units of the open workspace: the ones its parts and features show, and an expression without a unit takes.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const units = await cadflow.document.units();
+cadflow.log(`Lengths are in ${units.length}.`);
+```
+
+## `cadflow.document.setUnits`
+
+```ts
+setUnits(units: Partial<Units>): Promise<Units>;
+```
+
+Sets the units of the open workspace, as Onshape's Workspace units dialog does, and answers them once Onshape shows them. Units left out stay as they are. Onshape works out the units of area and volume from the length. The change is not a step: it has no entry in Onshape's undo list, so set the units back to take it back.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the units were sent. Nothing was changed.
+- `failed`: Onshape did not show the new units in time, another workspace opened in the tab before they were shown, or Onshape refused the call. The message says why.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const before = await cadflow.document.units();
+await cadflow.document.setUnits({ length: 'millimeter' });
+await cadflow.document.setUnits({ length: before.length });
+```
+
+## `cadflow.document.switchWorkspace`
+
+```ts
+switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
+```
+
+Opens another workspace of the open document in this tab, by its name or id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the workspace the document opens in next time.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `workspace` is not text, or is empty.
+- `not-found`: The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is opened.
+- `not-allowed`: The person cannot read this document's workspaces.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused to list the workspaces. The message says why.
+- `failed`: Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
+- `wrong-place`: Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is opened.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { workspaceId } = await cadflow.document.info();
+await cadflow.document.switchWorkspace('Main');
+await cadflow.document.switchWorkspace(workspaceId);
+```
+
+## `cadflow.document.addVariableStudio`
+
+```ts
+addVariableStudio(): Promise<{ elementId: string; name: string }>;
+```
+
+Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping the tab on screen, and answers its id and name. Adding a tab has no entry in Onshape's undo list.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the Variable Studio was made. Nothing was made.
+- `rejected`: Onshape refused the call or made no Variable Studio.
+- `failed`: Onshape did not answer or show the new tab in time. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot add tabs.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studio = await cadflow.document.addVariableStudio();
+cadflow.log(`Made ${studio.name}.`);
+```
+
+## `cadflow.document.featureStudios`
+
+```ts
+featureStudios(): Promise<FeatureStudio[]>;
+```
+
+Answers the text of every Feature Studio in the workspace, open or not, from any tab of the document, through Onshape's search across Feature Studios. It reads what Onshape's server holds, so typing in a Feature Studio's editor shows once the editor has sent it. It changes nothing.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: Onshape refused the search. The message says why.
+- `failed`: Onshape did not answer in time, did not search every Feature Studio, or answered only part of a text.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot search Feature Studios.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studios = await cadflow.document.featureStudios();
+cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
+```
+
+## `cadflow.document.import`
+
+```ts
+import(file: FileToImport, options?: ImportOptions): Promise<ImportResult>;
+```
+
+Imports a file into the open workspace, as Onshape's Import dialog does: a STEP, Parasolid, IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other file. Onshape keeps the file in a tab of its own, and translates a model into new Part Studios and, for an assembly, an Assembly; an assembly of one instance comes in as a Part Studio alone. The tab on screen stays, and Onshape's own notification shows the import. It answers once Onshape has made the tabs, naming them, so your next step can insert or mate what it made. The file can come from your host, or from a file the person dropped on the page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list. Imports run one at a time, so each answers only the tabs its own file made; a tab someone else adds while one runs is counted with them. After an import that did not finish in time, the next waits for Onshape to finish it, up to 10 minutes more; tabs it adds after that are counted with the import running then. An outside program's call is one message of at most 1 MB, so it can send a file of about 750 KB; a larger file comes through a package.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The file has no name or its data is not base64, a choice is not one this function takes, units were given for a file that is not a mesh, or `composite` or `joinSurfaces` came with `singlePartStudio`.
+- `too-large`: The file is larger than 50 MB.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the file was sent. Nothing was imported.
+- `rejected`: Onshape refused the file or could not translate it. The message is Onshape's own. A file it could not translate keeps its tab, as Onshape leaves it.
+- `failed`: Onshape did not finish in time, its new tabs did not reach the page in time, or it took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
+- `not-available`: Onshape's page has changed and cadflow cannot import. Onshape's own Import may still work.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const step = await cadflow.partStudio.export({ format: 'step' });
+const made = await cadflow.document.import({ name: step.name, data: step.data ?? '' });
+cadflow.log(`${made.file.name} made ${made.tabs.map((tab) => tab.name).join(', ')}.`);
+```
+
+## `cadflow.documents.find`
+
+```ts
+find(options?: { search?: string; limit?: number }): Promise<OtherDocument[]>;
+```
+
+Answers documents the person can open that have something to insert, as the Insert dialog's list shows them: the most recently changed first, or those matching `search` by name. The document open in the tab is among them.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `search` is not text, or `limit` is not a whole number from 1 to 100.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape's page has changed and cadflow cannot list documents.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const found = await cadflow.documents.find({ search: 'bracket', limit: 5 });
+cadflow.log(found.map((d) => d.name).join(', '));
+```
+
+## `cadflow.documents.versions`
+
+```ts
+versions(document: string): Promise<DocumentVersion[]>;
+```
+
+Answers a document's versions, oldest first. Only a version of another document can be read or inserted, so a document with none answers `[]`.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `document` is not a document id, 24 letters and digits as in its address after `/documents/`.
+- `not-allowed`: The person cannot open that document, or it does not exist.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape's page has changed and cadflow cannot read versions.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = await cadflow.documents.find();
+const versions = await cadflow.documents.versions(first.id);
+cadflow.log(`${first.name} has ${versions.length} versions.`);
+```
+
+## `cadflow.documents.contents`
+
+```ts
+contents(document: string, version: string): Promise<VersionTab[]>;
+```
+
+Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts. A configured Part Studio's parts are those of its default configuration. Each configured Part Studio takes two more calls to Onshape.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `document` or `version` is not an id, 24 letters and digits.
+- `not-allowed`: The person cannot open that document or version, or it does not exist.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape's page has changed and cadflow cannot read other documents.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = await cadflow.documents.find();
+if (first.latestVersion) {
+  const tabs = await cadflow.documents.contents(first.id, first.latestVersion.id);
+  for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? tab.parts.length : 0} parts`);
+}
+```
+
+## `cadflow.selection.items`
+
+```ts
+items(): Promise<Selected[]>;
+```
+
+Answers what is selected, in the order it was selected, each by its kind.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the selection.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const items = await cadflow.selection.items();
+const faces = items.filter((item) => item.kind === 'face');
+cadflow.log(`${items.length} selected, ${faces.length} of them faces.`);
+```
+
+## `cadflow.selection.pointer`
+
+```ts
+pointer(): Promise<{ item: Selected | null; at: Point | null }>;
+```
+
+Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page. `selection.changed` says when the selection changes, and `pointer.moved` when the pointer moves onto another item; `at` changes as it moves over one item, so read again to follow it.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find what is under the pointer.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { item, at } = await cadflow.selection.pointer();
+if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)).join(', ')} mm.`);
+```
+
+## `cadflow.selection.set`
+
+```ts
+set(ids: string[], options?: { add?: boolean }): Promise<Selected[]>;
+```
+
+Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`, adds them to what is selected. No ids clears the selection. Answers what is selected then. A selection fills the box of an open dialog that takes one, as a click would, and an item the box does not take is left out of it and of the answer.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An id is not one this Part Studio has drawn, or `ids` is not a list of ids. Nothing was selected.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the selection.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+if (part) {
+  const selected = await cadflow.selection.set([part.id]);
+  cadflow.log(`Selected ${selected.length} item.`);
+  await cadflow.selection.set([]);
+}
+```
+
+## `cadflow.drawing.selection`
+
+```ts
+selection(): Promise<string[]>;
+```
+
+Answers the handles of what is selected in the Drawing on screen.
+
+**Works in:** a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Drawing.
+- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot find its selection.
+- `failed`: The Drawing answered in a shape cadflow does not expect.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const selected = await cadflow.drawing.selection();
+cadflow.log(`${selected.length} selected`);
+```
+
+## `cadflow.drawing.entities`
+
+```ts
+entities(): Promise<DrawingEntity[]>;
+```
+
+Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities.
+
+**Works in:** a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Drawing.
+- `not-available`: The Drawing has not loaded yet, or it has changed and cadflow cannot find its entities.
+- `failed`: The Drawing did not finish loading its sheet in time, or answered in a shape cadflow does not expect.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const views = (await cadflow.drawing.entities()).filter((entity) => entity.type === 'OnshapeViewObject');
+cadflow.log(`${views.length} views on this sheet`);
+```
+
+## `cadflow.onshape.commands`
+
+```ts
+commands(): Promise<OnshapeCommand[]>;
+```
+
+Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open. In a Drawing, it lists the Drawing's own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labelled with its id, since the Drawing names them no other way. Onshape's own start with `OS`.
+
+**Works in:** a Part Studio, an Assembly, a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing.
+- `busy`: Onshape is still loading the tab.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape refused the call, or the Drawing did not list its commands in time. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const commands = await cadflow.onshape.commands();
+cadflow.log(commands.map((command) => command.label).join(', '));
+```
+
+## `cadflow.onshape.run`
+
+```ts
+run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
+```
+
+Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person. In a Drawing, it runs one of the Drawing's commands and answers once the Drawing has started it, with `dialog` true while it stays open for a dialog or a pick on the sheet. A Drawing's commands take no `values`.
+
+**Works in:** a Part Studio, an Assembly, a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-found`: Onshape offers no command with that id in the tab on screen.
+- `invalid-args`: A Drawing's command was given values, or a value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
+- `rejected`: Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and says whether cadflow closed the dialog.
+- `busy`: A dialog is open in Onshape, which running another command would commit, or a command is open in the Drawing: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
+- `not-available`: Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in, or the Drawing did not start the command in time. The message says whether cadflow closed the dialog.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', oppositeDirection: true });
+// The person picks what to extrude and presses OK. To take the dialog back instead:
+if (dialog) await cadflow.onshape.closeDialog();
+```
+
+## `cadflow.onshape.closeDialog`
+
+```ts
+closeDialog(): Promise<{ closed: boolean }>;
+```
+
+Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one. In a Drawing, it cancels the command open there, as Escape does.
+
+**Works in:** a Part Studio, an Assembly, a Drawing.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `busy`: Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
+- `wrong-place`: The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape answered. Nothing was closed.
+- `not-available`: Onshape's page has changed and cadflow cannot find its dialogs, or the Drawing's editor has not loaded yet.
+- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time, or the Drawing has not closed its command in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { closed } = await cadflow.onshape.closeDialog();
+if (closed) cadflow.notify('Closed the open dialog.');
+```
+
+## `cadflow.onshape.undo`
+
+```ts
+undo(): Promise<{ entries: string[] }>;
+```
+
+Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it. Answers the entries it took back, newest first, as the undo list shows them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: There is nothing to undo.
+- `busy`: A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed before the undo was sent. Nothing was undone.
+- `not-available`: Onshape's page has changed and cadflow cannot find what undoing needs.
+- `failed`: Onshape did not show the undo in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { entries } = await cadflow.onshape.undo();
+cadflow.notify(`Undid ${entries.join(', ')}.`);
+```
+
+## `cadflow.onshape.redo`
+
+```ts
+redo(): Promise<{ entries: string[] }>;
+```
+
+Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back. Answers the entries it put back, newest first, as the undo list shows them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: There is nothing to redo.
+- `busy`: A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed before the redo was sent. Nothing was redone.
+- `not-available`: Onshape's page has changed and cadflow cannot find what redoing needs.
+- `failed`: Onshape did not show the redo in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.onshape.undo();
+await cadflow.onshape.redo();
+```
+
+## Types
+
+The types these functions take and answer. You seldom name them: TypeScript works them out from the functions.
+
+### `Place`
+
+A place a function or command works in. `onshape` is any Onshape document. `partStudio`, `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there. `tab` is a page of your package's own tab, which the manifest's `tabs` declares; a command never runs there, so a manifest does not name it.
+
+```ts
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing' | 'tab';
+```
+
+### `DocumentInfo`
+
+The document open in the tab, and the tab of it on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `documentId` | `string` | The document's id, as in its address after `/documents/`. |
+| `workspaceId` | `string` | The workspace's id, as in the address after `/w/`. |
+| `elementId` | `string` | The id of the tab of the document on screen, as in the address after `/e/`. |
+| `elementName` | `string` | The name of that tab, such as `Part Studio 1`. |
+| `place` | `Exclude<Place, 'tab'>` | The kind of tab on screen. |
+| `canEdit` | `boolean` | Whether the person can change this document. |
+
+### `DocumentTab`
+
+A tab of the open workspace.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | Its id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Part Studio 1`. |
+| `type` | `'partStudio' \| 'assembly' \| 'drawing' \| 'variableStudio' \| 'featureStudio' \| 'other'` | What kind of tab it is. `other` is an imported file or another app's tab. |
+
+### `DocumentWorkspace`
+
+A workspace of the open document, as Onshape's Versions and history panel lists it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in the address after `/w/`. |
+| `name` | `string` | Its name, such as `Main`. |
+
+### `Units`
+
+The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace units dialog sets them.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `length` | `'millimeter' \| 'centimeter' \| 'meter' \| 'inch' \| 'foot' \| 'yard'` | The unit of length. |
+| `angle` | `'degree' \| 'radian'` | The unit of angle. |
+| `mass` | `'kilogram' \| 'gram' \| 'pound' \| 'ounce'` | The unit of mass. |
+
+### `Point`
+
+A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y, z]`.
+
+```ts
+export type Point = [number, number, number];
+```
+
+### `FileToImport`
+
+A file to import: its name, whose extension tells Onshape what kind of file it is, and its contents.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | The file's name, such as `bracket.step`. Onshape names the new tabs after it. |
+| `data` | `string` | The file's contents in base64, as an export gives them, at most 50 MB. |
+
+### `ImportOptions`
+
+The choices Onshape's Import dialog offers for a file imported into a document. Each is left as the dialog first shows it when left out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `singlePartStudio` | `boolean` | Combine an assembly's parts into a single Part Studio, with no Assembly, as the dialog's "Combine to a single Part Studio" does. |
+| `units` | `Units['length']` | A mesh file's units, such as an STL file's, which the file does not say. Millimetres if left out, or metres for OBJ, as the dialog first offers. Only a mesh file takes units. |
+| `yAxisUp` | `boolean` | Orient the model with its Y axis up, for a file from a program that works that way. |
+| `appearances` | `boolean` | Import the appearances the file gives its parts. On if left out. |
+| `materialDensity` | `boolean` | Import the material density the file gives its parts, where its kind of file can say it. |
+| `composite` | `boolean` | Make a composite part of the bodies in each Part Studio. Not with `singlePartStudio`. |
+| `joinSurfaces` | `boolean` | Join surfaces whose edges meet into one. Not with `singlePartStudio`. |
+| `igesPostprocessing` | `boolean` | Clean up an IGES file's shapes, which can take longer. |
+
+### `ImportedTab`
+
+A Part Studio or Assembly an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in its address after `/e/`, which an Assembly's `insert` takes as `from`. |
+| `name` | `string` | The tab's name. |
+| `type` | `'partStudio' \| 'assembly'` | The kind of tab. |
+
+### `ImportResult`
+
+What an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `file` | `{ elementId: string; name: string }` | The tab that holds the file itself, which Onshape makes for every file it imports. |
+| `tabs` | `ImportedTab[]` | The Part Studios and Assemblies Onshape made from the file. Empty for a file it does not translate into a model, such as an image or a PDF. |
+
+### `FeatureStudio`
+
+A Feature Studio of the document and its FeatureScript.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | Its tab's id, as in its address after `/e/`. |
+| `name` | `string` | Its tab's name, such as `Feature Studio 1`. |
+| `text` | `string` | Its whole text, or `''` when it has none. |
+
+### `OtherDocument`
+
+A document the person can open, as `cadflow.documents.find` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in its address after `/documents/`. |
+| `name` | `string` | Its name. |
+| `modifiedAt` | `string` | When it last changed, as an ISO 8601 time. |
+| `latestVersion` | `{ id: string; name: string } \| null` | Its newest version, which the Insert dialog offers first, or null when it has none. |
+
+### `DocumentVersion`
+
+A version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in the address after `/v/`. |
+| `name` | `string` | Its name, such as `V1`. |
+| `createdAt` | `string` | When it was made, as an ISO 8601 time. |
+| `description` | `string` | Its description, or `''`. |
+
+### `VersionPartStudio`
+
+A Part Studio in a version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Part Studio 1`. |
+| `type` | `'partStudio'` | What kind of tab it is. |
+| `parts` | `{ id: string; name: string }[]` | Its parts, by id and name. |
+
+### `VersionAssembly`
+
+An Assembly in a version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Assembly 1`. |
+| `type` | `'assembly'` | What kind of tab it is. |
+
+### `VersionTab`
+
+A Part Studio or Assembly in a version of a document.
+
+```ts
+export type VersionTab = VersionPartStudio | VersionAssembly;
+```
+
+### `OnshapeCommand`
+
+One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The command's id, which stays the same across reloads: Onshape's name for it, such as `extrude` or `fillet`, then its details when it has some, such as `mate:FASTENED` for one of an Assembly's mates, or a custom feature's Feature Studio. |
+| `label` | `string` | The name Onshape shows for it, such as `Extrude`. |
+| `feature` | `string` | For one of Onshape's own Part Studio features, its kind, which an `add` in `partStudio.change` takes as its `type` to make the feature with no dialog, such as `extrude`. |
+
+### `DrawingEntity`
+
+One thing on the sheet a Drawing shows.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `handle` | `string` | Its handle, which the Drawing keeps for as long as the entity exists, such as `'100000EA'`. |
+| `type` | `string` | Its kind, as the Drawing names it: `OnshapeViewObject` for a view, or a CAD kind such as `AcDbLine`, `AcDbMText` or `AcDbCircle`. |
+| `layer` | `string` | The name of its layer, such as `Viewports` or `TITLE_BLOCK`. |
+| `hidden` | `boolean` | Whether the Drawing hides it. |
+
+### `Selected`
+
+Something selected in the Part Studio or Assembly on screen, or under the pointer, by its kind, with Onshape's id for it. A face, edge or vertex is an `Item`. A `point` is one Onshape finds on an edge, such as its midpoint, by the edge's id. A `part` has the id `partStudio.parts` gives, and an `instance` or a `pattern` (a pattern, mirror or replicate) the id `assembly.tree` gives; an instance's `path` is its own path from the top of the Assembly, ending with its id. A `feature` is one of the feature list's or an Assembly's mates, mate connectors and groups, by its id, with Onshape's `type` for it, such as `extrude` or `mate`.
+
+```ts
+export type Selected = Item | { kind: 'point'; id: string; point?: Point; path?: string[] } | { kind: 'part'; id: string; name: string } | { kind: 'instance'; id: string; name: string; path: string[] } | { kind: 'pattern'; id: string; name: string } | { kind: 'feature'; id: string; type: string } | { kind: 'folder'; id: string } | { kind: 'other'; id: string };
+```

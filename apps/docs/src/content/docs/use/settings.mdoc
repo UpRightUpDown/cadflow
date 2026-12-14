@@ -1,0 +1,56 @@
+---
+title: "Settings"
+description: "Find and change cadflow's settings and those of your packages, including secrets such as an API key."
+sidebar:
+  order: 4
+---
+
+The **Settings** screen holds every setting, cadflow's own and those of the packages you turned on. A change applies as soon as you make it, so the screen has no Save button.
+
+## Open the Settings screen
+
+Run **Open settings** from the palette, or press Ctrl+, (Cmd+, on macOS). On macOS, it is also in the **cadflow** menu.
+
+## Find a setting
+
+The screen groups cadflow's own settings by what they change, such as **Tabs** or **Updates**, and each package's settings under the package's name. Type in the search box to find a setting by its name, its description or its group.
+
+A package can make one of its settings show only while another of its settings has a certain value, so a setting you are looking for may appear only once you change another.
+
+## Change a setting
+
+Each setting has the control that suits its kind:
+
+| Kind | How you change it |
+|---|---|
+| On or off | Turn its switch on or off. |
+| One choice | Select an option in its list. |
+| Several choices | Select or clear a check box for each. |
+| Text or a number | Type in its box, then press Enter or leave the box. Esc puts back the value it had. In a number box, the up and down arrow keys step the number. |
+| A list | Type an item and press Enter to add it. Each item has its own button to remove it. |
+| Keys | Click **Record keys** or **Change keys**, press the keys, then press Enter, as on the [Keys screen](/use/palette-and-keys/#bind-keys-to-a-command). **Clear keys** takes them away. |
+| A colour | Pick it in cadflow's own colour picker. |
+| A folder | Click **Choose…** and pick the folder in your system's dialog. |
+| A secret | Type it in its box, as the next section says. |
+
+You never type a folder's path. A package's host can read only a folder you picked, as [Packages](/use/packages/#hosts) says.
+
+Once you change a setting, it says **Changed** and names the default. Click **Reset** to go back to the default.
+
+## Secrets
+
+A package may ask for a secret, such as an API key. You type it in its box on the **Settings** screen, and cadflow never shows it again. The box says the secret is saved, and you type a new one to replace it. To delete it, click **Clear**.
+
+cadflow keeps secrets encrypted with your system's key store, in its app data folder rather than `settings.json`, so they stay on this computer. After you copy your user folder to another computer, set them again there. A system with no key store cannot keep a secret.
+
+Removing a package clears its secrets.
+
+## Package settings
+
+A package's settings show under its name while the package is on. When you turn it off, they go from the screen, but the values you set stay in `settings.json` for when you turn it on again. [Remove a package](/use/packages/#remove-a-package) says what removing it does to them.
+
+## Edit `settings.json` by hand
+
+The **Settings** screen writes every setting you change, except secrets, to `settings.json` in your user folder, and keeps your comments there. [The user folder](/use/user-folder/#settingsjson) shows how to write the file.
+
+If the file has a mistake, the **Settings** screen shows it at the top, with the file and line, and cadflow uses the rest of the file.

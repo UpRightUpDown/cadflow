@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `documents`, `partStudio`, `assembly`, `variableStudio`, `drawing`, `view`, `selection` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object. The [page code reference](/packages/reference/page-code/) lists every function, with the places it works in, what it answers and the errors it throws.
+The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `documents`, `partStudio`, `assembly`, `variableStudio`, `drawing`, `view`, `selection` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object. The reference lists every function with the places it works in, what it answers and the errors it throws, a page for each area such as [Part Studios](/packages/reference/part-studio/) or [the 3D view](/packages/reference/view/).
 
 Reading the model and turning the view never change the model. [Change the model](/packages/guides/changing-the-model/) says how a package changes it.
 
@@ -70,7 +70,7 @@ To make one of Onshape's own features without a dialog, geometry and all, add it
 
 ## Places and errors
 
-Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed in the [page code reference](/packages/reference/page-code/). `CadflowError` is a type, not a class, so test an error's `code` rather than using `instanceof CadflowError`:
+Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed beside it in the reference. `CadflowError` is a type, not a class, so test an error's `code` rather than using `instanceof CadflowError`:
 
 ```ts
 cadflow.commands.handle('acme.count', async () => {

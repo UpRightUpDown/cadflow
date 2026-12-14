@@ -1,0 +1,92 @@
+---
+title: "Onshape's page"
+description: "How the toolkit reaches and reads Onshape's page, what it relies on, and the traps."
+sidebar:
+  order: 0
+  label: Reaching the page
+---
+
+`packages/toolkit` is the only code that names anything inside Onshape's page. These pages hold how it finds things there, what it relies on and the traps: this one how the toolkit reaches and reads the page, then [changing the model](/contribute/internals/onshape/changing-the-model/), [documents, tabs and commands](/contribute/internals/onshape/documents-and-tabs/) and [the 3D view and the screen](/contribute/internals/onshape/view-and-screen/). [Beyond the toolkit](/contribute/internals/onshape/beyond-the-toolkit/) holds the rest of the page: its socket, what the tab holds, the 3D view and Onshape's own screen.
+
+## How the toolkit reaches the page
+
+### Finding code in the page
+
+Onshape's client is one webpack build. Its chunks are pushed onto `window.webpackChunkNewton`, which is the way in to webpack's own `require`. Export names, local names and parameter names change every build, and module numbers often do. What lasts, best first: message class ids and names, plain-string event names, `btTs` names, AngularJS service names, then string literals and method names.
+
+- **Needles.** `Function.prototype.toString.call(require.m[id])` gives a module's source. A needle is stable text in it, such as a method definition or a string literal. All of a lookup's needles together must match exactly one module, then the export is picked by its method names.
+- **Read before requiring.** Requiring a module runs its code, so match on its source first.
+- **Needles that broke** held minified parameter names, matched an empty mirror module as well (`getOpenDocumentModel(){` alone), or sat in several menus (`case"exit_isolate"`).
+- **`btTs` names survive minification**, but `btTs` exists only once a document loads, and Onshape makes no promise to keep it. The toolkit reaches its pieces through `btTs` alone. Needles find the same objects, but the toolkit does not fall back to them (see below).
+
+### Onshape's services
+
+Onshape's page reaches its REST API through AngularJS services on `btTs.injector`, most of them holding `$resource` objects such as `DocumentPropertyService.DocumentVersionResource`. cadflow may call a service the page uses for the same action, as that screen calls it, to read or to write. It never builds a request to `/api` itself: a service sends exactly what the page sends, with Onshape's own address, version and headers, and the self-test notices when one goes. It never uses an API key. Where Onshape's own tool changes the model over the socket, cadflow does too.
+
+- **To Onshape it is the web client.** A service call is a plain request with the person's session cookie and Onshape's XSRF token, and the server cannot tell it from the page's own. It needs no API key and does not count toward the yearly API limit, which counts only calls made with keys and private OAuth apps.
+- **Rate limits are per account and per group of endpoints.** An answer's `x-rate-limit-remaining` counts down for every tab and computer on the account, and some groups, such as making a workspace, allow far fewer calls than others. A 429 means wait: bound every call, and ask again only once the wait the answer's `Retry-After` names has passed, a few times at most.
+- **Finding is REST, changing is the socket.** Onshape's Insert dialog lists documents, a document's versions and a version's tabs over REST, and lists, configures and makes standard parts over REST (`/standardcontent/...`). It then inserts with the socket's `ui.assembly.GBTUiAssemblyInsertOccurrence`, filling its `ui.document.GBTUiInsertable…` with the ids those calls answered: document, version, tab and microversion.
+- **A service is a piece.** Service names are among what lasts (see Finding code in the page), and the endpoints under them are versioned. The self-test looks for a service like any other piece, and a missing one turns off only what needs it.
+
+### Where the toolkit runs
+
+The toolkit has to run in the page's own world, where Onshape's objects are, and nothing else of cadflow's does. Electron's `executeInMainWorld` copies a function there as text, so the function can use nothing from outside its own body. The toolkit is written as ordinary modules all the same: `apps/desktop/toolkit-build.ts` bundles `onshape-toolkit.ts` and what it imports into the body of one function, which the tab's preload starts there. What it hands back is reached through Electron's bridge, which copies data across and passes functions as calls. It keeps nothing on `window`, so Onshape's code cannot see it.
+
+Each module is a kit, for one job: reading (`onshape-page.ts`), changing a Part Studio or an Assembly, Onshape's commands, the document, the view, shapes in the view, export, import and the screen. Every kit adds its pieces and functions to one shared base, `onshape-base.ts`, which reads the place on screen, runs the self-test, holds the one table of functions a package calls by name, and turns every failure into an answer the same way. A function says which pieces it needs and where it works, so a piece only one job needs turns off only that job's functions. It also says how the page runtime sends it: what it acts on when it runs after it was asked for, whether it waits its turn behind changes, and whether it holds something for its caller. So the runtime keeps no list of the toolkit's names, and a new function is sent rightly once its entry says so.
+
+### Pieces and the self-test
+
+Each thing the toolkit finds in the page is a piece, with the shape it must have. Each toolkit function names the pieces it needs and the places it works in.
+
+- The self-test looks for every piece the place on screen uses, once per kind of place. It runs only once Onshape has the tab of the document on screen: the document model exists a while before the tab does, and a test in that gap reports false misses.
+- A piece that is missing, or not in the shape the toolkit expects, stays off until the page loads again. Only the functions that need it answer `not-available`. The rest keep working.
+- A page where Onshape never gets ready still reports what it found once the wait runs out.
+- `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
+
+The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape.
+
+### How far `btTs` can be trusted
+
+`btTs` is a plain object on `window`. One statement in Onshape's code fills it when a document's model loads, by merging a fixed list of namespace objects whose keys are written out in the source. That is why minification leaves its names alone. `btTs.injector` is a hand-written list of AngularJS services, copied in by name.
+
+Onshape's own code writes `btTs` and reads it, so a release cannot drop it without changing that code too: with `btTs` blocked, Onshape's page stays blank. A release can still rename it, or move a path inside it, as part of a change to its own code. That is rarer than the change of minified names, but nothing rules it out, and it would take most of the toolkit at once: the document, the selection, the 3D view, the feature specs, the AngularJS services and Onshape's commands. What comes through webpack's `require`, such as the message classes, stays on.
+
+- **Nothing steadier covers it all.** `angular.element(document.body).injector()` gives other instances of the same service classes, and only some of its services are the objects `btTs.injector` holds. The needles in [Onshape's page, beyond the toolkit](/contribute/internals/onshape/beyond-the-toolkit/) still find the document controller, the document model, the undo list and the selection manager.
+- **Without `btTs`, Onshape works as before and cadflow cannot tell the place**, which reads as `none`. The tab waits for the document for its whole wait, then the self-test looks for every piece, turns off each one it cannot find, and the shell says so once. Every toolkit function that needs a missing piece answers `not-available` and names the piece. A Part Studio is never told it is the wrong place.
+- **The place is read one way**, from the document model's tab on screen. A tab that is no Part Studio or Assembly, such as a Drawing, turns nothing of changing, commands or the view off: the self-test looks for every piece only when the place reads `none`.
+
+## Reading the model
+
+### Geometry by id
+
+The viewer's model view manager keeps the Part Studio on screen as `displayedPartStudio`, whose `bodyComponent.idToMetaData` holds every face, edge and vertex of its parts by id, with the same `geometries[0]` as the preselection list and the points each is drawn with in `meshIncrement.points`. A vertex's point and an edge's ends are only in those points; a circle is the circle through three of them far apart. On a cylinder, `flipComputedNormals` is set when the part is outside the face, as in a hole, and clear for a boss. The view draws a change a moment after the feature list shows it, so a read waits until `microversionIdAndConfiguration.microversion.theId` is the element's `microversionId` and `hasPendingBodiesToLoad()` is false. It holds only parts: a plane's or a sketch's face, edge or vertex is only in the selection lists' entries. The selection, the pointer and pick answer an item on a part from this read, through the page's own geometry read, so a face reads the same however it was found; they read only planes and sketches from the entry.
+
+### Reading features and sketches
+
+- **A feature's parameters** are its node's `featureMsg.parameters`, read as a change sets them. A quantity's `value` can trail its `expression` after an edit, so the expression is what is read; the server's own values are in `computedDataMsg.computedParameters`.
+- **A sketch's message keeps where it was drawn**, not where Onshape solved it to: a rectangle cadflow drew 10 mm square and dimensioned 40 by 20 still reads 10 mm square there, and so does a sketch whose dimension a variable changed. Its entities, constraints and dimension expressions come from the message; where each entity is comes from the 3D view.
+- **Where the view draws a sketch** is the shown Part Studio's `sketchComponent`: `retrieveSketchEntityDeterministicId(featureId, name)` gives Onshape's id for an entity or one of its points, such as `line1.start`, and `idToMetaData[id].meshIncrement.points` the model metres it is drawn at, in single precision. A point's first three numbers are the point; a circle's are on the circle. An arc's ends and centre are points of their own. The view keeps a hidden sketch's entities, but none of one that is suppressed or below the rollback bar, which has no `planeMatrix` either.
+- **The sketch's plane** is its `computedDataMsg.planeMatrix`, whose columns are the plane's x, its y, its normal and its origin, in metres.
+- **Constraint kinds** are numbers on the wire, which the toolkit names from Onshape's own enum.
+
+### Measuring and mass properties
+
+Onshape's server works both out; the Measure and Mass properties tools ask it over the element's connection, each one call that sends nothing to the model and makes no undo entry.
+
+- **Measuring** is `ui.GBTUiMeasureCall` with `entityQueries`: a `bsedit.GBTMIndividualQuery` per face, edge or point in a Part Studio, an `assembly.GBTMIndividualQueryWithOccurrence` with the instance's path in an Assembly. `measurementReference` and `customOriginCoordinateSystem` must be `null`. Each of the answer's `measurements` has a `measurementType`, Onshape's number for the kind, and a `value` in metres, square metres or radians; a distance has `startPoint` and `endPoint`. A whole part answers `error` 17. An id Onshape cannot find is left out without a word, so a call of only such ids answers no measurements, and three or more entities answer only their area.
+- **Mass properties** are `ui.GBTUiMassPropCall` with a Part Studio's part ids in `entityIds`, or `ui.assembly.GBTUiAssemblyMassPropCall` with an `assembly.GBTOccurrence` per instance at the top, as its tool sends for the whole Assembly. Onshape leaves suppressed instances out by itself. Each quantity comes as its value then the least and most it may be; the inertia is nine values about the centroid, then the least and most of each. With `useDensities` the answer has the mass from each part's material, and `entitiesMissingMass` names the parts, or instances, with none; then it has no mass and its centroid reads 0,0,0, so cadflow asks again without densities for the centre of volume.
+
+## Traps
+
+{% aside type="danger" title="Messages that wedge an element" %}
+`assembly.GBTUniqueMatrixTransformOccurrences`, and `ui.assembly.drag.GBTUiAssemblyDragEnd` sent after a `ui.assembly.drag.GBTUiAssemblyTranslationStart` with `measureDuringDragCall: null`, are never answered. Every later call to that element then waits for minutes, and a reload does not help. Never send them. In code, the `no-wedging-messages` lint rule refuses the first, and refuses a drag start with `measureDuringDragCall: null`, which is what leaves the second unanswered. Put a timeout on every call.
+{% /aside %}
+
+- **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.
+- **Views animate.** `animateToStandardView` returns at once and turns the camera over the next half second, and it ignores a name it does not know. `view.turnTo` answers only once the canvas reports the view, and fails if it never does.
+- **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.
+- **Module numbers and export names change every build.** Find code by its text, never by number or export name.
+- **Watchers run inside Onshape's code.** A selection or version listener is called while Onshape is still changing things. The toolkit hands what it saw to cadflow on a task of its own, so a slow or failing package never holds Onshape up.
+- **The selection manager replaces its lists on a reset.** Keep the accessors, never the lists: the toolkit subscribes again whenever the place changes.
+- **Client-only changes do not last.** Colours reset on the next model update, and fades reset across tab switches.
+- **The bridge copies what a function answers.** A stop function handed back from the page's world must answer nothing: Onshape's `off` answers its dispatcher, which cannot be copied, and the call then throws on cadflow's side.

@@ -27,7 +27,7 @@ const config: KnipConfig = {
     'apps/docs': {
       // Starlight loads its component overrides and route middleware by path. cookie pins Astro's
       // own version over the older one hoisted to the root.
-      entry: ['src/components/*.astro', 'src/theme/Head.astro', 'src/route-data.ts'],
+      entry: ['src/components/*.astro', 'src/theme/*.astro', 'src/route-data.ts'],
       includeEntryExports: false,
       ignoreDependencies: ['cookie'],
     },

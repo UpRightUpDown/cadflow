@@ -4,7 +4,7 @@ title: "Outside control operations"
 description: "Every operation the command line, JSON-RPC and MCP run, with its arguments, answer and errors."
 editUrl: false
 sidebar:
-  order: 4
+  order: 10
 ---
 
 Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.
@@ -46,7 +46,7 @@ Errors:
 
 ## `docs.read`
 
-Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference/page-code.md or guides/first-package.md; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json. Access: read.
+Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference/view.md or guides/first-package.md; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json. Access: read.
 
 Arguments:
 

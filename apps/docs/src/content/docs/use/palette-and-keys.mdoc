@@ -1,0 +1,74 @@
+---
+title: "The palette and keys"
+description: "Run any command by name from the palette, and bind, change or remove the keys that run it."
+sidebar:
+  order: 2
+---
+
+Everything you can do in cadflow is a command with a name, from cadflow itself or from a package you turned on. The palette runs any command by name, and the **Keys** screen ties keys to commands.
+
+## Open the palette
+
+Click **Show all commands**, the menu button at the right end of the address bar, or press Ctrl+Shift+P (Cmd+Shift+P on macOS). The key works while the tabs and address bar are hidden too.
+
+## Run a command
+
+The palette lists every command that can run where you are, each with its keys. A package's command for Part Studios, for example, is not listed while an Assembly is on screen.
+
+To run a command, type part of its name, then press Enter or click it. The palette closes, and the command runs. Esc, or a click outside the palette, closes it without running anything.
+
+If a command fails, cadflow says why at the right end of the address bar.
+
+A few commands need more from you, such as which package to turn on. The palette leaves those out. Use their screen, such as **Packages**, or [the command line](/use/command-line/).
+
+On macOS, the menu bar holds every command as well. A package's commands are in the **Packages** menu, under the package's name.
+
+## The keys cadflow binds
+
+cadflow binds the keys a browser uses for what it does, such as opening, closing and reopening tabs, reloading a page and going to the address bar. It binds no key that acts on a model. Those come from the packages you turn on. The **Keys** screen lists every binding.
+
+Onshape's own keys are not on the **Keys** screen. A key that no binding uses goes to the page untouched, so Onshape's keys keep working unless a binding takes the same keys.
+
+## Open the Keys screen
+
+Run **Open keys** from the palette. On macOS, it is also in the **cadflow** menu.
+
+Each row is a command, with its keys:
+
+- **Where** names the places the command runs in, such as **Part Studios**. It is empty for a command that runs anywhere.
+- **From** says whose binding it is: **You**, a package's name, or empty for cadflow's own.
+
+Hold the pointer over a command's name to see its id, which `keys.json` uses. The search box finds a command by its name, its id or its keys.
+
+## Bind keys to a command
+
+To bind keys, do the following:
+
+{% steps %}
+1. On the **Keys** screen, find the command and hold the pointer over its row.
+2. Click **Add keys**.
+3. Press the keys. Backspace takes back the last press.
+4. Press Enter to keep the keys, or Esc to cancel.
+{% /steps %}
+
+If the keys already belong to another command, the screen says so before you keep them. Once kept, the row says which of the two runs, and a binding that never runs shows struck through. Your own bindings always win over the ones cadflow and packages suggest.
+
+## Bind a sequence
+
+A binding can be a sequence of up to three presses, such as Ctrl+K and then Ctrl+S. To record one, press each key in turn before you press Enter.
+
+A sequence runs its command when you press its last key. After the first press, cadflow waits a moment for the rest. A key that does not continue the sequence gives it up and counts on its own.
+
+## Change or remove keys
+
+To change a binding's keys, hold the pointer over it, click **Change** and press the new keys. To take a binding away, click **Remove**.
+
+Removing a binding that cadflow or a package suggested adds a line to `keys.json` that takes it away. To bring the binding back, delete that line.
+
+## Keys in text boxes
+
+A key that types a character, such as G or Shift+1, types it while you are in a text box, so its binding runs only outside text boxes. To make a binding run in text boxes too, set it in `keys.json`. The **Keys** screen marks such a binding **also in text boxes**.
+
+## Edit `keys.json` by hand
+
+The **Keys** screen writes your bindings to `keys.json` in your user folder, and keeps your comments there. [The user folder](/use/user-folder/#keysjson) shows how to write the file.

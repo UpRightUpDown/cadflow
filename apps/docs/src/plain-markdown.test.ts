@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { plainMarkdown } from './plain-markdown';
+import { plainMarkdown as convert } from './plain-markdown';
+
+// Where a link to a page on the site leads, so a test can tell it was turned.
+const plainMarkdown = (text: string) => convert(text, (path) => `site:${path}`);
 
 const page = (...lines: string[]) => ['---', 'title: Build it', 'description: How to build it.', '---', '', ...lines, ''].join('\n');
 
@@ -28,15 +31,17 @@ describe('plainMarkdown', () => {
   });
 
   it('turns a link card into a link', () => {
-    expect(plainMarkdown(page('{% linkcard title="Tabs" href="/packages/guides/tabs/" description="Open your own." /%}'))).toBe('# Build it\n\n- [Tabs](guides/tabs.md): Open your own.\n');
+    expect(plainMarkdown(page('{% linkcard title="Tabs" href="/packages/guides/tabs/" description="Open your own." /%}'))).toBe('# Build it\n\n- [Tabs](site:/packages/guides/tabs/): Open your own.\n');
     expect(plainMarkdown(page('{% linkcard title="Onshape" href="https://onshape.com" /%}'))).toBe('# Build it\n\n- [Onshape](https://onshape.com)\n');
   });
 
-  it('points links to pages the app serves by their path, and the rest to the site', () => {
-    const text = page('[a](/packages/guides/first-package/#install-it) [b](/packages/reference/types/) [c](/packages/changes/) [d](/use/packages/) [e](https://onshape.com) [f](#here)');
-    expect(plainMarkdown(text)).toBe(
-      '# Build it\n\n[a](guides/first-package.md#install-it) [b](reference/types.md) [c](changes.md) [d](https://uprightupdown.github.io/cadflow/use/packages/) [e](https://onshape.com) [f](#here)\n',
-    );
+  it('hands every path on the site to the link function, and leaves the rest alone', () => {
+    const text = page('[a](/packages/guides/first-package/#install-it) [b](https://onshape.com) [c](#here)', '{% linkcard title="Use" href="/use/" /%}');
+    expect(plainMarkdown(text)).toBe('# Build it\n\n[a](site:/packages/guides/first-package/#install-it) [b](https://onshape.com) [c](#here)\n- [Use](site:/use/)\n');
+  });
+
+  it('names a picture kept beside the page, whose built address the Markdown cannot know', () => {
+    expect(plainMarkdown(page('![The palette](../assets/palette.png) ![Logo](https://x.org/a.png)'))).toBe('# Build it\n\n*Picture: The palette* ![Logo](https://x.org/a.png)\n');
   });
 
   it("drops a code block's site annotations and leaves its code alone", () => {
@@ -47,10 +52,10 @@ describe('plainMarkdown', () => {
     expect(() => plainMarkdown(page('{% youtube id="x" /%}'))).toThrow(/youtube/);
   });
 
-  it('converts every page the app serves', () => {
-    const folder = join(import.meta.dirname, '../../../docs/src/content/docs/packages');
+  it('converts every page of the site', () => {
+    const folder = join(import.meta.dirname, 'content/docs');
     const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(?:md|mdoc)$/.test(file));
-    expect(files.length).toBeGreaterThan(10);
+    expect(files.length).toBeGreaterThan(30);
     for (const file of files) {
       const text = plainMarkdown(readFileSync(join(folder, file), 'utf8'));
       // A Markdoc tag, or a link still written as a path on the site.
