@@ -7,6 +7,9 @@ on:
     paths:
       - apps/desktop/electron-builder.yml
       - apps/desktop/package.json
+      # electron-builder, its overrides and the versions they resolve to.
+      - package.json
+      - package-lock.json
       - .github/workflows/package.yml
       - .github/workflows/release.yml
       - scripts/check-fuses.ts
