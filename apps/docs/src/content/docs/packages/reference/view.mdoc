@@ -30,7 +30,7 @@ sidebar:
 | [`cadflow.view.moveShapes`](#cadflowviewmoveshapes) | Puts a group in another frame, without drawing its shapes again: cheap enough to follow the pointer. |
 | [`cadflow.view.removeShapes`](#cadflowviewremoveshapes) | Takes a group out of the view. |
 
-An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.
 
 ## `cadflow.view.turnTo`
 

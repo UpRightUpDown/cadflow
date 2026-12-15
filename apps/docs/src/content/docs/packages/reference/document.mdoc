@@ -25,7 +25,7 @@ sidebar:
 | [`cadflow.drawing.selection`](#cadflowdrawingselection) | Answers the handles of what is selected in the Drawing on screen. |
 | [`cadflow.drawing.entities`](#cadflowdrawingentities) | Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and the title block's own entities. |
 
-An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.
 
 ## `cadflow.document.info`
 

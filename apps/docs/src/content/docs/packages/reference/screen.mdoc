@@ -21,7 +21,7 @@ sidebar:
 | [`cadflow.screen.css`](#cadflowscreencss) | Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls. |
 | [`cadflow.screen.dialogRow`](#cadflowscreendialogrow) | Puts a row of yours in each of Onshape's feature dialogs of the kind `feature` that opens, such as `extrude`, or of any kind in a list, or in every feature dialog without it. |
 
-An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.
 
 ## `cadflow.screen.show`
 

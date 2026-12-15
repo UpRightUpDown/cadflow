@@ -26,7 +26,7 @@ What a package's code gets as the global `cadflow`. Page code runs in every Onsh
 | [`cadflow.notify`](#cadflownotify) | Shows the person a short notice in cadflow's shell, after your package's name. |
 | [`cadflow.log`](#cadflowlog) | Writes a line to cadflow's log under your package's id, with the parts joined by spaces. |
 
-An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.
 
 ## `cadflow.commands.handle`
 
@@ -68,7 +68,7 @@ cadflow.commands.handle('acme.turn', async (args) => {
 run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
 ```
 
-Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered. Those are the commands your manifest declares, and the show and close commands cadflow makes for your panels and tabs.
+Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered. Those are the commands your manifest declares, and the show and close commands cadflow makes for your panels and tabs. A command for an Onshape document runs in the document on screen in cadflow's main window: while your own tab is the one on screen in the strip there is none, and the call fails with `not-available`. From a tab in a window of its own, the document stays on screen beside it.
 
 **Works in:** your package's own tab.
 

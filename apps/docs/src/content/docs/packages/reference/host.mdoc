@@ -18,7 +18,7 @@ sidebar:
 | [`cadflow.net.fetch`](#cadflownetfetch) | Sends a request over HTTP or HTTPS to a host your manifest names, and answers what came back. |
 | [`cadflow.programs.run`](#cadflowprogramsrun) | Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends. |
 
-An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.
 
 ## `cadflow.files.dataFolder`
 

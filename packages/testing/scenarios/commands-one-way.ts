@@ -74,9 +74,10 @@ for (const theme of ['light', 'dark'] as const) {
     await click(overlay, 'the Count the parts command', `document.querySelector('[cmdk-item][data-value="acme.parts.count"]')`);
     assert.deepEqual(await finished(2), [
       { command: 'screen.close', source: 'shell' },
-      { command: 'acme.parts.count', source: 'shell', error: { code: 'failed', message: 'Choose a parts folder in Settings first.' } },
+      // A host command's failure names its package, as the toolbar's notice does.
+      { command: 'acme.parts.count', source: 'shell', error: { code: 'failed', message: 'Acme parts: Choose a parts folder in Settings first.' } },
     ]);
-    await waitFor('the failure in the toolbar', () => shell.read<boolean>(`document.body.innerText.includes('Choose a parts folder in Settings first.')`));
+    await waitFor('the failure in the toolbar', () => shell.read<boolean>(`document.body.innerText.includes('Acme parts: Choose a parts folder in Settings first.')`));
     await app.windowShot('palette-failure');
     console.log(`  ${theme}: the palette closed through screen.close, and the failed command said why in the toolbar`);
   } finally {
