@@ -1,15 +1,19 @@
 // The examples in the api docs run on the scratch document. Each ts example becomes the
 // body of one command of the made-up package acme, in its page code, or in its host code for an
 // example of host code; the scenario runs it, then runs each command the example handed to
-// cadflow.commands.handle, and fails on the first that throws. Then it changes a
-// setting, which calls the setting.changed listeners the examples registered. An example of a
-// function that works only in a package's own tab runs in a tab of acme's own, moved to a window
-// so the Part Studio stays on screen for the commands it runs. Examples of the
-// Variable Studio run in one the run adds to its branch, examples of the Assembly run in the
-// scratch document's Assembly after the rest, and examples of the Drawing run last, in a Drawing the
-// run adds to its branch. An example that waits on the
-// person, as a pick does, is skipped: only the person can answer it. npm run check:docs type-checks every example, these too, without Onshape.
+// cadflow.commands.handle, and fails on the first that throws. Then it changes a setting, which
+// calls the setting.changed listeners the examples registered. An example of a function that works
+// only in a package's own tab runs in a tab of acme's own, moved to a window so the Part Studio
+// stays on screen for the commands it runs. Examples of the Variable Studio run in one the run adds
+// to its branch, examples of the Assembly run in the scratch document's Assembly after the rest,
+// and examples of the Drawing run last, in a Drawing the run adds to its branch. acme has a parts
+// folder, as the examples expect. An example that waits on the person, as a pick does, is skipped:
+// only the person can answer it. A file dialog is the exception: CADFLOW_PICK answers it, as
+// nothing outside can click in a system dialog. npm run check:docs type-checks every example,
+// these too, without Onshape.
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
@@ -78,7 +82,14 @@ const page = [settle, tidy, ...examples.flatMap((example, index) => (example.hos
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
+// acme's parts folder, as the person would choose it, and its parts.csv, which the files.pick
+// example picks.
+const parts = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
+const picked = join(parts, 'parts.csv');
+writeFileSync(picked, 'bolt,4\nnut,8\n');
+
 const app = await launchOnshape({
+  env: { CADFLOW_PICK: JSON.stringify([picked]) },
   files: {
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
@@ -101,6 +112,7 @@ let ownTab: Page | null = null;
 let tidied = false;
 let skipped = 0;
 try {
+  await client.call(settingsSet, { id: 'acme.folder', value: parts });
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme: Started in a tab', mark);
