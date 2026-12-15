@@ -70,3 +70,9 @@ A change to what a package can call or sees touches several places, and the chec
 | `npm run docs:dev` | Serves the site on your computer, to read a page as it will look |
 
 `npm run check:changed` runs `check:prose` every time, and `check:site` when anything under `apps/docs`, the design tokens or the icon changed. The docs workflow publishes the site on each push to `main` that changes it.
+
+## The site's svgo uses css-what 8.1
+
+Astro depends on svgo 4.1, which asks for css-select 6 and css-what 7, and every css-what before 8.1 has advisories. An override in the root `package.json` gives svgo css-select 7 and css-what 8.1, the versions svgo's next release moves to. The site sets no SVG optimizer, so its build never runs svgo, but `npm audit` still reports the old versions.
+
+The override is keyed on `astro`, a dependency of the docs workspace. npm 11 applies an override keyed on `svgo` or `css-what` to a new lockfile, then drops it at the next `npm update`. Once svgo asks for css-what 8.1 itself, the override can go.
