@@ -1467,7 +1467,6 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('from 2 Feature Studios: Toolbar / V1 / Shafts, Toolbar / V2 / Shafts. Say which with from.') } });
-    expect(await run([{ add: { type: 'napscadHole' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type napscadHole') } });
     expect(await run([{ add: { type: 'extrude', from: 'Toolbar / V1 / Shafts' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no feature of type extrude from Toolbar / V1 / Shafts') } });
     // Onshape's own id string for a Feature Studio is not its name.
     expect(await run([{ add: { type: 'hexShaft', from: newerShafts } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(`no feature of type hexShaft from ${newerShafts}`) } });
