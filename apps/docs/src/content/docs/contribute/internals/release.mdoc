@@ -27,7 +27,7 @@ electron-builder 26 asks for versions of `tar`, `glob` and `minimatch` that have
 - `tar` 8, and `node-gyp` 13, the first `node-gyp` written for the new API of `tar` 8.
 - `@electron/asar` 4, which packs `app.asar` with a fixed `glob` and `minimatch`. The same rule reaches `electron-winstaller`, which the Squirrel.Windows target uses.
 - `@electron/universal` 3, written for `@electron/asar` 4. Only a universal macOS build runs it.
-- `minimatch` 11 in place of `minimatch` 10. The rule names version 10, so the copies of versions 3 and 5 keep the API their callers were written for. The advisories do not cover them. Version 11 changes what `Minimatch.set` holds, but the file filter in `app-builder-lib` only asks whether an item is a string, which still works.
+- `minimatch` 11 in place of `minimatch` 10. The rule names version 10, so copies of older majors, which the advisories do not cover, keep the API their callers were written for. Version 11 changes what `Minimatch.set` holds, but the file filter in `app-builder-lib` only asks whether an item is a string, which still works.
 - `rimraf` 6 for `temp`, which `electron-winstaller` uses for its temporary folders. `temp` removes them at exit through `rimraf.sync`, which `rimraf` 6 still has. The callback cleanup in `temp` would fail on `rimraf` 6, and nothing calls it.
 
 `@electron/asar` 4 and `@electron/universal` 3 are ESM only. `app-builder-lib` loads both with a native `import()`, and the `require` of `@electron/asar` in `electron-winstaller` works because Node 24 can require ESM.
