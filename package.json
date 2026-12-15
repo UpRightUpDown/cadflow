@@ -9,7 +9,7 @@
     "lint/*"
   ],
   "engines": {
-    "node": ">=24"
+    "node": ">=24.15"
   },
   "scripts": {
     "postinstall": "node scripts/install-electron.ts",
@@ -39,6 +39,7 @@
     "@cadflow/runtime": "*",
     "@electron/fuses": "^1.8.0",
     "@types/node": "^24.19.2",
+    "electron-builder": "^26.18.0",
     "jsonc-parser": "^3.3.1",
     "knip": "^6.55.0",
     "oxlint": "^1.96.0",
@@ -47,5 +48,13 @@
   },
   "allowScripts": {
     "electron-winstaller": true
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "tar": "^8.1.8"
+    },
+    "@electron/rebuild": {
+      "node-gyp": "^13.2.0"
+    }
   }
 }

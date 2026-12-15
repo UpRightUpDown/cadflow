@@ -20,6 +20,12 @@ cadflow ships as electron-builder installers on GitHub Releases: NSIS on Windows
 - **A feed for testing.** `CADFLOW_UPDATE_FEED` points a run at a feed on this computer for testing; an update from it downloads and is checked but is never installed.
 - **A separate user folder stays closed after an update.** On Windows the installer starts cadflow again without the environment it ran in, so an installed cadflow on a user folder or profile of its own (`CADFLOW_USER_FOLDER`, `CADFLOW_PROFILE_DIR`) installs its update and stays closed, rather than coming back on the default ones.
 
+## Packaging uses tar 8
+
+electron-builder unpacks and writes archives with tar. Every tar 7 release has high-severity advisories that only tar 8 fixes, and electron-builder 26 still asks for tar 7. So overrides in the root `package.json` give it tar 8. They also give it node-gyp 13, the first node-gyp written for tar 8's new API.
+
+For that reason electron-builder is a dev dependency in the root `package.json`, not in the one in `apps/desktop`. npm keeps an override in place for a dependency of the root, but under a workspace it applies the override only to a new lockfile, and the next `npm update` puts tar 7 back. Once electron-builder asks for tar 8 itself, the overrides can go.
+
 ## Installed builds encrypt cookies
 
 The packaging turns on Electron's cookie-encryption fuse, so Chromium encrypts cookies, the Onshape session among them, with the system's key store: DPAPI on Windows, the Keychain on macOS, libsecret or KWallet on Linux. Where Linux has no secret store, Chromium falls back to a fixed key, which hides nothing but is no worse than plain text.
