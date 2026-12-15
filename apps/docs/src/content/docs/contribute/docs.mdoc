@@ -73,6 +73,6 @@ A change to what a package can call or sees touches several places, and the chec
 
 ## The site's svgo uses css-what 8.1
 
-Astro depends on svgo 4.1, which asks for css-select 6 and css-what 7, and every css-what before 8.1 has advisories. An override in the root `package.json` gives svgo css-select 7 and css-what 8.1, the versions svgo's next release moves to. The site sets no SVG optimizer, so its build never runs svgo, but `npm audit` still reports the old versions.
+Astro's svgo asks for a css-what older than 8.1, and every such css-what has advisories, so an override in the root `package.json` gives svgo a newer css-what and the css-select that matches it. The site sets no SVG optimizer, so its build never runs svgo, but `npm audit` reports what is installed.
 
 The override is keyed on `astro`, a dependency of the docs workspace. npm 11 applies an override keyed on `svgo` or `css-what` to a new lockfile, then drops it at the next `npm update`. Once svgo asks for css-what 8.1 itself, the override can go.
