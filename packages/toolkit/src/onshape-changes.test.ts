@@ -258,7 +258,7 @@ const specSet = [
   { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
 ];
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -394,8 +394,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     const regions = (f.parameters.find((p) => p.parameterId === 'entities')?.queries as Fields[]) ?? [];
     return regions.every((q) => !q.featureId || before.some((b) => b.featureId === q.featureId && !b.suppressed)) ? '' : 'Select face or sketch region to extrude.';
   };
+  // After an undo, the feature list shows what it put back a while before Onshape has built it: each
+  // feature keeps the build it had until `undoBuildLag` has passed.
+  let built: Map<string, string> | null = null;
   const node = (list: Feature[], f: Feature) => {
-    const error = failure(list, f);
+    const error = built?.get(f.featureId) ?? failure(list, f);
     const attributes: Fields = f.folder
       ? { featureId: f.nodeId, nodeId: f.nodeId, name: f.name, isFolder: true, hasRegenError: 0 }
       : { ...f, hasRegenError: error ? 3 : 0, regenErrorMsg: error, featureMsg: { parameters: f.parameters }, isFeature: true };
@@ -651,6 +654,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         return record(String(message.editDescription), list, undefined, config);
       }
       case 'ui.GBTUiUndo':
+        if (options.undoBuildLag) {
+          const was = shown();
+          built = new Map(was.map((f) => [f.featureId, failure(was, f)]));
+          setTimeout(() => (built = null), options.undoBuildLag);
+        }
         at -= Number(message.undoSteps);
         publish(nowParts(), options.undoPartsLag ?? options.partsLag);
         return show();
@@ -859,7 +867,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       },
     },
   };
-  const features = () => now().map((f) => (f.folder === 'start' ? `${f.name} {` : f.folder === 'end' ? '}' : `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`));
+  const features = () => now().map((f) => (f.folder === 'start' ? `${f.name} {` : f.folder === 'end' ? '}' : `${f.name}${f.suppressed ? ' (suppressed)' : ''}${(built?.get(f.featureId) ?? failure(now(), f)) ? ' (failing)' : ''}`));
   // Ctrl+Z and Ctrl+Y, as Onshape sends them.
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
@@ -2164,6 +2172,16 @@ describe('onshapeChanges', () => {
     expect(bad).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('no feature or folder named F404_0') } });
     const deleted = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ delete: sketch!.featureId }]) });
     expect(deleted).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Extrude 1: Select face or sketch region to extrude.') } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('answers a step taken back only once Onshape has built the model it put back', async () => {
+    const page = studio({ undoBuildLag: 400 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    const [, extrude] = page.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected' } });
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
   });
 
