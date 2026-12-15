@@ -41,7 +41,7 @@ Download the installer for Windows, macOS or Linux from the [latest release](htt
 
 ## Run from source
 
-You need Node.js 24 or later.
+You need Node.js 24.15 or later.
 
 ```sh
 npm install
