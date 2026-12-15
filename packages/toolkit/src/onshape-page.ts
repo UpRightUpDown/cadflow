@@ -237,9 +237,14 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
   }
 
   // A turn or fit waits for the view to stop and answers once it has stopped again, so the next one
-  // is not dropped.
+  // is not dropped. It is for the tab it was asked in, so one that changes meanwhile turns nothing.
   const still = () => !(use('cameraAnimation') as { isCameraAnimating: () => boolean }).isCameraAnimating();
-  const viewStill = () => settle(still, undefined, 'Onshape is still turning the view. Try again once it stops.');
+  const tabNow = () => `${String(get(use('documentModel'), 'workspaceId'))}:${String(get(use('activeElement'), 'elementId'))}`;
+  async function viewStill(): Promise<void> {
+    const tab = tabNow();
+    await settle(still, undefined, 'Onshape is still turning the view. Try again once it stops.');
+    if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed before the view stopped turning, so cadflow turned nothing.');
+  }
 
   // A feature of the feature list as partStudio.features lists it.
   const listed = (node: unknown) => ({
@@ -1348,7 +1353,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     },
     'view.turnTo': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer', 'standardViews', 'shownView', 'cameraAnimation'],
+      needs: ['documentModel', 'activeElement', 'viewer', 'standardViews', 'shownView', 'cameraAnimation'],
       run: (args) => {
         const view = args.view;
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
@@ -1361,7 +1366,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     },
     'view.fit': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer', 'zoomFit', 'cameraAnimation'],
+      needs: ['documentModel', 'activeElement', 'viewer', 'zoomFit', 'cameraAnimation'],
       run: async () => {
         await viewStill();
         (use('zoomFit') as { zoomFit: () => void }).zoomFit();

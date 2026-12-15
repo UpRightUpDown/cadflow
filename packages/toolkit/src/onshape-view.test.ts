@@ -466,6 +466,27 @@ describe('onshapeView', () => {
     }
   });
 
+  it('turns nothing when the tab on screen changes while the view stops turning', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = page();
+      const view = onshapeView({ fail: [] }, p.root);
+      const camera = { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] };
+      const first = view.call('view.setCamera', { camera: { ...camera, height: 150 } });
+      // The second asks while the first still turns, and the person changes tab as it waits.
+      await vi.advanceTimersByTimeAsync(10);
+      const second = view.call('view.setCamera', { camera: { ...camera, height: 160 } });
+      await vi.advanceTimersByTimeAsync(10);
+      p.showTab('e2');
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(first).resolves.toMatchObject({ value: { height: 150 } });
+      await expect(second).resolves.toMatchObject({ error: { code: 'wrong-place' } });
+      expect(p.camera).toMatchObject({ top: 0.075, bottom: -0.075 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('cuts the view with planes given in millimeters, and with none takes the cut away', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);

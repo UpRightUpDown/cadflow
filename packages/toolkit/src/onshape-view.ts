@@ -353,8 +353,11 @@ export function viewKit(world: PageWorld): void {
   // A turn starts once the view has stopped, as Onshape drops a turn while another runs, and counts
   // once the view has stopped where it was sent: near its end a turn is already all but there.
   const still = () => !(use('viewCamera') as Viewer).getAnimationController().isCameraAnimating();
+  // A turn is for the tab it was asked in, so one that changes while the view stops turns nothing.
   async function stopped(): Promise<void> {
+    const tab = tabNow();
     if (!(await until(still, turnsWithin))) throw fail('failed', 'Onshape is still turning the view. Try again once it stops.');
+    if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed before the view stopped turning, so cadflow turned nothing.');
   }
   async function turnView(start: () => void, shown: () => boolean, refused: string): Promise<void> {
     start();
