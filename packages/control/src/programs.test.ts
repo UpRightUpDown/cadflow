@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -278,6 +278,17 @@ describe('a programs.json with a mistake', () => {
     expect(() => programs.approve()).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(readFileSync(path(dir), 'utf8')).toBe(edited);
     expect(programs.problems).toHaveLength(1);
+  });
+
+  it('takes an unpair out of the file once it can be written, though the file did not change', async () => {
+    const { dir, programs, tokens } = await paired(['One']);
+    const partial = join(dir, `.programs.json.${process.pid}.partial`);
+    // A folder where cadflow writes the new file before renaming it keeps the file from being written.
+    mkdirSync(partial);
+    expect(() => programs.revoke(programs.list()[0]!.id)).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    rmSync(partial, { recursive: true });
+    programs.load();
+    expect(new Programs(dir).find(tokens[0]!)).toBeNull();
   });
 
   it('keeps a program unpaired that could not be taken out of the file, and takes it out once it can', async () => {

@@ -51,7 +51,7 @@ export class Programs {
   #problems: Problem[] = [];
   // The file's text as last read or written, so cadflow writes only over what it read.
   #text: string | null | Error = null;
-  // Unpaired this run even if the file could not be written: the token must stay stopped.
+  // Unpaired, but not yet taken out of the file: the token must stay stopped.
   readonly #revoked = new Set<string>();
   #lastSaved = new Map<string, number>();
   #choices = 0;
@@ -73,11 +73,20 @@ export class Programs {
   /** Reads programs.json again if it changed, as after the person edits it. */
   load(): void {
     const text = readText(this.#path);
-    if (text === this.#text || (text instanceof Error && this.#text instanceof Error && text.message === this.#text.message)) return;
-    this.#read(text);
-    // The person changed what programs may do, which must win over what they chose before.
-    this.#choices++;
-    this.#changed();
+    if (text !== this.#text && !(text instanceof Error && this.#text instanceof Error && text.message === this.#text.message)) {
+      this.#read(text);
+      // The person changed what programs may do, which must win over what they chose before.
+      this.#choices++;
+      this.#changed();
+    }
+    // An unpair that could not be saved is saved once the file can be written.
+    if (this.#revoked.size > 0 && this.#problems.length === 0) {
+      try {
+        this.#write(this.#programs);
+      } catch {
+        // It stays unpaired in memory, and the next load or write tries again.
+      }
+    }
   }
 
   #read(text: string | null | Error): void {
@@ -85,15 +94,6 @@ export class Programs {
     this.#text = text;
     this.#programs = programs.filter((p) => !this.#revoked.has(p.id));
     this.#problems = problems;
-    // An unpair that could not be saved is saved as soon as the file can be written. If the file
-    // changed meanwhile, the read that change brings tries again.
-    if (problems.length === 0 && this.#programs.length < programs.length) {
-      try {
-        this.#write(this.#programs);
-      } catch {
-        // The program stays unpaired in memory, and the next read tries again.
-      }
-    }
   }
 
   get waiting(): PairingInfo | null {
@@ -278,6 +278,8 @@ export class Programs {
     if (!writeWhole(this.#path, text, { mode: 0o600, still: () => readText(this.#path) === this.#text })) return false;
     this.#programs = programs;
     this.#text = text;
+    // The file now holds every unpair, so a program the person puts back by hand is theirs to pair.
+    this.#revoked.clear();
     return true;
   }
 
