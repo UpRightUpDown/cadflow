@@ -59,12 +59,25 @@ function page(elementType = 0, dataType = '') {
   const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element, getElements: () => [element] };
   let shown = 'Trimetric';
   const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
+  // Onshape drops a turn or fit while another runs, and shows the view's name a while before it ends.
+  let animating = false;
+  const animate = (shows: () => void) => {
+    animating = true;
+    setTimeout(shows, 20);
+    setTimeout(() => (animating = false), 60);
+  };
   const viewer = {
     animateToStandardView: (name: string) => {
+      if (animating) return;
       turned.push(name);
-      if (name !== 'Dimetric') setTimeout(() => (shown = name), 20);
+      if (name !== 'Dimetric') animate(() => (shown = name));
     },
-    zoomFit: () => turned.push('fit'),
+    zoomFit: () => {
+      if (animating) return;
+      turned.push('fit');
+      animate(() => undefined);
+    },
+    getAnimationController: () => ({ isCameraAnimating: () => animating }),
     // The Part Studio as the view drew it, with no parts, and where it draws each sketch's entities.
     getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} }, sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } } }) }),
     hasPendingBodiesToLoad: () => false,
@@ -881,8 +894,9 @@ describe('onshapePage', () => {
     const { root, turned } = page();
     const toolkit = onshapePage({ fail: [] }, root);
     await expect(toolkit.call('view.turnTo', { view: 'top' })).resolves.toEqual({ value: undefined });
-    expect(toolkit.call('view.fit', {})).toEqual({ value: undefined });
-    expect(turned).toEqual(['XY', 'fit']);
+    await expect(toolkit.call('view.fit', {})).resolves.toEqual({ value: undefined });
+    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
+    expect(turned).toEqual(['XY', 'fit', 'XZ']);
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
@@ -929,6 +943,7 @@ describe('onshapePage', () => {
       { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'cameraAnimation', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
       error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
@@ -946,7 +961,7 @@ describe('onshapePage', () => {
     await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
   });
 
-  it('only looks, without turning anything off, while the self-test is not committed', () => {
+  it('only looks, without turning anything off, while the self-test is not committed', async () => {
     const { root } = page();
     const viewers = root.btTs.graphics.viewer as { getActiveViewer: () => unknown };
     const mounted = viewers.getActiveViewer;
@@ -955,7 +970,7 @@ describe('onshapePage', () => {
     expect(toolkit.selfTest(false).find((check) => check.piece === 'viewer')?.ok).toBe(false);
     viewers.getActiveViewer = mounted;
     expect(toolkit.selfTest(false).every((check) => check.ok)).toBe(true);
-    expect(toolkit.call('view.fit', {})).toEqual({ value: undefined });
+    await expect(toolkit.call('view.fit', {})).resolves.toEqual({ value: undefined });
   });
 
   it('refuses to report a document without its ids', () => {
@@ -983,7 +998,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
   });
 
   describe('watch', () => {

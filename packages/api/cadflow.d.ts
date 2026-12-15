@@ -3150,11 +3150,12 @@ export interface ViewTools {
    */
   turnTo(view: StandardView): Promise<void>;
   /**
-   * Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
+   * Zooms the view so the whole model fits, as Onshape's own zoom to fit does. Answers once the
+   * view has stopped.
    * @places partStudio, assembly
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
-   * @throws failed Onshape refused the call. The message says why.
+   * @throws failed Onshape refused the call, or the view did not stop in time. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * await cadflow.view.fit();

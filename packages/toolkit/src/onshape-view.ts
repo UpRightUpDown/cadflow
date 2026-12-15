@@ -13,6 +13,7 @@ export function viewKit(world: PageWorld): void {
   type Viewer = Any & {
     getCamera(): Camera;
     animateToView(view: Any): void;
+    getAnimationController(): { isCameraAnimating(): boolean };
     getRenderingMode(): number;
     requestDraw(): void;
     onAppearanceConstantsUpdated(options: Any): void;
@@ -235,7 +236,7 @@ export function viewKit(world: PageWorld): void {
         const viewer = graphicsNames()?.getActiveViewer;
         const found = typeof viewer === 'function' ? (viewer as () => unknown)() : undefined;
         if (found == null) throw new Missing('Not found.');
-        if (!has(found, 'getCamera', 'animateToView', 'requestDraw') || !has((found as Viewer).getCamera(), 'isPerspective', 'getPerspectiveCamera', 'getOrthographicCamera')) throw shapeless();
+        if (!has(found, 'getCamera', 'animateToView', 'requestDraw', 'getAnimationController') || !has((found as Viewer).getCamera(), 'isPerspective', 'getPerspectiveCamera', 'getOrthographicCamera') || !has((found as Viewer).getAnimationController(), 'isCameraAnimating')) throw shapeless();
         return found;
       },
     },
@@ -349,6 +350,16 @@ export function viewKit(world: PageWorld): void {
       },
     },
   };
+  // A turn starts once the view has stopped, as Onshape drops a turn while another runs, and counts
+  // once the view has stopped where it was sent: near its end a turn is already all but there.
+  const still = () => !(use('viewCamera') as Viewer).getAnimationController().isCameraAnimating();
+  async function stopped(): Promise<void> {
+    if (!(await until(still, turnsWithin))) throw fail('failed', 'Onshape is still turning the view. Try again once it stops.');
+  }
+  async function turnView(start: () => void, shown: () => boolean, refused: string): Promise<void> {
+    start();
+    if (!(await until(() => shown() && still(), turnsWithin))) throw fail('failed', refused);
+  }
   // Looks every so often until `done` holds, for at most `within`.
   async function until(done: () => boolean, within: number): Promise<boolean> {
     const end = Date.now() + within;
@@ -435,6 +446,8 @@ export function viewKit(world: PageWorld): void {
     const eye = vectorOf(camera.eye, 'eye').map((n) => n / 1000) as Vector;
     const { direction, up } = turnOf(camera);
     if (camera.perspective !== undefined && typeof camera.perspective !== 'boolean') throw new RangeError('perspective is true or false.');
+    // What the view keeps is read once it has stopped.
+    await stopped();
     const viewer = use('viewCamera') as Viewer;
     const now = viewer.getCamera();
     const perspective = camera.perspective ?? now.isPerspective();
@@ -443,13 +456,14 @@ export function viewKit(world: PageWorld): void {
     const right = cross(direction, up);
     const back = direction.map((n) => -n);
     // Onshape corrects left and right to the canvas's shape.
-    viewer.animateToView({
-      viewMatrix: [...right, 0, ...up, 0, ...back, 0, ...eye, 1],
-      cameraViewport: [half, -half, half, -half],
-      isPerspective: perspective,
-      angle: now.getPerspectiveCamera().angle,
-    });
-    if (!(await until(shows(viewer, { eye, direction, up, perspective, height: 2 * half }), turnsWithin))) throw fail('failed', 'Onshape did not turn the view to that camera. It may still be loading the model: try again.');
+    const start = () =>
+      viewer.animateToView({
+        viewMatrix: [...right, 0, ...up, 0, ...back, 0, ...eye, 1],
+        cameraViewport: [half, -half, half, -half],
+        isPerspective: perspective,
+        angle: now.getPerspectiveCamera().angle,
+      });
+    await turnView(start, shows(viewer, { eye, direction, up, perspective, height: 2 * half }), 'Onshape did not turn the view to that camera. It may still be loading the model: try again.');
     return cameraNow();
   }
 
@@ -466,20 +480,23 @@ export function viewKit(world: PageWorld): void {
     const views = await namedViews();
     const view = Object.hasOwn(views, args.name) ? views[args.name]! : undefined;
     if (!view) throw fail('not-found', `This tab has no named view ${args.name}. Its named views are ${Object.keys(views).join(', ') || 'none'}.`);
+    await stopped();
     const viewer = use('viewCamera') as Viewer;
     // As the Named views dialog applies one: the camera, then its section planes or none.
-    viewer.animateToView({ ...view, name: args.name });
-    const planes = view.sectionPlaneParameters ?? [];
-    const sections = use('sections') as Any;
-    if (planes.length === 0) call(sections, 'removeSectionPlanes');
-    else {
-      const v3 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z)]);
-      const v4 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z), 0]);
-      call(sections, 'loadSectionPlanesFromParameters', planes.map((p) => ({ center: v3(p.center), normal: v4(p.normal), tangent: v4(p.tangent) })), documentController().elementConnection, viewer);
-    }
+    const start = () => {
+      viewer.animateToView({ ...view, name: args.name });
+      const planes = view.sectionPlaneParameters ?? [];
+      const sections = use('sections') as Any;
+      if (planes.length === 0) call(sections, 'removeSectionPlanes');
+      else {
+        const v3 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z)]);
+        const v4 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z), 0]);
+        call(sections, 'loadSectionPlanesFromParameters', planes.map((p) => ({ center: v3(p.center), normal: v4(p.normal), tangent: v4(p.tangent) })), documentController().elementConnection, viewer);
+      }
+    };
     const m = view.viewMatrix;
     const camera = { eye: m.slice(12, 15), direction: m.slice(8, 11).map((n) => -n), up: m.slice(4, 7), perspective: view.isPerspective === true, height: view.isPerspective === true ? 0 : view.cameraViewport![0]! - view.cameraViewport![1]! };
-    if (!(await until(shows(viewer, camera), turnsWithin))) throw fail('failed', `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
+    await turnView(start, shows(viewer, camera), `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
   }
 
   // Onshape's render modes, by plain names: its view menu offers all but wireframe.
