@@ -10,6 +10,7 @@ on:
       - .github/workflows/package.yml
       - .github/workflows/release.yml
       - scripts/check-fuses.ts
+      - scripts/start-packaged.ts
 
 permissions:
   contents: read
@@ -26,7 +27,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,3 +44,12 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --publish never
       - run: node scripts/check-fuses.ts apps/desktop/dist
+      # Ubuntu blocks the user namespaces Chromium's sandbox needs, and the runner has no screen.
+      - name: Start the packaged app
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a node scripts/start-packaged.ts apps/desktop/dist
+      - name: Start the packaged app
+        if: runner.os != 'Linux'
+        run: node scripts/start-packaged.ts apps/desktop/dist

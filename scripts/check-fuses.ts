@@ -24,7 +24,7 @@ const fuses = [
 
 // electron-builder's output folder holds one folder per platform: win-unpacked/cadflow.exe,
 // linux-unpacked/cadflow, and mac*/cadflow.app.
-function packagedApps(dist: string): string[] {
+export function packagedApps(dist: string): string[] {
   return readdirSync(dist, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .flatMap((entry) => ['cadflow.exe', 'cadflow', 'cadflow.app'].map((name) => join(dist, entry.name, name)))
