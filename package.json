@@ -51,7 +51,13 @@
   },
   "overrides": {
     "app-builder-lib": {
-      "tar": "^8.1.8"
+      "tar": "^8.1.8",
+      "@electron/asar": "^4.3.4",
+      "@electron/universal": "^3.0.6",
+      "minimatch@^10": "^11.0.13",
+      "temp": {
+        "rimraf": "^6.1.5"
+      }
     },
     "@electron/rebuild": {
       "node-gyp": "^13.2.0"
