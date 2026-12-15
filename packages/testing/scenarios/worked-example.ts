@@ -1,4 +1,4 @@
-// The whole tool in apps/docs/src/content/docs/packages/guides/a-whole-tool.mdoc, run as the guide gives it, so the guide
+// The whole tool in the guide a-whole-tool, run as the guide gives it, so the guide
 // cannot drift from what works. The run takes the guide's manifest and page code as a package, adds
 // a block to its branch, and answers the pick as a person would: a click on the block's top face,
 // sent as real input through DevTools. Then the face's edges are rounded, one undo takes the round
@@ -13,7 +13,8 @@ import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
 
-const guide = examplesOf(readSources()).filter((example) => example.where.includes('12_a-whole-tool.md'));
+// Found by the guide's name alone: readSources finds the guides wherever the docs keep them.
+const guide = examplesOf(readSources()).filter((example) => example.where.includes('/a-whole-tool.'));
 const manifest = guide.find((example) => example.schema === 'manifest')?.code;
 const page = guide.find((example) => example.lang === 'ts' && example.code.includes('cadflow.commands.handle('))?.code;
 assert.ok(manifest && page, 'The guide has no manifest block or no page code.');

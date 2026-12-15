@@ -18,7 +18,7 @@ sidebar:
 | [`cadflow.onshape.undo`](#cadflowonshapeundo) | Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it. |
 | [`cadflow.onshape.redo`](#cadflowonshaperedo) | Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back. |
 
-An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.
 
 ## `cadflow.selection.items`
 

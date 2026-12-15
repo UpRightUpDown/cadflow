@@ -197,7 +197,7 @@ function renderCode(api: Api): { slug: string; title: string; description: strin
       '|---|---|',
       ...functions.map(({ path, member }) => `| [\`${path}\`](#${anchor(path)}) | ${cell(firstSentence(member.doc?.text ?? ''))} |`),
       '',
-      "An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level.",
+      "An example that is a whole `cadflow.commands.handle(...)` call goes straight into your code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code and host code are scripts and `await` cannot stand at their top level. An example of a function that works only in your own tab goes in your tab's script instead, which has no `commands.handle`: one with `await` goes inside an async function there, such as a button's click listener.",
       '',
     ];
     for (const { path, member } of functions) {
@@ -494,6 +494,8 @@ export interface Example {
   code: string;
   /** Whether it runs in host code: a function that works only in `app`, or a block marked ```ts host. */
   host?: boolean;
+  /** Whether it runs only in your package's own tab: a function that works only in `tab`. */
+  tab?: boolean;
 }
 
 /** Every example in the docs: the api's @example tags, and every code block in the guides. */
@@ -501,7 +503,8 @@ export function examplesOf(sources: Sources): Example[] {
   const items = readDeclarations(sources.declarations);
   const fromApi = apiFunctions(items).flatMap(({ path, member }) => {
     const host = placesOf(member).every((place) => place === 'app');
-    return tag(member.doc, 'example').map((code) => ({ where: path, lang: 'ts' as const, code, ...(host ? { host } : {}) }));
+    const tab = placesOf(member).every((place) => place === 'tab');
+    return tag(member.doc, 'example').map((code) => ({ where: path, lang: 'ts' as const, code, ...(host ? { host } : {}), ...(tab ? { tab } : {}) }));
   });
   const fromGuides = sources.guides.flatMap(({ file, text }) => {
     const found: Example[] = [];

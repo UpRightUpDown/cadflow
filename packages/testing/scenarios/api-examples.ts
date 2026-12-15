@@ -2,7 +2,9 @@
 // body of one command of the made-up package acme, in its page code, or in its host code for an
 // example of host code; the scenario runs it, then runs each command the example handed to
 // cadflow.commands.handle, and fails on the first that throws. Then it changes a
-// setting, which calls the setting.changed listeners the examples registered. Examples of the
+// setting, which calls the setting.changed listeners the examples registered. An example of a
+// function that works only in a package's own tab runs in a tab of acme's own, moved to a window
+// so the Part Studio stays on screen for the commands it runs. Examples of the
 // Variable Studio run in one the run adds to its branch, examples of the Assembly run in the
 // scratch document's Assembly after the rest, and examples of the Drawing run last, in a Drawing the
 // run adds to its branch. An example that waits on the
@@ -13,7 +15,7 @@ import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/op
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
-import { waitFor } from '../src/devtools.ts';
+import { findPage, waitFor, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { addDrawing } from '../src/scratch-branch.ts';
@@ -23,9 +25,9 @@ const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio.');
 const inDrawing = (code: string) => code.includes('cadflow.drawing.');
 const placeOf = (example: (typeof examples)[number]) =>
-  example.host ? 'app' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : inDrawing(example.code) ? 'drawing' : 'partStudio';
+  example.host ? 'app' : example.tab ? 'tab' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : inDrawing(example.code) ? 'drawing' : 'partStudio';
 const placesOf = (example: (typeof examples)[number]) => [placeOf(example)];
-const stage = { app: 0, partStudio: 0, variableStudio: 1, assembly: 2, drawing: 3 };
+const stage = { app: 0, tab: 0, partStudio: 0, variableStudio: 1, assembly: 2, drawing: 3 };
 const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
@@ -43,8 +45,9 @@ const manifest = {
     { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
-    ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) })),
+    ...examples.flatMap((example, index) => (example.tab ? [] : [{ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) }])),
   ],
+  tabs: [{ id: 'acme.examples', title: 'Examples', page: 'tabs/examples.html' }],
 };
 // Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is asked
 // for that same view first, so the run first turns to two views, either of which may be that one.
@@ -71,7 +74,7 @@ cadflow.commands.handle('acme.assemblyTidy', async (args) => {
   return ids;
 });`;
 const handler = (example: (typeof examples)[number], index: number) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`;
-const page = [settle, tidy, ...examples.flatMap((example, index) => (example.host ? [] : [handler(example, index)]))].join('\n\n');
+const page = [settle, tidy, ...examples.flatMap((example, index) => (example.host || example.tab ? [] : [handler(example, index)]))].join('\n\n');
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
@@ -81,6 +84,7 @@ const app = await launchOnshape({
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
     'packages/acme/page.js': page,
     'packages/acme/host.js': host,
+    'packages/acme/tabs/examples.html': '<!doctype html><title>Examples</title>\n',
   },
 });
 const { document, assembly: assemblyUrl } = app;
@@ -92,6 +96,8 @@ let keepInAssembly: string[] | null = null;
 let inStudioTab = false;
 let inAssemblyTab = false;
 let inDrawingTab = false;
+// acme's own tab, through DevTools, once an example needs it.
+let ownTab: Page | null = null;
 let tidied = false;
 let skipped = 0;
 try {
@@ -106,7 +112,7 @@ try {
   const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
   const lastInStudio = order.findLast(([, example]) => placeOf(example) === 'variableStudio')?.[0];
   for (const [index, example] of order) {
-    if (placeOf(example) !== 'partStudio' && placeOf(example) !== 'app' && !tidied) {
+    if (stage[placeOf(example)] > 0 && !tidied) {
       // The Part Studio is left as it was before the run moves on.
       console.log(`  took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`);
       tidied = true;
@@ -147,6 +153,14 @@ try {
       inDrawingTab = true;
       console.log("  opened a Drawing, added to the run's branch");
     }
+    if (placeOf(example) === 'tab' && !ownTab) {
+      await client.call(commandsRun, { id: 'acme.examples.show' });
+      await client.call(commandsRun, { id: 'tabs.toWindow' });
+      const tab = await findPage(join(app.run, 'profile'), "acme's own tab", (url) => url.startsWith('cadflow-package://acme/'));
+      await waitFor("cadflow in acme's own tab", () => tab.read<boolean>("typeof cadflow === 'object'"));
+      ownTab = tab;
+      console.log("  opened acme's own tab in a window of its own");
+    }
     if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
       console.log(`  skipped ${example.where}: it waits on the person`);
       skipped += 1;
@@ -168,9 +182,16 @@ try {
       }
     };
     // An example such as switchWorkspace loads the tab again: wait until it is back in its place.
-    if (placeOf(example) !== 'app') await inPlace(placeOf(example));
+    // A command a tab's example runs goes to the Part Studio on screen in the main window.
+    if (placeOf(example) !== 'app') await inPlace(placeOf(example) === 'tab' ? 'partStudio' : placeOf(example));
     const before = (await client.call(tabsList, {})).tabs;
-    await run(`acme.example${index}`);
+    if (ownTab && placeOf(example) === 'tab') {
+      try {
+        await ownTab.read(`(async () => {\n${example.code}\n})().then(() => null)`);
+      } catch (error) {
+        assert.fail(`${example.where}: in acme's own tab: ${(error as Error).message}`);
+      }
+    } else await run(`acme.example${index}`);
     const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
@@ -191,6 +212,7 @@ try {
   console.log(`  ${examples.length - skipped} of ${examples.length} examples ran on the scratch document; ${skipped} wait on the person`);
   await app.screenshot('after-examples');
 } finally {
+  ownTab?.close();
   // Leaves the Assembly and the Part Studio as they were.
   const cleanup = inDrawingTab ? null : inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
   if (cleanup) {
