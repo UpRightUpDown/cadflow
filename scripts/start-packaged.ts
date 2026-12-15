@@ -18,9 +18,11 @@ function launcherOf(app: string): string {
 
 function cadflow(launcher: string, userFolder: string, args: string[]): string {
   const all = [...args, '--user-folder', userFolder];
+  // Longer than `launch` waits for a slow first start, so a hang fails here rather than at the job's limit.
+  const options = { encoding: 'utf8', timeout: 120_000 } as const;
   // Windows runs a .cmd only through its shell, which takes one command line.
-  if (launcher.endsWith('.cmd')) return execFileSync(`"${launcher}" ${all.map((arg) => `"${arg.replaceAll('"', '\\"')}"`).join(' ')}`, { encoding: 'utf8', shell: true });
-  return execFileSync(launcher, all, { encoding: 'utf8' });
+  if (launcher.endsWith('.cmd')) return execFileSync(`"${launcher}" ${all.map((arg) => `"${arg.replaceAll('"', '\\"')}"`).join(' ')}`, { ...options, shell: true });
+  return execFileSync(launcher, all, options);
 }
 
 /** Starts the app, runs a host command through outside control and quits, for each packaged app in `dist`; throws on the first that fails. */
@@ -49,7 +51,12 @@ function startPackaged(dist: string): string[] {
       if (!said.includes('hello from the host')) throw new Error(`The host in ${app} did not answer: ${said}`);
       console.log(`${app}: the app started, and a package host answered.`);
     } finally {
-      cadflow(launcher, userFolder, ['quit']);
+      // A quit that fails must not hide why the run failed.
+      try {
+        cadflow(launcher, userFolder, ['quit']);
+      } catch (error) {
+        console.error(`cadflow did not quit: ${(error as Error).message}`);
+      }
     }
   }
   return apps;

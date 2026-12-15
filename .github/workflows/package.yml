@@ -44,7 +44,8 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --publish never
       - run: node scripts/check-fuses.ts apps/desktop/dist
-      # Ubuntu blocks the user namespaces Chromium's sandbox needs, and the runner has no screen.
+      # Ubuntu 24.04 and later block the user namespaces Chromium's sandbox needs, on people's
+      # computers too, so this step does not show the AppImage starting there. The runner has no screen.
       - name: Start the packaged app
         if: runner.os == 'Linux'
         run: |
