@@ -4213,7 +4213,7 @@ export interface ProposeTools {
    * model and the selection stay as they are. Answers the proposal, as `proposals.get` answers it.
    * @places partStudio
    * @throws not-allowed Your manifest's `proposes` does not list `fillet`.
-   * @throws invalid-args There are no edges, an edge is given twice or is not an edge of a part in the Part Studio, or the radius is not above zero in mm, cm, m, in, ft or yd. The message names which.
+   * @throws invalid-args There are no edges or more than 500, an edge is given twice or is not an edge of a part in the Part Studio, or the radius is not above zero in mm, cm, m, in, ft or yd. The message names which.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws stale The model changed while cadflow checked the edges. Propose it again.
    * @throws not-available Onshape's page has changed and cadflow cannot read the model or its geometry.

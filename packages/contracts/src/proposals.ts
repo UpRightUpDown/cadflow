@@ -22,7 +22,7 @@ export const filletAsked = z.strictObject({
   edges: z
     .array(z.string().min(1).max(200))
     .min(1, 'Give at least one edge')
-    .max(500)
+    .max(500, 'Give at most 500 edges')
     .refine((edges) => new Set(edges).size === edges.length, 'Give each edge once'),
   radius,
 });
@@ -57,7 +57,7 @@ const notFound = { 'proposal-not-found': 'No proposal you can see has that id. c
 const unread = {
   'not-available':
     "cadflow could not read the proposal's model in its tab, as while the tab loads or shows another document, tab of the document or configuration. The message says which. The proposal is left as it was: show its Part Studio in that tab and check it again.",
-  failed: "The proposal's tab did not answer in time. The proposal is left as it was.",
+  failed: "The proposal's tab did not answer in time, or loaded again or closed during the check. The proposal is left as it was: check it again.",
 };
 
 export const proposalsList = defineOperation({
