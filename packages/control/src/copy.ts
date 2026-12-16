@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
-import { applyEdits, modify, parse } from 'jsonc-parser';
+import { applyEdits, modify, parse, parseTree, type Node } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { readPackage, readPackages, releaseRecord } from '@cadflow/runtime/package-folder';
@@ -77,9 +77,31 @@ function readProject(root: string): { project: SourceProject; text: string; orig
     throw error;
   }
   const text = readFileSync(join(root, 'package.json'), 'utf8');
+  // The build reads the last of two same keys and an edit changes the first, so a package.json with
+  // both could give a copy an id other than the one asked for.
+  const twice = duplicateKey(text);
+  if (twice) throw new CopyError(`${join(root, 'package.json')} has the key "${twice}" twice in one object. Keep one.`);
   const license = (JSON.parse(text) as { license?: unknown }).license;
   const { id, name, version, developer } = project;
   return { project, text, origin: { id, name, version, developer, license: typeof license === 'string' ? license : null } };
+}
+
+// A key an object in the JSON text has more than once, or null.
+function duplicateKey(text: string): string | null {
+  const walk = (node: Node | undefined): string | null => {
+    if (!node?.children) return null;
+    if (node.type === 'object') {
+      const keys = node.children.map((property) => property.children?.[0]?.value as string);
+      const twice = keys.find((key, index) => keys.indexOf(key) !== index);
+      if (twice !== undefined) return twice;
+    }
+    for (const child of node.children) {
+      const found = walk(child);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return walk(parseTree(text));
 }
 
 // What a built package's commands take and give, for a developer who wants to write their own.
@@ -266,6 +288,8 @@ function namesOf(id: string, files: Map<string, Buffer>): { file: string; line: 
   return found;
 }
 
+const readByBuild = /\.([cm]?[jt]sx?|jsonc?|css|html?)$/i;
+
 function isText(data: Buffer): boolean {
   return !data.subarray(0, 8000).includes(0) && Buffer.from(data.toString('utf8'), 'utf8').equals(data);
 }
@@ -406,7 +430,10 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
     const text = [b, m, t].every((x) => x === undefined || isText(x));
     const diff = (x: Buffer | undefined) => (text ? unifiedDiff(b?.toString('utf8') ?? '', x?.toString('utf8') ?? '') : null);
     let kind: ChangeKind;
-    if (same(m, b)) {
+    // A file the build or npm reads that a review cannot show as text is never taken unseen.
+    if (!text && readByBuild.test(path) && !same(m, t)) {
+      kind = 'conflict';
+    } else if (same(m, b)) {
       kind = 'take';
       results.set(path, t ?? null);
     } else if (same(m, t)) {

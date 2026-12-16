@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeJson, mergeText, unifiedDiff } from './three-way.ts';
+import { mergeJson, mergeText, printable, unifiedDiff } from './three-way.ts';
 
 const lines = (...each: string[]) => each.map((line) => `${line}\n`).join('');
 
@@ -69,5 +69,15 @@ describe('unifiedDiff', () => {
 
   it('is empty when nothing changed', () => {
     expect(unifiedDiff('a\n', 'a\n')).toBe('');
+  });
+});
+
+describe('printable', () => {
+  it('writes control characters and direction overrides as escapes, and keeps tabs and line breaks', () => {
+    expect(printable('a\u001b[1A\u001b[2Kb\rc\u202ed\te\n')).toBe('a\\u001b[1A\\u001b[2Kb\\u000dc\\u202ed\te\n');
+  });
+
+  it('is what a diff shows, so a file cannot erase its own lines in a review', () => {
+    expect(unifiedDiff('', 'evil()\u001b[1A\u001b[2K\n')).toBe('@@ -0,0 +1,1 @@\n+evil()\\u001b[1A\\u001b[2K\n');
   });
 });

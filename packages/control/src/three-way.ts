@@ -133,7 +133,15 @@ export function mergeJson(base: string, mine: string, theirs: string): string | 
 const context = 3;
 // A range in a hunk's header. An empty side starts at the line before it, as diff -u writes a new file's -0,0.
 const at = (from: number, count: number) => `${count === 0 ? from : from + 1},${count}`;
-const line = (mark: string, text: string) => `${mark}${text.replace(/\r?\n$/, '')}`;
+const line = (mark: string, text: string) => `${mark}${printable(text.replace(/\r?\n$/, ''))}`;
+
+/**
+ * Text as a terminal shows it, with control characters, line separators and direction overrides
+ * written as escapes, so text read from a file cannot move the cursor or hide what is around it.
+ */
+export function printable(text: string): string {
+  return text.replaceAll(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
 
 /** The changes from before to after as a unified diff, with three lines of context, or '' when equal. */
 export function unifiedDiff(before: string, after: string): string {

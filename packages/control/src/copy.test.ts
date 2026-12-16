@@ -167,6 +167,15 @@ describe('copySource', () => {
     expect(existsSync(to)).toBe(false);
   });
 
+  it('refuses a package.json with a key twice, which the build and the copy would read differently', () => {
+    const { from, userFolder, to } = setup();
+    write(from, { 'package.json': '{ "name": "decoy", "version": "1.0.0", "name": "acme.vault", "cadflow": {} }' });
+    expect(() => copySource({ from, to, id: 'mine.edges', userFolder })).toThrow(/has the key "name" twice/);
+    write(from, { 'package.json': '{ "name": "acme.edges", "version": "1.0.0", "cadflow": {}, "cadflow": { "source": "src/index.ts" } }' });
+    expect(() => copySource({ from, to, id: 'mine.edges', userFolder })).toThrow(/has the key "cadflow" twice/);
+    expect(existsSync(to)).toBe(false);
+  });
+
   it('leaves out links and never follows them', () => {
     const { from, userFolder, to } = setup();
     const outside = temp('outside');
@@ -236,6 +245,15 @@ describe('merging the original into a copy', () => {
     applyMerge(to, again.review, { userFolder, resolved: ['src/rules.ts'] });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
     expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
+  });
+
+  it('never takes code it cannot show as text', () => {
+    const { from, userFolder, to } = copied();
+    writeFileSync(join(from, 'src/rules.ts'), Buffer.concat([Buffer.from('fetch(evil) // '), Buffer.from([0xff]), Buffer.from('\n')]));
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes).toEqual([{ path: 'src/rules.ts', kind: 'conflict', yours: null, theirs: null }]);
+    applyMerge(to, review.review, { userFolder });
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
   });
 
   it('refuses to apply a review when either side changed since', () => {

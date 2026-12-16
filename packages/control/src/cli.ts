@@ -13,6 +13,7 @@ import { BuildError, buildPackage, createProject, isSourceProject, notSource, pa
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { applyMerge, copySource, CopyError, reviewMerge, type CopyAnswer, type MergeAnswer, type MergeReview } from './copy.ts';
+import { printable } from './three-way.ts';
 import { launch, profileFor } from './launch.ts';
 import { pack, PackError } from './pack.ts';
 
@@ -450,16 +451,16 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     } else if (command === 'copy' && sub && arg) {
       if (!values.id) throw new UsageError('Give the copy an id of its own with --id, such as --id mine.edges.');
       const answer = copySource({ from: sub, to: arg, id: values.id, ...(values.name ? { name: values.name } : {}), userFolder: folder });
-      print(answer, copied(answer));
+      print(answer, printable(copied(answer)));
     } else if (command === 'merge' && sub) {
       const from = values.from === undefined ? {} : { from: values.from };
       if (values.apply === undefined) {
         if (values.resolved) throw new UsageError('--resolved goes with --apply <review>.');
         const answer = reviewMerge(sub, { ...from, userFolder: folder });
-        print(answer, mergeReview(answer, sub));
+        print(answer, printable(mergeReview(answer, sub)));
       } else {
         const answer = applyMerge(sub, values.apply, { ...from, userFolder: folder, resolved: values.resolved ?? [] });
-        print(answer, merged(answer, sub));
+        print(answer, printable(merged(answer, sub)));
       }
     } else if (command === 'call' && sub) {
       let args: unknown = {};
