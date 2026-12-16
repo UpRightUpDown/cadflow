@@ -1,7 +1,8 @@
 // Makes the package api's docs from their sources: the reference pages and each type's page of the
-// docs site from the doc comments in packages/api/cadflow.d.ts, the manifest's schema and the
-// operations, and llms.txt, a map of the guides and that reference for agents. The site and the app
-// each make their own copy when they build, through scripts/docs.ts, so none is kept in the repo.
+// docs site from the doc comments in packages/api/cadflow.d.ts, the manifest's schema, acme's
+// manifest in packages/api/acme.ts and the operations, and llms.txt, a map of the guides and that
+// reference for agents. The site and the app each make their own copy when they build, through
+// scripts/docs.ts, so none is kept in the repo.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OperationDefinition } from '@cadflow/contracts/operation';

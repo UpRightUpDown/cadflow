@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest } from '@cadflow/api/acme.ts';
-import { manifest } from '@cadflow/contracts/package';
+import { manifest, type Manifest } from '@cadflow/contracts/package';
 import { packageTypes } from '@cadflow/runtime/package-docs';
 import { appFiles, docsProblems, examplesOf, inputs, manifestSchema, packagesDocs, readSources, siteFiles, type Example } from './api-docs.ts';
 import { root } from './run.ts';
@@ -22,11 +22,11 @@ const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as (code
  * Type-checks every ts example as the body of an async function, with only the API's types in
  * scope, and acme's, as packages.docs makes them, so an example that calls acme is checked too.
  */
-function typeProblems(examples: Example[]): string[] {
+function typeProblems(examples: Example[], acme: Manifest): string[] {
   const dir = mkdtempSync(join(tmpdir(), 'cadflow-examples-'));
   try {
     copyFileSync(join(root, 'packages/api/cadflow.d.ts'), join(dir, 'cadflow.d.ts'));
-    writeFileSync(join(dir, 'acme.d.ts'), packageTypes(manifest.parse(acmeManifest)));
+    writeFileSync(join(dir, 'acme.d.ts'), packageTypes(acme));
     const starts: { line: number; where: string }[] = [];
     let text = 'export {};\n';
     for (const [index, example] of examples.entries()) {
@@ -113,12 +113,13 @@ function exampleProblems(examples: Example[]): string[] {
   const schema = manifestSchema();
   const settingExamples = (schema.properties?.settings?.items?.oneOf ?? []).flatMap((variant) => variant.examples ?? []);
   const acme = manifest.safeParse(acmeManifest);
-  if (!acme.success) problems.push(`packages/api/acme.ts: cadflow would refuse acme's manifest: ${acme.error.message}`);
   for (const example of settingExamples.map((setting) => ({ ...acmeManifest, settings: [setting] }))) {
     const checked = manifest.safeParse(example);
     if (!checked.success) problems.push(`packages/contracts/src/package.ts: an example cadflow would refuse: ${checked.error.message}`);
   }
-  return [...problems, ...typeProblems(code)];
+  // acme's types are made from its manifest, so the examples are type-checked only once it is one.
+  if (!acme.success) return [...problems, `packages/api/acme.ts: cadflow would refuse acme's manifest: ${acme.error.message}`];
+  return [...problems, ...typeProblems(code, acme.data)];
 }
 
 const sources = readSources();
