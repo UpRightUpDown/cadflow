@@ -1,16 +1,12 @@
 import { isAbsolute, join, relative } from 'node:path';
-
-/** The scheme the built shell's pages load from: an origin of their own, as a web page has, so they need no `file://` privileges. */
-export const shellScheme = 'cadflow-shell';
+import { shellPage, shellScheme } from '@cadflow/contracts/shell-page';
 
 /** The session the shell's pages live in. Only it serves `shellScheme`, so no tab's page can load them. */
 export const shellPartition = 'cadflow-shell';
 
-const shellHost = 'app';
-
 /** The address of cadflow's own shell page: the dev server in development, else the built page. */
 export function shellPageUrl(devServer: string | undefined): string {
-  return devServer ?? `${shellScheme}://${shellHost}/index.html`;
+  return devServer ?? shellPage;
 }
 
 /**
@@ -20,7 +16,7 @@ export function shellPageUrl(devServer: string | undefined): string {
 export function shellFile(root: string, url: string): string | null {
   if (!URL.canParse(url)) return null;
   const { protocol, host, pathname } = new URL(url);
-  if (protocol !== `${shellScheme}:` || host !== shellHost) return null;
+  if (protocol !== `${shellScheme}:` || host !== new URL(shellPage).host) return null;
   let path: string;
   try {
     path = decodeURIComponent(pathname);

@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { net, session, type CustomScheme } from 'electron';
-import { shellFile, shellPartition, shellScheme } from './own-page.ts';
+import { shellScheme } from '@cadflow/contracts/shell-page';
+import { shellFile, shellPartition } from './own-page.ts';
 
 /** The shell's scheme is a secure origin of its own, as https is, so its scripts run without `file://`'s extra privileges. */
 export const shellSchemeEntry: CustomScheme = { scheme: shellScheme, privileges: { standard: true, secure: true } };

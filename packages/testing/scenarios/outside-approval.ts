@@ -12,7 +12,7 @@ import { commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
@@ -41,9 +41,9 @@ for (const theme of ['light', 'dark'] as const) {
   let program: ControlClient | undefined;
   // Whatever fails, quitting deletes the scenario's branch of the scratch document.
   try {
-    const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
+    const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
     opened.push(overlay);
-    const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
+    const shell = await findPage(profile, 'the shell page', isShellPage);
     opened.push(shell);
     const mark = await logMark(client);
     await client.call(tabsOpen, { url: document });

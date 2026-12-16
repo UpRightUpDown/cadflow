@@ -17,7 +17,7 @@ function fakeElectron(path: string, wire: string): void {
 
 const macFramework = 'cadflow.app/Contents/Frameworks/Electron Framework.framework/Electron Framework';
 // What cadflow's packaging asks for.
-const wanted = '110011011';
+const wanted = '110011001';
 
 describe('checkFuses', () => {
   it('passes when every packaged app has every fuse as cadflow wants it', async () => {
@@ -43,6 +43,12 @@ describe('checkFuses', () => {
     fakeElectron(join(dist, 'win-unpacked/cadflow.exe'), wanted);
     fakeElectron(join(dist, 'mac', macFramework), '100011011');
     await expect(checkFuses(dist)).rejects.toThrow(/cookie encryption is off in .*cadflow\.app/i);
+  });
+
+  it('fails when file:// pages keep their extra privileges', async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'cadflow-fuses-'));
+    fakeElectron(join(dist, 'win-unpacked/cadflow.exe'), '110011011');
+    await expect(checkFuses(dist)).rejects.toThrow(/file:\/\/ pages extra privileges is on in .*grantFileProtocolExtraPrivileges: false/i);
   });
 
   it('fails, naming the app, when a packaged app cannot run as Node, which package hosts need', async () => {
