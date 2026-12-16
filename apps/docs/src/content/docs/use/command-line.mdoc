@@ -35,7 +35,7 @@ The link names cadflow where it is, so run the command once cadflow is in your A
 {% tabitem label="Linux" %}
 The AppImage puts no `cadflow` command on your PATH. An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits, and the command says so and changes nothing.
 
-On Linux, run the command line from a clone of [cadflow's repository](https://github.com/UpRightUpDown/cadflow) instead: run `npm install` once in it, then `npx cadflow` there talks to the cadflow you started from the AppImage. Programs can also drive it through outside control's socket or MCP, as [Outside programs](/use/outside-programs/) says.
+On Linux, run the command line from a clone of [cadflow's repository](https://github.com/UpRightUpDown/cadflow) instead. It needs the Node.js version the repository's `package.json` names. Run `npm install` once in the clone, then `npx cadflow` there talks to the cadflow you started from the AppImage. Start cadflow from the AppImage first: `cadflow launch` from a clone starts the clone's own build, which needs `npm run build`. Programs can also drive it through outside control's socket or MCP, as [Outside programs](/use/outside-programs/) says.
 {% /tabitem %}
 {% /tabs %}
 
