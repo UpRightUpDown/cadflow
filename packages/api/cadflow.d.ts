@@ -2552,6 +2552,7 @@ export interface PartStudioTools {
    * back only the step's own entries in Onshape's undo list: if you edited the model meanwhile, it
    * takes back nothing and says so. A change the model already shows, such as a rename to the same
    * name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
+   * It answers once the model shows the step, so a read right after sees it.
    *
    * With `tab`, the step is for that Part Studio, and fails with nothing changed when it is not the
    * tab on screen.
@@ -2817,7 +2818,7 @@ export interface AssemblyTools {
   massProperties(instances?: string[]): Promise<MassProperties>;
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
-   * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,
+   * `partStudio.change` does: it answers once the model shows the step, one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,
    * the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
    * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
    * `tab`, the step is for that Assembly alone, and given a function the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
@@ -3334,7 +3335,8 @@ export interface OnshapeTools {
   /**
    * Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry
    * in Onshape's undo list, or the whole step a package's `change` made when that step is on top,
-   * whoever made it. Answers the entries it took back, newest first, as the undo list shows them.
+   * whoever made it. Answers once the model shows the undo, so a read right after sees it, with the
+   * entries it took back, newest first, as the undo list shows them.
    * @places partStudio, assembly
    * @throws rejected There is nothing to undo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
@@ -3350,7 +3352,8 @@ export interface OnshapeTools {
   undo(): Promise<{ entries: string[] }>;
   /**
    * Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that
-   * one undo took back. Answers the entries it put back, newest first, as the undo list shows them.
+   * one undo took back. Answers once the model shows the redo, with the entries it put back, newest
+   * first, as the undo list shows them.
    * @places partStudio, assembly
    * @throws rejected There is nothing to redo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
