@@ -152,9 +152,11 @@ describe('dev mode', () => {
     const { folder, packages, code } = await setUp();
     packages.watch(() => {});
     let writes = 0;
-    const busy = setInterval(() => writeFileSync(join(folder, 'node_modules', 'left-pad', 'log.txt'), String(writes++)), 20);
+    const write = () => writeFileSync(join(folder, 'node_modules', 'left-pad', 'log.txt'), String(writes++));
+    // Already writing when the build starts. Nothing waits for the interval to run, since a busy computer runs it late.
+    write();
+    const busy = setInterval(write, 20);
     try {
-      await vi.waitFor(() => expect(writes).toBeGreaterThan(5), { timeout: 1000 });
       await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 4'));
       await vi.waitFor(() => expect(code()!.code).toContain('+ 4'), { timeout: 1000 });
     } finally {
