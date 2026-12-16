@@ -890,7 +890,11 @@ export function startPage(host: PageHost): void {
     // since a piece found missing now may be missing only for want of a tab.
     if (!toolkit.ready()) {
       if (pending !== undefined && Date.now() < pending) again();
-      else testUntil.delete(place);
+      else {
+        testUntil.delete(place);
+        // Waiting as calls do looks again once the tab is back, though no call waits.
+        void opened();
+      }
       return;
     }
     const until = pending ?? Date.now() + settleFor;

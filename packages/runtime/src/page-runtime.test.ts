@@ -752,6 +752,24 @@ describe('startPage', () => {
     }
   });
 
+  it('looks at a tab again once Onshape has it back on screen, though no call waits', async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'partStudio' | 'assembly' = 'partStudio';
+      let ready = true;
+      const page = tab({ ready: () => ready, place: () => place, selfTest: () => (place === 'assembly' ? [{ piece: 'mates', ok: true }] : []) });
+      await step(page.send(packages([])), 1000);
+      place = 'assembly';
+      ready = false;
+      await step(page.send({ type: 'navigated' }), 60_000);
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'mates', ok: true }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('answers a held call though the self-test threw as the wait began', async () => {
     vi.useFakeTimers();
     const thrown = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(() => {});

@@ -249,7 +249,10 @@ export class PackagePages {
   /** The page's process went, as when it crashed: what it was doing ends, until it loads again. */
   gone(id: number): void {
     const page = this.#pages.get(id);
-    if (page) page.ready = false;
+    if (page) {
+      page.ready = false;
+      page.step = null;
+    }
     this.#gone.add(id);
     this.#end(id, page, 'the tab stopped working before the command finished.');
   }
@@ -866,7 +869,7 @@ export class PackagePages {
   #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
-    if (this.#gone.has(page.link.id)) return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Reload it to use it again.`));
+    if (this.#gone.has(page.link.id)) return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Call again once it has loaded again.`));
     const call = this.#nextCall++;
     // Work an outside program asked for says which programs it is for, so its changes wait for the person.
     const programs = programsNow();
