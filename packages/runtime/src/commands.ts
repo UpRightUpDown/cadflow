@@ -325,8 +325,9 @@ export class Commands {
 }
 
 /** The codes a command's own code can end with that reach its caller as they are; any other is failed. */
-// stale, wrong-target and incomplete are a read's own refusals, which a caller acts on: read again or give other edges.
-export const keptCommandCodes: readonly string[] = ['refused', 'canceled', 'stale', 'wrong-target', 'incomplete'];
+// stale, wrong-target and incomplete are a read's own refusals, which a caller acts on: read again or
+// give other edges. missing-args is a pick that found nothing selected.
+export const keptCommandCodes: readonly string[] = ['refused', 'canceled', 'stale', 'wrong-target', 'incomplete', 'missing-args'];
 
 const whyNot = (spec: CommandSpec, asked: Asked): Unavailable => spec.unavailable?.(asked) ?? { code: 'not-available', message: `${spec.title} cannot run ${asked.tab === undefined ? 'now' : 'in that tab now'}.` };
 

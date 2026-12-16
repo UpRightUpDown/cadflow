@@ -36,16 +36,15 @@ describe('value types', () => {
     expect(problemWith({ type: 'number', enum: [1, 2] }, 3)).toContain('1, 2');
   });
 
-  it('checks a length given as text, in any unit, and a positive one above zero', () => {
+  it('checks a length more than zero given as text, in any unit', () => {
     const under: ValueType = { type: 'string', format: 'positive-length' };
     expect(valueType.safeParse(under).success).toBe(true);
-    expect(valueType.safeParse({ type: 'number', format: 'length' }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'number', format: 'positive-length' }).success).toBe(false);
     for (const fits of ['2 mm', '2mm', '0.08 in', ' 1.5e-1 cm ']) expect(problemWith(under, fits)).toBeNull();
     expect(problemWith(under, '0 mm')).toBe('the value: This length must be more than zero.');
     expect(problemWith(under, '-1 in')).toBe('the value: This length must be more than zero.');
     expect(problemWith(under, '2 parsecs')).toContain('mm, cm, m, in, ft, yd');
     expect(problemWith(under, 'two mm')).toContain('such as "2 mm"');
-    expect(problemWith({ type: 'string', format: 'length' }, '-1 in')).toBeNull();
     expect(typeScriptOf(under)).toBe('string');
   });
 

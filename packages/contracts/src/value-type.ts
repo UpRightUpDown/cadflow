@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lengthTextProblem } from './geometry.ts';
+import { positiveLengthProblem } from './geometry.ts';
 
 // The shape of a value one package hands another: a function's arguments and answer, or what an
 // event carries. It is a small part of JSON Schema, so an editor understands it,
@@ -17,7 +17,7 @@ export interface ValueType {
   items?: ValueType | undefined;
   properties?: Record<string, ValueType> | undefined;
   required?: string[] | undefined;
-  format?: 'length' | 'positive-length' | undefined;
+  format?: 'positive-length' | undefined;
 }
 
 export const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
@@ -42,9 +42,9 @@ export const valueType: z.ZodType<ValueType> = z
     },
     required: z.array(fieldName).max(100).optional().describe('For an object: the fields it must have. The rest may be left out'),
     format: z
-      .enum(['length', 'positive-length'])
+      .enum(['positive-length'])
       .optional()
-      .describe('For a string: length is a length as text, a number and its unit such as 2 mm or 0.08 in; positive-length is one more than zero'),
+      .describe('For a string: positive-length is a length more than zero as text, a number and its unit, such as 2 mm or 0.08 in'),
   })
   .strict()
   .refine(
@@ -63,10 +63,9 @@ function validatorOf(type: ValueType): z.ZodType {
   let schema: z.ZodType;
   switch (type.type) {
     case 'string': {
-      const { format } = type;
       schema = type.enum ? z.enum(type.enum.map(String) as [string, ...string[]]) : z.string();
-      if (format) schema = schema.superRefine((text, context) => {
-        const problem = lengthTextProblem(text as string, format === 'positive-length');
+      if (type.format) schema = schema.superRefine((text, context) => {
+        const problem = positiveLengthProblem(text as string);
         if (problem) context.addIssue({ code: 'custom', message: problem });
       });
       break;

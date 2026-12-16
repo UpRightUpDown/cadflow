@@ -4210,13 +4210,15 @@ export interface ProposeTools {
   /**
    * Proposes rounding edges of the Part Studio on screen with one fillet of one radius. cadflow reads
    * the model, checks that each id is an edge of a part there, reads the model again, and keeps the
-   * proposal if the model did not change meanwhile. Nothing is sent to Onshape, and the
+   * proposal if the model did not change meanwhile. Given the `observation` the edges were named in,
+   * it keeps the proposal only against that model. Nothing is sent to Onshape, and the
    * model and the selection stay as they are. Answers the proposal, as `proposals.get` answers it.
    * @places partStudio
    * @throws not-allowed Your manifest's `proposes` does not list `fillet`.
    * @throws invalid-args There are no edges or more than 500, an edge is given twice or is not an edge of a part in the Part Studio, or the radius is not above zero in mm, cm, m, in, ft or yd. The message names which.
    * @throws wrong-place The tab on screen is not a Part Studio.
-   * @throws stale The model changed while cadflow checked the edges. Propose it again.
+   * @throws stale The model changed while cadflow checked the edges, or since the observation given. Propose it again.
+   * @throws wrong-target The tab on screen is not the one the observation given is of.
    * @throws not-available Onshape's page has changed and cadflow cannot read the model or its geometry.
    * @throws failed The 3D view did not catch up with the model in time.
    * @throws canceled The person ran Stop what is running before cadflow had checked the edges.
@@ -4229,7 +4231,7 @@ export interface ProposeTools {
    *   cadflow.notify(`${proposal.title}. Apply it with Onshape's Fillet.`);
    * });
    */
-  fillet(fillet: { edges: string[]; radius: Length }): Promise<Proposal>;
+  fillet(fillet: { edges: string[]; radius: Length; observation?: Observation }): Promise<Proposal>;
 }
 
 /** A change to the model a package proposed, as cadflow keeps it. It says what the change would do, never that it was made. */

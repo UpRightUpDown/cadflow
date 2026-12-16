@@ -11,14 +11,14 @@ export const millimetersPer = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, yd:
 /** A length written as text: a number, then its unit, such as `2 mm`, `2mm` or `0.08 in`. */
 export const lengthText = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)\s*$/i;
 
-/** What is wrong with a length given as text, in the words `cadflow.lengths.parse` uses, or null when it fits. */
-export function lengthTextProblem(text: string, positive: boolean): string | null {
+/** What is wrong with a length more than zero given as text, in the words `cadflow.lengths.parse` uses, or null when it fits. */
+export function positiveLengthProblem(text: string): string | null {
   const found = lengthText.exec(text);
   if (!found) return `Give a length as a number and its unit, such as "2 mm", not ${JSON.stringify(text.slice(0, 40))}.`;
   if (!Object.hasOwn(millimetersPer, found[2]!)) return `A length is in one of ${Object.keys(millimetersPer).join(', ')}, not ${found[2]}.`;
   const value = Number(found[1]);
   if (!Number.isFinite(value)) return 'A length is a finite number.';
-  return positive && !(value > 0) ? 'This length must be more than zero.' : null;
+  return value > 0 ? null : 'This length must be more than zero.';
 }
 
 const id = z.string().min(1).max(200);
