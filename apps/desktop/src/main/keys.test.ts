@@ -16,7 +16,7 @@ function page() {
   return { contents: contents as unknown as WebContents & EventEmitter, press };
 }
 
-function keys(shell?: WebContents, available: (id: string) => boolean = () => true, layout: () => Promise<unknown> = () => Promise.resolve([])) {
+function keys(shell?: WebContents, available: (id: string) => boolean = () => true, layout: () => Promise<unknown> = () => Promise.resolve({}), layoutRead: () => void = () => {}) {
   const dispatcher = new KeyDispatcher();
   dispatcher.set(
     resolveBindings(
@@ -27,7 +27,7 @@ function keys(shell?: WebContents, available: (id: string) => boolean = () => tr
     ).bindings,
   );
   const ran: string[] = [];
-  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell, layout });
+  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell, layout, layoutRead });
   return { input, ran };
 }
 
@@ -102,8 +102,8 @@ describe('KeyInput', () => {
   });
 
   it('reads the layout for a chord whose Alt changed what the key types, and again once the layout changes', async () => {
-    const azerty = [['KeyW', 'z'], ['KeyZ', 'w']];
-    const qwerty = [['KeyW', 'w'], ['KeyZ', 'z']];
+    const azerty = { KeyW: 'z', KeyZ: 'w' };
+    const qwerty = { KeyW: 'w', KeyZ: 'z' };
     let layout = azerty;
     const read = vi.fn<() => Promise<unknown>>(() => Promise.resolve(layout));
     const { input, ran } = keys(undefined, () => true, read);
@@ -137,5 +137,22 @@ describe('KeyInput', () => {
     input.recording(false);
     expect(shell.press('t', 'KeyT', { control: true })).toBe(true);
     expect(ran).toEqual(['tabs.new', 'tabs.new']);
+  });
+
+  it('reads the layout as the keys screen starts recording, and tells the shell each time it has read it', async () => {
+    let layout: Record<string, string> = { KeyW: 'z' };
+    const read = vi.fn<() => Promise<unknown>>(() => Promise.resolve(layout));
+    const told = vi.fn<() => void>();
+    const shell = page();
+    const { input } = keys(shell.contents, () => true, read, told);
+    input.attach(shell.contents);
+    input.recording(true);
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect(input.layout).toEqual({ KeyW: 'z' });
+    // The person switches layouts while the screen records: a key it hears reads the layout again.
+    layout = { KeyW: 'w' };
+    shell.press('w', 'KeyW');
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2));
+    expect(input.layout).toEqual({ KeyW: 'w' });
   });
 });

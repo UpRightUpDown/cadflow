@@ -247,6 +247,7 @@ const problems = (): ShellProblem[] => [
 function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
+    keyboardLayout: keys.layout ?? {},
     // The strip; a package's tab in a window of its own is out of it.
     tabs: window.tabs.list().filter((tab) => !tab.window),
     hidden: window.hidden,
@@ -347,7 +348,8 @@ const keys = new KeyInput({
   available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,
   // Only a page can ask Chromium for the keyboard layout, so the shell's own page does.
-  layout: () => shell?.window.webContents.executeJavaScript('navigator.keyboard.getLayoutMap().then((map) => [...map])') ?? Promise.resolve(null),
+  layout: () => shell?.window.webContents.executeJavaScript('navigator.keyboard.getLayoutMap().then((map) => Object.fromEntries(map))') ?? Promise.resolve(null),
+  layoutRead: () => push(),
 });
 
 // The tabs as last listed, so a change to them can be told to outside control as events.

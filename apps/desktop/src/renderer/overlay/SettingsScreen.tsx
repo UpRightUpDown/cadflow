@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
+import type { KeyboardLayout } from '@cadflow/runtime/keys';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Button } from '@cadflow/ui/components/button';
@@ -190,7 +191,7 @@ function ChoicesSetting({ setting, set }: { setting: SettingInfo; set: (value: s
 }
 
 // Keys are pressed, never typed, as on the Keys screen.
-function KeySetting({ setting, platform, onError }: { setting: SettingInfo; platform: string; onError: OnError }) {
+function KeySetting({ setting, platform, layout, onError }: { setting: SettingInfo; platform: string; layout: KeyboardLayout; onError: OnError }) {
   const [recording, setRecording] = useState(false);
   const keys = String(setting.value);
   if (recording)
@@ -198,6 +199,7 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
       <div className="w-72">
         <KeyRecorder
           platform={platform}
+          layout={layout}
           onDone={() => setRecording(false)}
           keep={async (text) => {
             await call(settingsSet, { id: setting.id, value: text });
@@ -276,7 +278,7 @@ function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (va
   );
 }
 
-function SettingRow({ setting, platform }: { setting: SettingInfo; platform: string }) {
+function SettingRow({ setting, platform, layout }: { setting: SettingInfo; platform: string; layout: KeyboardLayout }) {
   const [error, setError] = useState<string | null>(null);
   const set = (value: SettingInfo['value']) =>
     call(settingsSet, { id: setting.id, value }).then(
@@ -324,7 +326,7 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'folder' && <FolderSetting setting={setting} onError={setError} />}
         {setting.type === 'number' && <NumberSetting setting={setting} onError={setError} />}
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
-        {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
+        {setting.type === 'key' && <KeySetting setting={setting} platform={platform} layout={layout} onError={setError} />}
         {setting.type === 'color' && <ColorSetting setting={setting} onError={setError} />}
         {setting.type === 'secret' && <SecretSetting setting={setting} onError={setError} />}
         {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
@@ -358,7 +360,7 @@ export function SettingsScreen({ state }: { state: ShellState }) {
                   {section && <h3 className="mt-4 text-sm font-semibold text-muted-foreground">{section}</h3>}
                   <div className="divide-y divide-border">
                     {rows.map((setting) => (
-                      <SettingRow key={setting.id} setting={setting} platform={state.platform} />
+                      <SettingRow key={setting.id} setting={setting} platform={state.platform} layout={state.keyboardLayout} />
                     ))}
                   </div>
                 </div>
