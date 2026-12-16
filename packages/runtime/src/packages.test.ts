@@ -1992,7 +1992,7 @@ describe("packages asking cadflow for its services", () => {
 
   it("shows a package's notice in the shell, after its name", () => {
     const { packages } = running();
-    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Time for a break.' });
-    expect(packages.notice).toEqual({ text: 'Acme switches: Time for a break.', tone: 'info' });
+    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Done.' });
+    expect(packages.notice).toEqual({ text: 'Acme switches: Done.', tone: 'info' });
   });
 });
