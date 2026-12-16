@@ -1168,12 +1168,12 @@ describe('starting', () => {
     mkdirSync(aside, { recursive: true });
     writeFileSync(join(aside, 'manifest.json'), notes('0.9.0'));
     if (marked) {
-      await set.installs.remove('acme.notes', false);
+      await set.installs.remove('acme.notes');
       writeFileSync(`${aside}.done`, '');
     }
     held.path = aside;
     const installs = new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: () => {}, onChange: () => {} });
-    if (!marked) await installs.remove('acme.notes', false);
+    if (!marked) await installs.remove('acme.notes');
     held.path = '';
     await installs.checkUpdates();
     expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
