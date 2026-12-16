@@ -81,7 +81,11 @@ To change a binding's keys, hold the pointer over it, click **Change** and press
 
 Removing a binding that cadflow or a package suggested adds a line to `keys.json` that takes it away. To bring the binding back, delete that line. While the package is off, the line waits for it without a warning.
 
-A binding of yours to a package's command needs that package on. While it is off, the **Keys** screen warns that there is no command of that name, and the warning goes once you turn the package on.
+A binding of yours to a package's command needs that package on. While it is off, the **Keys** screen warns that the command belongs to a package that is off, and the warning goes once you turn the package on.
+
+## Presets
+
+A binding to a package's command can run it with arguments you saved, its preset, such as a 0.5 mm limit for a command that finds short edges. Write a preset in [`keys.json`](/use/user-folder/#keysjson). The **Keys** screen marks such a binding **with a preset**, and shows its values when you point at that mark or reach it with Tab. Changing a preset's keys there keeps its values, and **Remove** takes the binding and its preset away. The palette runs a command without a preset, so it does not show a preset's keys next to the command.
 
 ## Keys in text boxes
 

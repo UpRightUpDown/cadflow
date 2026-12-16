@@ -1,3 +1,4 @@
+import type { JsonObject } from '@cadflow/contracts/page';
 import type { Binding } from '@cadflow/contracts/shell';
 import { formatKeys, parseKeys, sameChord, typesText, type Chord } from './keys.ts';
 
@@ -13,6 +14,8 @@ export interface UserBinding {
   keys: string;
   command: string;
   inText?: boolean;
+  /** Its preset: the arguments its key runs the command with. */
+  args?: JsonObject;
   line?: number;
   /** Its place in keys.json's list. */
   index?: number;
@@ -39,7 +42,9 @@ function startsWith(long: Chord[], short: Chord[]): boolean {
  * it. Whether each one runs, outside and inside text boxes, is worked out by dispatching its keys.
  *
  * `off` holds the commands of packages that are off, with the keys each suggests. A line that takes
- * away one of those suggestions waits for its package without a warning.
+ * away one of those suggestions waits for its package without a warning. Only a command
+ * `fromPackage` can have a preset: cadflow's own run as their key or the palette gives them, so a
+ * saved value never retargets one, such as which package to turn off.
  */
 export function resolveBindings(
   suggested: readonly SuggestedBinding[],
@@ -47,6 +52,7 @@ export function resolveBindings(
   platform: string,
   isCommand: (id: string) => boolean,
   off: ReadonlyMap<string, readonly string[]> = new Map(),
+  fromPackage: (id: string) => boolean = () => false,
 ): { bindings: Binding[]; problems: BindingProblem[] } {
   const problems: BindingProblem[] = [];
   const entries: Entry[] = [];
@@ -54,7 +60,7 @@ export function resolveBindings(
     const chords = parseKeys(keys, platform);
     if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false, ...(from ? { package: from } : {}) });
   }
-  for (const { keys, command, inText, line, index } of user) {
+  for (const { keys, command, inText, args, line, index } of user) {
     const chords = parseKeys(keys, platform);
     if (!chords) {
       problems.push({ line, message: `"${keys}" is not a key cadflow knows.` });
@@ -63,8 +69,20 @@ export function resolveBindings(
     const removes = command.startsWith('-');
     const id = removes ? command.slice(1) : command;
     const known = isCommand(id);
-    if (!known && !(removes && off.has(id))) {
+    if (removes && args) {
+      problems.push({ line, message: 'A line that takes a binding away cannot have a preset.' });
+      continue;
+    }
+    if (!known && !removes) {
+      problems.push({ line, message: off.has(id) ? `${id} belongs to a package that is off. Its keys work again when it is on.` : `There is no command named ${id}.` });
+      continue;
+    }
+    if (!known && !off.has(id)) {
       problems.push({ line, message: `There is no command named ${id}.` });
+      continue;
+    }
+    if (args && !fromPackage(id)) {
+      problems.push({ line, message: `${id} is one of cadflow's own commands, which cannot have a preset.` });
       continue;
     }
     const text = formatKeys(chords, platform);
@@ -81,7 +99,7 @@ export function resolveBindings(
         if (entries[i]!.source === 'cadflow' && entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
       }
     } else {
-      entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false, ...(index === undefined ? {} : { entry: index }) });
+      entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false, ...(index === undefined ? {} : { entry: index }), ...(args ? { args } : {}) });
     }
   }
 
@@ -105,11 +123,12 @@ export function resolveBindings(
   };
 }
 
-type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'pass' };
+type Dispatch = { kind: 'run'; command: string; args?: JsonObject } | { kind: 'wait' } | { kind: 'pass' };
 
 interface Dispatchable {
   chords: Chord[];
   command: string;
+  args?: JsonObject;
   inText: boolean;
   source: Binding['source'];
 }
@@ -149,7 +168,7 @@ export class KeyDispatcher {
     // kept, in the order resolveBindings gives, where a later one wins: the winner is picked at each
     // press among those that may run there, so one that applies in text boxes runs in one even
     // when another of the same keys wins elsewhere.
-    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source }));
+    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source, ...(b.args ? { args: b.args } : {}) }));
     this.#pending = [];
   }
 
@@ -176,6 +195,7 @@ export class KeyDispatcher {
       return { kind: 'wait' };
     }
     this.#pending = [];
-    return { kind: 'run', command: bindings[decision.index]!.command };
+    const { command, args } = bindings[decision.index]!;
+    return args ? { kind: 'run', command, args } : { kind: 'run', command };
   }
 }

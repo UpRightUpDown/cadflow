@@ -79,7 +79,10 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
 // the meantime cannot make the save act on another entry; keys.change refuses if it no longer matches.
 type Editing = { command: string; replacing: Binding | null } | null;
 
-const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText });
+const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText, ...(binding.args ? { args: binding.args } : {}) });
+
+// A preset's values on one line, such as under: "0.5 mm", count: 3.
+const presetText = (args: NonNullable<Binding['args']>) => Object.entries(args).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join(', ');
 
 /**
  * Every binding with its command, keys, place and source, where any of them can
@@ -135,6 +138,11 @@ export function KeysScreen({ state }: { state: ShellState }) {
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs || binding.runsInText ? '' : 'line-through opacity-60'} />
                           {binding.inText && <span className="whitespace-nowrap text-xs text-muted-foreground">also in text boxes</span>}
+                          {binding.args && (
+                            <Tooltip label={presetText(binding.args)} side="top">
+                              <span tabIndex={0} className="whitespace-nowrap rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">with a preset</span>
+                            </Tooltip>
+                          )}
                           <span className="ml-auto flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: binding })}>
                               Change

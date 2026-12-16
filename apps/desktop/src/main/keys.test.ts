@@ -21,17 +21,30 @@ function keys(shell?: WebContents, available: (id: string) => boolean = () => tr
   dispatcher.set(
     resolveBindings(
       [{ command: 'tabs.new', keys: 'Mod+T' }, { command: 'tabs.close', keys: 'Mod+W' }, { command: 'tabs.reopen', keys: 'Alt+Z' }, { command: 'palette.close', keys: 'Escape' }],
-      [{ keys: 'N', command: 'tabs.new' }],
+      [{ keys: 'N', command: 'tabs.new' }, { keys: 'Ctrl+J', command: 'acme.find', args: { under: '0.5 mm' } }],
       'win32',
       () => true,
+      new Map(),
+      (id) => id.startsWith('acme.'),
     ).bindings,
   );
   const ran: string[] = [];
-  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell, layout, layoutChanged });
-  return { input, ran };
+  const given: unknown[] = [];
+  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id, args) => (ran.push(id), given.push(args)), available, isShell: (c) => c === shell, layout, layoutChanged });
+  return { input, ran, given };
 }
 
 describe('KeyInput', () => {
+  it("runs a preset's command with its arguments, and a plain binding's with none", () => {
+    const { input, ran, given } = keys();
+    const tab = page();
+    input.attach(tab.contents);
+    expect(tab.press('j', 'KeyJ', { control: true })).toBe(true);
+    expect(tab.press('t', 'KeyT', { control: true })).toBe(true);
+    expect(ran).toEqual(['acme.find', 'tabs.new']);
+    expect(given).toEqual([{ under: '0.5 mm' }, undefined]);
+  });
+
   it('lets every key reach a page where a package holds the keyboard, Esc among them, even when bound', () => {
     const { input, ran } = keys();
     const tab = page();

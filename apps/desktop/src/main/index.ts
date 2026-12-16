@@ -6,7 +6,7 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
-import { tabAwake } from '@cadflow/contracts/page';
+import { tabAwake, type JsonObject } from '@cadflow/contracts/page';
 import { previewBounds, shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
@@ -357,13 +357,13 @@ function saveSession(window: ShellWindow): void {
 }
 
 // A key or a menu item runs a command with nobody waiting on the answer: sayFailures shows a failure.
-function runCommand(id: string, source: 'key' | 'shell'): void {
-  void commands.run(id, { source }).catch(() => {});
+function runCommand(id: string, source: 'key' | 'shell', args?: JsonObject): void {
+  void commands.run(id, { source, ...(args ? { args } : {}) }).catch(() => {});
 }
 
 const keys = new KeyInput({
   dispatcher: () => keymap.dispatcher,
-  run: (id) => runCommand(id, 'key'),
+  run: (id, args) => runCommand(id, 'key', args),
   // A key whose command cannot run here, such as a package's outside its place, reaches the page.
   available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,

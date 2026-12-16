@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron';
+import type { JsonObject } from '@cadflow/contracts/page';
 import { keyboardLayout } from '@cadflow/contracts/shell';
 import type { KeyDispatcher } from '@cadflow/runtime/bindings';
 import { chordFromInput, type KeyboardLayout } from '@cadflow/runtime/keys';
@@ -10,7 +11,7 @@ import { chordFromInput, type KeyboardLayout } from '@cadflow/runtime/keys';
  */
 export class KeyInput {
   readonly #dispatcher: () => KeyDispatcher;
-  readonly #run: (command: string) => void;
+  readonly #run: (command: string, args?: JsonObject) => void;
   readonly #available: (command: string) => boolean;
   readonly #isShell: (contents: WebContents) => boolean;
   readonly #readLayout: () => Promise<unknown>;
@@ -25,7 +26,8 @@ export class KeyInput {
 
   constructor(options: {
     dispatcher: () => KeyDispatcher;
-    run: (command: string) => void;
+    /** Runs a command, with its binding's preset if it has one. */
+    run: (command: string, args?: JsonObject) => void;
     available: (command: string) => boolean;
     isShell: (contents: WebContents) => boolean;
     /** `navigator.keyboard.getLayoutMap()` as an object, read in one of cadflow's pages. */
@@ -116,7 +118,7 @@ export class KeyInput {
       const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);
       if (result.kind === 'pass') return;
       event.preventDefault();
-      if (result.kind === 'run') this.#run(result.command);
+      if (result.kind === 'run') this.#run(result.command, result.args);
     });
   }
 }

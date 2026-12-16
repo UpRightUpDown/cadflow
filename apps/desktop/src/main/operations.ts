@@ -213,19 +213,23 @@ export function registerBrowserOperations(
     if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'secret') throw new OperationError('not-allowed', secretNeedsFull);
     return { setting: settings.reset(id) };
   });
-  operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
+  // A preset is the person's: a program that may only read or act sees that a binding has one, not its values.
+  operations.handle(keysList, (_args, caller) => ({
+    bindings: caller.access === 'full' ? keymap.bindings : keymap.bindings.map(({ args, ...binding }) => (args ? { ...binding, argsHidden: true as const } : binding)),
+    problems: keymap.problems,
+  }));
   // A key runs its command as the person, so a program binding one to their answers would answer for them.
   const bindable = (command: string, caller: { via: string }) => {
     if (caller.via === 'outside' && commands.forPerson(command)) throw new OperationError('not-allowed', 'Only you can bind a key to this command, on the Keys screen.');
   };
-  operations.handle(keysAdd, ({ keys, command, inText }, caller) => {
+  operations.handle(keysAdd, ({ keys, command, inText, args }, caller) => {
     bindable(command, caller);
-    keymap.add(keys, command, inText);
+    keymap.add(keys, command, inText, args);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source, row }, caller) => {
+  operations.handle(keysChange, ({ command, from, to, source, row, args }, caller) => {
     bindable(command, caller);
-    keymap.change(command, from, to, source, row);
+    keymap.change(command, from, to, source, row, args);
     return {};
   });
   operations.handle(keysRemove, ({ keys, command, source, row }) => {

@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-install';
-import { commandsRun } from '@cadflow/contracts/shell';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
+import { Keymap } from '@cadflow/runtime/keymap';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { registerBrowserOperations } from './operations.ts';
@@ -113,3 +117,35 @@ describe('layout.get', () => {
   });
 });
 
+describe('key presets', () => {
+  it("shows a binding's preset only to the person and programs with full access", async () => {
+    const commands = new Commands();
+    commands.register({ id: 'acme.find', title: 'Find short edges', package: 'acme', run: () => {} });
+    const keymap = new Keymap(commands, join(mkdtempSync(join(tmpdir(), 'cadflow-keys-')), 'keys.json'), 'win32');
+    keymap.load();
+    const { operations } = setUp({ commands, keymap });
+    await operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { under: '0.5 mm' } }, outside);
+    const seen = async (access: 'read' | 'act' | 'full', via: 'shell' | 'outside' = 'outside') =>
+      ((await operations.call(keysList.name, {}, { access, via })) as { bindings: unknown[] }).bindings;
+    expect(await seen('full', 'shell')).toEqual([expect.objectContaining({ command: 'acme.find', args: { under: '0.5 mm' } })]);
+    expect(await seen('full')).toEqual([expect.objectContaining({ args: { under: '0.5 mm' } })]);
+    for (const access of ['read', 'act'] as const) {
+      const [binding] = await seen(access);
+      expect(binding).toMatchObject({ command: 'acme.find', keys: 'Ctrl+J', argsHidden: true });
+      expect(JSON.stringify(binding)).not.toContain('0.5 mm');
+    }
+  });
+
+  it("refuses a program a preset for cadflow's own command, and an empty or oversized one", async () => {
+    const commands = new Commands();
+    commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: () => {} });
+    commands.register({ id: 'acme.find', title: 'Find short edges', package: 'acme', run: () => {} });
+    const keymap = new Keymap(commands, join(mkdtempSync(join(tmpdir(), 'cadflow-keys-')), 'keys.json'), 'win32');
+    keymap.load();
+    const { operations } = setUp({ commands, keymap });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'packages.turnOff', args: { id: 'acme.guard' } }, outside)).rejects.toMatchObject({ code: 'cannot-take-args' });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: {} }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { text: 'x'.repeat(5000) } }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
+    expect(keymap.bindings).toEqual([]);
+  });
+});
