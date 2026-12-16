@@ -119,8 +119,8 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const computed = (element: El) => (any.getComputedStyle as (element: El) => Record<string, string | undefined>)(element);
   // The nearest ancestor that CSS draws as a stacking context of its own, or the page's root.
   // Everything inside one stacks against the rest of the page as one, whatever its own z-index.
-  // Only the kinds that leave the window holding fixed elements count: inside a transform, filter
-  // or containment the layer, which places everything in window coordinates, would move with the box.
+  // The walk passes a box that moves fixed elements with it, by a transform, filter or containment:
+  // the layer places everything in window coordinates. A box that only clips them still counts.
   function stackingContext(element: El): El {
     for (let at = element.parentElement; at && at !== doc.documentElement; at = at.parentElement) {
       const style = computed(at);
@@ -132,7 +132,9 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
         (positioned && (style.zIndex ?? 'auto') !== 'auto') ||
         Number(style.opacity ?? 1) < 1 ||
         (style.mixBlendMode ?? 'normal') !== 'normal' ||
-        style.isolation === 'isolate'
+        style.isolation === 'isolate' ||
+        ['clipPath', 'maskImage', 'maskBorderSource'].some((name) => (style[name] ?? 'none') !== 'none') ||
+        /opacity|isolation|mix-blend-mode|clip-path|mask/.test(style.willChange ?? '')
       ) {
         return at;
       }
