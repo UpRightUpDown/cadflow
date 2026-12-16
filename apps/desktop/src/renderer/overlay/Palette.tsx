@@ -156,6 +156,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
 
   const submit = async () => {
     const given = args();
+    // Set first, so a second Enter while it is described or runs waits for this one.
+    setRunning(true);
     if (!command.result) {
       // It answers nothing, so the palette closes as it runs, as from the list, and the command keeps
       // the page or screen it opens. It is described again first, so a package that went off or
@@ -165,10 +167,10 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       if (now.unavailable) return settle({ kind: 'error', code: now.unavailable.code, message: now.unavailable.message, fields: [] });
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
       if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
-      void close().then((closed) => closed && run(command.id, given));
+      // If a package stops the close, the page stays and nothing ran.
+      void close().then((closed) => (closed ? run(command.id, given) : setRunning(false)));
       return;
     }
-    setRunning(true);
     void runOf(command.id, given).then(settle);
   };
 
