@@ -37,9 +37,9 @@ const { client } = app;
 try {
   await client.call(tabsOpen, { url: 'https://example.com/' });
   await client.call(packagesTurnOn, { id: 'acme.helper' });
-  // The shell's own page, to read the notice it shows.
+  // The shell's own page, to read the notice it shows. It may still be loading when first read.
   const shellPage = await findPage(join(app.run, 'profile'), 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
-  const shows = (text: string) => poll(`the shell to show "${text}"`, () => shellPage.read<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`), 10_000);
+  const shows = (text: string) => poll(`the shell to show "${text}"`, () => shellPage.read<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)}) === true`), 10_000);
 
   const tabsBefore = (await client.call(tabsList, {})).tabs.length;
   const { result } = await client.call(commandsRun, { id: 'acme.helper.run' });
