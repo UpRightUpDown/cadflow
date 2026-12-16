@@ -106,7 +106,7 @@ const slow = 'A package in this tab did not answer in time';
 
 /**
  * The tabs where packages run: what each was sent, which packages started there, the place it
- * shows and what its toolkit found. Commands of packages run in the tab on screen.
+ * shows and what its toolkit found. Commands of packages run in the tab on screen, or the tab an outside program named.
  */
 export class PackagePages {
   readonly #pages = new Map<number, PageState>();

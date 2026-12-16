@@ -218,8 +218,7 @@ export class Runs {
       return { code: 'internal', message: `${id} failed inside cadflow.` };
     }
     const code = error.code in commandsRun.errors || error.code === 'invalid-args' ? error.code : 'failed';
-    const fields = (error as { fields?: unknown }).fields;
-    return { code, message: error.message, ...(Array.isArray(fields) ? { fields: fields as never } : {}) };
+    return { code, message: error.message };
   }
 
   #copy(run: Run): RunInfo {

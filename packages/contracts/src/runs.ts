@@ -17,9 +17,8 @@ const runStatus = z
   );
 
 const runError = z.object({
-  code: z.string().describe("One of commands.run's errors, or internal. not-allowed also when you lost the access before its code started"),
+  code: z.string().describe("One of commands.run's errors, invalid-args when the command refused its arguments, or internal. not-allowed also when you lost the access before its code started"),
   message: z.string(),
-  fields: z.array(z.object({ path: z.string(), message: z.string() })).optional().describe('The arguments the error is about, when it is about some'),
 });
 
 /** A run as its owner reads it. */
