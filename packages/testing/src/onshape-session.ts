@@ -39,7 +39,7 @@ export async function startSignedIn(options: Parameters<typeof startWithDevtools
   const started = await startWithDevtools(options);
   try {
     const { tab } = await started.client.call(tabsOpen, { url: address });
-    await shows(started.client, tab.id);
+    await shows(started.client, tab.id, address);
     return { ...started, tab: tab.id };
   } catch (error) {
     // The caller gets no app to quit, so this closes it.
@@ -48,19 +48,20 @@ export async function startSignedIn(options: Parameters<typeof startWithDevtools
   }
 }
 
+const documentId = (url: string) => /\/documents\/(\w+)/.exec(url)?.[1];
+
 // Waits until the tab shows its Onshape document, or throws once Onshape has sent it to its sign-in
 // page, where Onshape sends a document opened on an ended session.
-async function shows(client: ControlClient, tab: number): Promise<void> {
+async function shows(client: ControlClient, tab: number, address: string): Promise<void> {
   let last: string | undefined;
   const seen = await waitFor('the Onshape document to open, or Onshape to ask for a sign-in', async () => {
     last = (await client.call(tabsList, {})).tabs.find((each) => each.id === tab)?.url ?? last;
     if (last && new URL(last).pathname.startsWith('/signin')) return 'ended';
     return (await client.call(toolkitChecks, { id: tab })).place !== 'none' && 'shown';
   }).catch((error: unknown) => {
-    throw new Error(
-      `The tab did not show an Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}. If that is the document, the toolkit does not recognize Onshape's page; otherwise the shared Onshape test session may have ended, and the person should run \`npm run sign-in\`.`,
-      { cause: error },
-    );
+    // On the document's own address, signing in again cannot help: the toolkit does not know the page.
+    const why = last && documentId(last) === documentId(address) ? "the toolkit does not recognize Onshape's page." : `the shared Onshape test session may have ended. ${ask}`;
+    throw new Error(`The tab did not show the Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}, so ${why}`, { cause: error });
   });
   if (seen === 'ended') throw new Error(`The shared Onshape test session has ended. ${ask}`);
 }
