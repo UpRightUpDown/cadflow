@@ -546,10 +546,12 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   const results = new Map<string, Buffer | null>();
   const parts: string[] = [source.root];
   const paths = [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted();
-  // A file the original still has, though no longer as its source, is not one it deleted.
+  // A file the original still has, though no longer as its source, is not one it deleted. Its
+  // name must match exactly: a disk that ignores case would find a file renamed in case.
   for (const path of paths) {
     const at = join(source.root, path);
-    if (!theirs.has(path) && lstatSync(at, { throwIfNoEntry: false })?.isFile()) theirs.set(path, readFileSync(at));
+    const named = () => readdirSync(dirname(at)).includes(basename(at));
+    if (!theirs.has(path) && lstatSync(at, { throwIfNoEntry: false })?.isFile() && named()) theirs.set(path, readFileSync(at));
   }
   for (const path of paths) {
     const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
