@@ -131,7 +131,8 @@ export function registerBrowserOperations(
     // A command that does what an operation does needs that operation's access, however it is asked.
     const needed = commands.access(id);
     if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
-    openTab(tab);
+    // A tab is looked for only for a command that takes one, so each wrong call answers as runs.start does.
+    if (commands.has(id) && commands.inTab(id)) openTab(tab);
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.

@@ -5,8 +5,8 @@ import { tabId } from './operations.ts';
 // Runs: a command asked for now and followed later, so a program can let go of a long command,
 // come back for it after losing its connection, and ask for it again without running it twice.
 
-/** How many finished runs cadflow keeps for each caller, and for how long, and how many may run at once. */
-export const runLimits = { kept: 50, keptMinutes: 15, running: 20, requestIds: 1000 } as const;
+/** How many finished runs cadflow keeps for each caller, and for how long, how many may run at once, and how long runs.get waits. */
+export const runLimits = { kept: 50, keptMinutes: 15, running: 20, requestIds: 1000, waitSeconds: 25 } as const;
 
 const runId = z.string().min(1).max(100).describe('The run\'s id, from runs.start');
 
@@ -46,13 +46,13 @@ const notFound = {
 
 export const runsStart = defineOperation({
   name: 'runs.start',
-  description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a requestId to ask safely again after losing the answer: the same id with the same command, arguments and tab answers the run it started, while cadflow remembers it, which is your latest ${runLimits.requestIds} request ids until cadflow closes. At most ${runLimits.running} of your runs can be starting or running at once.`,
+  description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a requestId, with the start of cadflow it is for, to ask again after losing the answer: the same id with the same command, arguments and tab answers the run it started, and after cadflow starts again it is refused. cadflow remembers your latest ${runLimits.requestIds} request ids; an older one is forgotten, and asking with it runs the command again. At most ${runLimits.running} of your runs can be starting or running at once.`,
   access: 'act',
   args: z.object({
     id: z.string().describe("The command's id"),
     args: z.record(z.string(), z.json()).optional().describe('Arguments for the command, as for commands.run'),
     tab: tabId.optional().describe('The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package\'s command in Onshape, takes one'),
-    requestId: z.string().min(1).max(200).optional().describe('Your own id for this request, to ask again without running it twice'),
+    requestId: z.string().min(1).max(200).optional().describe('Your own id for this request, to ask again without running it twice. It needs start'),
     start: z.string().optional().describe("The start of cadflow you mean, as runs.list answered it. If cadflow has started again since, it refuses rather than run what that start may already have run"),
   }),
   result: z.object({ run: runInfo, joined: z.boolean().describe('Whether the run is one the same request started before') }),
@@ -74,7 +74,7 @@ export const runsGet = defineOperation({
   access: 'read',
   args: z.object({
     id: runId,
-    wait: z.boolean().default(false).describe('If it is still starting or running, wait for it to finish, for up to 25 seconds'),
+    wait: z.boolean().default(false).describe(`If it is still starting or running, wait for it to finish, for up to ${runLimits.waitSeconds} seconds`),
   }),
   result: z.object({ run: runInfo }),
   errors: { ...notFound, 'not-allowed': 'The run needs more access than you have now.' },
@@ -82,7 +82,7 @@ export const runsGet = defineOperation({
 
 export const runsList = defineOperation({
   name: 'runs.list',
-  description: 'List your runs that cadflow keeps, newest first, without what they were given or gave back.',
+  description: 'List your runs that cadflow keeps and your access can still read, newest first, without what they were given or gave back.',
   access: 'read',
   args: z.object({}),
   result: z.object({

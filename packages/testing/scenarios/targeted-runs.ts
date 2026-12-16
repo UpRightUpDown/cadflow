@@ -54,14 +54,15 @@ try {
   assert.equal(first.joined, false);
   const again = await program.call(runsStart, asked);
   assert.deepEqual([again.joined, again.run.id], [true, first.run.id]);
-  let done = (await program.call(runsGet, { id: first.run.id, wait: true })).run;
-  // Each wait is at most 25 seconds; a cold Part Studio can take longer to count.
-  for (let waits = 1; waits < 4 && (done.status === 'starting' || done.status === 'running'); waits++) done = (await program.call(runsGet, { id: first.run.id, wait: true })).run;
-  assert.equal(done.status, 'done', JSON.stringify(done));
+  // One wait is enough: the tab named stays awake though out of sight, so it reads Onshape on time.
+  const asking = Date.now();
+  const done = (await program.call(runsGet, { id: first.run.id, wait: true })).run;
+  const took = ((Date.now() - asking) / 1000).toFixed(1);
+  assert.equal(done.status, 'done', `${JSON.stringify(done)} after ${took} s`);
   const result = done.result as { features: number; part: string };
   assert.ok(result.features >= 3, JSON.stringify(result));
   assert.equal(await onScreen(), other, 'focus stayed on the tab on screen');
-  console.log(`  run ${done.id} in tab ${onshape}: ${done.status}, ${result.features} features in ${result.part}; the same request joined it; tab ${other} stayed on screen`);
+  console.log(`  run ${done.id} in tab ${onshape}: ${done.status} within one wait (${took} s), ${result.features} features in ${result.part}; the same request joined it; tab ${other} stayed on screen`);
 
   assert.equal(await refusal(program.call(runsStart, { ...asked, args: { more: true } })), 'request-conflict');
   assert.equal(await refusal(program.call(runsStart, { ...asked, requestId: 'station-2', start: 'deadbeef' })), 'restarted');

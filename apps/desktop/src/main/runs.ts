@@ -20,7 +20,6 @@ export function registerRuns(operations: Operations, options: { commands: Comman
       return program !== undefined && allows(program.access, access);
     },
   });
-  programs.subscribe(() => runs.unpaired(new Set(programs.list().map((p) => p.id))));
   operations.handle(runsStart, (args, caller) => runs.start(args, caller));
   operations.handle(runsGet, async ({ id, wait }, caller) => ({ run: await runs.get(id, caller, wait) }));
   operations.handle(runsList, (_args, caller) => ({ start: runs.started, runs: runs.list(caller) }));

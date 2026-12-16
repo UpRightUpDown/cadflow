@@ -862,14 +862,16 @@ export class PackagePages {
    * the tab on screen. Given where it was asked for, it runs only if the page is still there: a
    * page that loaded again or moved to another element would be a different target, so it refuses.
    */
-  run(pkg: string, command: string, args: JsonObject, at: number | PageTarget | null = this.activeId()): Promise<unknown> {
-    if (at !== null && typeof at === 'object') {
-      const page = this.#pages.get(at.page);
-      if (page && (page.generation !== at.load || placeOf(page.link.url()) !== at.place)) {
-        return Promise.reject(new OperationError('target-changed', `The tab ${page.generation !== at.load ? 'loaded again' : 'moved to another page'} after the command was asked for, so it did not run there.`));
+  run(pkg: string, command: string, args: JsonObject, at: PageTarget | null = this.target()): Promise<unknown> {
+    const page = at === null ? undefined : this.#pages.get(at.page);
+    if (at && page) {
+      // A page loading again counts its load only once it is ready, so one still loading has changed too.
+      const loaded = !page.ready || page.generation !== at.load;
+      if (loaded || placeOf(page.link.url()) !== at.place) {
+        return Promise.reject(new OperationError('target-changed', `The tab ${loaded ? 'loaded again' : 'moved to another element'} after the command was asked for, so it did not run there.`));
       }
     }
-    return this.#ask(at !== null && typeof at === 'object' ? at.page : at, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
+    return this.#ask(at?.page ?? null, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
   }
 
   /**

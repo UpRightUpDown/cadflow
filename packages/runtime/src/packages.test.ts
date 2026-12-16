@@ -584,6 +584,8 @@ describe('Packages', () => {
       expect([available(), available(101), available(1)]).toEqual([false, true, false]);
       const ran = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
       const chain = tab.last('chain')!;
+      // The tab named is awake from its chain on, though out of sight.
+      expect(desktop.awake).toEqual([101]);
       packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
       expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
       expect(shown.sent.some((m) => m.type === 'chain' || m.type === 'run')).toBe(false);
@@ -591,7 +593,7 @@ describe('Packages', () => {
       await settle();
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'turned' });
       await expect(ran).resolves.toEqual({ value: 'turned' });
-      // The tab named stayed awake while the command's code ran there, though out of sight.
+      // And until the command finished there.
       expect(desktop.awake).toEqual([101, -101]);
       // Not where the person is either, with no tab on screen: never another tab.
       packages.pages.setActive(() => null);
@@ -1490,7 +1492,7 @@ describe('Packages with hosts', () => {
       const tab = page(packages, 1);
       packages.pages.receive(1, { type: 'hello' });
       let done = false;
-      const run = packages.pages.run('acme.parts', 'acme.parts.save', {}, 1).finally(() => (done = true));
+      const run = packages.pages.run('acme.parts', 'acme.parts.save', {}, packages.pages.target(1)).finally(() => (done = true));
       run.catch(() => {});
       // Its page code saves through its host, which asks the person where.
       packages.pages.receive(1, { type: 'hostCall', call: 1, package: 'acme.parts', function: 'acme.parts.read', args: { file: 'pick' } });
@@ -1890,7 +1892,7 @@ describe('time a command waits on the person', () => {
   it('lets a command wait as long as the person takes on a pick or question its package asks, then answer', async () => {
     const { packages } = setUp();
     const tab = ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     packages.pages.receive(1, { type: 'input', package: 'acme.views' });
     await vi.advanceTimersByTimeAsync(120_000);
     expect(await settled(run)).toBe(false);
@@ -1902,7 +1904,7 @@ describe('time a command waits on the person', () => {
   it('gives a command only the time it had left once the person answered', async () => {
     const { packages } = setUp();
     ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     await vi.advanceTimersByTimeAsync(10_000);
     packages.pages.receive(1, { type: 'input', package: 'acme.views' });
     await vi.advanceTimersByTimeAsync(120_000);
@@ -1960,7 +1962,7 @@ describe('time a command waits on the person', () => {
   it('still fails a command that hangs on its own at 60 seconds, also while another package holds the keyboard and pointer', async () => {
     const { packages } = setUp();
     ready(packages);
-    const hung = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const hung = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     packages.pages.receive(1, { type: 'input', package: 'acme.other' });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await hung).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
@@ -1971,7 +1973,7 @@ describe('time a command waits on the person', () => {
     ready(packages);
     packages.pages.receive(1, { type: 'input', package: 'acme.views' });
     packages.pages.receive(1, { type: 'hello' });
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await run).toMatchObject({ code: 'failed' });
   });

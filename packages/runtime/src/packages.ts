@@ -266,7 +266,16 @@ export class Packages {
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
-    options.commands.setChain((event, final, { unchained, tab }) => this.pages.command(event, final, unchained, this.#pageOf(tab)));
+    // A named tab out of sight is throttled and reads Onshape late, so it stays awake for the chain
+    // and the command's code alike, as it does for a step.
+    options.commands.setChain(async (event, final, { unchained, tab }) => {
+      const release = tab === undefined ? undefined : this.#desktop?.awake(tab);
+      try {
+        return await this.pages.command(event, final, unchained, this.#pageOf(tab));
+      } finally {
+        release?.();
+      }
+    });
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.
@@ -1140,20 +1149,8 @@ ${code}
   }
 
   // Where a page command acts, as asked: the tab named, or the tab on screen.
-  #aim({ tab }: Asked): { at: PageTarget | null; tab?: number } {
-    return { at: this.pages.target(this.#pageOf(tab)), ...(tab === undefined ? {} : { tab }) };
-  }
-
-  // A tab out of sight is throttled and reads Onshape late, so one a caller named stays awake while
-  // the command's code runs there, as it does for a step.
-  async #runAimed(aimed: unknown, run: (at: PageTarget | null) => Promise<unknown>): Promise<unknown> {
-    const { at, tab } = aimed as { at: PageTarget | null; tab?: number };
-    const release = tab === undefined ? undefined : this.#desktop?.awake(tab);
-    try {
-      return await run(at);
-    } finally {
-      release?.();
-    }
+  #aim({ tab }: Asked): PageTarget | null {
+    return this.pages.target(this.#pageOf(tab));
   }
 
   #addCommands(p: Installed): void {
@@ -1174,7 +1171,7 @@ ${code}
                   inTab: true,
                   available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, this.#pageOf(tab)),
                   capture: (asked: Asked) => this.#aim(asked),
-                  run: (args: JsonObject, aimed: unknown) => this.#runAimed(aimed, (at) => this.pages.run(p.id, c.id, args, at)),
+                  run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
                 }),
           }),
         );
@@ -1190,7 +1187,7 @@ ${code}
             inTab: true,
             available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
             capture: (asked: Asked) => this.#aim(asked),
-            run: (args: JsonObject, aimed: unknown) => this.#runAimed(aimed, (at) => this.pages.run(p.id, c.id, args, at)),
+            run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
           }),
         );
       }

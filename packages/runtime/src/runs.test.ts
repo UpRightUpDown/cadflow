@@ -72,27 +72,40 @@ describe('Runs', () => {
 
   it('joins a repeated request with the same payload, in any key order, and refuses a different one', async () => {
     const { runs, ran } = setUp();
-    const first = runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, requestId: 'r1' }, program('p1'));
-    const again = runs.start({ id: 'acme.slow', args: { b: { d: 3, c: 2 }, a: 1 }, requestId: 'r1' }, program('p1'));
+    const first = runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, requestId: 'r1', start: runs.started }, program('p1'));
+    const again = runs.start({ id: 'acme.slow', args: { b: { d: 3, c: 2 }, a: 1 }, requestId: 'r1', start: runs.started }, program('p1'));
     expect(again).toEqual({ run: first.run, joined: true });
     expect(ran).toHaveLength(1);
-    expect(() => runs.start({ id: 'acme.slow', args: { a: 2 }, requestId: 'r1' }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-conflict' }));
-    expect(() => runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, tab: 2, requestId: 'r1' }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-conflict' }));
+    expect(() => runs.start({ id: 'acme.slow', args: { a: 2 }, requestId: 'r1', start: runs.started }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-conflict' }));
+    expect(() => runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, tab: 2, requestId: 'r1', start: runs.started }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-conflict' }));
     // Another program's request id is its own.
-    expect(runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, requestId: 'r1' }, program('p2')).joined).toBe(false);
+    expect(runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, requestId: 'r1', start: runs.started }, program('p2')).joined).toBe(false);
     expect(ran).toHaveLength(2);
   });
 
   it('refuses a request id whose run it no longer keeps, rather than run it again, and one meant for an earlier start of cadflow', async () => {
     const { runs, tick } = setUp();
-    const { run } = runs.start({ id: 'acme.quick', requestId: 'r1' }, program('p1'));
+    const { run } = runs.start({ id: 'acme.quick', requestId: 'r1', start: runs.started }, program('p1'));
     await settle();
     tick(runLimits.keptMinutes * 60_000 + 1);
     await expect(runs.get(run.id, program('p1'))).rejects.toMatchObject({ code: 'run-not-found' });
-    expect(() => runs.start({ id: 'acme.quick', requestId: 'r1' }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-expired' }));
+    expect(() => runs.start({ id: 'acme.quick', requestId: 'r1', start: runs.started }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-expired' }));
     expect(() => runs.start({ id: 'acme.quick', requestId: 'r2', start: 'deadbeef' }, program('p1'))).toThrow(expect.objectContaining({ code: 'restarted' }));
     expect(runs.start({ id: 'acme.quick', requestId: 'r2', start: runs.started }, program('p1')).joined).toBe(false);
-    await expect(runs.get('deadbeef-3', program('p1'))).rejects.toMatchObject({ code: 'run-not-found', message: expect.stringContaining('started again') });
+    await expect(runs.get('deadbeef-0123456789ab', program('p1'))).rejects.toMatchObject({ code: 'run-not-found', message: expect.stringContaining('started again') });
+    // A request id without its start could run again after a restart, so it is refused.
+    expect(() => runs.start({ id: 'acme.quick', requestId: 'r3' }, program('p1'))).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+  });
+
+  it('answers a repeated request with its run though its command is gone since, as when its package was turned off', async () => {
+    const { runs, commands } = setUp();
+    const remove = commands.register({ id: 'acme.gone', title: 'Gone', run: () => 'ran' });
+    const { run } = runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1'));
+    await settle();
+    remove();
+    expect(runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1'))).toMatchObject({ run: { id: run.id, status: 'done', result: 'ran' }, joined: true });
+    // Read access cannot join what act access asked for.
+    expect(() => runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1', 'read'))).toThrow(expect.objectContaining({ code: 'not-allowed' }));
   });
 
   it("never shows one caller another's run, its arguments or its result, and says it is not found as for an unknown id", async () => {
@@ -122,9 +135,9 @@ describe('Runs', () => {
 
   it('keeps a joined request answering after its tab closed', () => {
     const { runs, tabs } = setUp();
-    const { run } = runs.start({ id: 'acme.slow', tab: 2, requestId: 'r1' }, program('p1'));
+    const { run } = runs.start({ id: 'acme.slow', tab: 2, requestId: 'r1', start: runs.started }, program('p1'));
     tabs.delete(2);
-    expect(runs.start({ id: 'acme.slow', tab: 2, requestId: 'r1' }, program('p1'))).toEqual({ run, joined: true });
+    expect(runs.start({ id: 'acme.slow', tab: 2, requestId: 'r1', start: runs.started }, program('p1'))).toEqual({ run, joined: true });
   });
 
   it('runs a command in the tab named, and refuses a tab for a command that does not act in one', async () => {
@@ -186,19 +199,42 @@ describe('Runs', () => {
     expect(await runs.get(run.id, program('p1'))).toMatchObject({ status: 'failed', error: { code: 'not-allowed' } });
   });
 
-  it("forgets an unpaired program's runs and request ids, and cancels those still in their chain", async () => {
+  it("does not start an unpaired program's run, and keeps its request ids, so asking again never runs it twice", async () => {
     const { runs, ran, chains, hold, paired } = setUp();
     hold();
-    const { run } = runs.start({ id: 'acme.slow', requestId: 'r1' }, program('p1'));
-    const waiting = runs.get(run.id, program('p1'), true).catch((error: OperationError) => error.code);
+    const { run } = runs.start({ id: 'acme.slow', requestId: 'r1', start: runs.started }, program('p1'));
     paired.delete('p1');
-    runs.unpaired(new Set(paired.keys()));
-    expect(await waiting).toBe('run-not-found');
-    await expect(chains[0]!.proceed()).rejects.toMatchObject({ code: 'canceled' });
+    await expect(chains[0]!.proceed()).rejects.toMatchObject({ code: 'not-allowed' });
+    chains[0]!.answer({ value: 'swallowed' });
+    await settle();
     expect(ran).toEqual([]);
-    // A program paired again under the same id would start afresh.
+    // Its pairing back, as after a programs file that could not be read for a moment.
     paired.set('p1', 'act');
-    expect(runs.start({ id: 'acme.slow', requestId: 'r1' }, program('p1')).joined).toBe(false);
+    expect(runs.start({ id: 'acme.slow', requestId: 'r1', start: runs.started }, program('p1'))).toMatchObject({ run: { id: run.id, status: 'failed' }, joined: true });
+  });
+
+  it('counts a run canceled in its chain as running until its chain ends, so canceling cannot pile up chains', async () => {
+    const { runs, chains, hold } = setUp();
+    hold();
+    for (let i = 0; i < runLimits.running; i++) runs.cancel(runs.start({ id: 'acme.slow' }, program('p1')).run.id, program('p1'));
+    expect(() => runs.start({ id: 'acme.slow' }, program('p1'))).toThrow(expect.objectContaining({ code: 'too-many-runs' }));
+    for (const chain of chains) chain.answer({ value: null });
+    await settle();
+    expect(runs.start({ id: 'acme.quick' }, program('p1')).joined).toBe(false);
+  });
+
+  it('keeps a long run that finishes after many quick ones, as the newest', async () => {
+    const { runs, release, tick } = setUp();
+    const { run } = runs.start({ id: 'acme.slow' }, program('p1'));
+    const waiting = runs.get(run.id, program('p1'), true);
+    for (let i = 0; i < runLimits.kept + 1; i++) {
+      tick(1);
+      await runs.get(runs.start({ id: 'acme.quick' }, program('p1')).run.id, program('p1'), true);
+    }
+    tick(1);
+    release[0]!('long');
+    expect(await waiting).toMatchObject({ status: 'done', result: 'long' });
+    expect(runs.list(program('p1'))).toHaveLength(runLimits.kept);
   });
 
   it('keeps each owner its newest finished runs, for a while, and bounds how many run at once', async () => {
@@ -218,11 +254,11 @@ describe('Runs', () => {
 
   it('forgets the oldest request ids past its limit, never one whose run still goes', async () => {
     const { runs, release } = setUp();
-    runs.start({ id: 'acme.slow', requestId: 'held' }, program('p1'));
-    for (let i = 0; i < runLimits.requestIds + 1; i++) await runs.get(runs.start({ id: 'acme.quick', requestId: `r${i}` }, program('p1')).run.id, program('p1'), true);
-    expect(runs.start({ id: 'acme.slow', requestId: 'held' }, program('p1')).joined).toBe(true);
-    // r0 is forgotten, so asking again starts afresh: a request id lasts only so long.
-    expect(runs.start({ id: 'acme.quick', requestId: 'r0' }, program('p1')).joined).toBe(false);
+    runs.start({ id: 'acme.slow', requestId: 'held', start: runs.started }, program('p1'));
+    for (let i = 0; i < runLimits.requestIds + 1; i++) await runs.get(runs.start({ id: 'acme.quick', requestId: `r${i}`, start: runs.started }, program('p1')).run.id, program('p1'), true);
+    expect(runs.start({ id: 'acme.slow', requestId: 'held', start: runs.started }, program('p1')).joined).toBe(true);
+    // r0 is forgotten, so asking again starts afresh: a request id lasts only so long, as runs.start says.
+    expect(runs.start({ id: 'acme.quick', requestId: 'r0', start: runs.started }, program('p1')).joined).toBe(false);
     release[0]!(null);
   });
 
@@ -233,7 +269,7 @@ describe('Runs', () => {
     operations.handle(runsGet, async ({ id, wait }, caller) => ({ run: await runs.get(id, caller, wait) }));
     operations.handle(runsList, (_args, caller) => ({ start: runs.started, runs: runs.list(caller) }));
     operations.handle(runsCancel, ({ id }, caller) => runs.cancel(id, caller));
-    const { run } = (await operations.call('runs.start', { id: 'acme.slow', args: { n: 1 }, tab: 2, requestId: 'r' }, program('p1'))) as { run: { id: string } };
+    const { run } = (await operations.call('runs.start', { id: 'acme.slow', args: { n: 1 }, tab: 2, requestId: 'r', start: runs.started }, program('p1'))) as { run: { id: string } };
     release[0]!({ ok: true });
     expect(await operations.call('runs.get', { id: run.id, wait: true }, program('p1'))).toMatchObject({ run: { status: 'done', result: { ok: true }, tab: 2, requestId: 'r' } });
     expect(await operations.call('runs.list', {}, program('p1', 'read'))).toEqual({ start: runs.started, runs: [] });

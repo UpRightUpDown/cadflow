@@ -30,7 +30,6 @@ interface Request {
 }
 
 const terminal = new Set<RunInfo['status']>(['done', 'stopped', 'failed', 'canceled']);
-const longestWait = 25_000;
 
 // The same arguments in any key order are the same request.
 const canonical = (value: unknown): unknown =>
@@ -49,8 +48,9 @@ export class Runs {
   readonly #now: () => number;
   // A run id from before cadflow started again is told apart from one never given.
   readonly #start = randomBytes(4).toString('hex');
-  #next = 1;
   readonly #runs = new Map<string, Run>();
+  // Per owner, the runs whose Commands.run has not settled, counting one canceled while its chain still runs.
+  readonly #inFlight = new Map<string, number>();
   // Per owner, oldest first, so the oldest are forgotten first.
   readonly #requests = new Map<string, Map<string, Request>>();
 
@@ -77,32 +77,37 @@ export class Runs {
   start(asked: { id: string; args?: JsonObject; tab?: number; requestId?: string; start?: string }, caller: Caller): { run: RunInfo; joined: boolean } {
     this.#prune();
     const { id, args, tab, requestId } = asked;
+    // A request id names the start it was made in, so a retry after a restart never runs again.
+    if (requestId !== undefined && asked.start === undefined) throw new OperationError('invalid-args', 'start: A requestId needs the start it was made in, as runs.list answers it.');
     if (asked.start !== undefined && asked.start !== this.#start) throw new OperationError('restarted', 'cadflow has started again since the start you named. What an earlier request did is not known: check before asking again.');
-    if (!this.#commands.has(id)) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-    const access = this.#commands.access(id);
-    if (!allows(caller.access, access)) throw new OperationError('not-allowed', `${id} needs ${access} access.`);
-    if (caller.via === 'outside' && this.#commands.forPerson(id)) throw new OperationError('not-allowed', `Only the person can run ${id}, from a key or the palette.`);
     const owner = caller.program ?? '';
     const requests = this.#requests.get(owner) ?? new Map<string, Request>();
     const digest = createHash('sha256').update(JSON.stringify(canonical({ id, args: args ?? {}, tab: tab ?? null }))).digest('hex');
+    // A request asked again answers the run it started before anything about the command now: its
+    // package may be off, or its tab closed, and it still ran.
     const earlier = requestId === undefined ? undefined : requests.get(requestId);
     if (earlier) {
       if (earlier.digest !== digest) throw new OperationError('request-conflict', `You used ${requestId} for a different command, arguments or tab.`);
       const run = this.#runs.get(earlier.run);
       if (!run) throw new OperationError('request-expired', `cadflow no longer keeps the run ${requestId} started. What it did is not known: check before asking again with a new requestId.`);
+      if (!allows(caller.access, run.access)) throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
       return { run: this.#copy(run), joined: true };
     }
+    if (!this.#commands.has(id)) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+    const access = this.#commands.access(id);
+    if (!allows(caller.access, access)) throw new OperationError('not-allowed', `${id} needs ${access} access.`);
+    if (caller.via === 'outside' && this.#commands.forPerson(id)) throw new OperationError('not-allowed', `Only the person can run ${id}, from a key or the palette.`);
     if (tab !== undefined && !this.#commands.inTab(id)) throw new OperationError('not-in-tab', `${id} does not run in a tab, so it cannot be given one.`);
-    // Checked after the request it repeats, which answers even once its tab closed.
     if (tab !== undefined && !this.#tabOpen(tab)) throw new OperationError('tab-not-found', 'No open tab has that id.');
-    const active = [...this.#runs.values()].filter((r) => r.owner === owner && !terminal.has(r.info.status)).length;
+    const active = this.#inFlight.get(owner) ?? 0;
     if (active >= runLimits.running) throw new OperationError('too-many-runs', `You have ${active} runs starting or running. Wait for one to finish.`);
 
     let finish = () => {};
     const done = new Promise<void>((resolve) => (finish = resolve));
     const run: Run = {
       info: {
-        id: `${this.#start}-${this.#next++}`,
+        // Random, so its id says nothing of how many runs others asked for.
+        id: `${this.#start}-${randomBytes(6).toString('hex')}`,
         command: id,
         ...(args ? { args } : {}),
         ...(tab === undefined ? {} : { tab }),
@@ -131,12 +136,18 @@ export class Runs {
       if (!this.#allowed(owner, access)) throw (refused = new OperationError('not-allowed', `The program no longer has ${access} access, so ${id} did not start.`));
       run.info.status = 'running';
     };
+    this.#inFlight.set(owner, active + 1);
     this.#commands
       .run(id, { ...(args ? { args } : {}), ...(tab === undefined ? {} : { tab }), source: caller.via === 'shell' ? 'shell' : 'outside', starting })
       .then(
         ({ value, stoppedBy }) => this.#end(run, refused && !stoppedBy ? { status: 'failed', error: this.#failure(refused, id) } : stoppedBy ? { status: 'stopped', stoppedBy, ...(value === undefined ? {} : { result: value as never }) } : { status: 'done', ...(value === undefined ? {} : { result: value as never }) }),
         (error: unknown) => this.#end(run, { status: 'failed', error: this.#failure(error, id) }),
-      );
+      )
+      .finally(() => {
+        const left = (this.#inFlight.get(owner) ?? 1) - 1;
+        if (left === 0) this.#inFlight.delete(owner);
+        else this.#inFlight.set(owner, left);
+      });
     return { run: this.#copy(run), joined: false };
   }
 
@@ -144,9 +155,8 @@ export class Runs {
     let run = this.#mine(id, caller);
     if (wait && !terminal.has(run.info.status)) {
       let timer: NodeJS.Timeout | undefined;
-      await Promise.race([run.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, longestWait)))]);
+      await Promise.race([run.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, runLimits.waitSeconds * 1000)))]);
       clearTimeout(timer);
-      // It may have gone meanwhile, as when its program was unpaired.
       run = this.#mine(id, caller);
     }
     return this.#copy(run);
@@ -174,22 +184,11 @@ export class Runs {
     return { run: this.#copy(run), canceled: false };
   }
 
-  /** Forgets the runs of programs no longer paired, and cancels those still starting. */
-  unpaired(paired: ReadonlySet<string>): void {
-    for (const run of this.#runs.values()) {
-      if (run.owner === '' || paired.has(run.owner)) continue;
-      if (run.info.status === 'starting') this.#end(run, { status: 'canceled' });
-      this.#runs.delete(run.info.id);
-      run.finish();
-    }
-    for (const owner of this.#requests.keys()) if (owner !== '' && !paired.has(owner)) this.#requests.delete(owner);
-  }
-
   #mine(id: string, caller: Caller): Run {
     this.#prune();
     const run = this.#runs.get(id);
     if (!run || run.owner !== (caller.program ?? '')) {
-      const before = !id.startsWith(`${this.#start}-`) && /^[0-9a-f]{8}-\d+$/.test(id);
+      const before = !id.startsWith(`${this.#start}-`) && /^[0-9a-f]{8}-[0-9a-f]{12}$/.test(id);
       throw new OperationError('run-not-found', before ? 'That run is from before cadflow started again. What it did is not known: check before asking again.' : `You have no run ${id}. A finished run is kept only for a while.`);
     }
     if (!allows(caller.access, run.access)) throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
@@ -213,7 +212,7 @@ export class Runs {
       this.#log(`The run of ${id} failed: ${String(error)}`);
       return { code: 'internal', message: `${id} failed inside cadflow.` };
     }
-    const code = error.code in commandsRun.errors || error.code === 'invalid-args' || error.code === 'canceled' ? error.code : 'failed';
+    const code = error.code in commandsRun.errors || error.code === 'invalid-args' ? error.code : 'failed';
     const fields = (error as { fields?: unknown }).fields;
     return { code, message: error.message, ...(Array.isArray(fields) ? { fields: fields as never } : {}) };
   }
@@ -222,15 +221,15 @@ export class Runs {
     return structuredClone(run.info);
   }
 
-  // Each owner keeps its newest finished runs, for a while.
+  // Each owner keeps the runs that finished last, for a while: a long run is newest when it ends.
   #prune(): void {
     const oldest = this.#now() - runLimits.keptMinutes * 60_000;
     const kept = new Map<string, number>();
-    for (const run of [...this.#runs.values()].reverse()) {
-      if (run.finishedAt === undefined) continue;
+    const finished = [...this.#runs.values()].filter((run) => run.finishedAt !== undefined).sort((a, b) => a.finishedAt! - b.finishedAt!).reverse();
+    for (const run of finished) {
       const count = (kept.get(run.owner) ?? 0) + 1;
       kept.set(run.owner, count);
-      if (count > runLimits.kept || run.finishedAt < oldest) this.#runs.delete(run.info.id);
+      if (count > runLimits.kept || run.finishedAt! < oldest) this.#runs.delete(run.info.id);
     }
   }
 
