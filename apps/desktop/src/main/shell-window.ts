@@ -5,7 +5,7 @@ import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contract
 import { sidebarWidth } from '@cadflow/ui/layout';
 import { pageTop, shellHeight, tabRowHeight, toolbarBackground, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
-import { isShellPage, shellPageUrl } from './own-page.ts';
+import { isShellPage, shellPageUrl, shellPartition } from './own-page.ts';
 import { tabOf, Tabs } from './tabs.ts';
 
 interface ShellWindowOptions {
@@ -66,7 +66,7 @@ export class ShellWindow {
     this.#onChange = options.onChange;
     this.#unseen = options.unseen;
     const dark = nativeTheme.shouldUseDarkColors;
-    const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(preloads, 'shell.cjs') };
+    const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: shellPartition, preload: join(preloads, 'shell.cjs') };
     this.window = new BrowserWindow({
       width: 1280,
       height: 800,
@@ -222,7 +222,7 @@ export class ShellWindow {
       this.isShell(event.sender) &&
       frame !== null &&
       frame === event.sender.mainFrame &&
-      isShellPage(frame.url, shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname))
+      isShellPage(frame.url, shellPageUrl(process.env.ELECTRON_RENDERER_URL))
     );
   }
 
@@ -412,6 +412,6 @@ export class ShellWindow {
     // link dropped on them, nor by a window they open.
     contents.on('will-navigate', (event) => event.preventDefault());
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void contents.loadURL(`${shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname)}#${role}`);
+    void contents.loadURL(`${shellPageUrl(process.env.ELECTRON_RENDERER_URL)}#${role}`);
   }
 }

@@ -20,6 +20,8 @@ export const testRun = z.strictObject({
   github: onThisComputer.optional(),
   /** An update feed. An update from it downloads and is checked, but is never installed. */
   updateFeed: onThisComputer.optional(),
+  /** Lets an installed cadflow open DevTools, as a run from source always may, so a test can drive its pages through them. */
+  devTools: z.boolean().optional(),
 });
 export type TestRun = z.infer<typeof testRun>;
 

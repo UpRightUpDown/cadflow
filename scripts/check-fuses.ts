@@ -17,7 +17,7 @@ const fuses = [
   { name: 'Asar integrity validation', on: true, setting: 'enableEmbeddedAsarIntegrityValidation' },
   { name: 'Loading the app only from app.asar', on: true, setting: 'onlyLoadAppFromAsar' },
   { name: 'The browser-process V8 snapshot', on: false, setting: 'loadBrowserProcessSpecificV8Snapshot' },
-  { name: 'Giving file:// pages extra privileges', on: true, setting: 'grantFileProtocolExtraPrivileges' },
+  { name: 'Giving file:// pages extra privileges', on: false, setting: 'grantFileProtocolExtraPrivileges' },
   // Electron's default; electron-builder has no setting for it.
   { name: 'WebAssembly trap handling', on: true, setting: null },
 ];

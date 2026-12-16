@@ -23,7 +23,7 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
   // A restart on the same profile must read the port this start writes, not the last one's.
   rmSync(join(profile, 'DevToolsActivePort'), { force: true });
   const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
-  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: options.test, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
+  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: { ...options.test, devTools: true }, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
   if (!child) {
     await client.close();
     throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);
