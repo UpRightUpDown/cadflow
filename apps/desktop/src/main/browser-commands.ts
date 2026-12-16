@@ -76,11 +76,12 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     return id;
   };
 
-  add({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
+  add({ id: 'tabs.new', title: 'New tab', menu: { in: 'file.tabs', opensWindow: true }, keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
   // The sidebar's buttons and outside control name the tab to close, which need not be on screen.
   add({
     id: 'tabs.close',
     title: 'Close tab',
+    menu: { in: 'file.close' },
     keys: ['Mod+W'],
     accepts: "another tab's id as id",
     available: ({ args }) => args.id !== undefined || typeof asked() === 'number',
@@ -96,6 +97,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'tabs.toWindow',
     title: 'Move tab to its own window',
+    menu: { in: 'go.windows' },
     // A tab named by id may be behind; Tabs.toWindow refuses one that is not a package's.
     available: ({ args }) => args.id !== undefined || ((page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window),
     capture: asked,
@@ -105,33 +107,35 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'tabs.toStrip',
     title: 'Move tab back to the main window',
+    menu: { in: 'go.windows' },
     accepts: "another tab's id as id",
     available: () => tabs().list().some((tab) => tab.window),
     // The window in front when it was asked for, not one brought forward while a package's chain ran.
     capture: () => (page()?.window ? page()!.id : null),
     run: (args, id) => tabs().toStrip(args.id === undefined ? (typeof id === 'number' ? still(id) : undefined) : still(args.id)),
   });
-  add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
+  add({ id: 'tabs.reopen', title: 'Reopen closed tab', menu: { in: 'file.tabs' }, keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   const stacked = () => (pane()?.tabs.length ?? 0) > 1;
-  add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: stacked, run: () => tabs().step(1) });
-  add({ id: 'tabs.previous', title: 'Previous tab', keys: ['Ctrl+Shift+Tab'], available: stacked, run: () => tabs().step(-1) });
-  add({ id: 'tabs.moveLeft', title: 'Move tab up', keys: ['Ctrl+Shift+PageUp'], available: () => index() > 0, run: () => swap(-1) });
-  add({ id: 'tabs.moveRight', title: 'Move tab down', keys: ['Ctrl+Shift+PageDown'], available: () => index() >= 0 && index() < pane()!.tabs.length - 1, run: () => swap(1) });
+  add({ id: 'tabs.next', title: 'Next tab', menu: { in: 'go.tabs' }, keys: ['Ctrl+Tab'], available: stacked, run: () => tabs().step(1) });
+  add({ id: 'tabs.previous', title: 'Previous tab', menu: { in: 'go.tabs' }, keys: ['Ctrl+Shift+Tab'], available: stacked, run: () => tabs().step(-1) });
+  add({ id: 'tabs.moveLeft', title: 'Move tab up', menu: { in: 'go.tabs' }, keys: ['Ctrl+Shift+PageUp'], available: () => index() > 0, run: () => swap(-1) });
+  add({ id: 'tabs.moveRight', title: 'Move tab down', menu: { in: 'go.tabs' }, keys: ['Ctrl+Shift+PageDown'], available: () => index() >= 0 && index() < pane()!.tabs.length - 1, run: () => swap(1) });
   registerLayoutCommands(commands, browser);
-  add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, capture: asked, run: (_args, id) => tabs().back(still(id)) });
-  add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, capture: asked, run: (_args, id) => tabs().forward(still(id)) });
-  add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, capture: asked, run: (_args, id) => tabs().reload(still(id)) });
-  add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, capture: asked, run: (_args, id) => tabs().stop(still(id)) });
-  add({ id: 'address.focus', title: 'Go to an address or search', keys: ['Mod+L'], available: () => !shell().hidden, run: () => shell().focusAddress() });
-  add({ id: 'palette.open', title: 'Show all commands', keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });
-  add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });
-  add({ id: 'settings.open', title: 'Open settings', keys: ['Mod+,'], run: () => shell().setScreen('settings') });
-  add({ id: 'packages.open', title: 'Open packages', run: () => shell().setScreen('packages') });
-  add({ id: 'programs.open', title: 'Open paired programs', run: () => shell().setScreen('programs') });
-  add({ id: 'screen.close', title: 'Close the palette or screen', available: () => shell().screen !== null, run: () => shell().setScreen(null) });
+  add({ id: 'page.back', title: 'Back', menu: { in: 'go.page' }, keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, capture: asked, run: (_args, id) => tabs().back(still(id)) });
+  add({ id: 'page.forward', title: 'Forward', menu: { in: 'go.page' }, keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, capture: asked, run: (_args, id) => tabs().forward(still(id)) });
+  add({ id: 'page.reload', title: 'Reload page', menu: { in: 'view.page' }, keys: ['Mod+R', 'F5'], available: hasTab, capture: asked, run: (_args, id) => tabs().reload(still(id)) });
+  add({ id: 'page.stop', title: 'Stop loading', menu: { in: 'view.page' }, available: () => page()?.loading ?? false, capture: asked, run: (_args, id) => tabs().stop(still(id)) });
+  add({ id: 'address.focus', title: 'Go to an address or search', menu: { in: 'go.page' }, keys: ['Mod+L'], available: () => !shell().hidden, run: () => shell().focusAddress() });
+  add({ id: 'palette.open', title: 'Show all commands', menu: { in: 'view.screens', opensWindow: true }, keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });
+  add({ id: 'settings.open', title: 'Open settings', menu: { in: 'app.screens', opensWindow: true }, keys: ['Mod+,'], run: () => shell().setScreen('settings') });
+  add({ id: 'keys.open', title: 'Open keys', menu: { in: 'app.screens', opensWindow: true }, run: () => shell().setScreen('keys') });
+  add({ id: 'packages.open', title: 'Open packages', menu: { in: 'app.screens', opensWindow: true }, run: () => shell().setScreen('packages') });
+  add({ id: 'programs.open', title: 'Open paired programs', menu: { in: 'app.screens', opensWindow: true }, run: () => shell().setScreen('programs') });
+  add({ id: 'screen.close', title: 'Close the palette or screen', menu: { in: 'view.screens', onlyWhenAvailable: true }, available: () => shell().screen !== null, run: () => shell().setScreen(null) });
   add({
     id: 'packages.addFolder',
     title: 'Add a package from a folder',
+    menu: { in: 'file.packages', opensWindow: true },
     // As packages.chooseFolder, which runs it.
     access: 'full',
     // Answers what waits for the person's review, or nothing when they cancel.
@@ -167,30 +171,33 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   forPackage(packagesAgree, 'Install or update a package that waits for you', `${id}, and the review you saw as review`, async (args) => ({
     package: await installs.agree(args.id, args.review),
   }));
-  add({ id: 'bars.hide', title: 'Hide the toolbar and sidebar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
-  add({ id: 'bars.show', title: 'Show the toolbar and sidebar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
+  add({ id: 'bars.hide', title: 'Hide the toolbar and sidebar', menu: { in: 'view.bars', onlyWhenAvailable: true }, available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
+  add({ id: 'bars.show', title: 'Show the toolbar and sidebar', menu: { in: 'view.bars', onlyWhenAvailable: true }, available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   const update = () => updates.state;
   add({
     id: 'updates.check',
     title: 'Check for updates',
+    menu: { in: 'app.updates', opensWindow: true },
     available: () => update().state === 'idle' || update().failed === 'check',
     run: async () => {
       const result = await browser.checkAll({ asked: true });
       if (result === 'current') browser.say('cadflow is up to date.');
     },
   });
+  add({ id: 'updates.restart', title: 'Restart to update', menu: { in: 'app.updates', onlyWhenAvailable: true, opensWindow: true }, available: () => update().state === 'ready', run: () => updates.restart() });
   add({
     id: 'updates.download',
     title: 'Download the update',
+    menu: { in: 'app.updates', onlyWhenAvailable: true, opensWindow: true },
     available: () => update().state === 'available' || (update().state === 'failed' && update().failed !== 'check'),
     run: () => updates.download(),
   });
-  add({ id: 'updates.restart', title: 'Restart to update', available: () => update().state === 'ready', run: () => updates.restart() });
   // The tour points at the shell's rows, so it cannot start while they are hidden.
   const touring = () => browser.tour.step !== null;
   add({
     id: 'tour.start',
     title: 'Take the tour',
+    menu: { in: 'help.tour' },
     available: () => !shell().hidden,
     run: () => {
       // The tabs step needs the New tab button in the sidebar.
@@ -199,9 +206,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
       browser.tour.start();
     },
   });
-  add({ id: 'tour.next', title: 'Next step of the tour', available: touring, run: () => browser.tour.next() });
-  add({ id: 'tour.back', title: 'Previous step of the tour', available: () => touring() && browser.tour.step !== 'welcome', run: () => browser.tour.back() });
-  add({ id: 'tour.end', title: 'End the tour', available: touring, run: () => browser.tour.end() });
+  add({ id: 'tour.next', title: 'Next step of the tour', menu: { in: 'help.tour', onlyWhenAvailable: true }, available: touring, run: () => browser.tour.next() });
+  add({ id: 'tour.back', title: 'Previous step of the tour', menu: { in: 'help.tour', onlyWhenAvailable: true }, available: () => touring() && browser.tour.step !== 'welcome', run: () => browser.tour.back() });
+  add({ id: 'tour.end', title: 'End the tour', menu: { in: 'help.tour', onlyWhenAvailable: true }, available: touring, run: () => browser.tour.end() });
 
   // They change the person's own system, so a program needs full access to run them.
   const path = (change: () => Promise<string>) => async () => {
@@ -209,11 +216,11 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     browser.say(said);
     return said;
   };
-  add({ id: 'app.addToPath', title: 'Put the cadflow command line on your PATH', access: 'full', run: path(() => browser.commandLine.add()) });
-  add({ id: 'app.removeFromPath', title: 'Take the cadflow command line off your PATH', access: 'full', run: path(() => browser.commandLine.remove()) });
+  add({ id: 'app.addToPath', title: 'Put the cadflow command line on your PATH', menu: { in: 'app.path' }, access: 'full', run: path(() => browser.commandLine.add()) });
+  add({ id: 'app.removeFromPath', title: 'Take the cadflow command line off your PATH', menu: { in: 'app.path' }, access: 'full', run: path(() => browser.commandLine.remove()) });
 
-  add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });
-  add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
+  add({ id: 'packages.resetPanels', title: 'Put panels back', menu: { in: 'view.bars' }, available: () => browser.panels.moved(), run: () => browser.panels.reset() });
+  add({ id: 'app.quit', title: 'Quit cadflow', menu: { in: 'app.quit', opensWindow: true }, keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 
   // The person's answer to a change an outside program asked for, and what programs may do in the
   // document on screen. Only the person runs these or binds a key to them, so a program never
@@ -234,9 +241,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     }
   };
   const seen = (args: { id?: unknown }, captured: unknown) => (typeof args.id === 'number' ? args.id : (captured as number | undefined) ?? -1);
-  add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(true, seen(args, captured)) });
-  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(false, seen(args, captured)) });
-  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, capture: first, run: (args, captured) => saving(approvals.allowHere(seen(args, captured))) });
+  add({ id: 'outside.allow', title: 'Allow the change a program asked for', menu: { in: 'app.screens', onlyWhenAvailable: true }, person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(true, seen(args, captured)) });
+  add({ id: 'outside.refuse', title: 'Refuse the change a program asked for', menu: { in: 'app.screens', onlyWhenAvailable: true }, person: true, available: waiting, capture: first, run: (args, captured) => approvals.answer(false, seen(args, captured)) });
+  add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', menu: { in: 'app.screens', onlyWhenAvailable: true }, person: true, available: waiting, capture: first, run: (args, captured) => saving(approvals.allowHere(seen(args, captured))) });
   const here = () => {
     const contents = tabs().activeContents();
     const document = contents ? documentOf(contents.id) : null;
@@ -249,9 +256,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     if (!at) throw new OperationError('not-available', 'The tab on screen is not an Onshape document.');
     await saving(approvals.setHere(at.document, at.page, changes));
   };
-  add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, capture: here, run: choose('read') });
-  add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, capture: here, run: choose('ask') });
-  add({ id: 'outside.allowHere', title: 'Let outside programs change this document', person: true, available: choosable, capture: here, run: choose('allow') });
+  add({ id: 'outside.readHere', title: 'Let outside programs only read this document', menu: { in: 'app.screens' }, person: true, available: choosable, capture: here, run: choose('read') });
+  add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', menu: { in: 'app.screens' }, person: true, available: choosable, capture: here, run: choose('ask') });
+  add({ id: 'outside.allowHere', title: 'Let outside programs change this document', menu: { in: 'app.screens' }, person: true, available: choosable, capture: here, run: choose('allow') });
 }
 
 /**
