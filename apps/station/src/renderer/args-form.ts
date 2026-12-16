@@ -1,0 +1,90 @@
+import type { CommandDescription } from '@cadflow/contracts/shell';
+import type { FieldProblem, ValueType } from '@cadflow/contracts/value-type';
+import type { Json } from '../shared/state.ts';
+
+/** How the station asks for one argument. `json` is for a type no simpler box can hold. */
+export type FieldKind = 'choice' | 'number' | 'switch' | 'text' | 'list' | 'json';
+
+export interface Field {
+  name: string;
+  kind: FieldKind;
+  type: ValueType;
+  required: boolean;
+  fallback: string | number | boolean | undefined;
+}
+
+/** What the person has put in each field: text for a box, on or off for a switch. */
+export type Entries = Record<string, string | boolean>;
+
+const plain = (type: ValueType | undefined) => type !== undefined && (type.type === 'string' || type.type === 'number' || type.type === 'integer');
+
+function kindOf(type: ValueType): FieldKind {
+  if (type.enum) return 'choice';
+  if (type.type === 'number' || type.type === 'integer') return 'number';
+  if (type.type === 'boolean') return 'switch';
+  if (type.type === 'string') return 'text';
+  if (type.type === 'array' && plain(type.items) && !type.items?.enum) return 'list';
+  return 'json';
+}
+
+/** The fields of a command that describes its arguments, or null for one that takes any object. */
+export function fieldsOf(command: CommandDescription): Field[] | null {
+  const args = command.args;
+  if (!args || args.type !== 'object') return null;
+  const required = new Set(args.required ?? []);
+  return Object.entries(args.properties ?? {}).map(([name, type]) => ({ name, kind: kindOf(type), type, required: required.has(name), fallback: command.defaults?.[name] }));
+}
+
+/** A switch starts at its default; every box starts empty, so a default stays cadflow's to fill. */
+export function startingEntries(fields: readonly Field[]): Entries {
+  return Object.fromEntries(fields.filter((f) => f.kind === 'switch').map((f) => [f.name, f.fallback === true]));
+}
+
+// A number as typed, or the text itself when it is not one, so cadflow says what is wrong with it.
+const numberOr = (text: string): Json => (text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text);
+
+function valueOf(field: Field, entry: string): Json {
+  switch (field.kind) {
+    case 'number':
+      return numberOr(entry);
+    case 'choice':
+      return field.type.type === 'string' ? entry : numberOr(entry);
+    case 'list': {
+      const items = entry.split(',').map((item) => item.trim()).filter((item) => item !== '');
+      return field.type.items?.type === 'string' ? items : items.map(numberOr);
+    }
+    case 'json':
+      try {
+        return JSON.parse(entry) as Json;
+      } catch {
+        return entry;
+      }
+    default:
+      return entry;
+  }
+}
+
+/**
+ * The arguments to send. A box left empty is left out, so cadflow fills its default or says it is
+ * missing; the station checks nothing itself, so what cadflow refuses is what the person sees.
+ */
+export function argsOf(fields: readonly Field[], entries: Entries): Record<string, Json> {
+  const args: Record<string, Json> = {};
+  for (const field of fields) {
+    const entry = entries[field.name];
+    if (typeof entry === 'boolean') args[field.name] = entry;
+    else if (entry !== undefined && entry.trim() !== '') args[field.name] = valueOf(field, entry);
+  }
+  return args;
+}
+
+/** cadflow's word on each field, by field name. The rest is in the message of the error that carries them. */
+export function problemsByField(fields: readonly Field[], problems: readonly FieldProblem[]): Map<string, string[]> {
+  const names = new Set(fields.map((f) => f.name));
+  const byField = new Map<string, string[]>();
+  for (const { path, message } of problems) {
+    const [top = '', ...rest] = path.split('.');
+    if (names.has(top)) byField.set(top, [...(byField.get(top) ?? []), rest.length > 0 ? `${rest.join('.')}: ${message}` : message]);
+  }
+  return byField;
+}

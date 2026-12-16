@@ -1,37 +1,50 @@
 import { useState } from 'react';
 import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
+import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Notice } from '@cadflow/ui/components/notice';
+import { NumberField } from '@cadflow/ui/components/number-field';
+import { Input } from '@cadflow/ui/components/input';
+import { Switch } from '@cadflow/ui/components/switch';
 import { Textarea } from '@cadflow/ui/components/textarea';
-import type { Json, RunView, StationState } from '../shared/state.ts';
+import type { Json, RunView, StationState, Tool } from '../shared/state.ts';
+import { argsOf, fieldsOf, problemsByField, startingEntries, type Entries, type Field } from './args-form.ts';
 import { ResultView } from './ResultView.tsx';
 
 const ask = window.station.request;
 
 /** The chosen tool: what it takes, the button that runs it, and how its last run went. */
 export function ToolPanel({ state }: { state: StationState }) {
-  const tool = state.tools?.find((t) => t.id === state.tool);
-  if (state.target === null) return <Empty heading="Choose a tab to inspect" line="The station runs tools only in the tab you choose, never the one that happens to be on screen." />;
-  if (!tool) return <Empty heading="Choose a tool" line="Pick one of the tools for this tab to see what it takes and run it." />;
+  const tool = state.tools?.find((t) => t.description.id === state.tool);
+  if (state.target === null) return <Empty heading="Choose what to inspect" line="The station runs tools only in the target you choose, never in the tab that happens to be on screen." />;
+  if (!tool) return <Empty heading="Choose a tool" line="Pick one of the tools to see what it takes and run it." />;
+  const { description } = tool;
+  const run = state.run?.command === description.id && state.run.target === state.target ? state.run : null;
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">{tool.title}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{description.title}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          From {tool.package} · <span className="font-mono">{tool.id}</span>
+          {description.package ? `From ${description.package.name} ${description.package.version} · ` : ''}
+          <span className="font-mono">{description.id}</span>
         </p>
       </div>
-      <ArgsForm key={tool.id} title={tool.title} available={tool.available} run={state.run?.command === tool.id ? state.run : null} />
-      {state.run && state.run.command === tool.id && <RunStatus run={state.run} />}
+      <ArgsForm key={`${description.id}@${state.target}`} tool={tool} run={run} />
+      {run && <RunStatus run={run} />}
     </div>
   );
 }
 
-function ArgsForm({ title, available, run }: { title: string; available: boolean; run: RunView | null }) {
+function ArgsForm({ tool, run }: { tool: Tool; run: RunView | null }) {
+  const { description } = tool;
+  const fields = fieldsOf(description);
+  const [entries, setEntries] = useState<Entries>(() => (fields ? startingEntries(fields) : {}));
   const [text, setText] = useState('{}');
   const [mistake, setMistake] = useState<string | null>(null);
   const going = run?.status === 'starting' || run?.status === 'running';
+  const problems = problemsByField(fields ?? [], run?.error?.fields ?? []);
   const submit = () => {
+    if (fields) return void ask({ type: 'run', args: argsOf(fields, entries) });
     let args: unknown;
     try {
       args = JSON.parse(text);
@@ -50,19 +63,27 @@ function ArgsForm({ title, available, run }: { title: string; available: boolean
         submit();
       }}
     >
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="args" className="text-xs font-medium text-foreground">
-          Arguments
-        </label>
-        <p id="args-help" className="text-xs text-muted-foreground">
-          This tool does not describe what it takes, so give its arguments as JSON.
-        </p>
-        <Textarea id="args" aria-describedby="args-help" aria-invalid={mistake !== null} className="font-mono" value={text} onChange={(event) => setText(event.target.value)} />
-        {mistake && <Notice tone="error">{mistake}</Notice>}
-      </div>
+      {fields === null ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="args" className="text-xs font-medium text-foreground">
+            Arguments
+          </label>
+          <p id="args-help" className="text-xs text-muted-foreground">
+            This tool does not describe what it takes, so give its arguments as JSON.
+          </p>
+          <Textarea id="args" aria-describedby="args-help" aria-invalid={mistake !== null} className="font-mono" value={text} onChange={(event) => setText(event.target.value)} />
+          {mistake && <Notice tone="error">{mistake}</Notice>}
+        </div>
+      ) : fields.length === 0 ? (
+        <p className="text-xs text-muted-foreground">It takes no arguments.</p>
+      ) : (
+        fields.map((field) => (
+          <FieldRow key={field.name} field={field} entry={entries[field.name]} problems={problems.get(field.name)} onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))} />
+        ))
+      )}
       <div className="flex gap-2">
-        <Button type="submit" disabled={!available || going}>
-          Run {title}
+        <Button type="submit" disabled={description.person || going}>
+          Run {description.title}
         </Button>
         {going && (
           <Button variant="outline" onClick={() => void ask({ type: 'cancel' })}>
@@ -70,8 +91,73 @@ function ArgsForm({ title, available, run }: { title: string; available: boolean
           </Button>
         )}
       </div>
-      {!available && <p className="text-xs text-muted-foreground">It cannot run in this tab now.</p>}
+      {description.person ? (
+        <p className="text-xs text-muted-foreground">Only you run this, from its key or the palette in cadflow.</p>
+      ) : (
+        !tool.available && <p className="text-xs text-muted-foreground">cadflow says it cannot run here now. Run it to see why.</p>
+      )}
     </form>
+  );
+}
+
+function FieldRow({ field, entry, problems, onChange }: { field: Field; entry: string | boolean | undefined; problems: string[] | undefined; onChange: (entry: string | boolean) => void }) {
+  const id = `arg-${field.name}`;
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
+  const text = typeof entry === 'string' ? entry : '';
+  const fallback = field.fallback === undefined ? undefined : String(field.fallback);
+  const help = [field.type.description, field.kind === 'list' ? 'Separate them with commas.' : field.kind === 'json' ? 'Write it as JSON.' : undefined, field.required ? undefined : fallback === undefined ? 'You can leave it out.' : `Left empty, it is ${fallback}.`]
+    .filter(Boolean)
+    .join(' ');
+  const props = {
+    id,
+    'aria-invalid': problems !== undefined,
+    'aria-describedby': [help ? helpId : undefined, problems ? errorId : undefined].filter(Boolean).join(' ') || undefined,
+  };
+  let box: React.ReactNode;
+  switch (field.kind) {
+    case 'switch':
+      box = <Switch {...props} checked={entry === true} onCheckedChange={onChange} />;
+      break;
+    case 'choice':
+      box = (
+        <NativeSelect {...props} value={text} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{fallback === undefined ? 'Leave out' : `Default (${fallback})`}</option>
+          {field.type.enum?.map((value) => (
+            <option key={value} value={String(value)}>
+              {value}
+            </option>
+          ))}
+        </NativeSelect>
+      );
+      break;
+    case 'number':
+      box = <NumberField {...props} placeholder={fallback} value={text} onChange={(event) => onChange(event.target.value)} />;
+      break;
+    case 'json':
+      box = <Textarea {...props} className="font-mono" placeholder={fallback} value={text} onChange={(event) => onChange(event.target.value)} />;
+      break;
+    default:
+      box = <Input {...props} placeholder={fallback} value={text} onChange={(event) => onChange(event.target.value)} />;
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs font-medium text-foreground">
+        {field.name}
+        {field.required && <span className="text-muted-foreground"> (needed)</span>}
+      </label>
+      {box}
+      {help && (
+        <p id={helpId} className="text-xs text-muted-foreground">
+          {help}
+        </p>
+      )}
+      {problems && (
+        <p id={errorId} className="text-xs text-destructive">
+          {problems.join(' ')}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -81,8 +167,8 @@ const said: Record<RunView['status'], string> = {
   done: 'Done',
   stopped: 'Stopped',
   failed: 'Failed',
-  canceled: 'Canceled before it ran',
-  'not-run': 'Not run',
+  canceled: 'Canceled before its command ran',
+  'not-run': 'cadflow did not run it',
   unknown: 'Outcome unknown',
 };
 

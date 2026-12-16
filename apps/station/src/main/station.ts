@@ -1,18 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { CadflowError, Connection, pair, readPort } from '@cadflow/client/client';
 import { portFileName } from '@cadflow/contracts/control';
 import { eventsRead, type OutsideEventName } from '@cadflow/contracts/events';
 import type { Access } from '@cadflow/contracts/operation';
 import { tabsList } from '@cadflow/contracts/operations';
-import { commandsList } from '@cadflow/contracts/shell';
-import type { StationRequest, StationState } from '../shared/state.ts';
+import { runsCancel, runsGet, runsList, runsStart, type RunInfo } from '@cadflow/contracts/runs';
+import { commandsDescribe, commandsList, type CommandDescription } from '@cadflow/contracts/shell';
+import type { Json, RunView, StationRequest, StationState, Target, Tool } from '../shared/state.ts';
 
-// The events after which the tabs, or the chosen tab's tools, may be different.
+// The events after which the tabs, or the chosen target's tools, may be different.
 const watched: OutsideEventName[] = ['tab.opened', 'tab.closed', 'tab.navigated', 'package.changed', 'place.changed', 'document.opened', 'document.closed'];
+
+const going = (status: RunView['status']) => status === 'starting' || status === 'running';
 
 /**
  * The inspection station's side of cadflow: it pairs when the person asks, for one connection
- * only, follows cadflow's tabs and tools, and runs a tool in the tab the person chose. Its token
+ * only, follows cadflow's tabs and tools, and runs a tool in the target the person chose. Its token
  * lives here, in memory, for one connection; when contact ends it is gone, and the person pairs again.
  */
 export class Station {
@@ -21,14 +25,22 @@ export class Station {
   readonly #listeners = new Set<(state: StationState) => void>();
   readonly #watcher: FSWatcher;
   #connection: Connection | null = null;
+  // The start of cadflow this connection talks to, which runs.start names so that it never runs
+  // again what an earlier start may have run.
+  #start: string | null = null;
   #state: StationState;
-  // Counts each choice of tab, so an answer for a tab the person has since left is dropped.
+  // Counts each choice of target, so an answer for a target the person has since left is dropped.
   #chosen = 0;
+  // What commands.describe said of each package command; read again when packages change.
+  #described = new Map<string, CommandDescription>();
+  #runId: string | null = null;
+  // The run on show, so answers about one the person has since replaced are dropped.
+  #current: object | null = null;
 
   constructor(folder: string, options: { name?: string } = {}) {
     this.#folder = folder;
     this.#name = options.name ?? 'Inspection station';
-    this.#state = { folder, contact: { kind: readPort(folder) === null ? 'not-running' : 'ready' }, note: null, tabs: null, target: null, targetNote: null, tools: null, tool: null, run: null };
+    this.#state = { folder, contact: { kind: this.#ready() }, note: null, tabs: null, target: null, targetNote: null, tools: null, tool: null, run: null };
     // cadflow writes port.json once it listens and removes it when it closes, so the station knows
     // whether to offer pairing without asking anything of a port.
     this.#watcher = watch(folder, (_event, name) => {
@@ -50,12 +62,13 @@ export class Station {
       case 'pair':
         return this.#pair();
       case 'target':
-        return this.#choose(request.tab);
+        return this.#choose(request.target);
       case 'tool':
-        return this.#set({ tool: request.id && this.#state.tools?.some((t) => t.id === request.id) ? request.id : null });
+        return this.#set({ tool: request.id && this.#state.tools?.some((t) => t.description.id === request.id) ? request.id : null });
       case 'run':
+        return this.#run(request.args);
       case 'cancel':
-        return;
+        return this.#cancel();
     }
   }
 
@@ -69,9 +82,13 @@ export class Station {
     for (const listener of this.#listeners) listener(this.#state);
   }
 
+  #ready(): 'ready' | 'not-running' {
+    return readPort(this.#folder) === null ? 'not-running' : 'ready';
+  }
+
   #portChanged(): void {
     if (this.#connection || this.#state.contact.kind === 'asking') return;
-    this.#set({ contact: { kind: readPort(this.#folder) === null ? 'not-running' : 'ready' } });
+    this.#set({ contact: { kind: this.#ready() } });
   }
 
   // One request a press: a request the person turns away is not asked again until they press again.
@@ -88,12 +105,13 @@ export class Station {
       connection = await Connection.open(port, paired.token);
     } catch (error) {
       const note = error instanceof CadflowError && error.code === 'turned-away' ? `cadflow turned the station away: ${error.message}` : `The station could not pair: ${message(error)}`;
-      return this.#set({ contact: { kind: readPort(this.#folder) === null ? 'not-running' : 'ready' }, note });
+      return this.#set({ contact: { kind: this.#ready() }, note });
     }
     this.#connection = connection;
+    this.#described.clear();
     // Tab ids from before may now name other pages, so the person chooses again.
     this.#chosen++;
-    this.#set({ contact: { kind: 'connected', access }, tabs: null, target: null, tools: null, tool: null });
+    this.#set({ contact: { kind: 'connected', access }, tabs: null, target: null, targetNote: null, tools: null, tool: null });
     void connection.closed.then((how) => this.#lost(connection, how));
     void this.#follow(connection);
   }
@@ -101,11 +119,11 @@ export class Station {
   #lost(connection: Connection, how: string): void {
     if (this.#connection !== connection) return;
     this.#connection = null;
+    this.#start = null;
     this.#chosen++;
     const run = this.#state.run;
-    const stillGoing = run && (run.status === 'starting' || run.status === 'running');
     this.#set({
-      contact: { kind: readPort(this.#folder) === null ? 'not-running' : 'ready' },
+      contact: { kind: this.#ready() },
       note: how === 'cadflow-closed' ? 'cadflow closed. Pair again once it is running.' : 'Lost contact with cadflow. Pair again to go on.',
       tabs: null,
       target: null,
@@ -113,7 +131,7 @@ export class Station {
       tools: null,
       tool: null,
       // Nothing says how it ended, so the station says it does not know, and never runs it again.
-      ...(stillGoing ? { run: { ...run, status: 'unknown' as const } } : {}),
+      ...(run && going(run.status) ? { run: { ...run, status: 'unknown' as const } } : {}),
     });
   }
 
@@ -121,16 +139,18 @@ export class Station {
   // that could change them, until the connection closes.
   async #follow(connection: Connection): Promise<void> {
     try {
+      this.#start = (await connection.call(runsList, {})).start;
       let { next } = await connection.call(eventsRead, { names: watched });
       await this.#refresh(connection);
       while (this.#connection === connection) {
         const answer = await connection.call(eventsRead, { after: next, names: watched, wait: true });
         next = answer.next;
+        if (answer.events.some((event) => event.name === 'package.changed')) this.#described.clear();
         if (answer.events.length > 0) await this.#refresh(connection);
       }
     } catch (error) {
       // A closed connection is told by its own close; anything else is worth saying.
-      if (!(error instanceof CadflowError && (error.code === 'lost' || error.code === 'closed'))) this.#set({ note: `The station stopped following cadflow: ${message(error)}` });
+      if (!closed(error)) this.#set({ note: `The station stopped following cadflow: ${message(error)}` });
     }
   }
 
@@ -138,7 +158,7 @@ export class Station {
     const { tabs } = await connection.call(tabsList, {});
     if (this.#connection !== connection) return;
     const target = this.#state.target;
-    if (target !== null && !tabs.some((tab) => tab.id === target)) {
+    if (typeof target === 'number' && !tabs.some((tab) => tab.id === target)) {
       this.#chosen++;
       return this.#set({ tabs, target: null, targetNote: 'The tab you chose closed. Choose another tab to inspect.', tools: null, tool: null });
     }
@@ -146,24 +166,108 @@ export class Station {
     if (target !== null) await this.#readTools(connection, target);
   }
 
-  async #choose(tab: number | null): Promise<void> {
+  async #choose(target: Target | null): Promise<void> {
     const connection = this.#connection;
     if (!connection) return;
-    if (tab !== null && !this.#state.tabs?.some((t) => t.id === tab)) return;
+    if (typeof target === 'number' && !this.#state.tabs?.some((t) => t.id === target)) return;
     this.#chosen++;
-    this.#set({ target: tab, targetNote: null, tools: null, tool: null });
-    if (tab !== null) await this.#readTools(connection, tab);
+    this.#set({ target, targetNote: null, tools: null, tool: null });
+    if (target !== null) await this.#readTools(connection, target).catch((error: unknown) => closed(error) || this.#set({ note: `The station could not read the tools: ${message(error)}` }));
   }
 
-  async #readTools(connection: Connection, tab: number): Promise<void> {
+  // The packages' commands that run in the target: a tab's own, or, for cadflow itself, those in
+  // the app place. Availability is the target's, never the tab on screen's.
+  async #readTools(connection: Connection, target: Target): Promise<void> {
     const chosen = this.#chosen;
-    const { commands } = await connection.call(commandsList, {});
-    // The person chose another tab, or contact ended, while this was read.
+    const { commands } = await connection.call(commandsList, target === 'cadflow' ? {} : { tab: target });
+    const theirs = commands.filter((c) => c.package !== undefined);
+    for (const command of theirs) {
+      if (!this.#described.has(command.id)) this.#described.set(command.id, (await connection.call(commandsDescribe, { id: command.id })).command);
+    }
+    // The person chose another target, or contact ended, while this was read.
     if (chosen !== this.#chosen || this.#connection !== connection) return;
-    const tools = commands.flatMap((c) => (c.package ? [{ id: c.id, title: c.title, package: c.package, available: c.available }] : []));
-    this.#set({ tools, tool: tools.some((t) => t.id === this.#state.tool) ? this.#state.tool : null });
-    void tab;
+    const tools: Tool[] = theirs.flatMap((command) => {
+      const description = this.#described.get(command.id);
+      if (!description) return [];
+      const inApp = description.places?.includes('app') ?? false;
+      return inApp === (target === 'cadflow') ? [{ description, available: command.available }] : [];
+    });
+    this.#set({ tools, tool: tools.some((t) => t.description.id === this.#state.tool) ? this.#state.tool : null });
   }
+
+  async #run(args: Record<string, Json>): Promise<void> {
+    const connection = this.#connection;
+    const { target, run: last } = this.#state;
+    const tool = this.#state.tools?.find((t) => t.description.id === this.#state.tool);
+    if (!connection || target === null || !tool || (last && going(last.status))) return;
+    const { id, title } = tool.description;
+    const view = {};
+    this.#current = view;
+    this.#runId = null;
+    this.#set({ run: { command: id, title, target, status: 'starting' } });
+    try {
+      const { run } = await connection.call(runsStart, {
+        id,
+        args,
+        ...(target === 'cadflow' ? {} : { tab: target }),
+        requestId: randomUUID(),
+        ...(this.#start ? { start: this.#start } : {}),
+      });
+      this.#runId = run.id;
+      await this.#followRun(connection, view, run);
+    } catch (error) {
+      if (closed(error)) return;
+      // cadflow refused it before it began, such as for arguments that do not fit.
+      const failure = error instanceof CadflowError ? error : new CadflowError('failed', message(error));
+      this.#show(view, { status: 'not-run', error: { code: failure.code, message: failure.message, fields: failure.fields } });
+    }
+  }
+
+  async #followRun(connection: Connection, view: object, first: RunInfo): Promise<void> {
+    let run = first;
+    for (;;) {
+      this.#show(view, seen(run));
+      if (!going(run.status) || this.#connection !== connection) return;
+      run = (await connection.call(runsGet, { id: run.id, wait: true })).run;
+    }
+  }
+
+  async #cancel(): Promise<void> {
+    const connection = this.#connection;
+    const id = this.#runId;
+    const view = this.#current;
+    const run = this.#state.run;
+    if (!connection || !id || !view || !run || !going(run.status)) return;
+    try {
+      this.#show(view, seen((await connection.call(runsCancel, { id })).run));
+    } catch (error) {
+      if (!closed(error)) this.#set({ note: `The station could not cancel the run: ${message(error)}` });
+    }
+  }
+
+  // Shows what is known of a run, unless the person has started another since.
+  #show(view: object, change: Partial<RunView>): void {
+    const now = this.#state.run;
+    if (!now || view !== this.#current) return;
+    // A run the station already said it lost stays lost: a late answer from before cannot revive it.
+    if (now.status === 'unknown') return;
+    this.#set({ run: { ...now, ...change } });
+  }
+}
+
+function seen(run: RunInfo): Partial<RunView> {
+  return {
+    status: run.status,
+    result: run.result,
+    stoppedBy: run.stoppedBy,
+    cancelRequested: run.cancelRequested,
+    error: run.error ? { code: run.error.code, message: run.error.message, fields: run.error.fields ?? [] } : undefined,
+  };
+}
+
+// A call that failed because contact ended, which the connection's close already tells.
+function closed(error: unknown): boolean {
+  return error instanceof CadflowError && (error.code === 'lost' || error.code === 'closed');
 }
 
 function message(error: unknown): string {

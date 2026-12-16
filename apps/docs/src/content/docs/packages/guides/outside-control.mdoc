@@ -21,6 +21,8 @@ While cadflow runs, it writes `control.json` to the user folder. The file holds 
 Whoever can read `control.json` can do anything the person can, so never copy the token anywhere else.
 {% /aside %}
 
+A paired program, which has a token of its own, reads `port.json` instead: it holds the port alone, for as long as `control.json` is there.
+
 ## Connect through the command line, MCP or JSON-RPC
 
 {% tabs %}

@@ -14,6 +14,7 @@ The user folder holds everything you choose in cadflow: your settings, your keys
   - packages.json the packages you turned on
   - programs.json the outside programs you paired
   - control.json how outside programs reach cadflow, while it runs
+  - port.json the port alone, while it runs
   - packages/ one folder for each package
   - .staging/ packages cadflow is checking, updating or removing
   - data/ files that packages' hosts keep
@@ -90,6 +91,10 @@ The packages you turned on, in the order they run. [Packages](/use/packages/#pac
 ## `control.json`
 
 cadflow writes this file while it runs and deletes it when it closes. It holds what the command line and other outside programs need to reach cadflow, so whoever can read it can do anything you can in cadflow. [Drive cadflow from outside](/packages/guides/outside-control/#how-a-client-finds-cadflow) says what is in it.
+
+## `port.json`
+
+cadflow writes this file beside `control.json` and deletes it with it. It holds only the port cadflow listens on, so a paired program can find cadflow without reading `control.json`. It grants nothing: a program still needs its own token.
 
 ## `programs.json`
 

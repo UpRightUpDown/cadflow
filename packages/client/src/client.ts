@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import { portFile, portFileName, rpcResponse } from '@cadflow/contracts/control';
 import type { Access, ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
 import { pairAnswer, type PairAsk } from '@cadflow/contracts/programs';
+import type { FieldProblem } from '@cadflow/contracts/value-type';
 
 // The client a paired program uses: it finds cadflow by its port alone, asks the person to pair,
 // and calls operations over one JSON-RPC connection with the token it was given. It never reads
@@ -16,9 +17,12 @@ import { pairAnswer, type PairAsk } from '@cadflow/contracts/programs';
  */
 export class CadflowError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** For arguments that do not fit, such as with `invalid-args`: what is wrong with each field. */
+  readonly fields: readonly FieldProblem[];
+  constructor(code: string, message: string, fields: readonly FieldProblem[] = []) {
     super(message);
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -133,7 +137,9 @@ export class Connection {
     const waiting = this.#pending.get(message.data.id);
     if (!waiting) return;
     this.#pending.delete(message.data.id);
-    if ('error' in message.data) waiting.reject(new CadflowError(message.data.error.data?.error ?? 'failed', message.data.error.message));
-    else waiting.resolve(message.data.result);
+    if ('error' in message.data) {
+      const { message: reason, data } = message.data.error;
+      waiting.reject(new CadflowError(data?.error ?? 'failed', reason, data?.fields));
+    } else waiting.resolve(message.data.result);
   }
 }

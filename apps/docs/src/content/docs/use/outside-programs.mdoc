@@ -42,6 +42,8 @@ When a program asks, the **Programs** screen opens and shows that it asks to pai
 
 The program gets its token. `cadflow pair` prints it. The token keeps working, across restarts, until you unpair the program.
 
+A program can ask to pair for one connection only, as the [inspection station](/packages/guides/inspection-station/) does. Its request says so, and its row on the **Programs** screen says it is paired until it disconnects. When its connection closes, cadflow unpairs it. To let it in again, it asks again and you pair it again.
+
 Only one program can wait to pair at a time, and another that asks meanwhile is refused. After you turn a program away, cadflow refuses every program that asks for a few seconds, so a program cannot keep its request on your screen.
 
 ## Give an agent a paired token

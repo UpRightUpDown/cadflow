@@ -4,7 +4,7 @@ import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Notice } from '@cadflow/ui/components/notice';
-import type { StationState } from '../shared/state.ts';
+import type { StationState, Target } from '../shared/state.ts';
 import { ToolPanel } from './ToolPanel.tsx';
 
 const ask = window.station.request;
@@ -108,26 +108,25 @@ const where = (tab: Tab) => {
   }
 };
 
-/** The tab to inspect. The station never picks one: with none chosen, nothing runs. */
+const targetOf = (value: string): Target | null => (value === '' ? null : value === 'cadflow' ? 'cadflow' : Number(value));
+
+/**
+ * What to inspect: one of cadflow's tabs, or cadflow itself for the tools that need no tab. The
+ * station never picks one: with none chosen, nothing runs.
+ */
 function TargetPicker({ state }: { state: StationState }) {
   const tabs = state.tabs;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor="target" className="text-xs font-medium text-foreground">
-        Tab to inspect
+        Inspect
       </label>
       {tabs === null ? (
         <div aria-hidden className="h-7 w-full rounded-md bg-hover" />
-      ) : tabs.length === 0 ? (
-        <p className="text-xs text-muted-foreground">cadflow has no tabs open. Open a document in cadflow to inspect it.</p>
       ) : (
-        <NativeSelect
-          id="target"
-          className="w-full min-w-0"
-          value={state.target ?? ''}
-          onChange={(event) => void ask({ type: 'target', tab: event.target.value === '' ? null : Number(event.target.value) })}
-        >
-          <option value="">Choose a tab</option>
+        <NativeSelect id="target" className="w-full min-w-0" value={state.target ?? ''} onChange={(event) => void ask({ type: 'target', target: targetOf(event.target.value) })}>
+          <option value="">Choose what to inspect</option>
+          <option value="cadflow">cadflow itself, no tab</option>
           {tabs.map((tab) => (
             <option key={tab.id} value={tab.id}>
               {tab.title || where(tab)}
@@ -136,6 +135,7 @@ function TargetPicker({ state }: { state: StationState }) {
           ))}
         </NativeSelect>
       )}
+      {tabs?.length === 0 && <p className="text-xs text-muted-foreground">cadflow has no tabs open. Open a document in cadflow to inspect it.</p>}
       {state.targetNote && (
         <Notice tone="warning" role="status">
           {state.targetNote}
@@ -160,19 +160,21 @@ function ToolList({ state }: { state: StationState }) {
           ))}
         </div>
       ) : tools.length === 0 ? (
-        <p className="mt-1 text-xs text-muted-foreground">No package has a command for this tab. Turn on a package in cadflow to add its tools here.</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {state.target === 'cadflow' ? 'No package has a command that runs without a tab.' : 'No package has a command for this tab.'} Turn on a package in cadflow to add its tools here.
+        </p>
       ) : (
         <ul aria-labelledby="tools-heading" className="mt-1 flex flex-col">
-          {tools.map((tool) => (
-            <li key={tool.id}>
+          {tools.map(({ description, available }) => (
+            <li key={description.id}>
               <button
                 type="button"
-                aria-current={state.tool === tool.id}
-                onClick={() => void ask({ type: 'tool', id: tool.id })}
+                aria-current={state.tool === description.id}
+                onClick={() => void ask({ type: 'tool', id: description.id })}
                 className="hover-fade flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-pressed"
               >
-                <span className="truncate">{tool.title}</span>
-                {!tool.available && <span className="shrink-0 text-xs text-muted-foreground">Not here now</span>}
+                <span className="truncate">{description.title}</span>
+                {!available && <span className="shrink-0 text-xs text-muted-foreground">Not here now</span>}
               </button>
             </li>
           ))}

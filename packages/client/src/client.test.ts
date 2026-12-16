@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { eventsRead } from '@cadflow/contracts/events';
 import { tabsList } from '@cadflow/contracts/operations';
 import { Connection, pair, readPort, type Closed } from './client.ts';
 
 // A stand-in for cadflow's control server, speaking its protocol: /pair answers once, /rpc takes
 // the paired token and answers each request with what `answer` says.
-type Answer = (method: string, params: unknown) => { result: unknown } | { error: string } | 'never';
+type Answer = (method: string, params: unknown) => { result: unknown } | { error: string; fields?: { path: string; message: string }[] } | 'never';
 
 const token = 't'.repeat(43);
 const servers: Array<() => Promise<void>> = [];
@@ -43,7 +44,7 @@ async function fakeCadflow(options: { answer?: Answer; pairs?: (ask: unknown) =>
       const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: unknown };
       const answer = options.answer?.(method, params) ?? { result: {} };
       if (answer === 'never') return;
-      socket.send(JSON.stringify('error' in answer ? { jsonrpc: '2.0', id, error: { code: -32000, message: `It failed: ${answer.error}`, data: { error: answer.error } } } : { jsonrpc: '2.0', id, result: answer.result }));
+      socket.send(JSON.stringify('error' in answer ? { jsonrpc: '2.0', id, error: { code: -32000, message: `It failed: ${answer.error}`, data: { error: answer.error, ...(answer.fields ? { fields: answer.fields } : {}) } } } : { jsonrpc: '2.0', id, result: answer.result }));
     }),
   );
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
@@ -106,10 +107,12 @@ describe('Connection', () => {
     await connection.close();
   });
 
-  it("gives cadflow's own error code, and refuses a token cadflow does not know", async () => {
-    const cadflow = await fakeCadflow({ answer: () => ({ error: 'not-allowed' }) });
+  it("gives cadflow's own error code with the fields it names, and refuses a token cadflow does not know", async () => {
+    const fields = [{ path: 'lengths.2', message: 'Expected number, received string' }];
+    const cadflow = await fakeCadflow({ answer: (method) => (method === 'tabs.list' ? { error: 'not-allowed' } : { error: 'invalid-args', fields }) });
     const connection = await Connection.open(cadflow.port, token);
-    await expect(connection.call(tabsList, {})).rejects.toMatchObject({ code: 'not-allowed', message: 'It failed: not-allowed' });
+    await expect(connection.call(tabsList, {})).rejects.toMatchObject({ code: 'not-allowed', message: 'It failed: not-allowed', fields: [] });
+    await expect(connection.call(eventsRead, {})).rejects.toMatchObject({ code: 'invalid-args', fields });
     await connection.close();
     await expect(Connection.open(cadflow.port, 'x'.repeat(43))).rejects.toMatchObject({ code: 'refused' });
   });
