@@ -27,7 +27,11 @@ export function keepDetails(cookie: Cookie, now: number): CookiesSetDetails | nu
   return details;
 }
 
-/** Keeps every session cookie across restarts, so a sign-in survives one as in any browser. */
+/**
+ * Keeps every session cookie across restarts, so a sign-in survives one as in any browser.
+ * Electron's cookie API hides a cookie's partition, so setting a partitioned cookie again makes
+ * an unpartitioned copy.
+ */
 export function keepSessionCookies(session: Session, warn: (message: string) => void): void {
   const keep = (cookie: Cookie) => {
     const details = keepDetails(cookie, Date.now());
