@@ -191,39 +191,6 @@ describe('onshapePage', () => {
     expect(onshapePage(root).call('document.tabs', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
-    const { root, element } = page();
-    // A Variable feature's parameters, as its feature message keeps them.
-    const variable = (featureId: string, mode: string, type: string, name: string, expression: string) =>
-      backbone({
-        featureId,
-        name: `Variable ${featureId}`,
-        featureType: 'assignVariable',
-        hasRegenError: 0,
-        suppressed: false,
-        featureMsg: {
-          parameters: [
-            { parameterId: 'mode', value: mode },
-            { parameterId: 'variableType', value: type },
-            { parameterId: 'name', value: name },
-            { parameterId: 'lengthValue', expression: type === 'LENGTH' ? expression : '0 in' },
-            { parameterId: 'numberValue', expression: type === 'NUMBER' ? expression : '0' },
-          ],
-        },
-      });
-    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
-    element.nodes.splice(4, 0, variable('V3', 'ASSIGNED', 'NUMBER', 'count', '#width / 10 mm'));
-    // A custom feature can share the type, and is no Variable.
-    const custom = variable('C1', 'ASSIGNED', 'LENGTH', 'size', '1 in');
-    element.nodes.push(backbone({ ...custom.attributes, namespace: 'd1::v2::e5::m4' }));
-    expect(onshapePage(root).call('partStudio.variables', {})).toEqual({
-      value: [
-        { name: 'width', type: 'length', expression: '40 mm', description: '', feature: 'V1' },
-        { name: 'count', type: 'number', expression: '#width / 10 mm', description: '', feature: 'V3' },
-      ],
-    });
-  });
-
   it("reads each part's name, material, color, opacity and whether it is hidden, leaving out what it has none of its own", () => {
     const { root, partList } = page();
     Object.assign(partList, {
@@ -922,7 +889,7 @@ describe('onshapePage', () => {
     const toolkit = onshapePage(root);
     expect(toolkit.ready()).toBe(false);
     expect(toolkit.place()).toBe('none');
-    for (const name of ['document.info', 'partStudio.features', 'partStudio.variables', 'partStudio.configuration', 'partStudio.featureTypes', 'partStudio.parts', 'partStudio.folders', 'assembly.tree', 'view.turnTo', 'view.fit']) {
+    for (const name of ['document.info', 'partStudio.features', 'partStudio.configuration', 'partStudio.featureTypes', 'partStudio.parts', 'partStudio.folders', 'assembly.tree', 'view.turnTo', 'view.fit']) {
       expect(toolkit.call(name, { view: 'front' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape itself is fine.') } });
     }
     expect(toolkit.watch('selection', () => {})).toBeNull();

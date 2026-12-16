@@ -476,7 +476,6 @@ const bootstrap = `(() => {
       partGeometry: (part) => toolkit('partStudio.partGeometry', { part }),
       parts: () => toolkit('partStudio.parts'),
       sketch: (id) => toolkit('partStudio.sketch', { id }),
-      variables: () => toolkit('partStudio.variables'),
     }),
     programs: Object.freeze({
       run: hostOnly('programs.run'),
@@ -604,7 +603,6 @@ const leavesModel = new Set([
   'partStudio.geometry',
   'partStudio.partGeometry',
   'partStudio.folders',
-  'partStudio.variables',
   'partStudio.configuration',
   'partStudio.featureTypes',
   'partStudio.measure',
@@ -636,7 +634,6 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   const key = Object.keys(change).find((each) => kinds.includes(each)) ?? Object.keys(change)[0] ?? 'change';
   const value = change[key] ?? '';
   if (key === 'rename') return `Rename ${String(value)} to ${String(change.name)}`;
-  if (key === 'setVariable') return `Set ${String(value)} to ${String(change.expression)}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
   const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);

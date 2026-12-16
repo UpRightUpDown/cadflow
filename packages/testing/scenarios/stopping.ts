@@ -21,7 +21,7 @@ try {
   assert.ok(before.length > 0, 'The branch starts with features.');
   assert.equal(await stoppable(), false, 'Stop what is running can run with no step running.');
 
-  const changes = Array.from({ length: 12 }, (_, i) => ({ addVariable: { name: `stop${i + 1}`, expression: `${i + 1} mm` } }));
+  const changes = Array.from({ length: 12 }, (_, i) => ({ add: { type: 'assignVariable', parameters: { name: `stop${i + 1}`, lengthValue: `${i + 1} mm` } } }));
   const step = client.call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes } });
   await poll('Stop what is running becoming available', stoppable, 30_000);
   await app.windowShot('step-running');

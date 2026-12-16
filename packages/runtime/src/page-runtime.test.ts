@@ -1610,21 +1610,20 @@ describe('startPage', () => {
       expect(wrong.out).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('Change 1 must have one of insert') });
     });
 
-    it("lets a handler stop setting a variable, and sends an instance's configuration through the chain", async () => {
-      const stopper = "cadflow.events.on('model.changing', (event, next) => (event.changes.some((c) => c.setVariable) ? { stopped: true } : next()));";
-      const set = await changing(stopper, "cadflow.partStudio.change([{ setVariable: 'width', expression: '60 mm' }])");
+    it("lets a handler stop editing a variable, and sends an instance's configuration through the chain", async () => {
+      const stopper = "cadflow.events.on('model.changing', (event, next) => (event.changes.some((c) => c.parameters && 'lengthValue' in c.parameters) ? { stopped: true } : next()));";
+      const set = await changing(stopper, "cadflow.partStudio.change([{ edit: 'V1', parameters: { lengthValue: '60 mm' } }])");
       expect(set.out).toEqual({ code: 'canceled', message: 'globex.b stopped this change.' });
       expect(set.plans).toEqual([]);
-      const added = await changing(stopper, "cadflow.partStudio.change([{ addVariable: { name: 'width', expression: '40 mm' } }])");
-      expect(added.plans).toEqual([{ name: 'partStudio.change', args: expect.objectContaining({ plan: [{ add: { type: 'assignVariable', parameters: { variableType: { text: 'LENGTH' }, name: { text: 'width' }, lengthValue: { text: '40 mm' } } } }] }) }]);
+      const added = await changing(stopper, "cadflow.partStudio.change([{ add: { type: 'assignVariable', parameters: { name: 'width' } } }])");
+      expect(added.plans).toEqual([{ name: 'partStudio.change', args: expect.objectContaining({ plan: [{ add: { type: 'assignVariable', parameters: { name: { text: 'width' } } } }] }) }]);
       const configured = await changing('', "cadflow.assembly.change([{ configure: 'M1', values: { List_size: 'Large' } }])");
       expect(configured.plans).toEqual([{ name: 'assembly.change', args: expect.objectContaining({ plan: [{ configure: 'M1', values: { List_size: 'Large' } }] }) }]);
     });
 
-    it('reads variables and configurations from the toolkit', async () => {
-      const read = await changing('', 'Promise.all([cadflow.partStudio.variables(), cadflow.partStudio.configuration(), cadflow.assembly.configuration("M1")])');
+    it('reads configurations from the toolkit', async () => {
+      const read = await changing('', 'Promise.all([cadflow.partStudio.configuration(), cadflow.assembly.configuration("M1")])');
       expect(read.plans).toEqual([
-        { name: 'partStudio.variables', args: {} },
         { name: 'partStudio.configuration', args: {} },
         { name: 'assembly.configuration', args: { instance: 'M1' } },
       ]);
@@ -2278,9 +2277,9 @@ describe('changes for outside programs', () => {
   it('describes each change by the kind the planner reads it as, whatever order its keys come in', async () => {
     const { page } = recording();
     await page.send(packages([]));
-    const changes: JsonObject[] = [{ name: 'Boss', rename: 'F1' }, { expression: '5 mm', setVariable: 'width' }, { color: '#ff0000', part: 'JID' }];
+    const changes: JsonObject[] = [{ name: 'Boss', rename: 'F1' }, { parameters: { depth: '5 mm' }, edit: 'F2' }, { color: '#ff0000', part: 'JID' }];
     await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes }, outside: ['p1'] });
-    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ what: ['Rename F1 to Boss', 'Set width to 5 mm', 'Part JID'] })]));
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ what: ['Rename F1 to Boss', 'Edit F2', 'Part JID'] })]));
   });
 
   it("asks about a change a package's handler makes on the chain of a program's command", async () => {
@@ -2353,7 +2352,6 @@ describe('changes for outside programs', () => {
       'partStudio.geometry',
       'partStudio.partGeometry',
       'partStudio.folders',
-      'partStudio.variables',
       'partStudio.configuration',
       'partStudio.featureTypes',
       'partStudio.measure',
