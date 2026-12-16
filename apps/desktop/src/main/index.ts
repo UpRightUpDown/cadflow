@@ -23,7 +23,7 @@ import { Packages } from '@cadflow/runtime/packages';
 import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
-import { isNew, userFolder } from '@cadflow/runtime/user-folder';
+import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { keepAwake } from './awake.ts';
@@ -65,8 +65,6 @@ registerPackageTabScheme();
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
 const firstRun = isNew(folder);
-const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
-log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 // What a test run asks of the app. This is the only place the app reads it; the code that acts on
 // a value gets it from here. `cadflow launch` checks it before it starts the app, so a value that
 // does not fit gets here only from a hand-made start, whose terminal shows why it stopped.
@@ -74,9 +72,7 @@ const testRun = (() => {
   try {
     return readTestRun(process.env);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(message);
-    log.write('error', 'cadflow', message);
+    console.error(error instanceof Error ? error.message : String(error));
     app.exit(1);
     return process.exit(1);
   }
@@ -85,6 +81,19 @@ const testRun = (() => {
 // start never does.
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
+// One cadflow per user folder, whatever profile each runs on: two would save the same files over
+// each other. A second ends here, before it reads the folder. If the hold itself fails, cadflow runs.
+const held = await holdUserFolder(folder).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+if (held === null) {
+  const message = `cadflow is already open on the user folder ${folder}. Close that cadflow first.`;
+  if (unseen) console.error(message);
+  else dialog.showErrorBox('cadflow is already open', message);
+  app.exit(1);
+  process.exit(1);
+}
+const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
+log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
+if (held instanceof Error) log.write('warn', 'cadflow', `cadflow could not hold the user folder, so another cadflow could open it too: ${held.message}`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.

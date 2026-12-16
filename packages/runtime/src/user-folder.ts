@@ -1,4 +1,7 @@
-import { readdirSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { connect, createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /**
@@ -21,30 +24,58 @@ export function isNew(folder: string): boolean {
 }
 
 /**
- * Whether two resolved paths name the same place: through links and other spellings where the place
- * exists, and ignoring case where the file system does.
+ * Whether two resolved paths name the same place: through links where the place exists, and
+ * ignoring case where the file system does. A folder that does not exist yet is compared by its
+ * spelling, so a caller that must not merge two folders makes them first.
  */
 export function samePath(a: string, b: string): boolean {
-  const [x, y] = [canonical(a), canonical(b)];
-  const folds = process.platform === 'win32' || process.platform === 'darwin';
-  return folds ? x.toLowerCase() === y.toLowerCase() : x === y;
+  return folded(real(a)) === folded(real(b));
 }
 
-function canonical(path: string): string {
+function real(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
-    // Not there yet: compare the spelling.
+    return path;
   }
-  if (process.platform !== 'win32') return path;
-  // A folder that does not exist yet: `\\?\C:\a.` is taken literally, while Win32 opens `\\.\C:\a`
-  // and `C:\a. ` as `C:\a`. Node's own fs takes `C:\a.` literally too, so this errs towards
-  // treating such a spelling as the folder. A
-  // caller that must not merge them makes the folder first (see profileFor).
-  if (path.startsWith('\\\\?\\')) return path.slice(4);
-  return path
-    .replace(/^\\\\\.\\/, '')
-    .split('\\')
-    .map((segment) => segment.replace(/[. ]+$/, '') || segment)
-    .join('\\');
+}
+
+function folded(path: string): string {
+  return process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path;
+}
+
+/**
+ * Makes the user folder and holds it, so one cadflow at a time uses it whatever profile each runs
+ * on. Answers null when another process holds it. The hold is a local socket named for the folder's
+ * real path, which the system lets go of when the process ends, however it ends.
+ */
+export async function holdUserFolder(folder: string): Promise<Server | null> {
+  mkdirSync(folder, { recursive: true });
+  const key = createHash('sha256').update(folded(realpathSync.native(folder))).digest('hex').slice(0, 16);
+  const name = `cadflow-${key}`;
+  // Windows' named pipes and Linux's abstract sockets live only as long as their process. macOS has
+  // neither, so its socket is a file, which a cadflow that stopped leaves behind with no one on it.
+  const socket = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : process.platform === 'linux' ? `\0${name}` : join(tmpdir(), `${name}.sock`);
+  const held = await listen(socket);
+  if (held || process.platform !== 'darwin' || (await answers(socket))) return held;
+  rmSync(socket, { force: true });
+  return listen(socket);
+}
+
+function listen(socket: string): Promise<Server | null> {
+  return new Promise((done, fail) => {
+    const server = createServer((connection) => connection.destroy());
+    server.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? done(null) : fail(error)));
+    server.listen(socket, () => done(server.unref()));
+  });
+}
+
+function answers(socket: string): Promise<boolean> {
+  return new Promise((done) => {
+    const probe = connect(socket, () => {
+      probe.destroy();
+      done(true);
+    });
+    probe.once('error', () => done(false));
+  });
 }
