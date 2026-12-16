@@ -57,7 +57,8 @@
       "minimatch@^10": "^11.0.13",
       "temp": {
         "rimraf": "^6.1.5"
-      }
+      },
+      "semver@7": "^7.8.6"
     },
     "@electron/rebuild": {
       "node-gyp": "^13.2.0"
@@ -67,6 +68,9 @@
         "css-select": "^7.0.0",
         "css-what": "^8.1.0"
       }
+    },
+    "electron-updater": {
+      "semver@7": "^7.8.6"
     }
   }
 }
