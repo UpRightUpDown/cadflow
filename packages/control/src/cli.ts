@@ -167,8 +167,8 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
   const build = () =>
     (building = building
       .then(() => {
-        // Windows tells of a file being read as a change, as a build reads it, so build only when
-        // what a build reads differs from what the last one saw.
+        // Windows tells of a file being read as a change, as a build reads it, so build only when a
+        // file of the project's own differs from what the last build saw.
         const state = sourceState(folder);
         if (state === seen) return true;
         seen = state;
