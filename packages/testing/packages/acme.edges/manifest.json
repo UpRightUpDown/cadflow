@@ -1,0 +1,65 @@
+{
+  // An example package that reads the model and never changes it: it finds the selected edges
+  // shorter than a limit, in a panel that keeps up with the selection, and as a function an outside
+  // program can call with the panel closed. Its code names nothing inside Onshape: it uses only `cadflow`.
+  "id": "acme.edges",
+  "name": "Acme edges",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Finds the selected edges shorter than a limit, as Onshape measures them.",
+  "page": "page.js",
+  "panels": [{ "id": "acme.edges.panel", "title": "Short edges", "place": "side" }],
+  "commands": [{ "id": "acme.edges.select", "title": "Select only the short edges", "places": ["partStudio"] }],
+  "settings": [
+    {
+      "id": "acme.edges.under",
+      "title": "Short is under",
+      "description": "The length an edge must be under to count as short, with its unit, such as 2 mm or 0.08 in.",
+      "type": "text",
+      "default": "2 mm"
+    },
+    {
+      "id": "acme.edges.inclusive",
+      "title": "Count an edge at the limit as short",
+      "description": "Off, an edge must be shorter than the limit. On, an edge as long as the limit counts too.",
+      "type": "boolean",
+      "default": false
+    }
+  ],
+  "functions": [
+    {
+      "id": "acme.edges.short",
+      "description": "Measures edges and answers those shorter than a limit: the selected ones, or the edges given against the observation given.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "under": { "type": "string", "description": "The limit with its unit, such as 2 mm. Left out, the setting's" },
+          "inclusive": { "type": "boolean", "description": "Whether an edge at the limit counts. Left out, the setting's" },
+          "edges": {
+            "type": "array",
+            "description": "The edges to measure, as an earlier answer gave them. Left out, the selected ones",
+            "items": { "type": "object", "properties": { "id": { "type": "string" }, "path": { "type": "array", "items": { "type": "string" } } }, "required": ["id"] }
+          },
+          "observation": {
+            "type": "object",
+            "description": "The model the edges were read against, which the read must still see",
+            "properties": {
+              "documentId": { "type": "string" },
+              "workspaceId": { "type": "string" },
+              "elementId": { "type": "string" },
+              "place": { "type": "string", "enum": ["partStudio", "assembly"] },
+              "configuration": { "type": "string" },
+              "microversion": { "type": "string" }
+            },
+            "required": ["documentId", "workspaceId", "elementId", "place", "configuration", "microversion"]
+          }
+        }
+      },
+      "errors": {
+        "stale": "The model or its configuration changed since the observation.",
+        "wrong-target": "The tab on screen is not the one the observation is of.",
+        "wrong-place": "The tab on screen is not a Part Studio or an Assembly."
+      }
+    }
+  ]
+}

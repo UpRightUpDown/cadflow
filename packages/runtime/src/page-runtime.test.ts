@@ -2384,6 +2384,7 @@ describe('changes for outside programs', () => {
       'document.switchWorkspace',
       'documents.find',
       'documents.versions',
+      'model.observation',
       'documents.contents',
       'variableStudio.variables',
       'partStudio.features',
@@ -2419,6 +2420,7 @@ describe('changes for outside programs', () => {
       'view.setRenderMode',
       'view.section',
       'view.setSection',
+      'selection.edgeLengths',
       'selection.items',
       'selection.pointer',
       'selection.set',
@@ -2498,5 +2500,107 @@ describe("the progress notes of packages' hosts", () => {
     await page.settle();
     expect(tries).toBe(2);
     expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text)).toEqual(['Acme: Counting', 'Globex: Reading']);
+  });
+});
+
+describe('reads of the model', () => {
+  const observation = { documentId: 'd1', workspaceId: 'w1', elementId: 'p1', place: 'partStudio', configuration: '', microversion: 'mv1' };
+  const measured = { observation, edges: [{ edge: { id: 'E1' }, length: { value: 0.31, unit: 'mm' } }], complete: true };
+
+  it('checks what a package asks before the toolkit sees it, and keeps only the id and path of each edge', async () => {
+    const asked: unknown[] = [];
+    const page = tab({ call: (name: string, args: unknown) => (asked.push([name, args]), { value: measured }) });
+    await page.send(packages([pkg('acme.a', '')]));
+    await page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths('E1')") });
+    await page.send({ type: 'eval', call: 2, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths([{ id: 'E1' }], { observation: { ...{ documentId: 'd1' } } })") });
+    await page.send({ type: 'eval', call: 3, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths([{ id: 'E1', kind: 'edge', length: 99 }])") });
+    await page.settle();
+    const answers = page.of('result').map((m) => (m.value as { result?: unknown }).result);
+    expect(answers.slice(0, 2)).toEqual([
+      { code: 'invalid-args', message: expect.stringContaining('model.edgeLengths cannot take this') },
+      { code: 'invalid-args', message: expect.stringContaining('model.edgeLengths cannot take this') },
+    ]);
+    expect(answers[2]).toEqual(measured);
+    expect(asked).toEqual([['model.edgeLengths', { edges: [{ id: 'E1' }] }]]);
+  });
+
+  it('refuses an answer from the toolkit that is not in the shape of its read', async () => {
+    const page = tab({ call: () => ({ value: { ...measured, complete: false } }) });
+    await page.send(packages([pkg('acme.a', '')]));
+    await page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf('cadflow.selection.edgeLengths()') });
+    await page.settle();
+    expect(page.of('result').map((m) => (m.value as { result?: unknown }).result)).toEqual([{ code: 'failed', message: 'selection.edgeLengths answered in a shape cadflow does not expect.' }]);
+  });
+
+  it('keeps a live read up to date: one read at a time, a stale answer dropped, and nothing once stopped', async () => {
+    const watching: string[] = [];
+    const told = new Map<string, (data: unknown) => void>();
+    const page = tab({
+      watch: (kind, fn) => {
+        watching.push(`start ${kind}`);
+        told.set(kind, fn);
+        return () => watching.push(`stop ${kind}`);
+      },
+    });
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `globalThis.reads = [];
+           globalThis.states = [];
+           globalThis.live = cadflow.live(() => new Promise((resolve) => reads.push(resolve)), (state) => states.push(state.status === 'ready' ? state.value : state.status));`,
+        ),
+      ]),
+    );
+    const world = page.worlds[0]!.context as { reads: ((value: string) => void)[]; states: string[]; live: { start(): void; stop(): void; state: { status: string } } };
+    expect(world.live.state.status).toBe('stopped');
+    expect(watching).toEqual([]);
+
+    world.live.start();
+    world.live.start();
+    await vi.waitFor(() => expect(watching.toSorted()).toEqual(['start model', 'start selection']));
+    expect(world.reads).toHaveLength(1);
+    // Two changes while the first read runs make one more read, after it, and its answer is dropped.
+    told.get('selection')?.({ ids: ['E1'] });
+    told.get('model')?.({ elementId: 'p1' });
+    await page.settle();
+    expect(world.reads).toHaveLength(1);
+    world.reads[0]!('before the change');
+    await vi.waitFor(() => expect(world.reads).toHaveLength(2));
+    world.reads[1]!('after the change');
+    await vi.waitFor(() => expect(world.states).toEqual(['reading', 'after the change']));
+    expect(world.live.state).toEqual({ status: 'ready', value: 'after the change' });
+
+    told.get('selection')?.({ ids: [] });
+    await vi.waitFor(() => expect(world.reads).toHaveLength(3));
+    world.live.stop();
+    world.reads[2]!('after it stopped');
+    await page.settle();
+    expect(world.states.at(-1)).toBe('reading');
+    expect(world.live.state.status).toBe('stopped');
+    expect(watching.toSorted()).toEqual(['start model', 'start selection', 'stop model', 'stop selection']);
+
+    // Started again, it listens once more, once.
+    world.live.start();
+    await vi.waitFor(() => expect(watching.filter((w) => w.startsWith('start'))).toHaveLength(4));
+    await page.send(packages([]));
+    expect(watching.filter((w) => w.startsWith('stop'))).toHaveLength(4);
+  });
+
+  it('tells a failed read with its code, and refuses what is not a function', async () => {
+    const page = tab();
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `globalThis.states = [];
+           cadflow.live(() => { throw Object.assign(new Error('No edges here.'), { code: 'wrong-place' }); }, (state) => states.push(state), { events: ['place.changed'] }).start();
+           try { cadflow.live('read', () => {}); } catch (e) { globalThis.refused = e.code; }`,
+        ),
+      ]),
+    );
+    const world = page.worlds[0]!.context as { states: unknown[]; refused: string };
+    await vi.waitFor(() => expect(world.states).toEqual([{ status: 'reading' }, { status: 'failed', error: { code: 'wrong-place', message: 'No edges here.' } }]));
+    expect(world.refused).toBe('invalid-args');
   });
 });

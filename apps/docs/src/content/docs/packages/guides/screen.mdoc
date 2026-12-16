@@ -44,6 +44,26 @@ The close button and the close command take the panel away the same way, and bot
 
 `screen.show` takes no `side` or `float`: a panel needs its manifest entry so that its commands can show and close it.
 
+### Keep a panel up to date
+
+A panel that shows what is selected, or something read from the model, reads again as it changes. `cadflow.live` does it for you: start it when the panel shows and stop it when it closes. Started, it reads at once, then again after each change to the selection, the model, the place or your settings, and tells you each state: `reading`, then `ready` with the answer or `failed` with the error. It runs one read at a time. Changes during a read make one more read after it, and the answer they made out of date is dropped, never shown. Stopped, it listens to nothing, so a closed panel costs nothing, and starting it while it runs does nothing, so opening the panel again never listens twice.
+
+```ts
+const h = cadflow.screen.React.createElement;
+const edges = cadflow.live(() => cadflow.selection.edgeLengths(), () => panel.render());
+const panel = cadflow.screen.panel(
+  'acme.panel',
+  () => {
+    edges.start();
+    const { state } = edges;
+    return h('p', null, state.status === 'ready' ? `${state.value.edges.length} edges selected` : state.status === 'failed' ? state.error.message : 'Reading…');
+  },
+  { onClose: () => edges.stop() },
+);
+```
+
+Each tab runs its own copy of your code, which reads its own tab, so a slow read in one tab never shows in another. A read your package needs with no panel open, such as a report an outside program asks for, is a function your code offers. It answers the same as the panel when it reads the same observation with the same limit.
+
 ## Label a point in the model
 
 A `point` label stays on a point in the model as the person turns and zooms the view. Points are millimeters in the Part Studio's coordinates:

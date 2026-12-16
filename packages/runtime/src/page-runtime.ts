@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import type { WatchedOutside } from '@cadflow/contracts/events';
+import { edgeLengths, edgeLengthsArgs, observation } from '@cadflow/contracts/geometry';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { listenerFilter, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
@@ -15,6 +17,7 @@ import { codeUrl, framesOf, guardCode } from './package-code.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
+import { lengthsCode } from './lengths.ts';
 import { styleRefusal, worldPolicy } from './world-policy.ts';
 
 /** What code run for an outside program gave: its value as JSON text, what it threw, or why cadflow could not finish it. */
@@ -179,8 +182,8 @@ const bootstrap = `(() => {
   const added = new Set();
   let adds = 0;
   const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
-  const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
-  const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
+  const held = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
+  const prune = () => { for (const entry of added) if (!held(entry)) added.delete(entry); };
   proto.addEventListener = function (type, listener, options) {
     if (stopped) return;
     if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
@@ -192,13 +195,13 @@ const bootstrap = `(() => {
   };
   proto.removeEventListener = function (type, listener, options) {
     for (const entry of added) {
-      const found = live(entry);
+      const found = held(entry);
       if (!found) added.delete(entry);
       else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
     }
     return remove.call(this, type, listener, options);
   };
-  track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
+  track(() => { for (const entry of added) { const found = held(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
   const Original = g.MutationObserver;
   const made = new Set();
   // Tracked only while it observes.
@@ -365,6 +368,60 @@ const bootstrap = `(() => {
     let on = true;
     return () => { if (on) { on = false; raw.off(id); } };
   };
+  const lengths = ${lengthsCode};
+  // A read kept up to date while started: it runs once, then again after each of the events, one
+  // read at a time. Events during a read make one more read after it, and the reply they made
+  // stale is dropped, never told. Stopped, it hears nothing and tells nothing, and its listeners
+  // go, so the toolkit stops watching Onshape when nothing else listens. It stops with the package.
+  const live = (read, onState, options) => {
+    fnOnly(read, 'live');
+    fnOnly(onState, 'live');
+    const named = options && options.events !== undefined ? options.events : ['selection.changed', 'model.changed', 'place.changed', 'setting.changed'];
+    if (!Array.isArray(named) || named.length === 0 || named.some((name) => typeof name !== 'string')) { const error = new TypeError('Give live its events as a list of event names.'); error.code = 'invalid-args'; throw error; }
+    const events = [...named];
+    let stops = null;
+    let version = 0;
+    let reading = false;
+    let state = Object.freeze({ status: 'stopped' });
+    // A failing onState is the package's own error, reported as any it leaves uncaught.
+    const tell = (next) => { state = Object.freeze(next); const told = state; void Promise.resolve().then(() => onState(told)); };
+    const run = () => {
+      if (!stops || reading) return;
+      reading = true;
+      const asked = version;
+      if (state.status !== 'reading') tell({ status: 'reading' });
+      Promise.resolve().then(() => read()).then(
+        (value) => ({ status: 'ready', value }),
+        (error) => ({ status: 'failed', error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
+      ).then((outcome) => {
+        reading = false;
+        if (!stops) return;
+        if (asked !== version) return run();
+        tell(outcome);
+      });
+    };
+    const changed = () => { version++; run(); };
+    const stop = () => {
+      if (!stops) return;
+      const ending = stops;
+      stops = null;
+      version++;
+      for (const end of ending) { try { end(); } catch {} }
+      state = Object.freeze({ status: 'stopped' });
+    };
+    return Object.freeze({
+      start: () => {
+        if (stops || stopped) return;
+        stops = [];
+        stops.push(track(stop));
+        try { for (const name of events) stops.push(on(name, changed)); } catch (error) { stop(); throw error; }
+        changed();
+      },
+      stop,
+      refresh: () => { if (stops) changed(); },
+      get state() { return state; },
+    });
+  };
   // cadflow's screen library ran first in this world and left the function that makes cadflow.screen.
   const makeScreen = globalThis.__cadflowScreen;
   delete globalThis.__cadflowScreen;
@@ -438,7 +495,13 @@ const bootstrap = `(() => {
       write: hostOnly('files.write'),
     }),
     functions,
+    lengths,
+    live,
     log: (...parts) => { raw.log(words(parts), 'info'); },
+    model: Object.freeze({
+      edgeLengths: (edges, options) => toolkit('model.edgeLengths', options && options.observation !== undefined ? { edges, observation: options.observation } : { edges }),
+      observation: () => toolkit('model.observation'),
+    }),
     net: Object.freeze({
       fetch: hostOnly('net.fetch'),
     }),
@@ -474,6 +537,7 @@ const bootstrap = `(() => {
       set: (id, value) => service({ name: 'secrets.set', id: String(id), value }),
     }),
     selection: Object.freeze({
+      edgeLengths: () => toolkit('selection.edgeLengths'),
       items: () => toolkit('selection.items'),
       pointer: () => toolkit('selection.pointer'),
       set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }),
@@ -605,8 +669,16 @@ const leavesModel = new Set([
   'assembly.measure',
   'assembly.massProperties',
   'assembly.export',
+  'model.observation',
+  'model.edgeLengths',
   'onshape.commands',
 ]);
+// The reads of the model that are checked both ways, by name.
+const checkedReads: Record<string, { takes: z.ZodType; answers: z.ZodType }> = {
+  'model.observation': { takes: z.object({}).strict(), answers: observation },
+  'model.edgeLengths': { takes: edgeLengthsArgs, answers: edgeLengths },
+  'selection.edgeLengths': { takes: z.object({}).strict(), answers: edgeLengths },
+};
 // The view and the selection are the person's to look at, never the model.
 const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.') || name.startsWith('selection.');
 
@@ -1070,6 +1142,17 @@ export function startPage(host: PageHost): void {
     // Outside control is the person's own, or a paired program the person is asked about.
     if (name === 'document.deleteWorkspace' && pkg.id !== outside.id && pkg.asks?.workspaces !== true) {
       return { error: { code: 'not-allowed', message: `${pkg.name} cannot delete workspaces: its manifest does not ask for workspaces.` } };
+    }
+    // A read of the model is checked both ways here, where package code and outside programs meet
+    // it: what they ask before the toolkit sees it, and what the toolkit answers before they do.
+    if (Object.hasOwn(checkedReads, name)) {
+      const { takes, answers } = checkedReads[name]!;
+      const asked = takes.safeParse(args ?? {});
+      if (!asked.success) return { error: { code: 'invalid-args', message: `${name} cannot take this: ${asked.error.issues[0]?.message ?? 'it does not fit'}.` } };
+      const check = (answer: ToolkitAnswer): ToolkitAnswer =>
+        'error' in answer || answers.safeParse(answer.value).success ? answer : { error: { code: 'failed', message: `${name} answered in a shape cadflow does not expect.` } };
+      const answer = toolkit.call(name, asked.data);
+      return answer instanceof Promise ? answer.then(check) : check(answer);
     }
     // How the call is sent is the toolkit's to say, on each of its functions.
     const flags = Object.hasOwn(toolkit.calls, name) ? toolkit.calls[name]! : {};

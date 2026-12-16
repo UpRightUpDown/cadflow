@@ -45,7 +45,7 @@ describe('renderReference', () => {
   const page = (slug: string) => pages.find((p) => p.slug === slug)?.text ?? '';
 
   it('splits the reference into pages, each with a title for the site and no edit link', () => {
-    expect(pages.map((p) => p.slug)).toEqual(['cadflow', 'document', 'selection', 'part-studio', 'variable-studio', 'assembly', 'view', 'screen', 'host', 'types', 'manifest', 'operations', 'operations-commands', 'operations-packages']);
+    expect(pages.map((p) => p.slug)).toEqual(['cadflow', 'document', 'selection', 'model', 'part-studio', 'variable-studio', 'assembly', 'view', 'screen', 'host', 'types', 'manifest', 'operations', 'operations-commands', 'operations-packages']);
     for (const { text } of pages) expect(text).toMatch(/^---\n# Made by scripts\/docs\.ts.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d+\n---\n/);
   });
 
