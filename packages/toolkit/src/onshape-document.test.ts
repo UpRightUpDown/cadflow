@@ -298,8 +298,8 @@ describe('document.switchWorkspace', () => {
 });
 
 // An Assembly's Bill of Materials, as its pane gets it: a subscription the server answers by pushing
-// the table, and an edit of a cell, which the server applies and pushes the table again for.
-function bomPage(options: { setTo?: (value: string) => string; status?: number; elementType?: number; silent?: boolean; switchesOnRead?: boolean } = {}) {
+// the table.
+function bomPage(options: { elementType?: number; silent?: boolean } = {}) {
   let workspace = 'w1';
   const sent: { name: string; fields: Record<string, unknown> }[] = [];
   const message = (name: string) =>
@@ -308,13 +308,10 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
       getMessageName() {
         return name;
       }
-      constructEditMessage(what: string, detail: string) {
-        return `${what}: ${detail}`;
-      }
     };
-  const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
+  const [Subscribe, Data, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.GBTUiAddFeatureCall'].map(message);
   const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '', r6: '', r7: '' };
-  const cell = (row: string) => ({ parameter: { value: numbers[row] }, clone: () => ({ parameter: { value: numbers[row] } }) });
+  const cell = (row: string) => ({ parameter: { value: numbers[row] } });
   // A part of this workspace, the same part in a version, and standard content, whose address has a
   // segment of its own before the part.
   const href = (configuration: string) => `https://cad.onshape.com/api/metadata/d/d1/w/w1/e/p1/p/JHD?configuration=${configuration}&linkDocumentId=d1`;
@@ -349,22 +346,14 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
         sent.push({ name: m.getMessageName(), fields: { ...m } });
         // An Onshape that never answers.
         if (options.silent) return new Promise(() => {});
-        // Another workspace, whose Assembly has the same id, opens while the table is read.
-        if (m instanceof Subscribe! && options.switchesOnRead) workspace = 'w2';
         if (m instanceof Subscribe! && !connection.quiet) push();
-        if (m instanceof Edit!) {
-          const [change] = m.edits as { rowId: string; cell: { parameter: { value: string } } }[];
-          numbers[change!.rowId] = options.setTo ? options.setTo(change!.cell.parameter.value) : change!.cell.parameter.value;
-          push();
-          return { metadataUpdateStatus: options.status ?? 1 };
-        }
         return {};
       },
     };
     return connection;
   };
   let elementConnection = connect();
-  const exports = { a: AddFeature, b: Subscribe, c: Data, d: Edit, e: Change };
+  const exports = { a: AddFeature, b: Subscribe, c: Data };
   const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
   const tab = (elementId: string, name: string, elementType: number) => ({ get: (key: string) => ({ elementId, name, elementType })[key] });
   const model = {
@@ -430,18 +419,6 @@ describe("an Assembly's Bill of Materials", () => {
     expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }, { id: 'r7' }] });
   });
 
-  it('sends no edit when another workspace opened while the table was read', async () => {
-    const { root, sent } = bomPage({ switchesOnRead: true });
-    expect(await onshapeDocument(root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toEqual([]);
-  });
-
-  it('sends no edit when another Assembly opened after the part number was asked for', async () => {
-    const { root, sent } = bomPage();
-    expect(await onshapeDocument(root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
-    expect(sent).toEqual([]);
-  });
-
   it('reads only a table the open workspace pushed, not a late one from the workspace before', async () => {
     try {
       const { root, reopen } = bomPage();
@@ -478,7 +455,7 @@ describe("an Assembly's Bill of Materials", () => {
 
   it('fails in time when Onshape never answers, rather than hold the tab', async () => {
     try {
-      const answer = onshapeDocument(bomPage({ silent: true }).root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' });
+      const answer = onshapeDocument(bomPage({ silent: true }).root).call('assembly.billOfMaterials', {});
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
     } finally {
@@ -486,26 +463,8 @@ describe("an Assembly's Bill of Materials", () => {
     }
   });
 
-  it("sets one row's part number with the table's own cell edit and answers once the table shows it", async () => {
-    const { root, sent } = bomPage();
-    const kit = onshapeDocument(root);
-    expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ value: { id: 'r2', partNumber: 'CF-0001' } });
-    const edit = sent.find((s) => s.name === 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit')!;
-    expect((edit.fields.edits as Record<string, unknown>[]).map((e) => [e.tableNodeId, e.rowId, e.columnId, (e.cell as { parameter: { value: string } }).parameter.value])).toEqual([['bomTable', 'r2', '57f3fb8efa3416c06701d60f', 'CF-0001']]);
-    // Already so: nothing more is sent.
-    expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1', elementId: 'a1' })).toHaveProperty('value');
-    expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toHaveLength(1);
-  });
-
-  it('refuses a row that is not there, another workspace, and a tab that is not an Assembly, and fails when Onshape does not set it', async () => {
-    const kit = (options = {}) => onshapeDocument(bomPage(options).root);
-    expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'not-found' } });
-    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await kit({ elementType: 0 }).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Assembly') } });
-    expect(await kit({ elementType: 0 }).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await kit({ status: 0 }).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'rejected' } });
+  it('refuses a tab that is not an Assembly', async () => {
+    expect(await onshapeDocument(bomPage({ elementType: 0 }).root).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Assembly') } });
   });
 });
 
@@ -1042,94 +1001,5 @@ describe('other documents, when Onshape refuses', () => {
     const kit = onshapeDocument({ btTs: { injector: {} } });
     expect(kit.selfTest().find((check) => check.piece === 'documentServices')).toMatchObject({ ok: false });
     expect(await kit.call('documents.find', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('documentServices') } });
-  });
-});
-
-// A document with two Feature Studios, read from a Part Studio, as Onshape's search across Feature
-// Studios answers: each studio's whole text as one match, and no entry for a studio with no text.
-function studiosPage(options: { answer?: (message: Record<string, unknown>) => unknown; noSearch?: boolean; addsStudio?: boolean } = {}) {
-  const sent: Record<string, unknown>[] = [];
-  const texts: Record<string, string> = { f1: 'FeatureScript 3132;\nimport(path : "onshape/std/common.fs", version : "3132.0");\n', f2: '' };
-  class Search {
-    searchString = '';
-    regularExpression = false;
-    caseSensitive = false;
-    featureStudioNameGlobFilter = '';
-    elementNameGlobFilter = '';
-    getMessageName() {
-      return 'ui.featurescript.GBTUiFSSearchRequest';
-    }
-  }
-  class AddFeature {
-    getMessageName() {
-      return 'ui.GBTUiAddFeatureCall';
-    }
-  }
-  const require = Object.assign((id: string) => ({ m1: options.noSearch ? { a: AddFeature } : { a: AddFeature, s: Search } })[id]!, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
-  const tab = (elementId: string, elementType: number, name: string) => ({ get: (key: string) => ({ elementId, elementType, name })[key] });
-  const tabs = [tab('p1', 0, 'Part Studio 1'), tab('f1', 3, 'Feature Studio 1'), tab('f2', 3, 'Shapes'), tab('a1', 1, 'Assembly 1')];
-  const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: true })[key], getActiveElement: () => tabs[0], getElements: () => tabs };
-  const search = () => ({
-    complete: true,
-    elementIdToMatches: Object.fromEntries(
-      Object.entries(texts)
-        .filter(([, text]) => text)
-        .map(([id, text]) => [id, [{ startIndex: 0, endIndex: text.length, matchingLines: text }]]),
-    ),
-  });
-  const connection = {
-    callAndPromise(message: Record<string, unknown> & { getMessageName(): string }) {
-      sent.push({ name: message.getMessageName(), ...message });
-      // The person adds a studio while Onshape searches the ones there were.
-      const answer = (options.answer ?? search)(message);
-      if (options.addsStudio) tabs.push(tab('f3', 3, 'Feature Studio 3'));
-      return Promise.resolve(answer);
-    },
-  };
-  const root = {
-    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
-    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection }) } } } } },
-  };
-  return { root, sent, texts };
-}
-
-describe("the document's Feature Studios", () => {
-  it("answers every Feature Studio's whole text from another tab, through Onshape's search across Feature Studios", async () => {
-    const { root, sent, texts } = studiosPage();
-    expect(await onshapeDocument(root).call('document.featureStudios', {})).toEqual({
-      value: [
-        { elementId: 'f1', name: 'Feature Studio 1', text: texts.f1 },
-        { elementId: 'f2', name: 'Shapes', text: '' },
-      ],
-    });
-    expect(sent).toEqual([expect.objectContaining({ name: 'ui.featurescript.GBTUiFSSearchRequest', searchString: '[\\s\\S]+', regularExpression: true, caseSensitive: true })]);
-  });
-
-  it('answers only the studios it searched, not one added while Onshape searched', async () => {
-    const { root } = studiosPage({ addsStudio: true });
-    const answer = (await onshapeDocument(root).call('document.featureStudios', {})) as { value: { elementId: string }[] };
-    expect(answer.value.map((studio) => studio.elementId)).toEqual(['f1', 'f2']);
-  });
-
-  it('fails rather than answer part of a text, or leave a studio out', async () => {
-    const part = studiosPage({ answer: () => ({ complete: true, elementIdToMatches: { f1: [{ startIndex: 0, endIndex: 900, matchingLines: 'FeatureScript 3132;' }] } }) });
-    expect(await onshapeDocument(part.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Feature Studio 1') } });
-    const short = studiosPage({ answer: () => ({ complete: false, elementIdToMatches: {} }) });
-    expect(await onshapeDocument(short.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed' } });
-  });
-
-  it('fails in time when Onshape never answers, and is off when the search cannot be found', async () => {
-    try {
-      const answer = onshapeDocument(studiosPage({ answer: () => new Promise(() => {}) }).root).call('document.featureStudios', {});
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
-    } finally {
-      vi.useRealTimers();
-    }
-    // Asked before the self-test has looked, it names what it could not find.
-    expect(await onshapeDocument(studiosPage({ noSearch: true }).root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('featureStudioSearch') } });
-    const kit = onshapeDocument(studiosPage({ noSearch: true }).root);
-    expect(kit.selfTest().find((check) => check.piece === 'featureStudioSearch')).toMatchObject({ ok: false });
-    expect(await kit.call('document.featureStudios', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 });

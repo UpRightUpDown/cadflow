@@ -151,7 +151,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
     tell({ type: 'closed', dialog });
   };
   // `quiet`: the dialog open as watching starts is not told, only noted, so a watch that starts
-  // again, as after a step visits another tab, does not tell it twice.
+  // again, as the page runtime does when the place changes, does not tell it twice.
   function changed(quiet = false): void {
     try {
       use('dialogShape');

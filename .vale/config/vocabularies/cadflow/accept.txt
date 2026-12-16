@@ -6,7 +6,6 @@ chamfer
 Esc
 FeatureScript
 gh
-Graebert
 HTTPS?
 jQuery
 (?i)json

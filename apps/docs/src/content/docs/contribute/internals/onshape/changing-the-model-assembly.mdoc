@@ -1,6 +1,6 @@
 ---
 title: "Changing an Assembly"
-description: "How the toolkit changes an Assembly and sets part numbers in its Bill of Materials through Onshape's own messages."
+description: "How the toolkit changes an Assembly and reads its Bill of Materials through Onshape's own messages."
 sidebar:
   order: 2
 ---
@@ -34,4 +34,3 @@ An Assembly's step runs through the same function, queue, undo-list watch, take-
 The Bill of Materials comes over the element's connection as its pane gets it. `ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall` with `subscribe: true` makes the server push `ui.billofmaterials.GBTUiBillOfMaterialsTableData`, naming the Assembly in its `elementId`, heard with the connection's `getObservableForMessageType`, and push it again after each change. The pane takes the subscription back when it closes, which stops the pushes, so cadflow asks again on every read and waits for the table pushed after it. It never takes the subscription back itself, which would stop a pane the person has open. Every call is bounded, since an unanswered one would hold the tab's later steps.
 
 - **Rows.** `billOfMaterialsTable.tableRows` holds a row per part per configuration it is used in, with `Id`, `name`, `metadataUpdateHref` (an address naming the part's document, workspace or version, tab, part and configuration; standard content's has a `/c/` segment before the part) and `columnIdToCell`. The part number is the column `57f3fb8efa3416c06701d60f`, a property id Onshape fixes for every company.
-- **A part number** is `ui.billofmaterials.GBTUiBillOfMaterialsTableEdit` with one `ui.GBTUiTableChangeCell`: `tableNodeId` the table's `nodeId`, the row's `Id`, the column, and the row's own cell cloned with the new `parameter.value`. The answer's `metadataUpdateStatus` is 1 when it is set. It sets the number for the row's configuration only, adds no undo entry, and the next pushed table shows it.

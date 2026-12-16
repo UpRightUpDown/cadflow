@@ -33,17 +33,4 @@ startPage({
   },
   awake: (on) => ipcRenderer.send(channels.awake, on),
   screen: { library, icon: iconShape, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
-  // A Drawing's editor is a frame of Onshape's drawing app's own origin. It is the same site as the
-  // page, so it shares this process and its frame is reachable here. The code answers null in any
-  // other frame. Electron runs it in such a frame inside executeJavaScript, so every frame starts it
-  // here, before this call returns, rather than one after another's answer.
-  drawing: async (code, now) => {
-    const answers: Promise<unknown>[] = [];
-    for (let frame = webFrame.firstChild; frame && now(); frame = frame.nextSibling) answers.push(frame.executeJavaScript(code).catch(() => null));
-    for (const answer of answers) {
-      const found = await answer;
-      if (found != null) return found;
-    }
-    return null;
-  },
 });

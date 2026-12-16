@@ -58,13 +58,13 @@ describe('the shared base of the toolkit', () => {
 
   it('lists how each flagged function is sent, and takes no flag the runtime would pass over', () => {
     const world = pageWorld(partStudio());
-    world.add({ functions: { 'a.held': { owner: 'held', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
-    expect(world.calls()).toMatchObject({ 'a.held': { owner: 'held' }, 'a.write': { bound: 'tab', inTurn: true } });
+    world.add({ functions: { 'a.shown': { owner: 'effect', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
+    expect(world.calls()).toMatchObject({ 'a.shown': { owner: 'effect' }, 'a.write': { bound: 'tab', inTurn: true } });
     expect(world.calls()['a.read']).toBeUndefined();
-    // @ts-expect-error: a call the caller holds does not wait its turn.
-    const held: CallFlags = { owner: 'held', inTurn: true };
+    // @ts-expect-error: an effect the caller shows does not wait its turn.
+    const shown: CallFlags = { owner: 'effect', inTurn: true };
     // @ts-expect-error: only a call bound to what was open waits its turn.
     const unbound: CallFlags = { inTurn: true };
-    expect([held, unbound]).toHaveLength(2);
+    expect([shown, unbound]).toHaveLength(2);
   });
 });

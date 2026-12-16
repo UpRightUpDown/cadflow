@@ -81,19 +81,6 @@ try {
   await evaluate(`await cadflow.assembly.change(${JSON.stringify(saved.map((show) => ({ show })))}); return null;`);
   assert.deepEqual(await hiddenNow(), already);
 
-  // The same and the top part hidden in the view alone: nothing is saved, the view keeps them hidden
-  // through a change to the model, and letting go shows them again.
-  const look = async (item: string, given: unknown) => evaluate(`return await cadflow.view.setPartLook(${JSON.stringify(item)}, ${JSON.stringify(given)});`);
-  for (const item of [...saved, pair.top]) assert.equal(await look(item, { hidden: true }), undefined);
-  assert.deepEqual(await hiddenNow(), already);
-  await shot('view-hidden');
-  assert.deepEqual(await run('acme.pairs.move', { ...pair, to: [0, 25, 0] }), { position: [0, 25, 0] });
-  await shot('view-hidden-after-move');
-  const refused = (await evaluate(`try { await cadflow.view.setPartLook(${JSON.stringify(pair.top)}, { color: '#ff0000' }); } catch (error) { return error.code; }`)) as string;
-  assert.equal(refused, 'invalid-args');
-  for (const item of [...saved, pair.top]) assert.equal(await look(item, null), undefined);
-  await shot('view-shown');
-
   assert.deepEqual(await run('acme.pairs.move', pair), { position: [0, 50, 0] });
   assert.deepEqual(await run('acme.pairs.fix', pair), { fixed: true });
   assert.deepEqual(await run('acme.pairs.hide', pair), { hidden: true });

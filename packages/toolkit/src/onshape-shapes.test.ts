@@ -203,13 +203,13 @@ describe('onshapeShapes', () => {
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
     expect(element.meshes.get('shape0-lines')!.mesh).toBe(meshes);
     expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 }, color: '#00ff00' }] })).toEqual({ value: undefined });
+    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], color: '#00ff00' }] })).toEqual({ value: undefined });
     expect(p.elements.size).toBe(1);
     expect([...element.meshes.keys()]).toEqual(['shape0-triangles']);
     expect(Array.from(element.meshes.get('shape0-triangles')!.mesh.colors!.slice(0, 4))).toEqual([0, 255, 0, 255]);
     // An update with no frame leaves the shapes where they are, and one with a frame moves it.
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
-    kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 } }], frame: { origin: [1, 0, 0] } });
+    kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] }], frame: { origin: [1, 0, 0] } });
     expect(Array.from(element.transform!).slice(12)).toEqual([0.001, 0, 0, 1]);
   });
 
@@ -230,7 +230,7 @@ describe('onshapeShapes', () => {
   it("keeps each caller's shapes its own, and takes them away when the caller ends or another tab shows", () => {
     const p = page();
     const kit = onshapeShapes(p.root);
-    const shape = { box: { from: [0, 0, 0], to: [1, 1, 1] } };
+    const shape = { line: { from: [0, 0, 0], to: [1, 1, 1] } };
     const one = (kit.call('view.addShapes', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
     kit.call('view.addShapes', { owner: 'acme.two', shapes: shape });
     expect(kit.call('view.moveShapes', { owner: 'acme.two', id: one, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
@@ -383,29 +383,8 @@ describe('onshapeShapes', () => {
   it('refuses a copy of something the tab on screen does not show', () => {
     expect(onshapeShapes(page().root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } })).toMatchObject({ error: { code: 'not-found' } });
     expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
-    expect(onshapeShapes(page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
-  });
-
-  it("builds the kit's solids around their axis, flat-sided when they have few sides", () => {
-    const p = page();
-    const kit = onshapeShapes(p.root);
-    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }, { cylinder: { from: [0, 0, 20], to: [0, 0, 24], radius: 5, sides: 6 } }, { cone: { from: [0, 0, 0], to: [0, 0, 5], radius: 2 } }, { arrow: { from: [0, 0, 0], to: [10, 0, 0] } }] });
-    const meshes = first(p.elements).meshes;
-    const corners = (name: string) => {
-      const points = Array.from(meshes.get(name)!.mesh.points);
-      return Array.from({ length: points.length / 3 }, (_, i) => points.slice(3 * i, 3 * i + 3).map((n) => n * 1000));
-    };
-    // Every corner of the shaft is on its axis, for its caps, or 3 mm from it.
-    for (const [x, y, z] of corners('shape0-triangles')) {
-      expect([0, 3]).toContainEqual(Math.round(Math.hypot(x!, y!) * 1000) / 1000);
-      expect(z! >= -1e-6 && z! <= 20 + 1e-6).toBe(true);
-    }
-    // A hex's sides are flat: all three corners of each side face share one normal.
-    const normals = Array.from(meshes.get('shape1-triangles')!.mesh.normals!);
-    expect(normals.slice(0, 3)).toEqual(normals.slice(3, 6));
-    expect(corners('shape3-lines')).toEqual([expect.arrayContaining([0, 0, 0]), expect.anything()]);
-    expect(meshes.has('shape3-triangles')).toBe(true);
+    expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
+    expect(onshapeShapes(page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('says what is wrong with a shape and draws nothing of the call', () => {
@@ -413,15 +392,14 @@ describe('onshapeShapes', () => {
     const kit = onshapeShapes(p.root);
     const refused = (shapes: unknown, frame?: unknown) => kit.call('view.addShapes', { owner: 'acme.bolt', shapes, frame });
     expect(refused([])).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 0], radius: 1 } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('same point') } });
-    expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 1], radius: -1 } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(refused({ line: { from: [0, 0, 0], to: [0, 0, 'up'] } })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(refused({ triangles: [[0, 0, 0], [1, 0, 0]] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('give 3 for each') } });
-    expect(refused({ box: { from: [0, 0, 0], to: [1, 1, 1] }, sphere: { center: [0, 0, 0], radius: 1 } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('one shape') } });
+    expect(refused({ line: { from: [0, 0, 0], to: [1, 1, 1] }, triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('one shape') } });
     expect(refused({ teapot: {} })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('teapot') } });
     expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] }, color: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] } }, { origin: [0, 0, 0], z: [0, 0, 1], x: [0, 0, 2] })).toMatchObject({ error: { code: 'invalid-args' } });
-    // Shapes count by the points they are drawn with: 200 spheres are over a million.
-    expect(refused(Array.from({ length: 200 }, () => ({ sphere: { center: [0, 0, 0], radius: 1 } })))).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
+    // A mesh too big is refused before it is built.
+    expect(refused({ points: Array.from<number[]>({ length: 1_000_001 }).fill([0, 0, 0]) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
     expect(p.elements.size).toBe(0);
     expect(kit.call('view.addShapes', { shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'invalid-args' } });
   });

@@ -5,9 +5,8 @@
 // calls the setting.changed listeners the examples registered. An example of a function that works
 // only in a package's own tab runs in a tab of acme's own, moved to a window so the Part Studio
 // stays on screen for the commands it runs. Examples of the Variable Studio run in one the run adds
-// to its branch, examples of the Assembly run in the scratch document's Assembly after the rest,
-// and examples of the Drawing run last, in a Drawing the run adds to its branch. acme has a parts
-// folder, as the examples expect. An example that waits on the person, as a pick does, is skipped:
+// to its branch, and examples of the Assembly run in the scratch document's Assembly after the rest.
+// acme has a parts folder, as the examples expect. An example that waits on the person, as a pick does, is skipped:
 // only the person can answer it. A file dialog is the exception: the run answers it (test.picks), as
 // nothing outside can click in a system dialog. npm run check:docs type-checks every example,
 // these too, without Onshape.
@@ -22,16 +21,14 @@ import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { findPage, waitFor, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { addDrawing } from '../src/scratch-branch.ts';
 
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio.');
-const inDrawing = (code: string) => code.includes('cadflow.drawing.');
 const placeOf = (example: (typeof examples)[number]) =>
-  example.host ? 'app' : example.tab ? 'tab' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : inDrawing(example.code) ? 'drawing' : 'partStudio';
+  example.host ? 'app' : example.tab ? 'tab' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : 'partStudio';
 const placesOf = (example: (typeof examples)[number]) => [placeOf(example)];
-const stage = { app: 0, tab: 0, partStudio: 0, variableStudio: 1, assembly: 2, drawing: 3 };
+const stage = { app: 0, tab: 0, partStudio: 0, variableStudio: 1, assembly: 2 };
 const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
@@ -106,7 +103,6 @@ let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
 let inStudioTab = false;
 let inAssemblyTab = false;
-let inDrawingTab = false;
 // acme's own tab, through DevTools, once an example needs it.
 let ownTab: Page | null = null;
 let tidied = false;
@@ -149,21 +145,6 @@ try {
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
       // A command for Variable Studios is not offered in an Assembly.
       await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'not-available', message: /cannot run now/ });
-    }
-    if (placeOf(example) === 'drawing' && !inDrawingTab) {
-      // The Assembly is left as it was while its tab is still on screen.
-      if (inAssemblyTab && keepInAssembly) {
-        console.log(`  took out what the examples added to the Assembly: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } })).result)}`);
-        keepInAssembly = null;
-      }
-      // The run's branch is deleted when it quits, and the Drawing with it.
-      const drawing = await addDrawing(client, join(app.run, 'profile'), document, 'cadflow examples drawing');
-      const opened = await logMark(client);
-      await client.call(tabsOpen, { url: drawing });
-      await logLine(client, 'acme: Started in a tab', opened);
-      await logLine(client, 'toolkit: The self-test found everything', opened);
-      inDrawingTab = true;
-      console.log("  opened a Drawing, added to the run's branch");
     }
     if (placeOf(example) === 'tab' && !ownTab) {
       await client.call(commandsRun, { id: 'acme.examples.show' });
@@ -226,7 +207,7 @@ try {
 } finally {
   ownTab?.close();
   // Leaves the Assembly and the Part Studio as they were.
-  const cleanup = inDrawingTab ? null : inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
+  const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
   if (cleanup) {
     const left = await client.call(commandsRun, cleanup).catch((error: unknown) => ({ result: String(error) }));
     console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);

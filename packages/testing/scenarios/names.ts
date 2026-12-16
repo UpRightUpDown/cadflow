@@ -2,8 +2,9 @@
 // Part 1, and its Assembly starts empty. A package adds a block, then edits, renames, suppresses,
 // colors, hides and reads it by name only. In the Assembly it inserts Part 1 twice by the Part
 // Studio's tab name and the part's name, mates them, then renames, edits, suppresses, fixes and hides
-// the instances, mate and connector by name, and changes the Part Studio from there by its tab's
-// name. A name nothing has, or two things have, is refused with not-found and what is there.
+// the instances, mate and connector by name. A step there for the Part Studio, by its tab's name, is
+// refused with wrong-place and changes nothing. A name nothing has, or two things have, is refused
+// with not-found and what is there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { launchOnshape } from '../src/launcher.ts';
@@ -68,7 +69,7 @@ try {
   assert.equal(((await evaluate("return await cadflow.partStudio.massProperties(['Names part']);")) as { volume: number }).volume, 6000);
   console.log(`  ${block} became Names part, and Names block became Names tall block, 15 mm deep`);
 
-  // Suppressed and back, and the part hidden for everyone and in the view alone, by name.
+  // Suppressed and back, and the part hidden, by name.
   assert.equal(await change('partStudio', [{ suppress: 'Names tall block' }]), 'done');
   assert.equal(named(await features(), 'Names tall block').state, 'suppressed');
   await app.screenshot('part-studio-suppressed-by-name');
@@ -78,9 +79,6 @@ try {
   assert.equal(await change('partStudio', [{ part: 'Names part', hidden: true }]), 'done');
   assert.equal(named(await parts(), 'Names part').hidden, true);
   assert.equal(await change('partStudio', [{ part: 'Names part', hidden: false }]), 'done');
-  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names part', { opacity: 0.3 })) ?? null;"), null);
-  await app.screenshot('part-studio-look-by-name');
-  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names part', null)) ?? null;"), null);
 
   // A name nothing has, and one two features have, are refused with what is there, and nothing is sent.
   const nothing = (await change('partStudio', [{ suppress: 'Names nothing' }])) as { code: string; message: string };
@@ -137,9 +135,6 @@ try {
   console.log(`  ${base}, ${top}, Names hinge and Names connector changed by name`);
 
   // The view takes them by name too. A name it could not take would come back as the error.
-  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names connector', { hidden: true })) ?? null;"), null);
-  await app.screenshot('assembly-look-by-name');
-  assert.equal(await evaluate("return (await cadflow.view.setPartLook('Names connector', null)) ?? null;"), null);
   assert.equal(await evaluate(`return (await cadflow.view.highlight([${JSON.stringify(top)}])) ?? null;`), null);
   await app.screenshot('assembly-highlight-by-name');
   await evaluate('await cadflow.view.highlight([]); return null;');
@@ -171,11 +166,14 @@ try {
   assert.deepEqual(listed, [JSON.stringify(here), JSON.stringify(old)].toSorted());
   console.log(`  ${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`);
 
-  // The Part Studio changed from the Assembly, by its tab's name.
-  assert.equal(await change('partStudio', [{ part: 'Names part', name: 'Names part from afar' }], { tab: studio }), 'done');
+  // A step for the Part Studio, by its tab's name, while the Assembly is on screen: refused, and
+  // the Part Studio is as it was.
+  const away = (await change('partStudio', [{ part: 'Names part', name: 'Names part from afar' }], { tab: studio })) as { code: string; message: string };
+  assert.equal(away.code, 'wrong-place');
+  assert.match(away.message, /not on screen/);
   await open(document);
-  named(await parts(), 'Names part from afar');
-  console.log(`  ${studio} changed from the Assembly by its tab's name`);
+  named(await parts(), 'Names part');
+  console.log(`  a step for ${studio} from the Assembly: ${away.code}: ${away.message}`);
 } finally {
   await app.quit();
 }

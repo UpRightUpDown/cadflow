@@ -30,11 +30,7 @@ An instance can `move` `to` a point, keeping how it is turned, and be fixed, unf
 
 `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. `group` makes instances move as one. `pattern` copies instances: `{ pattern: { type: 'linear', seeds: ['<instance>'], direction: { instance: '<instance>', id: '<edge>' }, distance: '30 mm', count: 3 } }`, or `type: 'circular'` round an `axis`, over an `angle`. `mirror` copies instances across the plane of a face: `{ mirror: { seeds: ['<instance>'], plane: { instance: '<instance>', id: '<face>' } } }`. Edge and face ids are the ones `selection.changed` gives. A pattern or mirror is known by the id the step answers, and `cadflow.assembly.tree()` lists them in `patterns`; `delete` and `suppress` take it.
 
-`cadflow.assembly.billOfMaterials()` reads each part in each configuration with its part number, and `cadflow.assembly.setPartNumber(row, number)` sets one, as typing in the Bill of Materials does.
-
-{% aside type="caution" %}
-A part number is not a step and has no undo: set it back to take it back.
-{% /aside %}
+`cadflow.assembly.billOfMaterials()` reads each part in each configuration with its part number.
 
 ## Configurations
 

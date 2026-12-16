@@ -2,8 +2,7 @@ import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { listenerFilter, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
-import type { ToolkitAnswer, ToolkitCheck } from '@cadflow/toolkit/onshape-base';
-import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
+import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import type { Watch } from '@cadflow/toolkit/onshape-page';
 import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -38,23 +37,10 @@ export interface PageHost {
    */
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
   /**
-   * Runs `code` in each frame of the tab cadflow can reach and answers the first answer that is
-   * not null, or null. It runs the code in a frame only while `now()` holds, which is only inside
-   * this call. A Drawing's editor is such a frame. A page without it reaches no Drawing.
-   */
-  drawing?(code: string, now: () => boolean): Promise<unknown>;
-  /**
    * Keeps the tab awake while a step or one of Onshape's commands waits on Onshape, and lets it
    * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
    */
   awake?(on: boolean): void;
-}
-
-/** The toolkit a tab runs, made in the page's own world, with the Drawing's functions and self-test. */
-export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>) {
-  const made = host.toolkit();
-  const toolkit = withDrawing(made.toolkit, host.drawing ? (code, now) => host.drawing!(code, now) : undefined);
-  return { toolkit, screen: made.screen, drawingTest: toolkit.drawingTest };
 }
 
 /**
@@ -349,8 +335,8 @@ const bootstrap = `(() => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;
   };
-  // A step goes to the tab on screen, or to the tab given. Given a function, the step comes in the
-  // parts it sends with step.change, and it reads the model between them.
+  // A step goes to the tab on screen, which a tab given must be. Given a function, the step comes in
+  // the parts it sends with step.change, and it reads the model between them.
   // Every option goes along, so one the step does not take is refused, not passed over.
   const step = (name, changes, options) => {
     const where = options && typeof options === 'object' ? options : {};
@@ -414,7 +400,6 @@ const bootstrap = `(() => {
     ].map((name) => [name, noScreen(name)])));
   globalThis.cadflow = Object.freeze({
     assembly: Object.freeze({
-      alongLine: (line) => toolkit('assembly.alongLine', { line }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       change: (changes, options) => step('assembly.change', changes, options),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
@@ -426,7 +411,6 @@ const bootstrap = `(() => {
       mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
       measure: (entities) => toolkit('assembly.measure', { entities }),
       partGeometry: (instance) => toolkit('assembly.partGeometry', instance),
-      setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       tree: () => toolkit('assembly.tree'),
     }),
     clipboard: Object.freeze({
@@ -441,7 +425,6 @@ const bootstrap = `(() => {
     }),
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),
-      featureStudios: () => toolkit('document.featureStudios'),
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
@@ -455,10 +438,6 @@ const bootstrap = `(() => {
       contents: (document, version) => toolkit('documents.contents', { document, version }),
       find: (options) => toolkit('documents.find', options === undefined ? {} : options),
       versions: (document) => toolkit('documents.versions', { document }),
-    }),
-    drawing: Object.freeze({
-      entities: () => toolkit('drawing.entities'),
-      selection: () => toolkit('drawing.selection'),
     }),
     events: Object.freeze({
       emit,
@@ -482,11 +461,10 @@ const bootstrap = `(() => {
       closeDialog: () => toolkit('onshape.closeDialog'),
       commands: () => toolkit('onshape.commands'),
       redo: () => toolkit('onshape.redo'),
-      run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
+      run: (id) => toolkit('onshape.run', { id }),
       undo: () => toolkit('onshape.undo'),
     }),
     partStudio: Object.freeze({
-      alongLine: (line) => toolkit('partStudio.alongLine', { line }),
       change: (changes, options) => step('partStudio.change', changes, options),
       configuration: () => toolkit('partStudio.configuration'),
       export: (options) => toolkit('partStudio.export', options),
@@ -532,7 +510,6 @@ const bootstrap = `(() => {
       addShapes: (shapes, options) => toolkit('view.addShapes', { ...options, shapes }),
       camera: () => toolkit('view.camera'),
       fit: () => toolkit('view.fit'),
-      graphics: () => toolkit('view.graphics'),
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
       moveShapes: (id, frame) => toolkit('view.moveShapes', { id, frame }),
@@ -542,8 +519,6 @@ const bootstrap = `(() => {
       renderMode: () => toolkit('view.renderMode'),
       section: () => toolkit('view.section'),
       setCamera: (camera) => toolkit('view.setCamera', { camera }),
-      setGraphics: (graphics) => toolkit('view.setGraphics', { graphics }),
-      setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
       setRenderMode: (mode) => toolkit('view.setRenderMode', { mode }),
       setSection: (planes) => toolkit('view.setSection', { planes }),
       showNamedView: (name) => toolkit('view.showNamedView', { name }),
@@ -616,7 +591,6 @@ const leavesModel = new Set([
   'document.info',
   'document.name',
   'document.units',
-  'document.featureStudios',
   'document.tabs',
   'document.workspaces',
   'document.switchWorkspace',
@@ -630,7 +604,6 @@ const leavesModel = new Set([
   'partStudio.parts',
   'partStudio.geometry',
   'partStudio.partGeometry',
-  'partStudio.alongLine',
   'partStudio.folders',
   'partStudio.variables',
   'partStudio.configuration',
@@ -641,7 +614,6 @@ const leavesModel = new Set([
   'assembly.tree',
   'assembly.geometry',
   'assembly.partGeometry',
-  'assembly.alongLine',
   'assembly.configuration',
   'assembly.mateValues',
   'assembly.mate',
@@ -651,8 +623,6 @@ const leavesModel = new Set([
   'assembly.massProperties',
   'assembly.export',
   'onshape.commands',
-  'drawing.selection',
-  'drawing.entities',
 ]);
 // The view and the selection are the person's to look at, never the model.
 const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.') || name.startsWith('selection.');
@@ -677,7 +647,6 @@ function described(name: string, args: unknown): string[] {
   const lines = (() => {
     if (name === 'partStudio.change' || name === 'assembly.change') return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, name === 'assembly.change' ? assemblyKinds : partStudioKinds)) : [];
     if (name === 'document.setUnits') return [`Set units: ${Object.entries(isJsonObject(given.units) ? given.units : {}).map(([kind, unit]) => `${kind} ${String(unit)}`).join(', ')}`];
-    if (name === 'assembly.setPartNumber') return [`Set the part number of ${String(given.row)} to ${String(given.partNumber)}`];
     if (name === 'variableStudio.setVariable') return [`Set ${String(given.name)} to ${String(given.expression)}`];
     if (name === 'variableStudio.addVariable') return [`Add variable ${String(given.name)} = ${String(given.expression)}`];
     if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
@@ -715,8 +684,6 @@ export function startPage(host: PageHost): void {
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
   let screenKit: OnshapeScreen | null = null;
-  // The self-test of a Drawing's editor, which waits on its frame, so it runs apart from the page's.
-  let drawingTest: ((commit?: boolean) => Promise<ToolkitCheck[] | null>) | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
     origin: host.origin,
@@ -888,13 +855,10 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
-  // A step to another tab has Onshape show that tab for the step and then go back. That is no move
-  // of the person's: no place.changed, no self-test of that tab, and what packages watch is kept.
-  let visiting = 0;
   // The packages with a step in parts open in this tab.
   const inParts = new Set<string>();
   function check(): void {
-    if (!toolkit || visiting > 0) return;
+    if (!toolkit) return;
     const now = toolkit.place();
     const shown = toolkit.element();
     if (now !== place) {
@@ -925,10 +889,8 @@ export function startPage(host: PageHost): void {
       }
       return;
     }
-    // A Drawing's editor loads in its frame after the page is ready, as slowly as the page itself.
-    const until = pending ?? Date.now() + (place === 'drawing' ? readyFor : settleFor);
+    const until = pending ?? Date.now() + settleFor;
     testUntil.set(place, until);
-    if (place === 'drawing' && drawingTest) return testDrawing(drawingTest, until);
     if (toolkit.selfTest(false).every((found) => found.ok) || Date.now() >= until) {
       tested.add(place);
       host.send({ type: 'checks', checks: toolkit.selfTest(true) });
@@ -936,44 +898,6 @@ export function startPage(host: PageHost): void {
     }
     clearTimeout(retest);
     retest = setTimeout(check, readyEvery);
-  }
-
-  // A Drawing's editor loads in its frame a while after the tab shows, and answers only through it.
-  let drawingTesting = false;
-  // Whether the page's own pieces went out while the Drawing's editor had not answered yet.
-  let drawingPageSent = false;
-  function testDrawing(test: (commit?: boolean) => Promise<ToolkitCheck[] | null>, until: number): void {
-    if (drawingTesting) return;
-    drawingTesting = true;
-    const element = toolkit?.element();
-    void test(false).then(async (found) => {
-      drawingTesting = false;
-      if (!toolkit || place !== 'drawing' || tested.has('drawing')) return;
-      // The tab on screen now, not as last seen: the person may have opened another while the editor
-      // answered, so look again rather than commit for it.
-      if (toolkit.place() !== 'drawing' || toolkit.element() !== element) {
-        clearTimeout(retest);
-        retest = setTimeout(check, readyEvery);
-        return;
-      }
-      // An editor that has not answered has not loaded: past the wait, the page's pieces are reported
-      // alone, and the editor's once it answers.
-      if (found === null && Date.now() >= until) {
-        if (!drawingPageSent) host.send({ type: 'checks', checks: toolkit.selfTest(true) });
-        drawingPageSent = true;
-      } else if (found !== null && ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until)) {
-        // The page's pieces are committed now, while the Drawing still shows, not after the frame answers.
-        const page = toolkit.selfTest(true);
-        const frame = await test(true);
-        if (frame !== null) {
-          tested.add('drawing');
-          host.send({ type: 'checks', checks: [...page, ...frame] });
-          return;
-        }
-      }
-      clearTimeout(retest);
-      retest = setTimeout(check, readyEvery);
-    });
   }
 
   // Looks for the document every so often until it opens or the time is up, then tests once.
@@ -1123,14 +1047,14 @@ export function startPage(host: PageHost): void {
       inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
     // A change that would be busy is not asked about first; it is looked at again after the answer.
     const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, () => described(name, given), () => ownTurn(fn)));
-    // What a caller holds in the view is theirs, taken back when they stop; an effect also ends with the tab.
+    // What a caller shows in the view is theirs, taken back when they stop or the tab changes.
     // Whether the person is asked first is the runtime's own list to decide, never a flag.
     if (flags.owner) {
       const given = { ...(isJsonObject(args) ? args : {}), owner: pkg.id };
       return gated(asking, () => described(name, given), () => {
         // A caller that stopped while the person decided holds nothing.
         if (!alive(pkg)) return off(pkg.name);
-        if (flags.owner === 'effect') withEffects.add(pkg.id);
+        withEffects.add(pkg.id);
         return toolkit!.call(name, given);
       });
     }
@@ -1165,26 +1089,18 @@ export function startPage(host: PageHost): void {
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
     const workspaceId = workspaceNow();
-    // The tab the step goes to, when it is given, by its name or id. One given by name counts as a
-    // visit here even when it is the tab on screen, which only holds back the place check until after.
+    // The tab the step is for, when it is given, by its name or id: the toolkit refuses one not on screen.
     const tab = (args as { tab?: unknown } | null)?.tab;
-    const visit = tab !== undefined && tab !== elementId;
     // The main process hears how far the step has got, so the person sees it and can stop it.
     const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of } });
     // Sends planned changes to the toolkit in the tab's turn: the whole step, or with `more` its first part.
     const toToolkit = (planned: unknown, more?: (result: unknown) => Promise<unknown>) =>
       inTurn(async (): Promise<ToolkitAnswer> => {
         if (!alive(pkg)) return off(pkg.name);
-        if (visit) visiting++;
         try {
           return await toolkit!.call(name, { plan: planned, elementId, workspaceId, by: pkg.name, progress, ...(more ? { more } : {}), ...(tab === undefined ? {} : { tab }) });
         } finally {
           host.send({ type: 'step', step: null });
-          // Onshape may have set up what is watched anew as it went back.
-          if (visit && --visiting === 0) {
-            watch(true);
-            check();
-          }
         }
       });
     // Changes go through the model.changing chain, then to `final` planned. What final did is the
@@ -1718,7 +1634,7 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          ({ toolkit, screen: screenKit, drawingTest } = tabToolkit(host));
+          ({ toolkit, screen: screenKit } = host.toolkit());
           // A piece that fails as Onshape changes under it is said once, as the self-test says one.
           toolkit.lost((check) => host.send({ type: 'checks', checks: [check] }));
           screen.toolkitReady();
