@@ -72,11 +72,14 @@ try {
   await app.untilModelDrawn('acme.notes');
   await evaluate('await cadflow.view.fit(); return null;');
   // The block's part shows in the list a moment after the change.
-  const parts = (await evaluate(`for (const until = Date.now() + 20_000; ; await new Promise((r) => setTimeout(r, 250))) {
-    const ids = (await cadflow.partStudio.parts()).map((p) => p.id);
-    if (ids.length >= 2 || Date.now() > until) return ids;
-  }`)) as string[];
-  assert.ok(parts.length >= 2, `The Part Studio shows ${parts.length} parts, not Part 1 and the block.`);
+  const parts = await poll(
+    "the block's part in the Part Studio's list beside Part 1",
+    async () => {
+      const ids = (await evaluate('return (await cadflow.partStudio.parts()).map((p) => p.id);')) as string[];
+      return ids.length >= 2 ? ids : null;
+    },
+    20_000,
+  );
 
   // A note typed into the text box, and the tab's details copied with it.
   await run('acme.notes.panel.show');

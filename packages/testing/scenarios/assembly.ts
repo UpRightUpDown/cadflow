@@ -13,6 +13,7 @@ import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.pairs', 'globex.limits'],
@@ -46,11 +47,11 @@ try {
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
   const evaluate = (code: string) => app.evaluate('acme.pairs', code);
   const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
-  await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
-  assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
+  await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); return null;`);
+  await poll("Onshape's Isolate panel to open", () => evaluate(panelOpen) as Promise<boolean>, 5000);
   await app.screenshot('pair-isolated');
-  await evaluate('await cadflow.view.isolate([]); await new Promise((r) => setTimeout(r, 500)); return null;');
-  assert.equal(await evaluate(panelOpen), false);
+  await evaluate('await cadflow.view.isolate([]); return null;');
+  await poll("Onshape's Isolate panel to close", async () => !(await evaluate(panelOpen)), 5000);
 
   // A connector 50 mm up the base, and a third part onto it.
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };

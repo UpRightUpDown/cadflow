@@ -13,7 +13,7 @@ import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.measure', 'globex.panel'],
@@ -169,23 +169,18 @@ try {
 
   // 8. In the Assembly, a copy of an instance draws beside it. Its edits say not-available until
   // the Assembly has loaded.
-  const inserted = (await evaluate(
-    'globex.panel',
-    `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 500))) {
-      try { return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a; }
-      catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
-    }`,
-  )) as string;
+  // A try that throws is tried again; one that cannot help is thrown as Stop.
+  const until = (what: string, code: string, waitOn: string[]) =>
+    poll(what, async () => {
+      const answer = (await evaluate('globex.panel', `try { return { value: await (async () => { ${code} })() }; } catch (error) { return { code: error.code, message: error.message }; }`)) as { value?: unknown; code?: string; message?: string };
+      if (answer.code === undefined) return answer;
+      if (waitOn.includes(answer.code)) return null;
+      throw new Stop(`${answer.code}: ${answer.message}`);
+    }, 30_000);
+  const inserted = (await until('the Assembly to take the instance', `return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a;`, ['wrong-place', 'not-available'])).value as string;
   // The view draws the instance a moment after the change answers: until then it is not-found.
-  await evaluate(
-    'globex.panel',
-    `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
-      try { ({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); break; }
-      catch (error) { if (!['not-found', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
-    }
-    await cadflow.view.fit();
-    return null;`,
-  );
+  await until('the instance copy to draw', `({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); return true;`, ['not-found', 'not-available']);
+  await evaluate('globex.panel', 'await cadflow.view.fit(); return null;');
   await drawn('globex.panel');
   await app.screenshot('assembly-copy');
   assert.equal((await scene()).copies.length, 1, 'The instance copy is one node in the scene.');

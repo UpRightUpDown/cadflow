@@ -193,14 +193,13 @@ describe('dialogsKit', () => {
     vi.advanceTimersByTime(5000);
     expect(lost).toEqual([]);
 
-    // A dialog without a title is not one cadflow knows: once it has had time to take its shape,
-    // the dialogs turn off, its watchers hear it go, and the person is told once.
+    // A dialog without a title is not one cadflow knows: its watchers never hear of it, and once
+    // it has had time to take its shape, the dialogs turn off and the person is told once.
     shown.open('fillet', 'F10', ['radius']);
     shown.draw(['radius'], { title: false });
-    expect(heard.at(-1)).toMatchObject({ type: 'opened', dialog: 'dialog-2' });
     vi.advanceTimersByTime(3000);
     expect(lost).toEqual([{ piece: 'dialogShape', ok: false, message: "The fillet feature opened, but its dialog's title was not found." }]);
-    expect(heard.at(-1)).toEqual({ type: 'closed', dialog: 'dialog-2' });
+    expect(heard).toEqual([opened, { type: 'closed', dialog: 'dialog-1' }]);
     expect(shown.changed.size).toBe(0);
     expect(dialogs.watch(() => {})).toBeNull();
     stop?.();

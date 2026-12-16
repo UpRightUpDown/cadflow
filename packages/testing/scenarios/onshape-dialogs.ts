@@ -4,7 +4,7 @@
 // them; they change the end type and then Solid to Thin with real clicks, Onshape redraws the rows,
 // and the row stays. Closing the dialog takes the row away; editing Extrude 1 again, by a
 // double-click in the feature list, shows what was kept for it. A sketch and an Assembly's mate
-// dialog stay open past the shape check and are not turned off. Turning Acme supplier off takes its
+// dialog pass the shape check and are told, and nothing is turned off. Turning Acme supplier off takes its
 // stylesheet away. Then Globex panel breaks a dialog as Onshape changing it would, and cadflow takes
 // Globex's row and stylesheet out and says so once, while the dialog works on. Every dialog is
 // closed without its feature, so the document does not change.
@@ -38,8 +38,10 @@ const spot = (text: string, within: string, not: string) =>
     }
     return null;`,
   ) as Promise<{ x: number; y: number }>;
-// Longer than the toolkit's shape check waits for a dialog to take its shape.
-const pastTheCheck = 'await new Promise((done) => setTimeout(done, 4000)); return null;';
+// The dialogs heard since `listen`, once there are more than `before`. A dialog is told only once it
+// has passed the shape check, so the check can no longer turn the dialogs off for it.
+const heardAfter = (what: string, before: number) =>
+  until(what, `return globalThis.heard.length > ${before} ? globalThis.heard : null;`) as Promise<{ feature: string; parameters: string[] }[]>;
 const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflow-screen]").length;';
 const styles = (id: string) => `return document.querySelectorAll('style[data-cadflow-style="${id}"]').length;`;
 
@@ -136,9 +138,10 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   tab.close();
 
-  // A sketch held open past the shape check is a dialog cadflow knows.
+  // A sketch's dialog passes the shape check, so cadflow tells it.
+  const sketching = ((await evaluate('return globalThis.heard.length;')) as number);
   await evaluate("return await cadflow.onshape.run('newSketch');");
-  await evaluate(pastTheCheck);
+  saw(`a sketch's dialog was told: ${(await heardAfter("the sketch's dialog", sketching)).at(-1)!.feature}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
 
   // An Assembly's mate dialog is heard the same way.
@@ -147,8 +150,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', opening);
   await listen();
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');");
-  await evaluate(pastTheCheck);
-  const mate = (await evaluate('return globalThis.heard;')) as { feature: string; parameters: string[] }[];
+  const mate = await heardAfter('the mate dialog', 0);
   assert.equal(mate[0]?.feature, 'mate', `The mate dialog was not heard: ${JSON.stringify(mate)}`);
   assert.ok(mate[0].parameters.includes('mateType'), `The mate dialog's rows were not told: ${mate[0].parameters.join(', ')}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');

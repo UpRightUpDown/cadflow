@@ -18,7 +18,8 @@ export type DialogEvent = { type: 'opened'; dialog: string; open: OpenDialog } |
 
 export interface Dialogs {
   /**
-   * Tells each feature dialog once its rows show, and again as it goes, until the answer is called.
+   * Tells each feature dialog once it has the shape cadflow relies on, and again as it goes, until
+   * the answer is called.
    * Answers null, and tells nothing, while the dialogs are off. `fn` runs as the page changes, so it
    * must be quick; it is caught.
    */
@@ -182,8 +183,9 @@ export function dialogsKit(world: PageWorld): Dialogs {
       if (told) for (const at of placed.values()) if (!told.element.contains(at.element)) put(told.element, at.element, at.after);
       // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
       // moment later, and takes it out as it closes. It redraws the rows as the person works,
-      // which is the same dialog. A dialog is told once, when its rows first show.
-      if (!now || told || !model) return;
+      // which is the same dialog. A dialog is told once, when it first has the shape cadflow relies
+      // on, so one the shape check will turn off is never told.
+      if (!now || told || !model || wrong !== null) return;
       const parameters = rowsOf(now);
       const type = model.getFeatureType();
       const featureId = model.getFeatureId();
