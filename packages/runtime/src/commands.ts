@@ -37,6 +37,8 @@ interface CommandSpec {
   unchained?: boolean;
   /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
   takes?: string;
+  /** What it may also be given, without which it acts on what is on screen. The palette still offers it. */
+  accepts?: string;
   /** The access an outside program needs to run it. Act when not given. */
   access?: Access;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
@@ -109,6 +111,7 @@ export class Commands {
       available: spec.available?.({ args: {} }) ?? true,
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
+      ...(spec.accepts ? { accepts: spec.accepts } : {}),
     }));
   }
 

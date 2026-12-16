@@ -82,6 +82,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.close',
     title: 'Close tab',
     keys: ['Mod+W'],
+    accepts: "another tab's id as id",
     available: ({ args }) => args.id !== undefined || typeof asked() === 'number',
     capture: ({ args }) => ({ id: args.id, focused: asked() }),
     run: (args, captured) => {
@@ -97,11 +98,13 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Move tab to its own window',
     available: () => (page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window,
     capture: asked,
+    accepts: "another tab's id as id",
     run: (args, id) => tabs().toWindow(still(args.id ?? id)),
   });
   add({
     id: 'tabs.toStrip',
     title: 'Move tab back to the main window',
+    accepts: "another tab's id as id",
     available: () => tabs().list().some((tab) => tab.window),
     // The window in front when it was asked for, not one brought forward while a package's chain ran.
     capture: () => (page()?.window ? page()!.id : null),

@@ -16,6 +16,7 @@ const commandInfo = z.object({
   available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
   package: z.string().optional().describe('The package it came from'),
   takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys cannot give it, so they do not offer it'),
+  accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 
@@ -170,7 +171,7 @@ export const commandsRun = defineOperation({
   access: 'act',
   args: z.object({
     id: z.string(),
-    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes in commands.list says what to give. tabs.close may take a tab's id as id, and closes the tab on screen without one"),
+    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes and accepts in commands.list say what to give"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),

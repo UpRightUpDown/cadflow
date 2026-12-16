@@ -5,9 +5,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
+  type SetStateAction,
 } from 'react';
 import { layout, panes, viewedRoot, type LayoutNode, type Pane, type Space } from '@cadflow/contracts/layout';
 import { tabsClose, tabsMove, tabsSwitch, type Tab } from '@cadflow/contracts/operations';
@@ -56,7 +58,7 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
   top: number;
   // The space whose name is being typed, in the header while that space is in front.
   renaming: number | null;
-  setRenaming: (space: number | null) => void;
+  setRenaming: Dispatch<SetStateAction<number | null>>;
 }) {
   const nav = useRef<HTMLElement>(null);
   // The same element, for the rows' tooltips, which must stay inside it.
@@ -74,6 +76,12 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
   const [growing, setGrowing] = useState<number | null>(null);
   const opening = useRef(false);
   const known = useRef<Set<number> | null>(null);
+  // A name box that goes with its space or with the sidebar may never hear its blur, and would open
+  // again the next time that space shows: it closes here instead.
+  useEffect(() => {
+    const id = space.id;
+    return () => setRenaming((now) => (now === id ? null : now));
+  }, [space.id, setRenaming]);
   // The keyboard follows what it acted on when that leaves its place: a tab moved to another pane,
   // or the new space's name. It waits for that space, since the menu's own close renders first.
   const follow = useRef<{ tab: number; pane: number } | { space: number } | null>(null);

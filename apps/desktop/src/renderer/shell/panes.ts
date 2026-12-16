@@ -55,8 +55,8 @@ function union(boxes: Box[]): Box {
 // The word for where a pane sits along one way, by the space's edges it touches, so a divider moved
 // far never renames it. A pane that spans the space that way is named by the other way alone.
 function word(start: number, size: number, from: number, whole: number, names: readonly [string, string, string]): string {
-  const first = start <= from + whole * 0.01;
-  const last = start + size >= from + whole * 0.99;
+  const first = start <= from + whole * 1e-9;
+  const last = start + size >= from + whole * (1 - 1e-9);
   if (first && last) return '';
   return names[first ? 0 : last ? 2 : 1];
 }

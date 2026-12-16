@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { layoutAction, type Layout, type LayoutAction, type LayoutNode } from '@cadflow/contracts/layout';
 import { Commands } from '@cadflow/runtime/commands';
 import { registerBrowserCommands, sayFailures, type Browser } from './browser-commands.ts';
+import { registerLayoutCommands } from './layout-commands.ts';
 
 const pane = (id: number, tabs: number[], active = tabs[0]!): LayoutNode => ({ kind: 'pane', id, tabs, active });
 const split = (id: number, first: LayoutNode, second: LayoutNode): LayoutNode => ({ kind: 'split', id, axis: 'x', ratio: 0.5, first, second });
@@ -259,6 +260,23 @@ describe('layout commands', () => {
     tabs.layout = { ...tabs.layout, sidebar: false };
     await run('layout.rename');
     expect(did).toEqual(['name box', { type: 'sidebar' }, 'name box']);
+  });
+
+  it('opens the name box only when run bare: a caller that names the space must give the name', async () => {
+    const { did, run } = setUp();
+    await expect(run('layout.rename', { space: 1 }, 'outside')).rejects.toMatchObject({ code: 'invalid-args' });
+    expect(did).toEqual([]);
+  });
+
+  it('tells an outside program what rename and send may also be given, while the palette still offers them', () => {
+    // Only the layout commands: the others read more of the window than these fakes give.
+    const commands = new Commands();
+    registerLayoutCommands(commands, { shell: () => ({ tabs: { layoutState: twoPanes() }, hidden: false }) } as unknown as Browser);
+    const listed = commands.list([]).filter((command) => command.id === 'layout.rename' || command.id === 'layout.send');
+    expect(listed.map((command) => [command.takes, command.accepts?.includes('as space')])).toEqual([
+      [undefined, true],
+      [undefined, true],
+    ]);
   });
 
   it('sends the tab to the next space, round to the first, when none is named', async () => {

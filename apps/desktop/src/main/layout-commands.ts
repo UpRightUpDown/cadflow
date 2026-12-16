@@ -23,6 +23,7 @@ interface Spec {
   title: string;
   keys?: string[];
   takes?: string;
+  accepts?: string;
   available?: (asked: { args: JsonObject }) => boolean;
   // A command that acts on the space on screen or its focused pane refuses to run once that changed
   // while a package's chain held it: its action names no space or pane to act on instead.
@@ -46,15 +47,15 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
 
   const id = 'from layout.get';
   const specs: Record<Type, Spec> = {
-    create: { title: 'New space' },
+    create: { title: 'New space', accepts: 'a name as name' },
     // Without a name, the palette and keys open the sidebar's box for it; the sidebar goes with a zoom.
-    rename: { title: 'Rename the space', available: ({ args }) => args.name !== undefined || (!browser.shell().hidden && space().zoom === null) },
+    rename: { title: 'Rename the space', accepts: `the new name as name, and another space's id ${id} as space`, available: ({ args }) => args.name !== undefined || (!browser.shell().hidden && space().zoom === null) },
     remove: { title: 'Remove the space and keep its tabs', available: spaces },
     select: { title: 'Go to a space', takes: `the space's id ${id} as space` },
     nextSpace: { title: 'Next space', available: spaces, on: 'space' },
     previousSpace: { title: 'Previous space', available: spaces, on: 'space' },
     // Without a space, to the next one, so the palette and keys can run it too.
-    send: { title: 'Move the tab to the next space', available: ({ args }) => spaces() && (args.tab !== undefined || pane() !== undefined) },
+    send: { title: 'Move the tab to the next space', accepts: `another space's id ${id} as space, and another tab's id as tab`, available: ({ args }) => spaces() && (args.tab !== undefined || pane() !== undefined) },
     sidebar: { title: 'Show or hide the sidebar', keys: ['Mod+Shift+B'], available: () => !browser.shell().hidden && space().zoom === null },
     dock: { title: 'Dock a tab', takes: `the tab's id as tab, the id of the pane or split ${id} to put it by as target, and edge: left, top, right, bottom or center` },
     resize: { title: 'Resize a split', takes: `the split's id ${id} as split, and the share its first side gets, from 0.1 to 0.9, as ratio` },
@@ -91,6 +92,7 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
       title: spec.title,
       ...(spec.keys ? { keys: spec.keys } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
+      ...(spec.accepts ? { accepts: spec.accepts } : {}),
       ...(spec.available ? { available: spec.available } : {}),
       capture: here,
       run: (args: JsonObject, captured: unknown) => {
@@ -101,6 +103,8 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
           if (now.space !== at.space || (spec.on === 'pane' && now.pane !== at.pane)) throw new OperationError('not-available', `${spec.title} did nothing: the ${spec.on === 'pane' ? 'focused pane' : 'space on screen'} changed before it ran.`);
         }
         if (type === 'rename' && args.name === undefined) {
+          // A caller that names the space means to name it too; only a bare run opens the box.
+          if (Object.keys(args).length > 0) throw new OperationError('invalid-args', 'Rename the space needs the new name as name.');
           if (!state().sidebar) tabs().arrange({ type: 'sidebar' });
           browser.shell().renameSpace();
           return state();
@@ -113,7 +117,6 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
           throw new OperationError('invalid-args', spec.takes ? `${spec.title} needs ${spec.takes}.` : problems);
         }
         const action = parsed.data;
-        if (action.type === 'send' && action.tab === undefined) throw new OperationError('not-available', 'No tab is open in this space.');
         if (action.type === 'splitRight' || action.type === 'splitDown') return split(action.type);
         const done = arrange(action);
         // Zooming in is for working in that pane, and takes the sidebar away: a keyboard left in the
