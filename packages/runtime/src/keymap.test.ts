@@ -143,4 +143,13 @@ describe('Keymap', () => {
     keymap.remove('Ctrl+T', 'tabs.new', 'cadflow');
     expect(keymap.bindings.map((b) => `${b.keys} ${b.source}`)).toEqual(['Ctrl+T you']);
   });
+
+  it('leaves no warning when it takes a suggested binding away, by remove or by change', () => {
+    const removed = keymapIn();
+    removed.keymap.remove('Ctrl+T', 'tabs.new');
+    expect(removed.keymap.problems).toEqual([]);
+    const changed = keymapIn();
+    changed.keymap.change('tabs.new', 'Ctrl+T', 'Ctrl+N', 'cadflow');
+    expect(changed.keymap.problems).toEqual([]);
+  });
 });
