@@ -1,9 +1,13 @@
 // The parts browser: the parts list the host reads, in a tab of the package's own.
-const folder = cadflow.settings.get('acme.parts.folder');
 // The folder by its name; the whole path shows on hover.
-const where = document.querySelector('#folder');
-where.textContent = folder ? `From ${folder.split(/[\\/]/).findLast(Boolean)}` : 'No parts folder is chosen. Choose one on the Settings screen.';
-if (folder) where.title = folder;
+async function showFolder() {
+  const folder = await cadflow.settings.get('acme.parts.folder');
+  const name = folder ? folder.split(/[\\/]/).findLast(Boolean) : '';
+  const where = document.querySelector('#folder');
+  where.textContent = folder ? `From ${name}` : 'No parts folder is chosen. Choose one on the Settings screen.';
+  if (folder) where.title = folder;
+  cadflow.log(`acme.parts browser: read the folder setting: ${name || 'none'}`);
+}
 
 async function show() {
   try {
@@ -43,6 +47,7 @@ async function tryTheNetwork() {
   }
 }
 
+void showFolder();
 void show();
 void tryTheNetwork();
 // The page's own inline script would leave a mark if it ran: the tab refuses scripts written in the page.

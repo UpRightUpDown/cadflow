@@ -60,7 +60,7 @@ What the page may do is narrower than a web page:
 
 Your page gets a small `cadflow`:
 
-- `cadflow.settings.get(id)` reads one of your package's settings, other than a secret, which only host code reads.
+- `await cadflow.settings.get(id)` reads one of your package's settings, other than a secret, which only host code reads. In your tab it answers a promise, as `functions.call` and `commands.run` do.
 - `cadflow.functions.call(id, args)` calls a host function of your package, or of a package your manifest lists in `needs`. A function in page code needs an Onshape document as the active tab in the main window. If your package tab has focus in that window, the call fails with `not-available` even when a document is visible alongside it.
 - `cadflow.commands.run(id, args)` runs one of your package's own commands, such as one that opens another of your tabs, and answers what it answers. A command for an Onshape document needs the same active tab as a page function.
 - `cadflow.notify(text)` shows a notice in cadflow's shell.

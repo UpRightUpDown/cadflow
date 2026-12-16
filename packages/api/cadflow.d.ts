@@ -1411,7 +1411,7 @@ export interface Commands {
 export interface Settings {
   /**
    * Answers a setting's value now: the person's value, or the manifest's default. A package sees
-   * only its own settings.
+   * only its own settings. In your own tab it answers a promise of the value, so await it there.
    * @places onshape, app, tab
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws package-off From your own tab: your package stopped while the tab was open.
