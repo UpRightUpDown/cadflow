@@ -71,34 +71,39 @@ try {
   assert.equal(heard.length, 1, `Heard ${heard.length} dialogs open, not one.`);
   assert.deepEqual([heard[0]!.feature, heard[0]!.isNew], ['extrude', true]);
   assert.ok(heard[0]!.parameters.includes('depth'), `Extrude's rows were not told: ${heard[0]!.parameters.join(', ')}`);
-  // A label by the pointer lays out cadflow's layer while the dialog is open.
+  // A label by the pointer lays out cadflow's layer while the dialog is open. Then something of
+  // the layer's, over the whole page, stays under the dialog and over the rest of the page.
   await evaluate("globalThis.label = cadflow.screen.show({ place: 'pointer' }, 'here'); return null;");
-  const layer = await until("cadflow's layer laid out", "const z = document.querySelector('[data-cadflow-screens]')?.style.zIndex; return z ? Number(z) : null;");
-  await evaluate('globalThis.label.close(); return null;');
+  await until("cadflow's layer laid out", "return document.querySelector('[data-cadflow-screens]')?.style.zIndex || null;");
   const looks = (await evaluate(`
-    const host = document.querySelector('#feature-dialog [data-cadflow-screen]');
-    const depth = document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');
-    const depthLabel = depth?.querySelector('.os-param-label');
-    // The dialog's level over the page: its outermost positioned box's z-index.
-    let level = null;
-    for (let at = document.querySelector('#feature-dialog'); at && at !== document.body; at = at.parentElement) {
-      const style = getComputedStyle(at);
-      if (style.position !== 'static' && style.zIndex !== 'auto') level = Number(style.zIndex);
-    }
+    globalThis.label.close();
+    const dialog = document.querySelector('#feature-dialog');
+    const host = dialog.querySelector('[data-cadflow-screen]');
+    const cover = document.createElement('div');
+    Object.assign(cover.style, { position: 'fixed', inset: '0', pointerEvents: 'auto' });
+    document.querySelector('[data-cadflow-screens]').append(cover);
+    const box = dialog.getBoundingClientRect();
+    const inDialog = dialog.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    const overPage = document.elementFromPoint(innerWidth - 4, innerHeight - 4) === cover;
+    cover.remove();
+    const row = host.getBoundingClientRect();
+    const depthLabel = dialog.querySelector('[data-parameter-id="depth"] .os-param-label');
     return {
-      after: host?.previousElementSibling?.getAttribute('data-parameter-id') ?? null,
-      spaced: host && depth ? getComputedStyle(host).padding === getComputedStyle(depth).padding : false,
-      level,
-      theme: host?.getAttribute('data-theme') ?? null,
+      after: host.previousElementSibling?.getAttribute('data-parameter-id') ?? null,
+      row: getComputedStyle(host).display === 'block' && row.width > 0 && row.left >= box.left && row.right <= box.right,
+      inDialog,
+      overPage,
+      theme: host.getAttribute('data-theme'),
       onshape: document.body.dataset.osTheme === 'dark' ? 'dark' : 'light',
       color: depthLabel ? getComputedStyle(depthLabel).color : null,
-    };`)) as { after: string | null; spaced: boolean; level: number | null; theme: string | null; onshape: string; color: string | null };
+    };`)) as { after: string | null; row: boolean; inDialog: boolean; overPage: boolean; theme: string | null; onshape: string; color: string | null };
   assert.equal(looks.after, 'depth', "Acme's row is not after Depth.");
-  assert.ok(looks.spaced, "Acme's row is not spaced as the Depth row it follows.");
-  assert.equal(layer, (looks.level ?? Number.NaN) - 1, "cadflow's layer is not just under the dialog.");
+  assert.ok(looks.row, "Acme's row is not a block across the dialog.");
+  assert.ok(looks.inDialog, "cadflow's layer covers the dialog.");
+  assert.ok(looks.overPage, "cadflow's layer is under Onshape's page.");
   assert.equal(looks.theme, looks.onshape, "Acme's row is not in Onshape's theme.");
   assert.equal(looks.color, 'rgb(217, 119, 6)', ":--label did not color Extrude's labels.");
-  saw(`Acme's row shows once after Depth in Extrude's dialog, spaced as Depth, in Onshape's theme, and colors its labels; cadflow's layer stacks at ${String(layer)}, under the dialog at ${String(looks.level)}`);
+  saw("Acme's row shows once across Extrude's dialog after Depth, in Onshape's theme, and colors its labels; cadflow's layer is under the dialog and over the rest of the page");
   await app.screenshot('row');
 
   // The person types into the row. The keys reach the row's box, not Onshape's shortcuts.

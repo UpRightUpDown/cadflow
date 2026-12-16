@@ -126,6 +126,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
         pointerEvents: 'auto',
         ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}),
         ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}),
+        // A row in a dialog: the host's stylesheet sets everything initial, inline included.
+        ...(slot === 'dialog' ? { display: 'block' } : {}),
       });
       element.setAttribute(attribute, id);
       element.setAttribute('data-theme', theme);

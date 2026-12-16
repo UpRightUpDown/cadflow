@@ -443,15 +443,18 @@ describe('PageScreen, Esc', () => {
 });
 
 describe('PageScreen, council round 1', () => {
-  it('makes room for a side panel once the toolkit is ready, when it was not as the panel showed', () => {
+  it('makes room for a side panel and stacks its layer once the toolkit is ready, when it was not as the panel showed', () => {
     const rooms: number[] = [];
+    const layers: (number | null)[] = [];
     let kit: OnshapeScreen | null = null;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: (_view: unknown, _top: number, layer: number | null) => void layers.push(layer), at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
     kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, layer: () => 1001, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
+    expect(layers.at(-1)).toBeNull();
     screen.toolkitReady();
     expect(rooms).toEqual([320]);
+    expect(layers.at(-1)).toBe(1001);
   });
 
   it('ends a hold when the interface fails, so a pick or question waiting on the person ends too', () => {

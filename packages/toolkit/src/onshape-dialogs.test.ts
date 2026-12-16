@@ -115,14 +115,15 @@ function page() {
   const holder = node([], {}, { position: 'fixed', zIndex: '1002' });
   holder.parent = body;
   body.children.push(holder);
-  let rowPadding = '4px 8px';
+  // The dialog stacks inside it, at a level of its own that counts only within it.
+  let positioned: Record<string, string> = { position: 'relative', zIndex: '1' };
   return {
     root,
     changed,
     /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows, a title and labels, which `shape` can leave out. */
     open(type: string, id: string, parameters: string[] | null) {
       feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}) };
-      dialog = node([], { id: 'feature-dialog', 'feature-type': type }, { position: 'relative', zIndex: '1' });
+      dialog = node([], { id: 'feature-dialog', 'feature-type': type }, { ...positioned });
       dialog.parent = holder;
       holder.children.push(dialog);
       change();
@@ -133,7 +134,7 @@ function page() {
       dialog!.children.push(list);
       if (shape.title !== false) dialog!.children.push({ ...node(['title']), parent: dialog });
       for (const parameter of parameters) {
-        const row = node(['row'], { 'data-parameter-id': parameter }, { padding: rowPadding });
+        const row = node(['row'], { 'data-parameter-id': parameter });
         row.parent = list;
         if (shape.labels !== false) row.children.push({ ...node(['label']), parent: row });
         list.children.push(row);
@@ -149,10 +150,12 @@ function page() {
     parameters(parameters: string[]) {
       feature!.parameters = parameters.map((p) => ({ getParameterId: () => p }));
     },
-    /** Onshape restyles its dialogs, as a release might: where the next ones stack, and how their rows are spaced. */
-    restyle(zIndex: string, padding: string) {
-      holder.computed.zIndex = zIndex;
-      rowPadding = padding;
+    /** Onshape restyles its dialogs, as a release might: where they stack, or, with null, not yet. */
+    restyle(zIndex: string | null) {
+      holder.computed.position = zIndex === null ? 'static' : 'fixed';
+      holder.computed.zIndex = zIndex ?? 'auto';
+      positioned = zIndex === null ? {} : { position: 'relative', zIndex: '1' };
+      if (dialog) dialog.computed = { ...positioned };
     },
     /** The padding cadflow gave one of its hosts. */
     padding: (id: string) => all(body).find((n) => n.attributes['data-cadflow-screen'] === id)?.style.padding,
@@ -342,7 +345,7 @@ describe('dialogsKit', () => {
     expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its feature's parameters were not found."]);
   });
 
-  it("spaces cadflow's row as the row it follows, read from the page each time it is put", () => {
+  it("spaces cadflow's row as Onshape spaces its own", () => {
     const shown = page();
     const dialogs = dialogsKit(pageWorld(shown.root));
     dialogs.watch(() => {});
@@ -351,19 +354,17 @@ describe('dialogsKit', () => {
     shown.host('a');
     dialogs.place('dialog-1', 'a', 'depth');
     expect(shown.padding('a')).toBe('4px 8px');
-    shown.restyle('1002', '6px 12px');
-    shown.rebuild(['depth']);
-    expect(shown.padding('a')).toBe('6px 12px');
   });
 
   it('reads the level Onshape stacks its dialogs at from each one that opens, and keeps it while none is', () => {
     const shown = page();
     const dialogs = dialogsKit(pageWorld(shown.root));
     expect(dialogs.level()).toBe(1002);
-    shown.restyle('2000', '4px 8px');
-    // Until a dialog opens, nothing in the page says.
-    expect(dialogs.level()).toBe(1002);
+    shown.restyle(null);
+    // Until a dialog opens, nothing in the page says; a dialog not yet placed says nothing either.
     shown.open('extrude', 'F9', ['depth']);
+    expect(dialogs.level()).toBe(1002);
+    shown.restyle('2000');
     expect(dialogs.level()).toBe(2000);
     shown.close();
     expect(dialogs.level()).toBe(2000);

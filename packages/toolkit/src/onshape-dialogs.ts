@@ -54,6 +54,8 @@ const settles = 3000;
 // A dialog is in the page only while open, so until one opens its level cannot be read: Onshape's
 // dialogs stack at this one.
 const knownLevel = 1002;
+// The padding of a row cadflow puts in a dialog, as Onshape spaces its own rows' contents.
+const rowPadding = '4px 8px';
 const id = /^[A-Za-z0-9_]{1,100}$/;
 
 const names: Record<string, (argument: string | undefined) => string | null> = {
@@ -216,8 +218,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
     const rows = [...dialog.querySelectorAll(rowSelector)];
     let target = (after === null ? undefined : rows.find((row) => row.getAttribute('data-parameter-id') === after)) ?? rows.at(-1);
     if (!target) return false;
-    // Spaced as the row it follows.
-    made.style.padding = computed(target).padding ?? '';
+    made.style.padding = rowPadding;
     // Rows put after the same row before stay above, in the order they were put.
     while (target.nextElementSibling?.getAttribute('data-cadflow-screen') != null) target = target.nextElementSibling;
     target.after(made);
@@ -225,7 +226,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
   }
 
   // The level a dialog stacks at against the rest of the page is its outermost positioned box's
-  // z-index. Read once for each dialog Onshape makes, and kept for when none is open.
+  // z-index. Read for each dialog Onshape makes, once it says, and kept for when none is open.
   let level = knownLevel;
   let levelOf: El | null = null;
   function stackedAt(dialog: El): number | null {
@@ -278,9 +279,10 @@ export function dialogsKit(world: PageWorld): Dialogs {
     forget: (host) => void placed.delete(host),
     level() {
       const now = doc.querySelector(dialogSelector);
-      if (now && now !== levelOf) {
+      const read = now && now !== levelOf ? stackedAt(now) : null;
+      if (read !== null) {
         levelOf = now;
-        level = stackedAt(now) ?? level;
+        level = read;
       }
       return level;
     },
