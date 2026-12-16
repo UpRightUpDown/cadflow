@@ -697,7 +697,7 @@ describe('onshapePage', () => {
     expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', custom: true, parameters: { teeth: '12' } } });
   });
 
-  it("reads a sketch's entities where the 3D view draws them, in millimeters in the sketch's plane, with its constraints and dimensions", () => {
+  it("reads a sketch's entities where the 3D view draws them, in millimeters in the sketch's plane, with its constraints and dimensions", async () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
     const line = (geometry: Record<string, number>) => message('bsedit.GBTCurveGeometryLine', geometry);
@@ -746,9 +746,11 @@ describe('onshapePage', () => {
       idToMetaData: Object.fromEntries(Object.entries(drawn).map(([name, points]) => [ids[name], { meshIncrement: { points: new Float32Array(points.flat()) } }])),
     };
     const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
-    viewer.getModelViewManagers = () => ({ getManager: () => ({ displayedPartStudio: { sketchComponent } }) });
+    // The view shows the model as it is: the tab's version, with no bodies left to load.
+    const studio = { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} }, sketchComponent };
+    Object.assign(viewer, { getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: studio }) }), hasPendingBodiesToLoad: () => false });
     const toolkit = onshapePage(root);
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toEqual({
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toEqual({
       value: {
         id: 'F1',
         name: 'Sketch 1',
@@ -768,31 +770,36 @@ describe('onshapePage', () => {
         ],
       },
     });
-    expect(toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
+    // Right after a change the view still draws the model as it was, with no sketch: the read waits
+    // for the view to draw the new version.
+    Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
+    Object.assign(studio, { sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } });
+    setTimeout(() => Object.assign(studio, { microversionIdAndConfiguration: { microversion: { theId: 'm2' } }, sketchComponent }), 30);
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { entities: expect.arrayContaining([{ line: 'a', from: [10, 0], to: [20, 5], construction: false }]) } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
     // A sketch the 3D view does not draw, such as one below the rollback bar, has no place to read.
     // A tilted plane's axes keep Onshape's precision, so origin + a * x + b * y lands on the point.
     const tilted = { ...planeMatrix, m00: Math.SQRT1_2, m10: Math.SQRT1_2, m01: -Math.SQRT1_2, m11: 0, m21: Math.SQRT1_2 };
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: tilted } });
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: {} } });
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix } });
     delete sketchComponent.idToMetaData[ids['a.start']!];
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed' } });
     // A suppressed sketch has no plane: Onshape did not build it.
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: true, computedDataMsg: {} });
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('suppressed') } });
-    // A view that has not drawn the Part Studio yet passes the self-test, and the read answers when it has.
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('suppressed') } });
+    // A view that has not drawn the Part Studio yet passes the self-test, and the read waits until it has.
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: false, computedDataMsg: { planeMatrix } });
     sketchComponent.idToMetaData[ids['a.start']!] = { meshIncrement: { points: new Float32Array(drawn['a.start']!.flat()) } };
     let shown: unknown = null;
     viewer.getModelViewManagers = () => ({ getManager: () => shown });
     const early = onshapePage(root);
     expect(early.selfTest().find((check) => check.piece === 'sketchGeometry')).toEqual({ piece: 'sketchGeometry', ok: true });
-    expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
-    shown = { displayedPartStudio: { sketchComponent } };
-    expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
+    setTimeout(() => (shown = { displayedPartStudio: studio }), 30);
+    expect(await early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
   });
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {

@@ -4066,7 +4066,8 @@ export function changesKit(world: PageWorld): void {
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
-        } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
+          // The undo list alone counts once the model's version has moved too, so a read right after sees the change.
+        } else if (!(await until(async () => (await looks()) || (evidence() && modelVersion() !== versionBefore), 2000))) {
           throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         }
         made.push(started.description);
@@ -4124,13 +4125,15 @@ export function changesKit(world: PageWorld): void {
       };
       const looking = strict.length > 0 ? setInterval(look, 20) : undefined;
       try {
+        const beforeUndo = modelVersion();
         await takeBack(made, elementId, before, by, foreign, sure, where);
         // Onshape shows its undo list before the model it undid, so the step answers only once the
         // model shows the undo. In an Assembly that is once the undo's call is answered and the 3D
         // view shows the model's version, as Onshape sends both before it answers; if it never
         // does, the answer says so. In a Part Studio, once no change still shows and every feature
-        // that built before the step builds again, or after a while: the feature list shows the
-        // names and order the undo put back before Onshape has built the model again.
+        // that built before the step builds again, or after a while, once the model's version shows
+        // the undo: the feature list shows the names and order the undo put back before Onshape
+        // has built the model again. A model that never shows the undo, the answer says so.
         if (made.length > 0 && kind === 'assembly' && !(await until(() => idle() && viewCurrent(), 5000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
         }
@@ -4149,7 +4152,13 @@ export function changesKit(world: PageWorld): void {
         const loose = madeBy.filter((pending) => !pending.strict);
         // Another tab's features say nothing of this one.
         const builds = () => !onTab(elementId) || [...failingNow()].every((id) => failingBefore.has(id));
-        if (made.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(loose.map(shown))).every((shown) => !shown) && builds(), 3000);
+        if (made.length > 0 && kind === 'partStudio') {
+          // Onshape sends the model before it answers the undo: once it has, a read sees the undo.
+          if (!(await until(() => !onTab(elementId) || (idle() && modelVersion() !== beforeUndo), 5000))) {
+            throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the features before you change them again.`);
+          }
+          await until(async () => (await Promise.all(loose.map(shown))).every((shown) => !shown) && builds(), 3000);
+        }
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
