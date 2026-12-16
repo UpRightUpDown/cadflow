@@ -419,7 +419,7 @@ describe('a command that picks edges', () => {
       });
     }
     // A ref with a length of its own is refused: cadflow measures, a caller only names.
-    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK', length: { value: 1, unit: 'mm' } }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges.0' }] });
+    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK', length: { value: 1, unit: 'mm' } }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges.0.length' }] });
     await expect(commands.run('shop.short', { args: { edges: [], observation, under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under', message: 'This length must be more than zero.' }] });
     expect(run).not.toHaveBeenCalled();
   });
