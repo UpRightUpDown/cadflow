@@ -54,7 +54,7 @@ export class PackageInstalls {
   readonly #rename: (from: string, to: string) => void;
   readonly #waiting = new Map<string, Waiting>();
   // GitHub's tag for each repository's last answer that was dealt with, so a check that finds the
-  // same release again costs nothing against GitHub's limit on requests.
+  // same release again does not read it again.
   readonly #etags = new Map<string, string>();
   // Why the last check refused each package's update, by package id, until a check finds otherwise.
   readonly #refused = new Map<string, string>();
