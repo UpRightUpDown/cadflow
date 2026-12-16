@@ -98,9 +98,13 @@ export function problemsByField(fields: readonly Field[], problems: readonly Fie
   return byField;
 }
 
-// A value of the type, for an example: its first choice, its smallest number, or an empty one.
+// A word a shell passes through as it is, in any quoting, so a package's text cannot become a command.
+const plainWord = /^[A-Za-z0-9_.-]+$/;
+
+// A value of the type, for an example: its first choice when that is a plain word, its smallest number, or an empty one.
 function sampleOf(type: ValueType): Json {
-  if (type.enum) return type.enum[0]!;
+  const choice = type.enum?.[0];
+  if (typeof choice === 'number' || (choice !== undefined && plainWord.test(choice))) return choice;
   switch (type.type) {
     case 'string':
       return 'text';
@@ -120,12 +124,13 @@ function sampleOf(type: ValueType): Json {
 
 /**
  * How an outside program runs the command from the command line. It is made from the command's types
- * alone, never from what anyone typed or saved, and gives only what has no default. None for a
+ * alone, never from what anyone typed or saved, and gives only what has no default. Its strings
+ * are cadflow's or plain words from the manifest, so it holds nothing a shell would run. None for a
  * command only the person runs.
  */
 export function exampleCall(command: Pick<CommandDescription, 'id' | 'args' | 'defaults' | 'person'>): string | null {
   if (command.person) return null;
   const args = Object.fromEntries((fieldsOf(command) ?? []).filter((f) => f.required).map((f) => [f.name, sampleOf(f.type)]));
   const call = JSON.stringify({ id: command.id, ...(Object.keys(args).length > 0 ? { args } : {}) });
-  return `cadflow call commands.run '${call.replaceAll("'", String.raw`'\''`)}'`;
+  return `cadflow call commands.run '${call}'`;
 }

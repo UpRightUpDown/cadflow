@@ -65,9 +65,14 @@ describe('the arguments form', () => {
   it('makes an example call from the types alone, giving only what has no default, and none for a command only the person runs', () => {
     expect(exampleCall(short)).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"lengths":[0]}}'`);
     expect(exampleCall(command(undefined))).toBe(`cadflow call commands.run '{"id":"acme.edges.short"}'`);
-    expect(exampleCall({ ...command({ type: 'object', properties: { note: { type: 'string', enum: ["it's"] } }, required: ['note'] }) })).toBe(
-      `cadflow call commands.run '{"id":"acme.edges.short","args":{"note":"it'\\''s"}}'`,
+    expect(exampleCall(command({ type: 'object', properties: { unit: { type: 'string', enum: ['mm', 'in'] } }, required: ['unit'] }))).toBe(
+      `cadflow call commands.run '{"id":"acme.edges.short","args":{"unit":"mm"}}'`,
     );
+    // A package's text that a shell would run, in PowerShell or cmd, never reaches the example.
+    for (const sneaky of ["x'; Start-Process calc; '", '" & calc & "']) {
+      const example = exampleCall(command({ type: 'object', properties: { note: { type: 'string', enum: [sneaky] } }, required: ['note'] }));
+      expect(example).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"note":"text"}}'`);
+    }
     expect(exampleCall({ ...short, person: true })).toBeNull();
   });
 });
