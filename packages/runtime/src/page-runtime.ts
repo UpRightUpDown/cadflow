@@ -420,6 +420,8 @@ const bootstrap = `(() => {
     }),
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),
+      branch: (version, name) => toolkit('document.branch', { version, name }),
+      deleteWorkspace: (workspace) => toolkit('document.deleteWorkspace', { workspace }),
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
@@ -646,6 +648,8 @@ function described(name: string, args: unknown): string[] {
     if (name === 'variableStudio.addVariable') return [`Add variable ${String(given.name)} = ${String(given.expression)}`];
     if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
+    if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
+    if (name === 'document.deleteWorkspace') return [`Delete the workspace ${String(given.workspace)}`];
     if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
     if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
     if (name === 'onshape.closeDialog') return ['Close the open dialog'];

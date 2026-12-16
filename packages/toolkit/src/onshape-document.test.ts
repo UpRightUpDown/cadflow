@@ -13,11 +13,23 @@ const onshapeDocument = (root: unknown) => {
 // rules. Whether Onshape's page has these shapes is checked by the document scenario.
 
 const workspaces = ['4775484f57937ba8942e9b6f', 'e92963ac762de8cd0e8c40cf'];
+// The document's versions, and the workspace Onshape makes for a branch.
+const versions = [
+  { id: '5e9b1c2d3e4f5a6b7c8d9e0f', name: 'Start', createdAt: '2026-10-01T10:00:00.000+00:00' },
+  { id: '6f0a1b2c3d4e5f6a7b8c9d0e', name: 'Release', createdAt: '2026-12-01T10:00:00.000+00:00' },
+];
+const branch = '7a8b9c0d1e2f3a4b5c6d7e8f';
 
-function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown } = {}) {
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown; refuses?: unknown } = {}) {
   const sent: Record<string, unknown>[] = [];
   const visits: string[] = [];
   const lists: string[] = [];
+  // What the Versions and history panel's service was asked to make and delete.
+  const made: unknown[] = [];
+  const deleted: unknown[] = [];
+  const answer = (value: unknown) => ({
+    subscribe: ({ next, error }: { next(value: unknown): void; error(e: unknown): void }) => (options.refuses === undefined ? next(value) : error(options.refuses)),
+  });
   // Onshape's units, by its number for each kind of quantity.
   let units: Record<number, string> = { 3: 'inch', 4: 'degree', 5: 'pound', 6: 'second', 17: 'squareInch', 18: 'cubicInch' };
   const settings = {
@@ -86,6 +98,17 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
               subscribe: ({ next }: { next(value: unknown): void }) =>
                 next(params.documentId === 'd1' ? (options.listed ?? [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }]) : []),
             }),
+            create: (params: unknown, body: unknown) => (made.push([params, body]), answer({ id: branch, name: (body as { name: string }).name })),
+            delete: (params: unknown) => (deleted.push(params), answer(null)),
+          },
+        },
+        // The service the panel lists the document's versions with.
+        DocumentService: {
+          queryDocumentsForInsertables: () => answer({ items: [] }),
+          DocumentVersionResource: {
+            query: (params: { documentId: string }) => ({
+              subscribe: ({ next }: { next(value: unknown): void }) => next(params.documentId === 'd1' ? versions : []),
+            }),
           },
         },
         StateService: {
@@ -104,7 +127,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
   };
   // Another workspace opening in the tab, as by the person or another package.
   const openWorkspace = (workspaceId: string | null) => (open = workspaceId === null ? (null as unknown as typeof open) : model(workspaceId, true));
-  return { root, sent, visits, lists, units: () => units, open: openWorkspace };
+  return { root, sent, visits, lists, made, deleted, units: () => units, open: openWorkspace };
 }
 
 // Units are asked for in the workspace open then, as the page runtime asks for them.
@@ -301,6 +324,75 @@ describe('document.switchWorkspace', () => {
     expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual({
       error: { code: 'failed', message: `Onshape opened the workspace Main (${workspaces[0]}), not Design.` },
     });
+  });
+});
+
+describe('document.branch', () => {
+  it("makes a workspace from a version, by its name or id, with the Versions and history panel's service, and opens it", async () => {
+    const { root, made, visits } = page();
+    expect(await call(root, 'document.branch', { version: 'Release', name: 'Try a lid' })).toEqual({ value: { workspaceId: branch } });
+    expect(await call(root, 'document.branch', { version: versions[0]!.id, name: 'Try a base' })).toEqual({ value: { workspaceId: branch } });
+    expect(made).toEqual([
+      [{}, { documentId: 'd1', versionId: versions[1]!.id, name: 'Try a lid', description: '' }],
+      [{}, { documentId: 'd1', versionId: versions[0]!.id, name: 'Try a base', description: '' }],
+    ]);
+    expect(visits).toEqual([`d1/${branch}`, `d1/${branch}`]);
+  });
+
+  it('makes nothing for a version the document does not have, or without a name', async () => {
+    const { root, made } = page();
+    expect(await call(root, 'document.branch', { version: 'Final', name: 'Try' })).toEqual({ error: { code: 'not-found', message: 'This document has no version named Final. Its versions are Start, Release.' } });
+    expect(await call(root, 'document.branch', { version: 'Start', name: ' ' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await call(root, 'document.branch', { version: 3, name: 'Try' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(made).toEqual([]);
+  });
+
+  it('makes nothing when the person can only view the document, or another document opened after it was asked for', async () => {
+    const viewer = page({ canEdit: false });
+    expect(await call(viewer.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'cannot-edit' } });
+    const moved = page();
+    expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try', from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect([...viewer.made, ...moved.made]).toEqual([]);
+  });
+
+  it("gives Onshape's refusal, and opens nothing", async () => {
+    const { root, visits } = page({ refuses: { status: 400, error: { message: 'Name is too long.' } } });
+    expect(await call(root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({ error: { code: 'rejected', message: 'Onshape refused to make the branch: Name is too long.' } });
+    expect(visits).toEqual([]);
+  });
+});
+
+describe('document.deleteWorkspace', () => {
+  it("deletes another workspace, by its name or id, with the Versions and history panel's service", async () => {
+    const { root, deleted, visits } = page();
+    expect(await call(root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toEqual({ value: undefined });
+    expect(await call(root, 'document.deleteWorkspace', { workspace: workspaces[1], workspaceId: workspaces[0] })).toEqual({ value: undefined });
+    expect(deleted).toEqual([{ documentId: 'd1', workspaceId: workspaces[1] }, { documentId: 'd1', workspaceId: workspaces[1] }]);
+    expect(visits).toEqual([]);
+  });
+
+  it('deletes nothing it cannot name, or the workspace open in the tab', async () => {
+    const { root, deleted } = page();
+    expect(await call(root, 'document.deleteWorkspace', { workspace: 'Nowhere', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-found' } });
+    expect(await call(root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[0] })).toEqual({
+      error: { code: 'wrong-place', message: 'Main is the workspace open in this tab: open another before you delete it.' },
+    });
+    expect(await call(root, 'document.deleteWorkspace', { workspace: '', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(deleted).toEqual([]);
+  });
+
+  it('deletes nothing when another workspace opened after it was asked for, or the person can only view the document', async () => {
+    const moved = page();
+    moved.open(workspaces[1]!);
+    expect(await call(moved.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'wrong-place' } });
+    const viewer = page({ canEdit: false });
+    expect(await call(viewer.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect([...moved.deleted, ...viewer.deleted]).toEqual([]);
+  });
+
+  it("gives Onshape's refusal", async () => {
+    const { root } = page({ refuses: { status: 403 } });
+    expect(await call(root, 'document.deleteWorkspace', { workspace: workspaces[1], workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-allowed' } });
   });
 });
 

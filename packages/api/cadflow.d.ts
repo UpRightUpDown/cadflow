@@ -1684,6 +1684,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.workspaces': { args: Record<string, never>; result: DocumentWorkspace[] };
   /** The same as `cadflow.document.switchWorkspace(workspace)`. */
   'cadflow.document.switchWorkspace': { args: { workspace: string }; result: { workspaceId: string } };
+  /** The same as `cadflow.document.branch(version, name)`. */
+  'cadflow.document.branch': { args: { version: string; name: string }; result: { workspaceId: string } };
+  /** The same as `cadflow.document.deleteWorkspace(workspace)`. */
+  'cadflow.document.deleteWorkspace': { args: { workspace: string }; result: void };
   /** The same as `cadflow.document.addVariableStudio()`. */
   'cadflow.document.addVariableStudio': { args: Record<string, never>; result: { elementId: string; name: string } };
   /** The same as `cadflow.documents.find(options)`. */
@@ -2110,6 +2114,54 @@ export interface DocumentTools {
    * await cadflow.document.switchWorkspace(workspaceId);
    */
   switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
+  /**
+   * Makes a branch: a new workspace from a version of the open document, by the version's name or
+   * id, as Onshape's Versions and history panel does, then opens it in this tab, as
+   * `switchWorkspace` does, and answers its id. Making a workspace has no entry in Onshape's undo
+   * list: delete it with `deleteWorkspace`.
+   * @places onshape
+   * @throws invalid-args `version` is not text, or is empty, or `name` is empty.
+   * @throws not-found The document has no version by that name or id, or several have that name. The message lists the versions, or the ids of those that share the name. Nothing is made.
+   * @throws cannot-edit The person can only view this document.
+   * @throws not-allowed The person cannot read this document's workspaces or versions, or make a workspace in it.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
+   * @throws rejected Onshape refused to make the workspace. The message says why.
+   * @throws failed Onshape did not answer, or open the new workspace, in time, or opened another one, which the message names.
+   * @throws wrong-place Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is made.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot make workspaces.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { documentId, workspaceId } = await cadflow.document.info();
+   * const [first] = await cadflow.documents.versions(documentId);
+   * const tried = await cadflow.document.branch(first.id, 'Try a thinner wall');
+   * cadflow.log(`Branched ${first.name} into ${tried.workspaceId}.`);
+   * await cadflow.document.switchWorkspace(workspaceId);
+   * await cadflow.document.deleteWorkspace(tried.workspaceId);
+   */
+  branch(version: string, name: string): Promise<{ workspaceId: string }>;
+  /**
+   * Deletes a workspace of the open document, by its name or id, as Onshape's Versions and
+   * history panel does. The workspace open in this tab is refused: open another first. Deleting
+   * has no entry in Onshape's undo list.
+   * @places onshape
+   * @throws invalid-args `workspace` is not text, or is empty.
+   * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is deleted.
+   * @throws wrong-place The workspace is the one open in this tab, or another workspace opened in the tab after you asked. Nothing is deleted.
+   * @throws cannot-edit The person can only view this document.
+   * @throws not-allowed The person cannot read this document's workspaces, or delete this one.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
+   * @throws rejected Onshape refused to delete the workspace. The message says why.
+   * @throws failed Onshape did not answer in time.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot delete workspaces.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { documentId, workspaceId } = await cadflow.document.info();
+   * const [first] = await cadflow.documents.versions(documentId);
+   * const scratch = await cadflow.document.branch(first.id, 'Scratch');
+   * await cadflow.document.switchWorkspace(workspaceId);
+   * await cadflow.document.deleteWorkspace(scratch.workspaceId);
+   */
+  deleteWorkspace(workspace: string): Promise<void>;
   /**
    * Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping
    * the tab on screen, and answers its id and name. Adding a tab has no entry in Onshape's undo list.

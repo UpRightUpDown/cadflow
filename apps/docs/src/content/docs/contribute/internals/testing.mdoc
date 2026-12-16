@@ -19,9 +19,9 @@ Scenarios live in `packages/testing/scenarios/`. Each launches the real app on i
 
 A scenario that works in Onshape starts with `launchOnshape()`, which signs its fresh profile in on the shared test session (see [Signing in](#signing-in)), and works only in a branch of the scratch document of its own, so runs that change the document never meet.
 
-- The branch is a workspace made from the scratch document's `Scenario start` version through the service Onshape's Versions and history panel uses, and quitting deletes it. A run that dies without quitting leaves its branch, named after its run folder, to delete by hand.
+- The branch is a workspace made from the scratch document's `Scenario start` version with the toolkit's `document.branch`, through outside control, and quitting deletes it with `document.deleteWorkspace`. A run that dies without quitting leaves its branch, named after its run folder, to delete by hand.
 - `CADFLOW_SCENARIO_DOCUMENT` and `CADFLOW_SCENARIO_ASSEMBLY` name the scratch document's Part Studio and Assembly; a branch has them under the same tab ids.
-- When what scenarios expect to find changes, make a new `Scenario start` version; the newest is used.
+- A scenario starts from what the version holds, such as a Part Studio with configuration inputs, rather than making it as it runs. When scenarios need more, make it in a workspace branched from `Scenario start`, make a new version from that workspace, and put its id in `packages/testing/src/scratch-branch.ts`.
 
 ### What a test run asks of the app
 

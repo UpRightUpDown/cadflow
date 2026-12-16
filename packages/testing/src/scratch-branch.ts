@@ -1,16 +1,24 @@
+import { tabsClose, tabsOpen } from '@cadflow/contracts/operations';
+import { functionsCall } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
-import { onOnshape, type Page } from './devtools.ts';
-import { poll } from './poll.ts';
+import { logLine, logMark } from './logs.ts';
 
 // A branch of the scratch document for each run, so runs that change it never meet.
 //
 // Each run makes a workspace from the scratch document's "Scenario start" version and deletes it
-// when it quits. A workspace has the document's tabs by the same ids, so a run's addresses are the
-// scratch document's with its own workspace in them. The workspace is made and deleted by the
-// service Onshape's Versions and history panel uses, through the page.
+// when it quits, with the toolkit's document.branch and document.deleteWorkspace through outside
+// control. A workspace has the document's tabs by the same ids, so a run's addresses are the
+// scratch document's with its own workspace in them.
 
-/** The version every run branches from: the scratch document as a scenario expects to find it. */
-const startVersion = 'Scenario start';
+/**
+ * The id of the scratch document's "Scenario start" version, which every run branches from. It
+ * holds Part Studio 1 with Sketch 1, Sketch 2 and Extrude 1 (Part 1), Variable Studio 1, Assembly
+ * 1, Part Studio 2 with the inputs Length (Short, Long), Width, Hollow and Mark and a block, and
+ * Part Studio 3 with Derived 1, which takes Part Studio 2's parts at Short as Onshape's Derived
+ * dialog makes it. Versions cannot change: when scenarios need more, make a new version and put
+ * its id here.
+ */
+export const startVersion = 'TODO';
 
 const address = /^https:\/\/cad\.onshape\.com\/documents\/([0-9a-f]{24})\/w\/([0-9a-f]{24})\/e\/([0-9a-f]{24})$/;
 
@@ -27,50 +35,27 @@ export function inWorkspace(url: string, workspace: string): string {
   return `https://cad.onshape.com/documents/${document}/w/${workspace}/e/${element}`;
 }
 
-// When Onshape renames this service, makeBranch fails at a run's start and says so.
-// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- making a branch is no command a person has, so the toolkit offers none
-const services = 'window.btTs?.injector?.DocumentPropertyService';
-
-// Runs `body` in the page with Onshape's document services as `p` and a `get` that waits on one of
-// their answers. Arguments go in as JSON, never as code.
-function withServices<T>(page: Page, body: string, given: Record<string, string>): Promise<T> {
-  return page.read<T>(`(async (given) => {
-    const p = ${services};
-    const get = (o) => new Promise((resolve, reject) => o.subscribe({ next: resolve, error: (e) => { let why; try { why = JSON.stringify(e?.error ?? e?.status ?? e); } catch {} reject(new Error(String(why ?? e).slice(0, 300))); } }));
-    ${body}
-  })(${JSON.stringify(given)})`);
+// Calls a toolkit function in a tab of its own on `url`, once the toolkit there is ready, and
+// closes the tab.
+async function inTab(client: ControlClient, url: string, id: string, args: Record<string, string>): Promise<unknown> {
+  const mark = await logMark(client);
+  const { tab } = await client.call(tabsOpen, { url });
+  try {
+    await logLine(client, 'toolkit: The self-test found everything', mark, 60_000);
+    const answer = await client.call(functionsCall, { id, args });
+    if (answer.error) throw new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`);
+    return answer.result;
+  } finally {
+    await client.call(tabsClose, { id: tab.id });
+  }
 }
 
-async function ready(page: Page): Promise<void> {
-  await poll("Onshape's document services", () => page.read<boolean>(`!!${services}?.DocumentWorkspaceResource`));
+/** Makes a branch of the scratch document whose tab `url` names, for this run alone, and answers its workspace id. */
+export async function makeBranch(client: ControlClient, url: string, name: string): Promise<string> {
+  return ((await inTab(client, url, 'cadflow.document.branch', { version: startVersion, name })) as { workspaceId: string }).workspaceId;
 }
 
-/**
- * Makes a branch of the scratch document whose tab `url` names, for this run alone, from its
- * "Scenario start" version, and answers with its workspace id and that version's id.
- */
-export function makeBranch(client: ControlClient, profile: string, url: string, name: string): Promise<{ workspace: string; version: string }> {
-  const { document } = parseAddress(url);
-  return onOnshape(client, profile, async (page) => {
-    await ready(page);
-    const made = await withServices<{ id?: string; version?: string; missing?: boolean }>(page, `
-      const versions = await get(p.DocumentVersionResource.query({ documentId: given.document, offset: 0 }));
-      const start = (versions.items ?? versions).filter((v) => v.name === given.version).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1);
-      if (!start) return { missing: true };
-      const made = await get(p.DocumentWorkspaceResource.create({}, { documentId: given.document, versionId: start.id, name: given.name, description: '' }));
-      return { id: made.id, version: start.id };
-    `, { document, version: startVersion, name });
-    if (made.missing) throw new Error(`The scratch document has no version named "${startVersion}" to branch from. Make one in Onshape from a workspace as scenarios expect to find it.`);
-    if (!/^[0-9a-f]{24}$/.test(made.id ?? '')) throw new Error(`Onshape answered the new branch with no workspace id: ${JSON.stringify(made)}.`);
-    return { workspace: made.id!, version: made.version! };
-  }, url);
-}
-
-/** Deletes a branch makeBranch made. */
-export function deleteBranch(client: ControlClient, profile: string, url: string, workspace: string): Promise<void> {
-  const { document } = parseAddress(url);
-  return onOnshape(client, profile, async (page) => {
-    await ready(page);
-    await withServices(page, 'await get(p.DocumentWorkspaceResource.delete({ documentId: given.document, workspaceId: given.workspace }));', { document, workspace });
-  }, url);
+/** Deletes a branch makeBranch made, from the workspace `url` names. */
+export async function deleteBranch(client: ControlClient, url: string, workspace: string): Promise<void> {
+  await inTab(client, url, 'cadflow.document.deleteWorkspace', { workspace });
 }

@@ -35,9 +35,9 @@ try {
   saw(`listed ${listed.length} documents; a search found ${found.length}, the scratch document among them`);
 
   const versions = (await evaluate(`return await cadflow.documents.versions('${scratch.document}');`)) as { id: string; name: string }[];
-  const start = versions.filter((v) => v.name === 'Scenario start').at(-1);
-  assert.ok(start, `It has a Scenario start version: ${versions.map((v) => v.name).join(', ')}`);
-  saw(`${versions.length} versions, the newest Scenario start is ${start.id}`);
+  const start = versions.find((v) => v.id === app.startVersion);
+  assert.equal(start?.name, 'Scenario start', `It lists the version the branch was made from: ${JSON.stringify(versions)}`);
+  saw(`${versions.length} versions, among them Scenario start, ${start.id}`);
 
   const tabs = (await evaluate(`return await cadflow.documents.contents('${scratch.document}', '${start.id}');`)) as { elementId: string; name: string; type: string; parts?: { name: string }[] | null }[];
   saw(`Scenario start holds ${JSON.stringify(tabs)}`);
