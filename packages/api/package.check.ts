@@ -45,3 +45,10 @@ command({ id: 'tab', title: 'Tab', places: ['tab'], run: () => null });
 
 // @ts-expect-error app runs in host code, so it goes alone
 command({ id: 'both', title: 'Both', places: ['app', 'partStudio'], run: () => null });
+
+// @ts-expect-error run cannot ask for an argument the input does not declare
+command({ id: 'more', title: 'More', input: { n: number() }, run: (args: { n: number; extra: string }) => args.extra.length });
+
+const shared = { optional: true };
+// @ts-expect-error options shared through a variable may still leave the field out
+command({ id: 'shared', title: 'Shared', input: { label: text(shared) }, run: ({ label }) => label.length });

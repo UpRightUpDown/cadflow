@@ -1,4 +1,4 @@
-import { mkdirSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,7 +9,7 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
-import { BuildError, buildPackage, createProject, isSourceProject, packProblem, type Built } from './build.ts';
+import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { launch, profileFor } from './launch.ts';
@@ -147,17 +147,23 @@ function id(text: string | undefined): number {
   return value;
 }
 
-// What a build writes, and what npm, git and pack write: none of it is a save.
-const notSource = /^(dist|node_modules|\.cadflow|\.git|release)([\\/]|$)/;
-
 // Builds a package written in TypeScript again each time a file of its own changes, one build at a
 // time, and prints what each built or what stopped it. It watches until `stop` is called, or until
-// the watcher fails, when `failed` settles.
+// watching fails or the project goes away, when `failed` settles.
 function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () => void; failed: Promise<void> } {
   let timer: NodeJS.Timeout | undefined;
   let building = Promise.resolve();
+  let ended = () => {};
+  const failed = new Promise<void>((resolve) => (ended = resolve));
   const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
+  const end = (error: unknown) => {
+    stop();
+    say(error, 'Stopped building on save.');
+    ended();
+  };
   const watcher = watch(folder, { recursive: true }, (_event, name) => {
+    // Windows tells of a deleted project folder as endless events, and of no error.
+    if (!existsSync(join(folder, 'package.json'))) return end(`${folder} has no package.json any more.`);
     if (name === null || notSource.test(name)) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -174,14 +180,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () =>
     clearTimeout(timer);
     watcher.close();
   };
-  // Such as the folder itself going away.
-  const failed = new Promise<void>((resolve) =>
-    watcher.on('error', (error) => {
-      stop();
-      say(error, 'Stopped building on save.');
-      resolve();
-    }),
-  );
+  watcher.on('error', end);
   return { stop, failed };
 }
 

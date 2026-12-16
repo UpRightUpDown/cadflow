@@ -104,11 +104,19 @@ export function packProblem(folder: string): string | null {
     return `${folder} is written in TypeScript and has not been built.`;
   }
   if (built.id !== project.id || built.version !== project.version) return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
-  // What the build read: the sources its maps name, and the two files that configure it.
+  // What the build may have read: package.json, every TypeScript file and tsconfig of the project's
+  // own, as a const enum or a type shapes the code without a map naming its file, and the sources
+  // the maps name, so one that is gone counts as changed.
   const dist = join(folder, 'dist');
-  const read = ['package.json', 'tsconfig.json'];
+  const read = ['package.json', ...typeScriptIn(folder)];
   for (const name of ['page.js.map', 'host.js.map']) {
-    const map = builtMap.safeParse(existsSync(join(dist, name)) ? JSON.parse(readFileSync(join(dist, name), 'utf8')) : null);
+    let json: unknown = null;
+    try {
+      json = JSON.parse(readFileSync(join(dist, name), 'utf8'));
+    } catch {
+      // A missing or broken map names nothing.
+    }
+    const map = builtMap.safeParse(json);
     if (map.success) read.push(...map.data.sections.flatMap((s) => s.map.sources.map((source) => relative(folder, resolve(dist, source)).split(sep).join('/'))));
   }
   const builtAt = statSync(join(dist, 'manifest.json')).mtimeMs;
@@ -118,6 +126,19 @@ export function packProblem(folder: string): string | null {
 }
 
 const builtMap = z.object({ sections: z.array(z.object({ map: z.object({ sources: z.array(z.string()) }) })) });
+
+/** Paths in a source project, from its folder, that are not the project's own: what builds, npm, git and pack write. */
+export const notSource = /^(dist|node_modules|\.cadflow|\.git|release)([\\/]|$)/;
+
+// The project's own .ts files and tsconfigs, by their paths from its folder.
+function typeScriptIn(folder: string, under = ''): string[] {
+  return readdirSync(join(folder, under), { withFileTypes: true }).flatMap((entry) => {
+    const path = posix.join(under, entry.name);
+    if (notSource.test(path)) return [];
+    if (entry.isDirectory()) return typeScriptIn(folder, path);
+    return /(\.ts|(^|\/)tsconfig[^/]*\.json)$/.test(path) ? [path] : [];
+  });
+}
 
 // Run from source, Node has no `?raw` imports, which vitest and electron-vite give, so load them
 // as text here. In the app's bundle the texts are already inlined.

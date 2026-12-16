@@ -54,7 +54,9 @@ interface Bounded extends Leavable<number> {
   /** The largest number allowed. */
   max?: number;
 }
-type IsOptional<O> = O extends { optional: true } ? (O extends { default: unknown } ? false : true) : false;
+// Optional unless it has a default or `optional` is surely false, so options shared through a
+// variable, whose `optional` is only a boolean, never claim a value is always there.
+type IsOptional<O> = O extends { default: string | number | boolean } ? false : 'optional' extends keyof O ? ([O['optional' & keyof O]] extends [false | undefined] ? false : true) : false;
 
 function field<T, O extends Leavable<unknown>>(type: ValueType, options: O | undefined): Field<T, IsOptional<O>> {
   const { description, default: value, optional } = options ?? {};
@@ -139,7 +141,8 @@ export interface CommandDeclaration<F extends Fields, R> {
   /** What it answers. Without it, the answer is not checked. An object answer with a field `output` does not name passes TypeScript, and cadflow refuses it when the command runs. */
   output?: Field<R, boolean>;
   /** Its code. It gets the input, with defaults filled in, and answers the output. */
-  run(args: ArgsOf<F>): NoInfer<R> | Promise<NoInfer<R>>;
+  // A property rather than a method, so TypeScript refuses a run that asks for more than the input.
+  run: (args: ArgsOf<F>) => NoInfer<R> | Promise<NoInfer<R>>;
 }
 
 /** A command a package declares. Export it from your package's source file and cadflow adds it. */
