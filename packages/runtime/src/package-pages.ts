@@ -301,7 +301,8 @@ export class PackagePages {
 
   /**
    * Waits for a tab's page to load cadflow's code, as just after the tab opens, however long it
-   * takes; closing the tab ends the wait. Null when the page has loaded, or there is no such page.
+   * takes; the tab closing or its page crashing ends the wait. Null when the page has loaded, or
+   * there is no such page.
    */
   loaded(id: number | null): Promise<void> | null {
     const page = id === null ? undefined : this.#pages.get(id);
@@ -314,8 +315,6 @@ export class PackagePages {
     this.#pages.delete(id);
     this.#gone.delete(id);
     this.#placesKnown();
-    for (const waiting of this.#loading.get(id) ?? []) waiting.reject(new OperationError('failed', 'The tab closed before it loaded.'));
-    this.#loading.delete(id);
     this.#end(id, page, 'the tab closed before the command finished.');
   }
 
@@ -332,6 +331,8 @@ export class PackagePages {
   }
 
   #end(id: number, page: PageState | undefined, why: string): void {
+    for (const waiting of this.#loading.get(id) ?? []) waiting.reject(new OperationError('failed', `Nothing was called: ${why}`));
+    this.#loading.delete(id);
     this.#endAsks(id);
     this.#endCalls(id, why);
     this.#endChains(id);

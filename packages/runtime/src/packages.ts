@@ -628,11 +628,8 @@ export class Packages {
    * since cannot take its call.
    */
   async callFunction(id: string, args: Record<string, unknown>, page?: number): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    const onScreen = () => {
-      if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    };
-    onScreen();
-    if (id.startsWith('cadflow.')) return this.#callInTab(id, args, onScreen);
+    if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
     const m = owner.entry.manifest!;
@@ -646,7 +643,7 @@ export class Packages {
       if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
-    return this.#callInTab(id, args, onScreen);
+    return this.#callInTab(id, args);
   }
 
   /** The packages that run and that the person lets outside programs call and hear. */
@@ -659,12 +656,14 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  async #callInTab(id: string, args: Record<string, unknown>, onScreen: () => void): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    // A tab just opened may not have loaded cadflow's code yet, and the call waits for it.
-    const loading = this.pages.loaded(this.pages.activeId());
+  async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    // A tab just opened may not have loaded cadflow's code yet, and the call waits for it. It is
+    // for that tab, so it does not go to another one switched to meanwhile.
+    const tab = this.pages.activeId();
+    const loading = this.pages.loaded(tab);
     if (loading) {
       await loading;
-      onScreen();
+      if (this.pages.activeId() !== tab) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     }
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
