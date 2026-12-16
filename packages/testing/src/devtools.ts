@@ -5,13 +5,10 @@ import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
 
 // A test run's cadflow, started with DevTools on and read and driven through Chromium's DevTools protocol: what outside control
-// does not offer, such as cookies, or whether a page Onshape moved to is its sign-in page.
+// does not offer, such as cookies, or whether a page is signed in.
 
 
 const onshapeHome = 'https://cad.onshape.com/documents';
-// Signed out, Onshape loads the page and moves to /signin about a second later, so a page counts as
-// signed in only once it has stayed off /signin this long.
-const settledFor = 10_000;
 
 /**
  * Starts the built app on `userFolder` and `profile` with DevTools on a port Chromium picks, so
@@ -206,29 +203,49 @@ export async function onOnshape<T>(client: ControlClient, profile: string, act: 
   }
 }
 
+// Where a page is, and whether its session is live, asked from the page as Onshape's own session
+// check asks it: the current user from /api/users/session, judged by Onshape's rule for a signed-in
+// user. An ended session answers with no user. With fetch, not Onshape's user resource, as that
+// answers only while Angular's digest runs, and a stuck page would hang the run. A page whose
+// services are not up answers no session; an answer other than a user or none throws, so it counts
+// as not known yet, never as signed out.
+// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- test tooling asks the page whether a run is signed in; no command a person has does
+const look = `(async () => {
+  const seen = { onshape: location.origin === 'https://cad.onshape.com', path: location.pathname, ready: document.readyState === 'complete', session: null };
+  const auth = window.btTs?.injector?.AuthenticationService;
+  if (!seen.onshape || !seen.ready || seen.path.startsWith('/signin') || !auth?.checkUserIsSignedIn) return seen;
+  const answer = await fetch('/api/users/session', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+  if (answer.status !== 200 && answer.status !== 204) throw new Error('Onshape answered ' + answer.status + ' for the current user.');
+  const user = answer.status === 200 ? await answer.json() : null;
+  return { ...seen, session: auth.checkUserIsSignedIn(user) ? 'signed-in' : 'signed-out' };
+})()`;
+
+/** What one look at an Onshape page shows. */
+export interface Seen {
+  onshape: boolean;
+  path: string;
+  ready: boolean;
+  session: 'signed-in' | 'signed-out' | null;
+}
+
 /**
- * Whether the page settles signed in to Onshape, or on its sign-in page. With `signIn`, it waits on
- * the sign-in page for a person to sign in, for as long as `signIn` gives them.
+ * Whether a page `seen` this way is signed in, signed out, or not known yet. The sign-in page is
+ * signed out; elsewhere, Onshape's answer about the session decides, not the address, as a page
+ * can sit on /documents a while after its session has ended. Waiting for a person to `signIn`,
+ * only signed in counts.
+ */
+export function judge(seen: Seen, signIn: boolean): 'signed-in' | 'signed-out' | undefined {
+  if (!seen.onshape || !seen.ready) return undefined;
+  const state = seen.path.startsWith('/signin') ? 'signed-out' : (seen.session ?? undefined);
+  return signIn && state === 'signed-out' ? undefined : state;
+}
+
+/**
+ * Whether the page is signed in to Onshape, or on its sign-in page or with an ended session. With
+ * `signIn`, it waits for a person to sign in, for as long as `signIn` gives them.
  */
 export function settles(page: Page, signIn?: { within: number }): Promise<'signed-in' | 'signed-out'> {
-  let since = 0;
-  return waitFor('Onshape to show a signed-in page or its sign-in page', async () => {
-    // Signed in means off /signin, on Onshape's own loaded page, for settledFor without a break.
-    const seen = await page
-      .read<{ onshape: boolean; path: string; ready: boolean }>(
-        `({ onshape: location.origin === 'https://cad.onshape.com', path: location.pathname, ready: document.readyState === 'complete' })`,
-      )
-      .catch((error: unknown) => {
-        since = 0;
-        throw error;
-      });
-    if (!seen.onshape || !seen.ready || seen.path.startsWith('/signin')) {
-      since = 0;
-      return seen.onshape && seen.path.startsWith('/signin') && !signIn ? 'signed-out' : undefined;
-    }
-    since ||= Date.now();
-    return Date.now() - since >= settledFor ? 'signed-in' : undefined;
-  }, signIn?.within);
+  return waitFor('Onshape to say whether it is signed in', async () => judge(await page.read<Seen>(look), signIn !== undefined), signIn?.within);
 }
 
 /** Whether the cadflow behind `client` is signed in to Onshape. Opening Onshape renews the session. */
