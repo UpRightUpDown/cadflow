@@ -310,29 +310,6 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
   // Onshape's kinds of sketch constraint, by the number its messages carry.
   const constraintNames = ['none', 'coincident', 'parallel', 'vertical', 'horizontal', 'perpendicular', 'concentric', 'mirror', 'midpoint', 'tangent', 'equal', 'length', 'distance', 'angle', 'radius', 'normal', 'fix', 'projected', 'offset', 'circularPattern', 'pierce', 'linearPattern', 'majorDiameter', 'minorDiameter', 'quadrant', 'diameter', 'silhouetted', 'centerlineDimension', 'intersected', 'rho', 'equalCurvature', 'bezierDegree', 'freeze', 'equalCurvatureG3'];
 
-  // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
-  // document, version and Feature Studio of one from another document, and in this document the
-  // Feature Studio's own name. Its namespace stays inside the toolkit; onshape-changes.ts finds it
-  // again from this name.
-  // A Part Studio's spec set, by the Part Studio a call started on, so a wait never reads another tab's.
-  const specSet = (elementId: string) =>
-    (use('featureSpecSets') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
-  const studioName = (namespace: string, elementId: string, linked?: unknown) => {
-    if (linked === undefined) {
-      // Without Onshape's spec manager, a Feature Studio of this document is still named by its tab.
-      let set: unknown;
-      try {
-        set = specSet(elementId);
-      } catch {}
-      linked = (Array.isArray(set) ? (set as { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[]) : []).find((s) => s.gbtSpec?.namespace === namespace)?.gbtSpec?.linkedLocationName;
-    }
-    if (typeof linked === 'string' && linked.trim()) return linked.trim();
-    const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
-    const document = use('documentModel') as { getElements?: () => unknown[] };
-    const tab = (typeof document.getElements === 'function' ? document.getElements() : []).find((e) => get(e, 'elementId') === studio);
-    return tab ? String(get(tab, 'name')) : namespace;
-  };
-
   // Geometry, from what the 3D view keeps of each part it drew: nothing is asked of Onshape's server.
   // Onshape keeps meters in the part's own frame; the api speaks millimeters in the tab's frame.
   type Vec = number[];
@@ -792,25 +769,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       needs: ['activeElement', 'featureList'],
       run: (args) => {
         const node = featureNode(args.id);
-        const elementId = String(get(use('activeElement'), 'elementId'));
-        const namespace = String(get(node, 'namespace') ?? '');
-        // Read when it answers, so an edit made while it waited shows.
-        const read = () => {
-          const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
-          if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
-          return { ...listed(node), from: namespace ? studioName(namespace, elementId) : null, parameters: valuesOf(message.parameters as Msg[]) };
-        };
-        if (!namespace) return read();
-        // A custom feature's Feature Studio is named by the specs Onshape loads a while after the
-        // Part Studio shows. Without its spec manager there is nothing to wait for.
-        const loaded = () => {
-          try {
-            return Array.isArray(specSet(elementId));
-          } catch {
-            return true;
-          }
-        };
-        return settle(loaded, null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(read);
+        const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
+        if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
+        // A custom feature's namespace names its Feature Studio; Onshape's own has none.
+        return { ...listed(node), custom: Boolean(get(node, 'namespace')), parameters: valuesOf(message.parameters as Msg[]) };
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
@@ -945,8 +907,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         return { inputs, values };
       },
     },
-    // The kinds of feature the Part Studio offers, Onshape's own and custom ones, with the parameters a
-    // change sets and the kind of value each takes.
+    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
     'partStudio.featureTypes': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureSpecSets'],
@@ -963,18 +924,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
             ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
           };
         };
-        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; linkedLocationName?: string; parameters: Spec[] } }[];
+        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
+        // The spec set of the Part Studio the call started on, so a wait never reads another tab's.
         const elementId = String(get(use('activeElement'), 'elementId'));
-        const specs = () => specSet(elementId) as Specs | undefined;
+        const specs = () => (use('featureSpecSets') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
           specs()!
             .map((s) => s.gbtSpec!)
-            .filter(Boolean)
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace ? studioName(g.namespace, elementId, g.linkedLocationName ?? '') : null, parameters: g.parameters.map(parameter) }))
-            // Onshape's own first, so the first of a type is the one a change adds when given no from,
-            // as long as no other Feature Studio has that type without one of Onshape's.
-            .toSorted((a, b) => Number(a.from !== null) - Number(b.from !== null)),
+            // Only Onshape's own: a custom feature's spec is its Feature Studio's, and a change adds none.
+            .filter((g) => g && g.namespace === '')
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
         );
       },
     },

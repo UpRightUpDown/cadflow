@@ -285,8 +285,11 @@ export interface Feature {
  * change would set it to, so a value read can be given back to `partStudio.change`.
  */
 export interface FeatureDetails extends Feature {
-  /** For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it. `null` for one of Onshape's own. */
-  from: string | null;
+  /**
+   * Whether it is a custom feature, from a Feature Studio. cadflow reads a custom feature but does
+   * not change its parameters: `partStudio.change` refuses an edit of one.
+   */
+  custom: boolean;
   /**
    * Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or
    * `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a
@@ -364,12 +367,6 @@ export interface FeatureType {
   type: string;
   /** The name Onshape shows, such as `Extrude`. */
   name: string;
-  /**
-   * For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and
-   * Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature
-   * Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own.
-   */
-  from: string | null;
   /** Its parameters, in the order of its dialog. */
   parameters: FeatureTypeParameter[];
 }
@@ -379,19 +376,13 @@ export type Parameters = { [id: string]: ParameterValue };
 
 /**
  * A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's
- * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, or a custom
- * feature's type that `partStudio.featureTypes` lists. Parameters left out are what Onshape's own
- * dialog fills in, which can depend on the model: an extrude over a part adds to it unless its
+ * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, one of those
+ * `partStudio.featureTypes` lists. Parameters left out are what Onshape's own dialog fills in, which can depend on the model: an extrude over a part adds to it unless its
  * `operationType` is `'NEW'`. Give a `ref` to point at the feature from a later change in the same step.
  */
 export interface NewFeature {
-  /** The kind of feature, such as `extrude`, or a custom feature's, such as `hexShaft`. */
+  /** Onshape's name for the kind of feature, such as `extrude`. */
   type: string;
-  /**
-   * For a custom feature, the Feature Studio it is from, as `partStudio.featureTypes` gives it.
-   * Needed only when the Part Studio knows the type from more than one. `null` is one of Onshape's own.
-   */
-  from?: string | null;
   /** The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. */
   name?: string;
   /** A name later changes in the same step use for this feature, and the answer's `refs` key. */
@@ -2591,13 +2582,8 @@ export interface PartStudioTools {
    */
   configuration(): Promise<Configuration>;
   /**
-   * Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and the
-   * kind of value each takes in a change. Besides Onshape's own, it lists the custom features the
-   * Part Studio knows: those on your custom features toolbar, those in this document's Feature
-   * Studios, and those it already uses, after Onshape's own. Given no `from`, `change` adds the
-   * first of a type, unless the type is only custom and more than one Feature Studio has it: then
-   * it needs the `from` of the one you mean. A custom feature it does not know cannot be added: add
-   * it to your toolbar in Onshape first.
+   * Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's
+   * parameters and the kind of value each takes in a change.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find what the Part Studio offers.
@@ -2670,7 +2656,7 @@ export interface PartStudioTools {
    * each next part must come within a minute of the last one's answer. The answer is what every part
    * added.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type is not one of Onshape's own or a parameter does not exist, an edit sets a custom feature's parameters, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
    * @throws not-found A feature, folder, part, material, variable, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
    * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.

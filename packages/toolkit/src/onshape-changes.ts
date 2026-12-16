@@ -990,7 +990,7 @@ export function changesKit(world: PageWorld): void {
     plan: PlannedChange[],
     elementId: string,
     by: string,
-    known: Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder'; ref?: true }>,
+    known: Map<string, { featureId: string; type: string; kind?: 'input' | 'folder'; ref?: true }>,
     inserts: Map<PlannedChange, Insertable>,
     materials: Map<PlannedChange, LibraryMaterial>,
     kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
@@ -1000,42 +1000,10 @@ export function changesKit(world: PageWorld): void {
     const label = (text: string) => `${text} (${by})`;
     const flc = use('featureListController');
     const specs = use('featureSpecLookup');
-    // A custom feature's spec is its Feature Studio's, known by the namespace that names the studio
-    // and its version. The Part Studio knows those on the person's toolbar, in this document's
-    // Feature Studios, and already in its list. A package names one as Onshape names it to people,
-    // as onshape-page.ts reads it.
-    // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
-    // document, version and Feature Studio of one from another document, and in this document the
-    // Feature Studio's own name.
-    const studioName = (namespace: string, linked: unknown) => {
-      if (typeof linked === 'string' && linked.trim()) return linked.trim();
-      const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
-      const tab = (call(documentModel(), 'getElements') as Node[]).find((e) => e.get('elementId') === studio);
-      return tab ? String(tab.get('name')) : namespace;
-    };
-    const knownFrom = (type: string) => {
-      const set = (specs as { partStudioElementIdToFeatureSpecSet?: Record<string, { specs?: { gbtSpec?: { featureType?: unknown; namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet?.[elementId]?.specs;
-      const found = new Map<string, string>();
-      for (const { gbtSpec: g } of Array.isArray(set) ? set : []) {
-        if (g?.featureType !== type || typeof g.namespace !== 'string' || g.namespace === '') continue;
-        found.set(g.namespace, studioName(g.namespace, g.linkedLocationName));
-      }
-      return [...found].map(([namespace, name]) => ({ namespace, name }));
-    };
-    const specFor = (type: string, from?: string) => {
-      const found = (namespace: string) => call(specs, 'getFeatureSpec', type, namespace) as Any | null;
-      // Onshape's spec manager also holds other Part Studios' specs, which this one's server refuses.
-      const places = from === undefined || from === '' ? [] : knownFrom(type).filter((place) => place.name === from);
-      if (places.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${places.length} Feature Studios named ${from}. Rename one in Onshape, then try again.`);
-      let spec = from ? (places[0] ? found(places[0].namespace) : null) : found('');
-      if (!spec && from === undefined) {
-        const all = knownFrom(type);
-        if (all.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${all.length} Feature Studios: ${all.map((place) => place.name).join(', ')}. Say which with from.`);
-        if (all.length === 1) spec = found(all[0]!.namespace);
-      }
-      if (spec && has(spec, 'getBTFeatureSpec')) return spec;
-      if (from) throw new RangeError(`This Part Studio knows no feature of type ${type} from ${from}. partStudio.featureTypes lists the features it knows and where each is from.`);
-      throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet, or a custom feature partStudio.featureTypes lists. A custom feature it does not list goes on your custom features toolbar in Onshape first.`);
+    const specFor = (type: string) => {
+      const spec = call(specs, 'getFeatureSpec', type, '') as Any | null;
+      if (!spec || !has(spec, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet.`);
+      return spec;
     };
     // A feature or folder by the ref an earlier change in the step gave it, its id, or its name.
     const inList = (given: string) => {
@@ -1054,7 +1022,7 @@ export function changesKit(world: PageWorld): void {
       if (ref?.kind === 'input') throw new RangeError(`${given} is a configuration input, not a feature.`);
       if (ref) return ref;
       const found = node(id);
-      return { featureId: id, type: String(found.get('featureType')), from: String(found.get('namespace') ?? '') };
+      return { featureId: id, type: String(found.get('featureType')) };
     };
     // A folder, found now and read when it is sent, since a folder this step makes gets its id only
     // once Onshape makes it.
@@ -1124,12 +1092,11 @@ export function changesKit(world: PageWorld): void {
     };
 
     // Onshape's own quick edit of a feature's parameters.
-    // A feature in the list names its Feature Studio by Onshape's namespace.
-    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>, namespace = ''): Prepared => {
-      const custom = namespace ? (call(specs, 'getFeatureSpec', type, namespace) as Any | null) : null;
-      if (namespace && !has(custom, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio does not know the Feature Studio ${featureId} is from, so cadflow cannot check its parameters.`);
-      const spec = custom ?? specFor(type, '');
+    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>): Prepared => {
       const existing = nodeOf(featureId);
+      // A custom feature's namespace names its Feature Studio, and its parameters are that studio's.
+      if (existing?.get('namespace')) throw new RangeError(`${nameOf(featureId)} is a custom feature, from a Feature Studio, and cadflow changes the parameters of Onshape's own features only.`);
+      const spec = specFor(type);
       const current = () => (node(featureId).get('featureMsg') as Msg).parameters as Msg[];
       const defaults = (call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[];
       // A feature made before its type had a parameter can lack it, and a quick edit changes only
@@ -1558,8 +1525,7 @@ export function changesKit(world: PageWorld): void {
     const keep = (featureId: string, parameters: Msg[]) =>
       variables.set(featureId, { name: holding(parameters, 'name'), type: holding(parameters, 'variableType'), mode: holding(parameters, 'mode'), parameters });
     // Onshape's own Variable feature: a custom feature can have the same type.
-    const isVariable = (type: unknown, from: unknown) => type === 'assignVariable' && !from;
-    for (const n of features()) if (isVariable(n.get('featureType'), n.get('namespace'))) keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
+    for (const n of features()) if (n.get('featureType') === 'assignVariable' && !n.get('namespace')) keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
     const variableNamed = (variable: string) => {
       const setting = [...variables].filter(([, v]) => v.name === variable);
       if (setting.length === 0) throw fail('not-found', `No Variable feature in this Part Studio sets #${variable}.`);
@@ -1685,9 +1651,9 @@ export function changesKit(world: PageWorld): void {
     // do while the person has it open.
     const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: SketchTool[] = [], given: Msg[] = []): Prepared[] => {
       const featureId = String(feature.featureId);
-      const made = { featureId, type, from: String(feature.namespace ?? '') };
+      const made = { featureId, type };
       known.set(featureId, made);
-      if (isVariable(type, made.from)) keep(featureId, (feature.parameters as Msg[]).map((p) => given.find((g) => g.parameterId === p.parameterId) ?? p));
+      if (type === 'assignVariable') keep(featureId, (feature.parameters as Msg[]).map((p) => given.find((g) => g.parameterId === p.parameterId) ?? p));
       if (ref) known.set(ref, made);
       const adding: Prepared = {
         start: () => ({
@@ -1727,7 +1693,7 @@ export function changesKit(world: PageWorld): void {
           },
         }),
         landed: () => nodeOf(featureId) !== undefined,
-        ...(isVariable(type, made.from) ? { variableOf: featureId } : {}),
+        ...(type === 'assignVariable' ? { variableOf: featureId } : {}),
       };
       // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
       return name ? [adding, renaming(featureId, name)] : [adding];
@@ -1735,8 +1701,8 @@ export function changesKit(world: PageWorld): void {
 
     const planned = plan.flatMap((change): Prepared | Prepared[] => {
       if ('add' in change || 'sketch' in change) {
-        const { type, from, name, ref } = 'add' in change ? change.add : { type: 'newSketch', from: undefined, name: change.sketch.name, ref: change.sketch.ref };
-        const spec = specFor(type, from);
+        const { type, name, ref } = 'add' in change ? change.add : { type: 'newSketch', name: change.sketch.name, ref: change.sketch.ref };
+        const spec = specFor(type);
         // Onshape's own default feature of that type, with its own new id, as its toolbar makes one.
         const feature = call(flc, 'createBelScriptFeature', spec) as Msg;
         if ('add' in change) {
@@ -1767,10 +1733,10 @@ export function changesKit(world: PageWorld): void {
         return adding(feature, 'importDerived', change.insert.name, change.insert.ref);
       }
       if ('edit' in change) {
-        const { featureId, type, from } = target(change.edit);
+        const { featureId, type } = target(change.edit);
         // An edit can rename or retype a Variable feature, which a later change in the step names.
         const variable = variables.get(featureId);
-        if (!variable) return editing(featureId, type, change.parameters, from);
+        if (!variable) return editing(featureId, type, change.parameters);
         const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
         variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
         const edited = editing(featureId, type, change.parameters);
@@ -3953,8 +3919,8 @@ export function changesKit(world: PageWorld): void {
       }
     }
     // What each id and ref of the step names. A configuration input or a folder is kept as its kind,
-    // apart from a feature's type, which a custom feature can choose freely.
-    const known = new Map<string, { featureId: string; type: string; from?: string; kind?: 'input' | 'folder'; ref?: true }>();
+    // apart from a feature's type.
+    const known = new Map<string, { featureId: string; type: string; kind?: 'input' | 'folder'; ref?: true }>();
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
     // Every change is checked and built before the first is sent.
