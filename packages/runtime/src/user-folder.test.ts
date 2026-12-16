@@ -53,12 +53,11 @@ describe('holdUserFolder', () => {
     let told = 0;
     const first = await holdUserFolder(folder, () => told++);
     expect(await holdUserFolder(folder, () => {}, false)).toBeNull();
-    await new Promise((done) => setTimeout(done, 100));
-    expect(told).toBe(0);
-    // The holder still hears a start that tells it.
     expect(await holdUserFolder(folder, () => {})).toBeNull();
     await vi.waitFor(() => expect(told).toBe(1));
+    // Closing waits for every connection to end, so a look that told would count by now.
     await new Promise((done) => first!.close(done));
+    expect(told).toBe(1);
   });
 
   it('takes the folder when its holder closes as this start begins', async () => {

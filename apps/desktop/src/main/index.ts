@@ -49,22 +49,6 @@ app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPa
 // The installer's shortcuts carry this id, so a pinned shortcut and the window share one taskbar button; a run from source has no shortcut.
 if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.upright.cadflow');
 
-// One cadflow per profile: a second start would share its cookies and session file. It hands
-// over to the first, which comes to the front.
-if (!app.requestSingleInstanceLock()) {
-  // Nothing has started yet, so this run ends here, before it opens the log or the user folder.
-  app.exit(0);
-  process.exit(0);
-}
-
-// Set once the first window is up.
-let started = false;
-
-registerPackageTabScheme();
-
-const folder = userFolder(process.env, app.getPath('home'));
-// Asked before the log is written there: a user folder with nothing in it has not seen the tour.
-const firstRun = isNew(folder);
 // What a test run asks of the app. This is the only place the app reads it; the code that acts on
 // a value gets it from here. `cadflow launch` checks it before it starts the app, so a value that
 // does not fit gets here only from a hand-made start, whose terminal shows why it stopped.
@@ -81,6 +65,22 @@ const testRun = (() => {
 // start never does.
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
+// One cadflow per profile: a second start would share its cookies and session file. It hands
+// over to the first, which comes to the front, unless it is an unseen run, which only ends.
+if (!app.requestSingleInstanceLock({ hidden: unseen })) {
+  // Nothing has started yet, so this run ends here, before it opens the log or the user folder.
+  app.exit(0);
+  process.exit(0);
+}
+
+// Set once the first window is up.
+let started = false;
+
+registerPackageTabScheme();
+
+const folder = userFolder(process.env, app.getPath('home'));
+// Asked before the log is written there: a user folder with nothing in it has not seen the tour.
+const firstRun = isNew(folder);
 // One cadflow per user folder, whatever profile each runs on: two would save the same files over
 // each other. A second start ends here before it reads the folder; a person's hands over to the
 // first, which comes to the front as it does for one on the same profile, and an unseen run's only
@@ -604,8 +604,8 @@ void app.whenReady().then(async () => {
 
 // A start that comes before the first window brings nothing forward: the window comes up as its
 // own start asked, on screen or off.
-app.on('second-instance', () => {
-  if (started && !quitting) bringForward();
+app.on('second-instance', (_event, _argv, _directory, start) => {
+  if (started && !quitting && !(start as { hidden?: boolean } | null)?.hidden) bringForward();
 });
 
 function bringForward(): void {
