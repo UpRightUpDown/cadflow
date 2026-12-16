@@ -1,4 +1,4 @@
-import { mkdirSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { mkdirSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,7 +9,7 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
-import { BuildError, buildPackage, createProject, isSourceProject, packProblem, type Built } from './build.ts';
+import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { launch, profileFor } from './launch.ts';
@@ -148,13 +148,13 @@ function id(text: string | undefined): number {
 }
 
 // Builds a package written in TypeScript again each time a file of its own changes, one build at a
-// time, and prints what each built or what stopped it. It watches until the watcher is closed.
-function rebuildOnSave(folder: string, io: Output, json: boolean): FSWatcher {
+// time, and prints what each built or what stopped it. It watches until the answer is called.
+function rebuildOnSave(folder: string, io: Output, json: boolean): () => void {
   let timer: NodeJS.Timeout | undefined;
   let building = Promise.resolve();
+  const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
   const watcher = watch(folder, { recursive: true }, (_event, name) => {
-    // Its build writes dist and .cadflow, and npm writes node_modules: none of them is a save.
-    if (name === null || /^(dist|node_modules|\.cadflow|\.git)([\\/]|$)/.test(name)) return;
+    if (name === null || notSource.test(name)) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       // An error no build expects stops this build only: the next save builds again.
@@ -162,11 +162,20 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): FSWatcher {
         .then(() => built(buildPackage(folder), io, json))
         .then(
           () => undefined,
-          (error: unknown) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\nThe build stopped. dist keeps the last build that worked.\n`),
+          (error: unknown) => say(error, 'The build stopped. dist keeps the last build that worked.'),
         );
     }, 100);
   });
-  return watcher;
+  const stop = () => {
+    clearTimeout(timer);
+    watcher.close();
+  };
+  // Such as the folder itself going away.
+  watcher.on('error', (error) => {
+    stop();
+    say(error, 'Stopped building on save.');
+  });
+  return stop;
 }
 
 // A build's outcome as the command line prints it. A failed build leaves the last good one in dist.
@@ -314,7 +323,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
       let after = logAfter;
       print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
-      const watcher = source && values.follow ? rebuildOnSave(resolve(sub), report, json) : null;
+      const stop = source && values.follow ? rebuildOnSave(resolve(sub), report, json) : null;
       try {
         // As logs --follow: the server waits for the next entries, so nothing here sleeps.
         while (values.follow) {
@@ -323,7 +332,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
           after = read.next;
         }
       } finally {
-        watcher?.close();
+        stop?.();
       }
     } else if (command === 'pack' && sub) {
       // Packing never builds, so it never runs code from a folder that was only downloaded.

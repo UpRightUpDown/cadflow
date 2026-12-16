@@ -123,7 +123,7 @@ declare const cadflow: { settings: { get(id: string): unknown } };
 const view = cadflow.settings.get('shop.view');
 export default command({ id: 'view', title: 'View', places: ['app'], run: () => String(view) });
 `);
-    expect(await problems(folder)).toEqual([expect.objectContaining({ file: 'src/index.ts', line: 4, message: expect.stringMatching(/cadflow is not defined.*call cadflow inside run/) })]);
+    expect(await problems(folder)).toEqual([expect.objectContaining({ file: 'src/index.ts', line: 4, message: expect.stringMatching(/cadflow is not defined.*use them inside run/) })]);
     // cadflow fills in only a command's own defaults, so the "cadflow" module refuses one deeper down.
     writeFileSync(join(folder, 'src', 'index.ts'), `import { command, number, object } from 'cadflow';
 

@@ -95,23 +95,23 @@ export function choice<const V extends string, const O extends Leavable<NoInfer<
   return field({ type: 'string', enum: [...values] }, options);
 }
 
-// cadflow fills in defaults only for a command's own input fields, so a default deeper down would
+// cadflow fills in defaults only for a command's own input fields, so a default anywhere else would
 // never apply. The build reports this error at its line.
-function noDefaultsIn(fields: Field<unknown, boolean>[], where: string): void {
-  if (fields.some((f) => f.default !== undefined)) {
-    throw new Error(`A field inside ${where} cannot have a default: only a command's own input fields have defaults.`);
+function noDefaultsIn(fields: (Field<unknown, boolean> | undefined)[], where: string): void {
+  if (fields.some((f) => f?.default !== undefined)) {
+    throw new Error(`${where} cannot have a default: only a command's own input fields have defaults.`);
   }
 }
 
 /** A list of values of one field, such as `list(number())`. A list and its item have no default. */
 export function list<T, const O extends Leavable<never> = {}>(item: Field<T, boolean>, options?: O): Field<T[], IsOptional<O>> {
-  noDefaultsIn([item], 'list()');
+  noDefaultsIn([item], 'The item of list()');
   return field({ type: 'array', items: item.type }, options);
 }
 
 /** An object with fields of its own. Neither it nor its fields have a default. */
 export function object<const F extends Fields, const O extends Leavable<never> = {}>(fields: F, options?: O): Field<ArgsOf<F>, IsOptional<O>> {
-  noDefaultsIn(Object.values(fields), 'object()');
+  noDefaultsIn(Object.values(fields), 'A field inside object()');
   return field(objectType(fields), options);
 }
 
@@ -131,9 +131,9 @@ export interface CommandDeclaration<F extends Fields, R> {
   /** What the palette and the Keys screen show. */
   title: string;
   /** Where it works. Without it, any Onshape document. `app` goes alone, since it runs in host code and the rest in page code. */
-  places?: ['app'] | Exclude<CommandPlace, 'app'>[];
+  places?: readonly ['app'] | readonly Exclude<CommandPlace, 'app'>[];
   /** Suggested keys, such as `Alt+Shift+D`. The person can change them. */
-  keys?: string[];
+  keys?: readonly string[];
   /** What it takes, by name. */
   input?: F;
   /** What it answers. Without it, the answer is not checked. An object answer with a field `output` does not name passes TypeScript, and cadflow refuses it when the command runs. */
@@ -154,6 +154,7 @@ export class Command {
 
   // Plain fields rather than parameter properties, so a project with erasableSyntaxOnly builds this file.
   constructor(declaration: CommandDeclaration<Fields, unknown>, at: string) {
+    noDefaultsIn([declaration.output], "A command's output");
     this.declaration = declaration;
     this.at = at;
     const input = declaration.input ?? {};

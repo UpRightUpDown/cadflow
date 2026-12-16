@@ -45,7 +45,7 @@ const sourceJson = z.object({
     .object({
       source: z
         .string()
-        .regex(/^(?!.*\.\.)[\w./-]+\.ts$/, 'Name a .ts file inside the project, such as src/index.ts')
+        .regex(/^(?!.*\.\.)(?!.*\.d\.ts$)[\w./-]+\.ts$/, 'Name a .ts file inside the project, such as src/index.ts')
         .default('src/index.ts')
         .transform((path) => posix.normalize(path)),
       asks: z.unknown().optional(),
@@ -103,8 +103,23 @@ export function packProblem(folder: string): string | null {
   } catch {
     return `${folder} is written in TypeScript and has not been built.`;
   }
-  if (built.id === project.id && built.version === project.version) return null;
-  return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
+  if (built.id !== project.id || built.version !== project.version) return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
+  const changed = changedSince(folder, statSync(join(folder, 'dist', 'manifest.json')).mtimeMs);
+  return changed === null ? null : `${changed} changed after the last build.`;
+}
+
+/** Paths in a source project, from its folder, that are not the project's own source: what tools and builds write. */
+export const notSource = /^(dist|node_modules|\.cadflow|\.git|release)([\\/]|$)/;
+
+// The first file of the project's own changed after `time`, or null.
+function changedSince(folder: string, time: number, under = ''): string | null {
+  for (const entry of readdirSync(join(folder, under), { withFileTypes: true })) {
+    const path = posix.join(under, entry.name);
+    if (notSource.test(path)) continue;
+    const found = entry.isDirectory() ? changedSince(folder, time, path) : statSync(join(folder, path)).mtimeMs > time ? path : null;
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 // Run from source, Node has no `?raw` imports, which vitest and electron-vite give, so load them
@@ -138,11 +153,16 @@ async function writeTypes(folder: string): Promise<void> {
 
 /** The project's own TypeScript compiler, found as Node finds the project's packages. */
 function tscOf(folder: string): string {
+  let found: string;
   try {
-    return join(dirname(createRequire(join(folder, 'package.json')).resolve('typescript/package.json')), 'bin', 'tsc');
+    found = createRequire(join(folder, 'package.json')).resolve('typescript/package.json');
   } catch {
     throw new BuildError([{ file: 'package.json', message: 'TypeScript is not installed in the project, and the build checks types with it. Run `npm install`.' }]);
   }
+  // The build's compiler options are TypeScript 7's.
+  const { version } = JSON.parse(readFileSync(found, 'utf8')) as { version: string };
+  if (Number.parseInt(version, 10) < 7) throw new BuildError([{ file: 'package.json', message: `The build needs TypeScript 7 or later, and the project has ${version}. Run \`npm install --save-dev typescript@7\`.` }]);
+  return join(dirname(found), 'bin', 'tsc');
 }
 
 // Checks and compiles the project to CommonJS in out, with source maps, or throws its type errors.
@@ -183,11 +203,11 @@ const noCommand = 'It exports no command. Export one made with command(), such a
 // `require("...")` written in a string is read as one too; a parser would tell them apart.
 function link(folder: string, out: string, source: string): Linked {
   const entry = source.replace(/\.ts$/, '.js');
-  if (!existsSync(join(out, library))) throw new BuildError([{ file: source, message: noCommand }]);
   if (!existsSync(join(out, entry))) {
     const why = existsSync(join(folder, source)) ? 'the "include" in tsconfig.json leaves it out' : 'there is no such file';
     throw new BuildError([{ file: 'package.json', message: `cadflow.source: it names ${source}, but ${why}.` }]);
   }
+  if (!existsSync(join(out, library))) throw new BuildError([{ file: source, message: noCommand }]);
   const modules: Linked['modules'] = new Map();
   const problems: BuildProblem[] = [];
   const pending = [entry, library];
@@ -293,7 +313,7 @@ async function declarations(linked: Linked, source: string): Promise<{ command: 
     // Made in the context, so not an Error of this realm.
     const { message = String(rejected[0]), stack = '' } = (rejected[0] ?? {}) as { message?: string; stack?: string };
     const at = placeIn(sourceMap, stack) ?? { file: source };
-    const hint = /\bcadflow is not defined/.test(message) ? '. The build runs your code\'s top level to read its declarations, where cadflow is not there yet: call cadflow inside run.' : '';
+    const hint = message.endsWith(' is not defined') ? '. The build runs your code\'s top level as plain JavaScript to read its declarations, without cadflow, timers or the page: use them inside run.' : '';
     throw new BuildError([{ ...at, message: `${message}${hint}` }]);
   }
   if (found.length === 0) throw new BuildError([{ file: source, message: noCommand }]);
