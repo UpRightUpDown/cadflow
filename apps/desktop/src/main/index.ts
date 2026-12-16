@@ -47,7 +47,7 @@ import { Updates } from './updates.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPackaged));
 // The installer's shortcuts carry this id, so a pinned shortcut and the window share one taskbar button; a run from source has no shortcut.
-if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.upright.cadflow' : process.execPath);
+if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.upright.cadflow');
 
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front.
