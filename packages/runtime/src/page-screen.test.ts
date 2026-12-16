@@ -94,6 +94,15 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
 }
 
 describe('PageScreen', () => {
+  it("gives a package's new run its interface back after the last run's failed", () => {
+    const { screen } = page();
+    const first = screen.raw(pkg('acme.a'), () => true);
+    first.failed('it broke', '');
+    expect(first.place({ place: 'panel', id: 'acme.a.float' })).toMatchObject({ error: { code: 'screen-off' } });
+    const second = screen.raw(pkg('acme.a'), () => true);
+    expect(second.place({ place: 'panel', id: 'acme.a.float' })).toMatchObject({ value: expect.any(String) });
+  });
+
   describe('floating panels the person moves', () => {
     const id = (answer: unknown) => (answer as { value: string }).value;
 

@@ -1240,6 +1240,8 @@ export function startPage(host: PageHost): void {
         packageWaits = undefined;
         waiting?.({ value: result });
         if (finished) resolve(ending(finished));
+        // Its package stopped while the toolkit made the last part: nothing more comes.
+        else if (ended) resolve(ended);
         else toolkitWaits = resolve;
       });
     let ended: ToolkitAnswer | undefined;

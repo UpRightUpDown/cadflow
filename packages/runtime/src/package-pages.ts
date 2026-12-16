@@ -783,7 +783,7 @@ export class PackagePages {
         if (message.revision !== current(message.package)) return;
         const entry = this.#packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
         this.#log('error', message.package, `Its interface was turned off in a tab: ${failureLine(entry)}`);
-        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; reload the tab to bring it back.`, 'warning');
+        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; turn the package off and on, or reload the tab, to bring it back.`, 'warning');
         page.topRow.delete(message.package);
         break;
       }

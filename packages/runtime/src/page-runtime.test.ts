@@ -1359,6 +1359,35 @@ describe('startPage', () => {
         expect(plans).toHaveLength(1);
       });
 
+      it('lets the toolkit go when the package stops, whether between parts or while one is made', async () => {
+        for (const midPart of [false, true]) {
+          let land: (() => void) | undefined;
+          let asked = false;
+          const outcome: unknown[] = [];
+          const page = tab({
+            element: () => 'e1',
+            call: ((name: string, args: { more: (result: unknown, hold: () => () => void) => Promise<unknown> }) => {
+              if (name !== 'partStudio.change') return { value: null };
+              return (async () => {
+                if (midPart) await new Promise<void>((done) => (land = done));
+                asked = true;
+                const part = await args.more({ added: ['F1'], refs: {} }, () => () => {});
+                outcome.push(part);
+                return part ?? { value: { added: ['F1'], refs: {} } };
+              })();
+            }) as never,
+          });
+          // The function keeps on after its part fails, as a retry loop would, so only the stop can end the step.
+          await page.send(packages([pkg('acme.a', "globalThis.step = cadflow.partStudio.change(async (step) => { try { await step.change([{ add: { type: 'extrude' } }]); } catch {} await new Promise((done) => setTimeout(done, 60_000)); });")]));
+          const step = (page.worlds.find((w) => w.name === 'acme.a')!.context.step as Promise<unknown>).catch((error: { code: string }) => error.code);
+          await vi.waitFor(() => expect(midPart ? land : asked).toBeTruthy());
+          await page.send(packages([]));
+          land?.();
+          await vi.waitFor(() => expect(outcome).toEqual([{ error: expect.objectContaining({ code: 'off' }) }]));
+          expect(await step).toBe('off');
+        }
+      });
+
       it('ends a step whose package stops before its first part, so the package can change the model once it runs again', async () => {
         const page = tab({ element: () => 'e1', call: () => ({ value: { added: ['F1'], refs: {} } }) });
         await page.send(packages([pkg('acme.a', 'globalThis.step = cadflow.partStudio.change(async () => { await new Promise((done) => setTimeout(done, 60_000)); });')]));
