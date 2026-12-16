@@ -49,7 +49,7 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * devtools.ts). `packages` copies example packages into the user folder and
  * `files` writes files there. `test` is what the run asks of the app, such as answers for its file
  * dialogs (see @cadflow/contracts/test-run). `env` adds to this process's environment, and `args`
- * go to the app. The shell is pictured in `theme`, else the theme CADFLOW_TEST_RUN names, else dark.
+ * go to the app. The shell is pictured in `theme`, else the theme the test run names, else dark.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
@@ -64,8 +64,9 @@ export async function launchApp(
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
-  const theme = options.theme ?? readTestRun(process.env).theme ?? 'dark';
-  const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env: { ...process.env, ...options.env }, args: options.args };
+  const env = { ...process.env, ...options.env };
+  const theme = options.theme ?? options.test?.theme ?? readTestRun(env).theme ?? 'dark';
+  const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env, args: options.args };
   const { client, exited, quit } = options.onshape ? await startSignedIn(start) : await startWithDevtools(start);
   try {
     const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
