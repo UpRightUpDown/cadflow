@@ -15,7 +15,7 @@ The command line has your own access: it can do anything you can, and changes yo
 {% tabitem label="Windows" %}
 The installer puts `cadflow` on your PATH. Open a new terminal after installing, and `cadflow --help` works. Uninstalling cadflow takes it off again.
 
-If your computer's policy blocks PowerShell scripts, the installer cannot change your PATH, and a terminal does not find `cadflow`. To add the folder yourself, open **Edit environment variables for your account** from the Start menu, and add the `resources\bin` folder inside cadflow's install folder, which is in `%LOCALAPPDATA%\Programs`, to your `Path`.
+If your computer's policy blocks PowerShell scripts, the installer cannot change your PATH, and tells you so in a message with the folder to add: `resources\bin` inside cadflow's install folder, which is in `%LOCALAPPDATA%\Programs`. To add it yourself, open **Edit environment variables for your account** from the Start menu and add that folder to your `Path`. Uninstalling cannot take it off again on such a computer. The entry left behind names a folder that no longer exists, which does no harm, and you can delete it the same way.
 {% /tabitem %}
 {% tabitem label="macOS" %}
 Add the folder that holds it to your PATH, in `~/.zshrc`:
