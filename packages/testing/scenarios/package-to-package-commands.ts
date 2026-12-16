@@ -25,6 +25,7 @@ for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ env: { CADFLOW_THEME: theme }, packages: ['acme.edges', 'initech.inspect'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' } });
   const { client, userFolder } = app;
   const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+  const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
   let program: ControlClient | undefined;
   const inspect = (args: object) => (program ?? client).call(commandsRun, { id: 'initech.inspect.edges', args: args as never });
   try {
@@ -32,6 +33,8 @@ for (const theme of ['light', 'dark'] as const) {
     assert.ok(listed?.reaches.includes(line), JSON.stringify(listed?.reaches));
     await client.call(shellShow, { screen: 'packages' });
     await waitFor('the line on the Packages screen', () => overlay.read<boolean>(`document.body.innerText.includes(${JSON.stringify(line)})`));
+    // Until the shell has its first state it draws an empty bar, which a picture taken now would catch.
+    await waitFor('the tab strip', () => shell.read<boolean>(`!!document.querySelector('[role="tab"], [aria-label="Address"]')`));
     await app.windowShot('packages-asks-for-command');
     console.log(`  ${theme}: before it is turned on, the Packages screen shows Initech inspect asks for: ${line}`);
     if (theme === 'dark') continue;
@@ -71,6 +74,7 @@ for (const theme of ['light', 'dark'] as const) {
   } finally {
     await program?.close();
     overlay.close();
+    shell.close();
     await app.quit();
   }
 }
