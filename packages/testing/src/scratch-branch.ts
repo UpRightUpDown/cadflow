@@ -12,8 +12,8 @@ import { logLine, logMark } from './logs.ts';
 
 /**
  * The id of the scratch document's "Scenario start" version, which every run branches from. It
- * holds Part Studio 1 with Sketch 1, Sketch 2 and Extrude 1 (Part 1), Variable Studio 1, Assembly
- * 1, Part Studio 2 with the inputs Length (Short, Long), Width, Hollow and Mark and a block, and
+ * holds Part Studio 1 with Sketch 1, Sketch 2, Extrude 1 (Part 1) and the input Size (Default,
+ * Large), an empty Assembly 1, Part Studio 2 with the inputs Length (Short, Long), Width, Hollow and Mark and a block, and
  * Part Studio 3 with Derived 1, which takes Part Studio 2's parts at Short as Onshape's Derived
  * dialog makes it. Versions cannot change: when scenarios need more, make a new version and put
  * its id here.
@@ -46,7 +46,8 @@ async function inTab(client: ControlClient, url: string, id: string, args: Recor
     if (answer.error) throw new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`);
     return answer.result;
   } finally {
-    await client.call(tabsClose, { id: tab.id });
+    // A tab that will not close must not hide what the call answered.
+    await client.call(tabsClose, { id: tab.id }).catch(() => undefined);
   }
 }
 

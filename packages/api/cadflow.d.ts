@@ -2126,8 +2126,8 @@ export interface DocumentTools {
    * @throws not-allowed The person cannot read this document's workspaces or versions, or make a workspace in it.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused to make the workspace. The message says why.
-   * @throws failed Onshape did not answer, or open the new workspace, in time, or opened another one, which the message names.
-   * @throws wrong-place Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is made.
+   * @throws failed Onshape did not answer, or open the new workspace, in time, or opened another one, which the message names. Once the workspace is made, the message names it and its id, for you to open or delete.
+   * @throws wrong-place Another document or workspace opened in the tab after you asked, or the workspace you asked from was deleted. Before the workspace is made, nothing is made; after, the message names it and its id and nothing is opened.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot make workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -2142,7 +2142,7 @@ export interface DocumentTools {
   /**
    * Deletes a workspace of the open document, by its name or id, as Onshape's Versions and
    * history panel does. The workspace open in this tab is refused: open another first. Deleting
-   * has no entry in Onshape's undo list.
+   * has no entry in Onshape's undo list, and cadflow cannot bring a deleted workspace back.
    * @places onshape
    * @throws invalid-args `workspace` is not text, or is empty.
    * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is deleted.

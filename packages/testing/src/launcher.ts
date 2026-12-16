@@ -188,10 +188,13 @@ export async function launchOnshape(
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
   if (parseAddress(document).document !== parseAddress(assembly).document) throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be tabs of the same document.');
   const app = await launchApp({ ...options, onshape: document });
+  const name = `scenario ${basename(app.run)}`;
   let branch: string;
   try {
-    branch = await makeBranch(app.client, document, `scenario ${basename(app.run)}`);
+    branch = await makeBranch(app.client, document, name);
   } catch (error) {
+    // The branch may be made and only its opening failed: its name is the run's alone.
+    await deleteBranch(app.client, document, name).catch(() => undefined);
     await app.quit().catch(() => undefined);
     throw error;
   }

@@ -20,7 +20,7 @@ const versions = [
 ];
 const branch = '7a8b9c0d1e2f3a4b5c6d7e8f';
 
-function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown; refuses?: unknown } = {}) {
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown; refuses?: unknown; during?: (service: 'workspaces' | 'versions' | 'create') => void } = {}) {
   const sent: Record<string, unknown>[] = [];
   const visits: string[] = [];
   const lists: string[] = [];
@@ -94,11 +94,11 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
         DocumentPropertyService: {
           getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox' } : options.document),
           DocumentWorkspaceResource: {
-            query: (params: { documentId: string; offset: number }) => (lists.push(params.documentId), {
+            query: (params: { documentId: string; offset: number }) => (lists.push(params.documentId), options.during?.('workspaces'), {
               subscribe: ({ next }: { next(value: unknown): void }) =>
                 next(params.documentId === 'd1' ? (options.listed ?? [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }]) : []),
             }),
-            create: (params: unknown, body: unknown) => (made.push([params, body]), answer({ id: branch, name: (body as { name: string }).name })),
+            create: (params: unknown, body: unknown) => (made.push([params, body]), options.during?.('create'), answer({ id: branch, name: (body as { name: string }).name })),
             delete: (params: unknown) => (deleted.push(params), answer(null)),
           },
         },
@@ -106,7 +106,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
         DocumentService: {
           queryDocumentsForInsertables: () => answer({ items: [] }),
           DocumentVersionResource: {
-            query: (params: { documentId: string }) => ({
+            query: (params: { documentId: string }) => (options.during?.('versions'), {
               subscribe: ({ next }: { next(value: unknown): void }) => next(params.documentId === 'd1' ? versions : []),
             }),
           },
@@ -360,6 +360,24 @@ describe('document.branch', () => {
     expect(await call(root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({ error: { code: 'rejected', message: 'Onshape refused to make the branch: Name is too long.' } });
     expect(visits).toEqual([]);
   });
+
+  it('makes nothing when another workspace opens while the versions are read', async () => {
+    const moved = page({ during: (service) => service === 'versions' && moved.open(workspaces[1]!) });
+    expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(moved.made).toEqual([]);
+  });
+
+  it('names the branch it made when it cannot open it', async () => {
+    const moved = page({ during: (service) => service === 'create' && moved.open(workspaces[1]!) });
+    expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({
+      error: { code: 'wrong-place', message: `Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it. The branch Try (${branch}) was made.` },
+    });
+    expect(moved.visits).toEqual([]);
+    const elsewhere = page({ landsIn: workspaces[1] });
+    expect(await call(elsewhere.root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({
+      error: { code: 'failed', message: `Onshape opened the workspace Design (${workspaces[1]}), not Try. The branch Try (${branch}) was made.` },
+    });
+  });
 });
 
 describe('document.deleteWorkspace', () => {
@@ -388,6 +406,12 @@ describe('document.deleteWorkspace', () => {
     const viewer = page({ canEdit: false });
     expect(await call(viewer.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'cannot-edit' } });
     expect([...moved.deleted, ...viewer.deleted]).toEqual([]);
+  });
+
+  it('deletes nothing when another workspace opens while the workspaces are listed', async () => {
+    const moved = page({ during: (service) => service === 'workspaces' && moved.open(workspaces[1]!) });
+    expect(await call(moved.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(moved.deleted).toEqual([]);
   });
 
   it("gives Onshape's refusal", async () => {

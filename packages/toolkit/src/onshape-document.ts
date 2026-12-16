@@ -287,21 +287,35 @@ export function documentKit(world: PageWorld): void {
     const listed = (await served(() => call(services.DocumentVersionResource, 'query', { documentId, offset: 0 }), "this document's versions")) as Any[] | { items?: Any[] };
     const versions = (Array.isArray(listed) ? listed : (listed.items ?? [])).map((v) => ({ id: String(v.id), name: String(v.name) }));
     const versionId = oneNamed(args.version, versions, ['version', 'versions'], 'This document');
+    // The tab may have moved while the versions were read: a branch is made only from where it was asked.
+    if (use('documentModel') !== model) throw fail('wrong-place', 'Another workspace opened in this tab while cadflow read the versions, so no branch was made.');
     const body = { documentId, versionId, name: args.name.trim(), description: '' };
     const made = (await served(() => call(use('branching'), 'create', {}, body), 'the branch', { verb: 'make', late: 'A branch may still be made: look at the workspaces.' })) as Any | null;
     if (!isId(made?.id)) throw fail('rejected', 'Onshape made no workspace.');
-    return openWorkspace(model, made!.id as string, [...workspaces, { id: made!.id as string, name: body.name }], body.name);
+    const id = made!.id as string;
+    // From here the branch exists, so every failure names it for the caller to open or delete.
+    const madeIt = `The branch ${body.name} (${id}) was made.`;
+    if (use('documentModel') !== model) throw fail('wrong-place', `Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it. ${madeIt}`);
+    try {
+      return await openWorkspace(model, id, [...workspaces, { id, name: body.name }], body.name);
+    } catch (error) {
+      throw error instanceof Failure ? fail(error.code, `${error.message} ${madeIt}`) : error;
+    }
   }
 
   async function deleteWorkspace(args: Any): Promise<unknown> {
     if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give deleteWorkspace a workspace's name or id, as document.workspaces answers them.");
-    const model = use('documentModel') as Model;
-    if (typeof args.workspaceId !== 'string' || model.get('workspaceId') !== args.workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab after the delete was asked for, so nothing was deleted.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot delete its workspaces.');
-    const documentId = model.get('documentId');
+    const asked = use('documentModel') as Model;
+    const moved = () => typeof args.workspaceId !== 'string' || (use('documentModel') as Model).get('workspaceId') !== args.workspaceId;
+    const movedAway = 'Another workspace opened in this tab after the delete was asked for, so nothing was deleted.';
+    if (moved()) throw fail('wrong-place', movedAway);
+    if (asked.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot delete its workspaces.');
+    const documentId = asked.get('documentId');
     const workspaces = await workspacesOf(documentId, 'document.deleteWorkspace');
+    // Read again after the list: the workspace open now is the one that must not be deleted.
+    if (moved()) throw fail('wrong-place', movedAway);
     const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
-    if (workspace === model.get('workspaceId')) throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
+    if (workspace === asked.get('workspaceId')) throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
     await served(() => call(use('branching'), 'delete', { documentId, workspaceId: workspace }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
     return undefined;
   }
