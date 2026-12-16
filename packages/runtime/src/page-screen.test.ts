@@ -36,8 +36,8 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const watched: string[] = [];
   // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
   const floats = new Map<string, PanelPlace | null>();
-  // How many layouts the toolkit placed the layer for.
-  const layers: number[] = [];
+  // What laid out the layer, in order: the page's layout or the toolkit's placing.
+  const layers: string[] = [];
   let next = 1;
   const dom: PageDom = {
     host: (slot) => {
@@ -46,7 +46,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return id;
     },
     remove: (id) => hosts.delete(id),
-    layout: () => {},
+    layout: () => void layers.push('layout'),
     at: () => {},
     float: (id, box) => floats.set(id, box),
     theme: () => {},
@@ -87,7 +87,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return true;
     },
     dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
-    layer: () => void layers.push(layers.length),
+    layer: () => void layers.push('layer'),
   };
   const working: { programs: string[] } = { programs: [] };
   const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
@@ -183,10 +183,10 @@ describe('PageScreen', () => {
     return { raw, declared, shown: () => host !== null };
   }
 
-  it('has the toolkit place its layer as it lays it out', () => {
+  it('has the toolkit place its layer after each layout, which puts back a layer Onshape took away', () => {
     const { screen, layers } = page();
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.float' });
-    expect(layers.length).toBeGreaterThan(0);
+    expect(layers.slice(-2)).toEqual(['layout', 'layer']);
   });
 
   it('shows and closes a declared panel by its commands, as its own code and close button do, and says which are open', () => {

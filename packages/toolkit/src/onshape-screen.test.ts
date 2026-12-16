@@ -401,14 +401,13 @@ describe('onshapeScreen.layer', () => {
     screen.layer();
     expect(layer.parentElement).toBe(content);
     expect(content.children.at(-1)).toBe(layer);
-    expect(layer.style.zIndex).toBeUndefined();
   });
 
-  it('finds a stacking context made by more than a fixed position', () => {
-    const { view, layer, screen } = stacked();
-    view.style.transform = 'translateX(0px)';
+  it('passes a box that would move fixed elements with it, as a transform does', () => {
+    const { content, view, layer, screen } = stacked();
+    view.style.transform = 'translateX(40px)';
     screen.layer();
-    expect(layer.parentElement).toBe(view);
+    expect(layer.parentElement).toBe(content);
   });
 
   it('leaves the layer where it is on a page with no document', () => {

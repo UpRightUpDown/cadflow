@@ -505,8 +505,10 @@ export class PageScreen {
     const kit = this.#kit();
     const rects = kit?.rects() ?? { view: null, document: null };
     this.#view = rects.view;
-    kit?.layer();
+    // Laid out first: a layer Onshape took away comes back to the page, and the toolkit then puts
+    // it where it stacks, in the same refresh.
     this.#dom.layout(rects.view, rects.document?.top ?? 0);
+    kit?.layer();
     const pinned = [...this.#hosts].filter(([, host]) => host.slot === 'point' || host.slot === 'pointer');
     if (pinned.length === 0) return;
     const origin = rects.view ?? { left: 0, top: 0 };
