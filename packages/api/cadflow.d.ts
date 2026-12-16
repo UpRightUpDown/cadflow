@@ -1849,7 +1849,9 @@ export interface Functions {
   handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
   /**
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
-   * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
+   * such as `cadflow.view.fit`. One of the document or the tab on screen, called before Onshape has
+   * opened the document, waits for it however long that takes, and fails with `failed` if the tab
+   * closes, loads again or leaves the documents first. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
    * A function in page code runs in this tab, and one in host code in its package's host. From
    * your own tab's page, a function in page code runs in the Onshape document on screen in
@@ -1865,7 +1867,7 @@ export interface Functions {
    * @throws failed The function failed, answered something its manifest does not allow, or did not finish in time.
    * @throws host-stopped The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
    * @throws host-off The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-   * @throws not-available The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.
+   * @throws not-available The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.
    * @throws off The calling package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });

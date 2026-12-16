@@ -114,8 +114,12 @@ export type CallFlags =
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
  */
+/** How the page runtime sends a call: its flags, and `document` for one it holds until Onshape opens the document. */
+export type SentFlags = CallFlags & { document?: true };
 export type ToolkitFunction = CallFlags & {
   places?: Place[];
+  /** It needs the document open with its tab on screen, though its `places` and `needs` do not say so. */
+  document?: true;
   needs: string[] | ((args: Any) => string[]);
   run: (args: Any) => unknown;
 };
@@ -293,13 +297,9 @@ export function pageWorld(root: unknown = globalThis) {
       return false;
     }
   }
-  /**
-   * Refuses `name`, a function of the document or the tab on screen, with not-available until Onshape
-   * has the tab on screen. Until then the place cannot be read, which is no reason to call it the wrong place.
-   */
-  const needReady = (name: string) => {
-    if (!ready()) throw fail('not-available', `${name} waits for Onshape to open the document: cadflow has not found its tab on screen yet. Onshape itself is fine.`);
-  };
+  // A function of the open document or the tab on screen, which the page runtime holds until Onshape
+  // has opened the document.
+  const ofDocument = (fn: ToolkitFunction) => fn.document === true || fn.places !== undefined || (Array.isArray(fn.needs) && (fn.needs.includes('documentModel') || fn.needs.includes('activeElement')));
 
   return {
     root: any,
@@ -320,12 +320,13 @@ export function pageWorld(root: unknown = globalThis) {
     messageClass,
     place,
     /** How the page runtime sends each function that has flags, by name. */
-    calls(): Record<string, CallFlags> {
-      const flagged: Record<string, CallFlags> = {};
+    calls(): Record<string, SentFlags> {
+      const flagged: Record<string, SentFlags> = {};
       // Only an entry's own flags count, whatever the page has added to every object.
       for (const [name, fn] of Object.entries(functions)) {
-        const flags = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
-        if (Object.keys(flags).length > 0) flagged[name] = flags as CallFlags;
+        const flags: Record<string, unknown> = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
+        if (ofDocument(fn)) flags.document = true;
+        if (Object.keys(flags).length > 0) flagged[name] = flags as SentFlags;
       }
       return flagged;
     },
@@ -368,17 +369,16 @@ export function pageWorld(root: unknown = globalThis) {
         });
     },
     need,
-    needReady,
     /** Runs a toolkit function by name. Never throws. */
     call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
       const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const given = (typeof args === 'object' && args !== null ? args : {}) as Any;
       try {
-        const needs = typeof fn.needs === 'function' ? fn.needs(given) : fn.needs;
-        need(name, needs);
-        // A function of the open document or the place on screen waits for Onshape to open it.
-        if (fn.places || needs.includes('documentModel') || needs.includes('activeElement')) needReady(name);
+        need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
+        // The page runtime holds such a call until the document is open; one that comes anyway finds
+        // no place to read, which is no reason to call it the wrong place.
+        if (ofDocument(fn) && !ready()) throw fail('not-available', `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
           // The place is read through these two: with one off, it is not known, so say which.

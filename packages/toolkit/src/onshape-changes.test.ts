@@ -1634,14 +1634,15 @@ describe('onshapeChanges', () => {
   });
 
   // In the moment the document model has no tab on screen, as while Onshape opens the document, a
-  // step waits for it, whether or not it names its tab.
+  // step that reaches the toolkit says so, whether or not it names its tab, rather than call the tab
+  // the wrong place. The page runtime holds it until then; partStudio.change says it is of the document.
   it('answers not-available while the document has no tab on screen, with a tab named or not', async () => {
     const page = studio();
     page.switchTab('none');
     const changes = onshapeChanges(page.root);
     // The runtime binds the step to the tab on screen, which there is none of.
     for (const tab of [undefined, 'Part Studio 1']) {
-      expect(await changes.call('partStudio.change', { plan: [], elementId: null, workspaceId: 'w1', ...(tab ? { tab } : {}) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('waits for Onshape to open the document') } });
+      expect(await changes.call('partStudio.change', { plan: [], elementId: null, workspaceId: 'w1', ...(tab ? { tab } : {}) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') } });
     }
   });
 

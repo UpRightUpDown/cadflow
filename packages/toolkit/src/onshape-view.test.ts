@@ -171,7 +171,7 @@ describe('onshapeView', () => {
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView(root);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews']) {
-      expect(await view.call(name, { mode: 'shaded' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('waits for Onshape to open the document') } });
+      expect(await view.call(name, { mode: 'shaded' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') } });
     }
   });
 
@@ -711,7 +711,7 @@ describe('the view without btTs', () => {
   it('answers not-available, rather than call the tab the wrong place', () => {
     const view = onshapeView({});
     for (const name of ['view.highlight', 'view.isolate']) {
-      expect(view.call(name, { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('waits for Onshape to open the document') } });
+      expect(view.call(name, { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') } });
     }
   });
 
