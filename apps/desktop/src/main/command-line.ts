@@ -33,7 +33,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
   const launcher = (): string => {
     if (options.launcher === null) throw new OperationError('failed', 'A cadflow run from source has no command line of its own to put on your PATH. Run npx cadflow in the repository instead.');
     if (options.appImage) {
-      throw new OperationError('failed', 'An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits. cadflow cannot put it on your PATH from an AppImage.');
+      throw new OperationError('failed', 'An AppImage has its files only while it runs, so it puts no cadflow command on your PATH. On Linux, run npx cadflow in a clone of cadflow\'s repository instead.');
     }
     // macOS runs a downloaded app from a temporary copy until it is moved, and the copy goes when it quits.
     if (options.launcher.includes('/AppTranslocation/')) {
@@ -146,7 +146,8 @@ async function exists(path: string): Promise<boolean> {
 
 // Node has no registry API, so reg.exe reads and writes Path. Its export and import carry a value's
 // type and every character as UTF-16, where its query and add would pass the value through the
-// console's code page or the command line's length.
+// console's code page or the command line's length. The export holds every variable of the key, so
+// it goes in a folder of its own in the account's temp folder, deleted as soon as Path is read.
 type PathValue = { name: string; type: 'hex(1)' | 'hex(2)'; value: string };
 
 async function readPath(key: string): Promise<PathValue> {
