@@ -70,16 +70,13 @@ try {
   assert.equal(((await evaluate("return await cadflow.partStudio.massProperties(['Names part']);")) as { volume: number }).volume, 6000);
   saw(`${block} became Names part, and Names block became Names tall block, 15 mm deep`);
 
-  // Suppressed and back, and the part hidden, by name.
+  // Suppressed and back, by name.
   assert.equal(await change('partStudio', [{ suppress: 'Names tall block' }]), 'done');
   assert.equal(named(await features(), 'Names tall block').state, 'suppressed');
   await app.screenshot('part-studio-suppressed-by-name');
   // Names are read when a step starts, so the part the unsuppressed block makes is named in the next.
   assert.equal(await change('partStudio', [{ unsuppress: 'Names tall block' }]), 'done');
   assert.notEqual(named(await features(), 'Names tall block').state, 'suppressed');
-  assert.equal(await change('partStudio', [{ part: 'Names part', hidden: true }]), 'done');
-  assert.equal(named(await parts(), 'Names part').hidden, true);
-  assert.equal(await change('partStudio', [{ part: 'Names part', hidden: false }]), 'done');
 
   // A name nothing has, and one two features have, are refused with what is there, and nothing is sent.
   const nothing = (await change('partStudio', [{ suppress: 'Names nothing' }])) as { code: string; message: string };

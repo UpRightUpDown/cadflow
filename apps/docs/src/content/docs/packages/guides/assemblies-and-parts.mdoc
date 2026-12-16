@@ -67,7 +67,7 @@ In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables a
 
 ## Parts: names, materials and colors
 
-`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, color and opacity. A `part` change sets them on one part, and hides or shows it, each as Onshape's own Rename, Assign material, Change part appearance, Hide or Show sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
+`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, color and opacity. A `part` change sets them on one part, each as Onshape's own Rename, Assign material or Change part appearance sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
 
 ```ts
 cadflow.commands.handle('acme.bracket', async () => {
@@ -82,7 +82,7 @@ cadflow.commands.handle('acme.bracket', async () => {
 });
 ```
 
-A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic meter, as the dialog's Custom tab does. `{ from: '<part>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when the tries run out or Onshape asks for a long wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic meter, as the dialog's Custom tab does. `{ from: '<part>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, the step throws `busy` at once, and the message says how long Onshape asks you to wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
 
 ## Folders
 

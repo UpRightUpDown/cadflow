@@ -1,6 +1,5 @@
-// The 3D view on the scratch document's Part Studio. A package turns the camera, draws the model in
-// wireframe and cuts it with a plane, taking a picture of each. Then it hides a part with Onshape's
-// own Hide.
+// The 3D view on the scratch document's Part Studio. A package turns the camera, draws the model
+// translucent and cuts it with a plane, taking a picture of each.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
@@ -50,9 +49,9 @@ try {
   }
   await shot('camera');
 
-  assert.equal(await evaluate("return await cadflow.view.setRenderMode('wireframe');"), 'wireframe');
-  assert.equal(await evaluate('return await cadflow.view.renderMode();'), 'wireframe');
-  await shot('wireframe');
+  assert.equal(await evaluate("return await cadflow.view.setRenderMode('translucent');"), 'translucent');
+  assert.equal(await evaluate('return await cadflow.view.renderMode();'), 'translucent');
+  await shot('translucent');
   assert.equal(await evaluate("return await cadflow.view.setRenderMode('shaded');"), 'shaded');
 
   const parts = (await evaluate('return await cadflow.partStudio.parts();')) as { id: string; name: string }[];
@@ -65,11 +64,6 @@ try {
   await shot('section');
   assert.deepEqual(await evaluate('return await cadflow.view.setSection([]);'), []);
 
-  await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', hidden: true }]);`);
-  const hidden = (await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean };
-  assert.equal(hidden.hidden, true, 'parts() lists the hidden part as hidden.');
-  await shot('hidden');
-  await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', hidden: false }]);`);
   console.log('view: passed');
 } finally {
   await app.quit();

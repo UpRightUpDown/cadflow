@@ -225,7 +225,7 @@ const specFor = (type: string, namespace = '') => {
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -268,7 +268,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // Onshape's undo list: each entry with the feature list after it.
   const entries: { description: string; after: Feature[]; parts: Part[]; config: Config }[] = [];
   const baseParts: Part[] = [
-    { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } },
+    { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 }, ...(options.hiddenPart ? { hidden: true } : {}) },
     ...(options.secondPart
       ? [{ id: 'JKD', name: 'Part 2', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { name: 'DENS', value: '700', units: 'kg/m^3' } } }, appearance: { color: new Uint8Array(), opacity: 255 } }]
       : []),
@@ -2510,20 +2510,6 @@ describe('onshapeChanges', () => {
     expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminum 6061', color: [255, 0, 0], opacity: 255 }]);
   });
 
-  it("hides a part and shows it again with Onshape's own Hide, each an undo entry, and finds a hidden part to show", async () => {
-    const page = studio();
-    const changes = onshapeChanges(page.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) })).toMatchObject({ value: {} });
-    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255, hidden: true }]);
-    expect(page.lists.undoStrings).toEqual(['Hide : Part 1 (Acme)']);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: false }]) })).toMatchObject({ value: {} });
-    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
-    expect(page.lists.undoStrings).toEqual(['Show : Part 1 (Acme)', 'Hide : Part 1 (Acme)']);
-    const sent = page.sent.length;
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: false }]) })).toMatchObject({ value: {} });
-    expect(page.sent).toHaveLength(sent);
-  });
-
   it("gives a part a material from Onshape's library or another by its name, as the material dialog does, reading each library once", async () => {
     const page = studio({ secondPart: true });
     const changes = onshapeChanges(page.root);
@@ -2554,14 +2540,11 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
   });
 
-  it('reads a material library again once the wait Onshape names has passed when it limits the reads, and stops after a few tries', async () => {
-    const eased = studio({ librariesLimited: 1 });
-    const go = (page: typeof eased) => onshapeChanges(page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) });
-    expect(await go(eased)).toMatchObject({ value: {} });
-    expect(eased.materialReads).toHaveLength(2);
-    const limited = studio({ librariesLimited: 99 });
-    expect(await go(limited)).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads material libraries. Try again in a while.' } });
-    expect(limited.materialReads).toHaveLength(4);
+  it('answers busy with the wait Onshape names when it limits material library reads, asking once', async () => {
+    const limited = studio({ librariesLimited: 1 });
+    const go = (page: typeof limited) => onshapeChanges(page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) });
+    expect(await go(limited)).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads material libraries. Try again in 1 second, as Onshape asks.' } });
+    expect(limited.materialReads).toHaveLength(1);
     expect(limited.sent).toEqual([]);
   });
 
@@ -2577,9 +2560,9 @@ describe('onshapeChanges', () => {
   });
 
   it('keeps a hidden part hidden when its color or material changes', async () => {
-    const page = studio();
+    // The person hid it with Onshape's own Hide.
+    const page = studio({ hiddenPart: true });
     const changes = onshapeChanges(page.root);
-    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) });
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', color: '#ff0000', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
     expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [255, 0, 0], opacity: 255, hidden: true }]);
   });

@@ -35,6 +35,5 @@ undoable
 (?i)unpair(ing)?
 unsuppress
 viewport
-Wireframe
 WSS
 Zod

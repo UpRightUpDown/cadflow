@@ -1356,18 +1356,14 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toEqual([]);
   });
 
-  it("asks again once the wait Onshape names has passed when it limits standard content reads, stops after a few tries or at a long wait, and turns off only standard content when its service is missing", async () => {
+  it("answers busy with the wait Onshape names when it limits standard content reads, asking once, and turns off only standard content when its service is missing", async () => {
     const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
-    const eased = assembly({ rateLimited: 2, retryAfter: '0' });
-    expect(await step(eased, [{ insert: { from: nut } }])).toHaveProperty('value');
-    expect(eased.standardCalls.filter((c) => c === 'getHierarchy')).toHaveLength(5 + 2);
-    const limited = assembly({ rateLimited: 99, retryAfter: '0' });
-    expect(await step(limited, [{ insert: { from: nut } }])).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads standard content. Try again in a while.' } });
-    expect(limited.standardCalls).toEqual(['getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy']);
     const far = assembly({ rateLimited: 1, retryAfter: '120' });
     expect(await step(far, [{ insert: { from: nut } }])).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads standard content. Try again in 120 seconds, as Onshape asks.' } });
     expect(far.standardCalls).toEqual(['getHierarchy']);
-    expect(limited.writes()).toEqual([]);
+    expect(far.writes()).toEqual([]);
+    const unnamed = assembly({ rateLimited: 1 });
+    expect(await step(unnamed, [{ insert: { from: nut } }])).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads standard content. Try again in a while.' } });
     const without = assembly({ without: ['StandardContentService'] });
     expect(await step(without, [{ insert: { from: nut } }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('standard content service was not found') } });
     expect(await step(without, [{ insert: { from: 'Part Studio 1', part: 'Part 1' } }])).toHaveProperty('value');

@@ -28,11 +28,8 @@ export type FeatureState = 'ok' | 'info' | 'warning' | 'error' | 'suppressed';
 /** A standard view of the model. `top`, `front` and `right` look along the model's Z, Y and X axes. */
 export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'front' | 'right';
 
-/**
- * How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and
- * no faces; Onshape's own menu does not offer it.
- */
-export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
+/** How Onshape draws the model: the render modes of its view menu. */
+export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'translucent';
 
 /** Where the 3D view looks from, in the model's coordinates, in millimeters. */
 export interface Camera {
@@ -581,11 +578,6 @@ export interface PartChange {
   color?: string;
   /** How opaque it is, from 0, clear, to 1. */
   opacity?: number;
-  /**
-   * Whether it is hidden, as the parts list's own Hide and Show set it: saved in the workspace and
-   * seen by everyone in it.
-   */
-  hidden?: boolean;
 }
 
 /**
@@ -612,7 +604,7 @@ export interface NewFolder {
  * - `move` puts a feature after another feature or a whole folder, or first with `after: null`,
  *   or last `into` a folder. After a feature in a folder is in that folder.
  * - `rename` renames a feature or a folder.
- * - `part` sets a part's name, material, color, opacity and whether it is hidden.
+ * - `part` sets a part's name, material, color and opacity.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
  * - `insert` adds a part from another Part Studio of this document, or from
  *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
@@ -1146,8 +1138,8 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  *
  * A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so
  * forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard
- * content. When it answers that this account has asked too much, cadflow waits as long as Onshape
- * asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
+ * content. When it answers that this account has asked too much, the step throws `busy` at once,
+ * and the message says how long Onshape asks you to wait.
  */
 export type AssemblyChange =
   | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } }
@@ -3064,7 +3056,7 @@ export interface ViewTools {
    * @throws not-available Onshape's page has changed and cadflow cannot find its render modes.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * await cadflow.view.setRenderMode('wireframe');
+   * await cadflow.view.setRenderMode('translucent');
    * await cadflow.view.setRenderMode('shaded');
    */
   setRenderMode(mode: RenderMode): Promise<RenderMode>;
