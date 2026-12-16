@@ -58,7 +58,8 @@ export class KeyInput {
       (entries) => {
         this.#reading = false;
         const parsed = keyboardLayout.safeParse(entries);
-        if (!parsed.success) return;
+        // Some layouts fail the check on every press, as Turkish with Caps Lock on: an unchanged map is not sent again.
+        if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(this.#layout)) return;
         this.#layout = parsed.data;
         this.#layoutRead();
       },
