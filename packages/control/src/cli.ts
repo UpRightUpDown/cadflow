@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -155,6 +155,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
   let timer: NodeJS.Timeout | undefined;
   let missing: NodeJS.Timeout | undefined;
   let building = Promise.resolve(true);
+  let started = 0;
   const { promise: failed, resolve: ended } = Promise.withResolvers<void>();
   const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
   const end = (error: unknown) => {
@@ -165,7 +166,10 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
   // An error no build expects stops this build only: the next save builds again.
   const build = () =>
     (building = building
-      .then(() => built(buildPackage(folder), io, json))
+      .then(() => {
+        started = Date.now();
+        return built(buildPackage(folder), io, json);
+      })
       .catch((error: unknown) => {
         say(error, 'The build stopped. dist keeps the last build that worked.');
         return false;
@@ -182,6 +186,9 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
       return;
     }
     if (name === null || notSource.test(name)) return;
+    // Windows also tells of a file being read, as the build reads it. One not written since the last
+    // build began is in that build.
+    if ((statSync(join(folder, name), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) <= started) return;
     clearTimeout(timer);
     timer = setTimeout(() => void build(), 100);
   });
