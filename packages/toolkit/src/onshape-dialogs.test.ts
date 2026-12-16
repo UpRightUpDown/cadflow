@@ -90,7 +90,7 @@ function page() {
   };
   let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters?: { getParameterId: () => string }[] } | null = null;
   const root = {
-    getComputedStyle: ({ node: target }: { node: Node }) => ({ position: 'static', zIndex: 'auto', padding: '0px', ...target.computed }),
+    getComputedStyle: ({ node: target }: { node: Node }) => ({ position: 'static', zIndex: 'auto', ...target.computed }),
     document: {
       body: wrap(body),
       documentElement: wrap(body),
@@ -111,7 +111,7 @@ function page() {
     btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) }) } } } } },
   };
   let dialog: Node | null = null;
-  // Where Onshape puts each dialog it makes: its z-index, and the padding of each row.
+  // Where Onshape puts each dialog it makes, at its z-index.
   const holder = node([], {}, { position: 'fixed', zIndex: '1002' });
   holder.parent = body;
   body.children.push(holder);
