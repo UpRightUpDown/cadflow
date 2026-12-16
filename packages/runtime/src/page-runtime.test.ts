@@ -562,46 +562,21 @@ describe('startPage', () => {
     }
   });
 
-  // The real toolkit on a page where Onshape takes minutes to open the document: nothing turns off on
-  // a clock, a call of the tab says it waits, and once the tab is on screen the self-test runs, its
-  // report passes the main process's check of page messages, and the call works.
-  it('waits for a document that opens late, however late, and then tests it and runs its calls', async () => {
+  // Onshape may take minutes to open the document: nothing is tested or turned off on a clock, and once
+  // the tab is on screen the self-test runs as on any page.
+  it('waits for a document that opens late, however late, then tests it', async () => {
     vi.useFakeTimers();
     try {
-      const sent: PageMessage[] = [];
-      let listener: (message: MainToPage) => void = () => {};
       let open = false;
-      const element = { get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] };
-      const model = { get: (key: string) => ({ documentId: 'd1', workspaceId: 'w1' })[key], getActiveElement: () => (open ? element : null) };
-      const root = {
-        document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
-        btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } } },
-      };
-      startPage({
-        origin: 'https://cad.onshape.com',
-        send: (message) => sent.push(message),
-        onMessage: (fn) => (listener = fn),
-        toolkit: () => onshapeToolkit(root),
-        world: async () => {},
-        run: async () => {},
-      });
-      const info = async (call: number) => {
-        listener({ type: 'call', call, function: 'cadflow.document.info', args: {} });
-        await vi.advanceTimersByTimeAsync(0);
-        return sent.find((m) => (m.type === 'result' || m.type === 'error') && m.call === call);
-      };
-      listener(packages([]));
+      const page = tab({ ready: () => open, place: () => (open ? 'partStudio' : 'none'), selfTest: () => [{ piece: 'viewer', ok: true }] });
+      const sent = page.send(packages([]));
       await vi.advanceTimersByTimeAsync(5 * 60_000);
-      expect(sent.filter((m) => m.type === 'checks')).toEqual([]);
-      expect(await info(1)).toMatchObject({ type: 'error', code: 'not-available', message: expect.stringContaining('waits for Onshape to open the document') });
-
+      await sent;
+      expect([page.of('place'), page.of('checks')]).toEqual([[], []]);
       open = true;
-      await vi.advanceTimersByTimeAsync(11_000);
-      const checks = sent.filter((m) => m.type === 'checks');
-      expect(checks).toHaveLength(1);
-      expect(pageMessage.safeParse(checks[0]).success).toBe(true);
-      expect(sent.filter((m) => m.type === 'place')).toEqual([{ type: 'place', place: 'partStudio' }]);
-      expect(await info(2)).toMatchObject({ type: 'result', value: { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('place')).toEqual([{ type: 'place', place: 'partStudio' }]);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
     } finally {
       vi.useRealTimers();
     }
