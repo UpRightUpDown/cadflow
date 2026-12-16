@@ -213,6 +213,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageField, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
+  // An error a package's page code threw, or a promise of its left failed, that nothing caught.
+  z.object({ type: z.literal('uncaught'), package: packageField, revision: z.number().int(), message: text(2000), promise: z.literal(true).optional(), frames: frames.optional() }),
   z.object({ type: z.literal('notice'), package: packageField, text: text(300), ...noticeOptions.shape }),
   z.object({ type: z.literal('copy'), package: packageField, text: z.string().max(1_000_000) }),
   z.object({ type: z.literal('panelPlaced'), package: packageField, panel: z.string().min(1).max(200), place: panelPlace }),

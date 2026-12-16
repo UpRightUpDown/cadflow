@@ -337,6 +337,89 @@ describe('startPage', () => {
     expect(page.of('copy')).toHaveLength(1);
   });
 
+  describe("a package's console and what nothing caught", () => {
+    // A world whose global hears its own errors and has the tab's console, as an isolated world does.
+    function consoleTab() {
+      const sent: PageMessage[] = [];
+      const shown: unknown[][] = [];
+      // Its own listeners: an earlier test's world patched Node's EventTarget, which is shared.
+      const heard = new Map<string, ((event: object) => void)[]>();
+      const devtools = Object.fromEntries(['log', 'info', 'debug', 'warn', 'error'].map((level) => [level, (...parts: unknown[]) => shown.push([level, ...parts])]));
+      let listener: (message: MainToPage) => void = () => {};
+      let context: Record<string, unknown> = {};
+      startPage({
+        origin: 'https://cad.onshape.com',
+        send: (message) => sent.push(message),
+        onMessage: (fn) => (listener = fn),
+        toolkit: () => ({ toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
+        world: async (_id, _name, api, scripts) => {
+          context = createContext({ __cadflowRaw: api, console: devtools, addEventListener: (type: string, fn: (event: object) => void) => heard.set(type, [...(heard.get(type) ?? []), fn]), WeakRef });
+          for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+        },
+        run: async () => {},
+      });
+      return {
+        shown,
+        context: () => context,
+        send: async (message: MainToPage) => {
+          listener(message);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        },
+        fire: (type: string, fields: Record<string, unknown>) => {
+          for (const fn of heard.get(type) ?? []) fn({ type, ...fields });
+        },
+        of: <T extends PageMessage['type']>(type: T) => sent.filter((m): m is Extract<PageMessage, { type: T }> => m.type === type).map((m) => pageMessage.parse(m) as Extract<PageMessage, { type: T }>),
+      };
+    }
+
+    it("writes console to cadflow's log under the package, at its levels, and still to the tab's console", async () => {
+      const page = consoleTab();
+      const code = "console.log('counted', 3); console.info('ready'); console.debug('detail'); console.warn('slow'); console.error(new Error('broke'));";
+      await page.send(packages([pkg('acme.a', code)]));
+      expect(page.of('log')).toEqual([
+        { type: 'log', package: 'acme.a', level: 'info', message: 'counted 3' },
+        { type: 'log', package: 'acme.a', level: 'info', message: 'ready' },
+        { type: 'log', package: 'acme.a', level: 'info', message: 'detail' },
+        { type: 'log', package: 'acme.a', level: 'warn', message: 'slow' },
+        { type: 'log', package: 'acme.a', level: 'error', message: 'Error: broke' },
+      ]);
+      expect(page.shown.map(([level]) => level)).toEqual(['log', 'info', 'debug', 'warn', 'error']);
+    });
+
+    it('never throws into the page code for a value that cannot be written as text', async () => {
+      const page = consoleTab();
+      const code = "const revoked = Proxy.revocable({}, {}); revoked.revoke(); console.log('odd', { toString() { throw new Error('no'); } }); cadflow.log('gone', revoked.proxy); globalThis.after = true;";
+      await page.send(packages([pkg('acme.a', code)]));
+      expect(page.context().after).toBe(true);
+      expect(page.of('log').map((m) => m.message)).toEqual(['odd [unprintable]', 'gone [unprintable]']);
+    });
+
+    it('sends an error nothing caught and a promise nothing handled, with their places in the page code', async () => {
+      const page = consoleTab();
+      await page.send(packages([pkg('acme.a', "globalThis.late = new Error('late');\nglobalThis.refused = new Error('refused');")]));
+      page.fire('error', { error: page.context().late });
+      page.fire('unhandledrejection', { reason: page.context().refused });
+      // A value thrown that is not an error has no stack: the event names where it was thrown.
+      page.fire('error', { error: 'plain', filename: 'cadflow-package://acme.a/page.js', lineno: 2, colno: 5 });
+      expect(page.of('uncaught')).toEqual([
+        { type: 'uncaught', package: 'acme.a', revision: 1, message: 'late', frames: [expect.objectContaining({ line: 1 })] },
+        { type: 'uncaught', package: 'acme.a', revision: 1, message: 'refused', promise: true, frames: [expect.objectContaining({ line: 2 })] },
+        { type: 'uncaught', package: 'acme.a', revision: 1, message: 'plain', frames: [{ line: 2, column: 5 }] },
+      ]);
+    });
+
+    it('never throws into the page for an error it cannot read, and sends nothing once the package stops', async () => {
+      const page = consoleTab();
+      await page.send(packages([pkg('acme.a', '')]));
+      const unreadable = { get message() { throw new Error('no'); }, get stack() { throw new Error('no'); } };
+      page.fire('error', { error: unreadable });
+      expect(page.of('uncaught')).toEqual([{ type: 'uncaught', package: 'acme.a', revision: 1, message: 'It failed.' }]);
+      await page.send(packages([]));
+      page.fire('error', { error: new Error('after') });
+      expect(page.of('uncaught')).toHaveLength(1);
+    });
+  });
+
   it('restarts a package in a new world when its revision changes', async () => {
     const page = tab();
     await page.send(packages([pkg('acme.a', '', 1)]));

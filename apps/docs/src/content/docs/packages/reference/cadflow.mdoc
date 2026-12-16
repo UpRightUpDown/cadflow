@@ -402,7 +402,7 @@ cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' })
 log(...parts: unknown[]): void;
 ```
 
-Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The person never sees it. A developer reads it through outside control, with `cadflow logs`. In page code, use it rather than `console`, which writes to no log. In host code, `console` writes here too.
+Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The person never sees it. A developer reads it through outside control, with `cadflow logs`. `console` writes here too, in page code and host code, with `console.warn` and `console.error` at their own levels.
 
 **Works in:** any Onshape document, host code, your package's own tab.
 

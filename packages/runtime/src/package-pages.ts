@@ -599,6 +599,14 @@ export class PackagePages {
       case 'log':
         this.#log(message.level, message.package, message.message);
         return;
+      case 'uncaught': {
+        if (message.revision !== current(message.package)) return;
+        const places = this.#locate(message.package, message.frames ?? []);
+        const at = places.length > 0 ? ` At ${places.map((place) => place.at).join(', ')}.` : '';
+        const what = message.promise ? 'Nothing handled this rejected promise' : 'Nothing caught this error';
+        this.#log('error', message.package, `${what}: ${message.message.replace(/\.+$/, '')}.${at}`);
+        return;
+      }
       case 'notice': {
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         const { text, system, sound } = message;
