@@ -129,6 +129,7 @@ async function joinSession(client: ControlClient, profile: string, folder = sess
   if (await isSignedIn(client, profile)) return;
   const ask = 'Ask the person to run `npm run sign-in` and sign in to the test account in the window it opens.';
   if (!signsInAlone(folder)) throw new Error(`The shared Onshape test session has ended, and cadflow has no login to sign it back in with. ${ask}`);
+  console.log('The shared Onshape test session has ended. Signing it back in.');
   try {
     await renewOnce(folder, seen, () => signInKept(folder, { show: false, within: 90_000 }));
     await putCookies(profile, readSession(folder));
