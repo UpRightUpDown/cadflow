@@ -1,6 +1,6 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
-import { listenerFilter, noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
+import { listenerFilter, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import type { ToolkitAnswer, ToolkitCheck } from '@cadflow/toolkit/onshape-base';
 import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
@@ -82,7 +82,7 @@ interface RawApi {
   call(id: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** Sends one of the package's own events. A before-event's `final` does what it is about. */
   emit(name: string, data: unknown, final?: (event: unknown) => Promise<FunctionAnswer>): ToolkitAnswer | Promise<ToolkitAnswer>;
-  notify(text: string, options: unknown): ToolkitAnswer;
+  notify(text: string): ToolkitAnswer;
   /** Asks cadflow itself for something, such as to change one of the package's settings, through the main process. */
   service(request: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** Puts text on the system's clipboard. */
@@ -525,7 +525,7 @@ const bootstrap = `(() => {
     net: Object.freeze({
       fetch: hostOnly('net.fetch'),
     }),
-    notify: (text, options) => { unwrap(raw.notify(String(text), options === undefined ? {} : options)); },
+    notify: (text) => { unwrap(raw.notify(String(text))); },
     onshape: Object.freeze({
       closeDialog: () => toolkit('onshape.closeDialog'),
       commands: () => toolkit('onshape.commands'),
@@ -1526,11 +1526,9 @@ export function startPage(host: PageHost): void {
         if (!run.alive) return off(pkg.name);
         return called('sent', name, () => emit(pkg, name, data, final));
       },
-      notify(text, options) {
+      notify(text) {
         if (!run.alive) return off(pkg.name);
-        const given = noticeOptions.safeParse(jsonCopy(options));
-        if (!given.success) return { error: { code: 'invalid-args', message: `notify takes { system, sound }: ${given.error.issues[0]?.message ?? 'they do not fit'}.` } };
-        host.send({ type: 'notice', package: pkg.id, text, ...given.data });
+        host.send({ type: 'notice', package: pkg.id, text });
         return { value: undefined };
       },
       service(request) {

@@ -40,8 +40,6 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 | `document.closed` | After | Another tab left a document | `documentId`, `inThisTab` |
 | `setting.changed` | After | The person changed one of your package's settings | `id`, `value` |
 | `package.changed` | After | A package was turned on or off | `package`, `on` |
-| `person.idle` | After | No input anywhere on the computer for five minutes | nothing |
-| `person.active` | After | Input again after that | nothing |
 | `selection.changed` | After | What is selected in the Part Studio or Assembly changed | `ids` |
 | `pointer.moved` | After | What is under the pointer in the 3D view changed, at most once a frame | `over` |
 | `model.changing` | Before | A package, or an outside program as `outside`, is about to change the Part Studio or Assembly with `partStudio.change` or `assembly.change` | `changes`, `package`, `place` |

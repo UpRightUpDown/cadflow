@@ -23,8 +23,6 @@ export const eventKinds = {
   'document.closed': 'after',
   'setting.changed': 'after',
   'package.changed': 'after',
-  'person.idle': 'after',
-  'person.active': 'after',
   'selection.changed': 'after',
   'pointer.moved': 'after',
   'model.changing': 'before',

@@ -16,8 +16,6 @@ export const outsideEventNames = [
   'document.closed',
   'package.changed',
   'setting.changed',
-  'person.idle',
-  'person.active',
   'place.changed',
   'model.changed',
   'selection.changed',
@@ -32,10 +30,6 @@ const readableName = z.union([outsideEventName, packageEventName]);
 /** The events a tab watches Onshape's page for, which it sends out only while a program reads them. */
 export const watchedOutside = ['model.changed', 'selection.changed'] as const satisfies readonly OutsideEventName[];
 export type WatchedOutside = (typeof watchedOutside)[number];
-
-/** The events cadflow looks for only while someone hears them: a tab's, and the person going idle. */
-export const heardOnDemand = [...watchedOutside, 'person.idle', 'person.active'] as const satisfies readonly OutsideEventName[];
-export type HeardOnDemand = (typeof heardOnDemand)[number];
 
 const outsideEvent = z.object({
   seq: z.number().int(),

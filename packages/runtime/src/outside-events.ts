@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { heardOnDemand, outsideEventNames, type eventsRead, type HeardOnDemand, type OutsideEvent, type OutsideEventName } from '@cadflow/contracts/events';
+import { outsideEventNames, watchedOutside, type eventsRead, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
 
 type ReadArgs = z.output<typeof eventsRead.args>;
 
@@ -10,19 +10,19 @@ const watchFor = 30_000;
 
 /**
  * What happened in cadflow, kept in memory for outside control to read and follow, as the log is.
- * The model, the selection and the person going idle are watched only while a program reads them.
+ * The model and the selection are watched only while a program reads them.
  */
 export class OutsideEvents {
-  readonly #onWatch: (names: HeardOnDemand[]) => void;
+  readonly #onWatch: (names: WatchedOutside[]) => void;
   readonly #now: () => Date;
   #events: OutsideEvent[] = [];
   #seq = 0;
   #waiters = new Set<() => void>();
   #closed = false;
   // 'packages' stands for every package's events, which tabs send only while a program reads them.
-  readonly #asked = new Map<HeardOnDemand | 'packages', NodeJS.Timeout>();
+  readonly #asked = new Map<WatchedOutside | 'packages', NodeJS.Timeout>();
 
-  constructor(options: { onWatch: (names: HeardOnDemand[]) => void; now?: () => Date }) {
+  constructor(options: { onWatch: (names: WatchedOutside[]) => void; now?: () => Date }) {
     this.#onWatch = options.onWatch;
     this.#now = options.now ?? (() => new Date());
   }
@@ -36,8 +36,8 @@ export class OutsideEvents {
   }
 
   /** The events looked for on demand that some program read lately. */
-  watching(): HeardOnDemand[] {
-    return heardOnDemand.filter((name) => this.#asked.has(name));
+  watching(): WatchedOutside[] {
+    return watchedOutside.filter((name) => this.#asked.has(name));
   }
 
   /** Forgets packages' events other than `names`, once the person stops letting programs hear them. */
@@ -84,7 +84,7 @@ export class OutsideEvents {
     const state = () => `${this.watching().join()} ${this.packagesWatched()}`;
     const before = state();
     const builtIn = outsideEventNames as readonly string[];
-    for (const name of [...heardOnDemand, 'packages' as const]) {
+    for (const name of [...watchedOutside, 'packages' as const]) {
       if (names && (name === 'packages' ? names.every((n) => builtIn.includes(n)) : !names.includes(name))) continue;
       clearTimeout(this.#asked.get(name));
       this.#asked.set(

@@ -109,12 +109,6 @@ describe('host code', () => {
     expect(h.posted).toContainEqual({ type: 'notice', text: 'Done.' });
   });
 
-  it("sends a notice's sound and the computer's notification with it, and refuses options it does not know", async () => {
-    const h = host(go("cadflow.notify('Break time.', { system: true, sound: 'chime.wav' }); try { cadflow.notify('x', { loud: true }); } catch (e) { return e.code; }"));
-    expect(await h.call()).toEqual({ value: 'invalid-args' });
-    expect(h.posted.filter((m) => m.type === 'notice')).toEqual([{ type: 'notice', text: 'Break time.', system: true, sound: 'chime.wav' }]);
-  });
-
   it('asks cadflow to change its own setting and to open a tab, and gets the answers', async () => {
     const h = host(go("return [await cadflow.settings.set('acme.on', true), await cadflow.tabs.open('https://example.com/')];"));
     const answer = h.call();

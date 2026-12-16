@@ -147,13 +147,6 @@ export const topRowItem = z.object({
 });
 export type TopRowItem = z.infer<typeof topRowItem>;
 
-/** How a package's notice reaches the person besides the shell: the computer's own notification, and a sound file in its folder. */
-export const noticeOptions = z.strictObject({
-  system: z.boolean().optional(),
-  sound: z.string().min(1).max(200).optional(),
-});
-export type NoticeOptions = z.infer<typeof noticeOptions>;
-
 /**
  * What a package's code asks of cadflow itself, from page code or host code. The main process
  * checks that it is the package's own to ask, such as one of its own settings.
@@ -215,7 +208,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('log'), package: packageField, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   // An error a package's page code threw, or a promise of its left failed, that nothing caught.
   z.object({ type: z.literal('uncaught'), package: packageField, revision: z.number().int(), message: text(2000), promise: z.literal(true).optional(), frames: frames.optional() }),
-  z.object({ type: z.literal('notice'), package: packageField, text: text(300), ...noticeOptions.shape }),
+  z.object({ type: z.literal('notice'), package: packageField, text: text(300) }),
   z.object({ type: z.literal('copy'), package: packageField, text: z.string().max(1_000_000) }),
   z.object({ type: z.literal('panelPlaced'), package: packageField, panel: z.string().min(1).max(200), place: panelPlace }),
   // The events some package in the page listens for, with their filters, so the main process sends

@@ -765,11 +765,11 @@ describe('startPage', () => {
 
     it('stops listening when asked, and when the package stops', async () => {
       const page = tab();
-      await page.send(packages([pkg('acme.a', "const stop = cadflow.events.on('person.idle', () => cadflow.log('idle')); cadflow.events.on('person.active', () => cadflow.log('active')); stop(); stop();")]));
-      expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'person.active', filter: null }]);
-      await page.send({ type: 'event', name: 'person.idle', event: {} });
-      await page.send({ type: 'event', name: 'person.active', event: {} });
-      expect(page.of('log').map((m) => m.message)).toEqual(['active']);
+      await page.send(packages([pkg('acme.a', "const stop = cadflow.events.on('document.opened', () => cadflow.log('opened')); cadflow.events.on('document.closed', () => cadflow.log('closed')); stop(); stop();")]));
+      expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'document.closed', filter: null }]);
+      await page.send({ type: 'event', name: 'document.opened', event: { documentId: 'd1' } });
+      await page.send({ type: 'event', name: 'document.closed', event: { documentId: 'd1' } });
+      expect(page.of('log').map((m) => m.message)).toEqual(['closed']);
       await page.send(packages([]));
       expect(page.of('listening').at(-1)?.listeners).toEqual([]);
     });
@@ -2021,12 +2021,6 @@ describe('startPage', () => {
       const { page, out } = await asking("try { await cadflow.settings.set('acme.a.on', { deep: 1 }); } catch (e) { return e.code; }");
       expect(await out()).toBe('invalid-args');
       expect(page.of('service')).toEqual([]);
-    });
-
-    it("sends a notice's sound and the computer's notification with it, and refuses options it does not know", async () => {
-      const { page, out } = await asking("cadflow.notify('Break time.', { system: true, sound: 'chime.wav' }); try { cadflow.notify('x', { loud: true }); } catch (e) { return e.code; }");
-      expect(await out()).toBe('invalid-args');
-      expect(page.of('notice')).toEqual([{ type: 'notice', package: 'acme.a', text: 'Break time.', system: true, sound: 'chime.wav' }]);
     });
   });
 });

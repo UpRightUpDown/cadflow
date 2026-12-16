@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
+import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
@@ -30,7 +30,6 @@ import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
-import { IdleWatch } from './idle.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { limitPermissions } from './permissions.ts';
@@ -47,8 +46,6 @@ import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPackaged));
-// Windows names a notification's app by this id: the installer's shortcut carries the appId, and a run from source has none.
-if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.upright.cadflow' : process.execPath);
 
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front.
@@ -96,16 +93,13 @@ if (!mac) Menu.setApplicationMenu(null);
 const commands = new Commands();
 // What happened, for outside control to read. Tabs watch the model and selection only while a program reads them.
 const outsideEvents = new OutsideEvents({
-  onWatch: () => {
-    watchOutside();
-    watchIdle();
-  },
+  onWatch: () => watchOutside(),
 });
 // Tabs send packages' own events only for the packages the person lets outside programs hear, so
 // they are told again when that changes.
 let toldOutside = '';
 const watchOutside = () => {
-  const names = outsideEvents.watching().filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name));
+  const names = outsideEvents.watching();
   // What a package no longer allowed sent is not read any more, by any program.
   outsideEvents.keepPackageEvents(packages.outsideEvents());
   const ids = outsideEvents.packagesWatched() ? packages.outsideIds() : [];
@@ -115,11 +109,6 @@ const watchOutside = () => {
   packages.pages.watchOutside(names, ids);
 };
 commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
-// The person counts as idle after five minutes with no input anywhere on the computer.
-const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
-// Looked for while a package listens or an outside program reads it.
-const watchIdle = () =>
-  idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active') || outsideEvents.watching().some((name) => name === 'person.idle' || name === 'person.active'));
 const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 // Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
 const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
@@ -134,7 +123,6 @@ const packages = new Packages({
   keymap,
   log: (level, source, message) => log.write(level, source, message),
   onChange: () => {
-    watchIdle();
     watchOutside();
     push();
   },
@@ -165,13 +153,6 @@ const packages = new Packages({
       return (await shell.tabs.open(url)).id;
     },
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
-    alert: systemNotice,
-    play: (data) => {
-      if (!shell || shell.window.isDestroyed()) return;
-      // A run an agent started makes no sound, as it shows nothing on the person's screen.
-      shell.window.webContents.setAudioMuted(unseen);
-      shell.send({ type: 'sound', data });
-    },
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
@@ -500,9 +481,8 @@ packages.ownTabs = {
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
-operations.handle(shellNotify, ({ text, system }) => {
+operations.handle(shellNotify, ({ text }) => {
   packages.pages.say(`An outside program: ${text}`, 'info');
-  if (system) systemNotice('cadflow', text);
   return {};
 });
 
@@ -621,28 +601,6 @@ function bringForward(): void {
     window.center();
   }
   window.focus();
-}
-
-// Held until clicked or closed, or Electron could let one go and its click would do nothing.
-const notifications = new Set<Notification>();
-
-/**
- * The computer's own notification, for a package to reach the person while cadflow is not in front;
- * a click on it brings cadflow forward. A run an agent started shows none, and logs it instead.
- */
-function systemNotice(title: string, body: string): void {
-  const window = shell?.window;
-  if (window && !window.isDestroyed() && window.isFocused()) return;
-  if (unseen) return log.write('info', 'cadflow', `A notification, not shown since this run is unseen: ${title}: ${body}`);
-  if (!Notification.isSupported()) return;
-  const shown = new Notification({ title, body });
-  notifications.add(shown);
-  shown.on('click', () => {
-    notifications.delete(shown);
-    bringForward();
-  });
-  shown.on('close', () => notifications.delete(shown));
-  shown.show();
 }
 
 app.on('activate', () => {

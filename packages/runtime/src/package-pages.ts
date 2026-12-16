@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { documentIdOf, isOnshapeDocument } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
@@ -113,7 +113,7 @@ export class PackagePages {
   readonly #packageLog: PackageLog;
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
-  readonly #notify: (pkg: string, text: string, options: NoticeOptions) => void;
+  readonly #notify: (pkg: string, text: string) => void;
   readonly #serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
   readonly #cancelHostTask: (id: string) => void;
@@ -161,8 +161,8 @@ export class PackagePages {
     /** The packages whose hosts can be called, and how a package's page code calls a host function. */
     hosts: () => RunningHost[];
     callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
-    /** A package's notice, with what it asked for besides the shell. */
-    notify: (pkg: string, text: string, options: NoticeOptions) => void;
+    /** A package's notice. */
+    notify: (pkg: string, text: string) => void;
     /** What a package's page code asks of cadflow itself. */
     serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
@@ -242,11 +242,6 @@ export class PackagePages {
     this.#endChains(id);
     if (page) this.#closeDocument(page);
     this.#onChange();
-  }
-
-  /** Whether some page's packages listen for an event. */
-  listens(name: EventName): boolean {
-    return [...this.#pages.values()].some((page) => page.ready && page.listening.some((l) => l.name === name));
   }
 
   /** Tells every page whose packages listen for it about an after-event. */
@@ -606,8 +601,7 @@ export class PackagePages {
       }
       case 'notice': {
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
-        const { text, system, sound } = message;
-        this.#notify(message.package, text, { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) });
+        this.#notify(message.package, message.text);
         return;
       }
       case 'panelPlaced':
