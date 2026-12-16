@@ -147,21 +147,30 @@ function id(text: string | undefined): number {
   return value;
 }
 
-// Builds a package written in TypeScript again each time a file of its own changes, one build at a
-// time, and prints what each built or what stopped it. It watches until `stop` is called, or until
-// watching fails or the project goes away, when `failed` settles.
-function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () => void; failed: Promise<void> } {
+// Builds a package written in TypeScript now and again each time a file of its own changes, one
+// build at a time, and prints what each built or what stopped it. `first` tells whether the first
+// build worked. It watches until `stop` is called, or until watching fails or the project goes away,
+// when `failed` settles.
+function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Promise<boolean>; stop: () => void; failed: Promise<void> } {
   let timer: NodeJS.Timeout | undefined;
   let missing: NodeJS.Timeout | undefined;
-  let building = Promise.resolve();
-  let ended = () => {};
-  const failed = new Promise<void>((resolve) => (ended = resolve));
+  let building = Promise.resolve(true);
+  const { promise: failed, resolve: ended } = Promise.withResolvers<void>();
   const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
   const end = (error: unknown) => {
     stop();
     say(error, 'Stopped building on save.');
     ended();
   };
+  // An error no build expects stops this build only: the next save builds again.
+  const build = () =>
+    (building = building
+      .then(() => built(buildPackage(folder), io, json))
+      .catch((error: unknown) => {
+        say(error, 'The build stopped. dist keeps the last build that worked.');
+        return false;
+      }));
+  // Watching starts before the first build, so a save while it runs builds again after it.
   const watcher = watch(folder, { recursive: true }, (_event, name) => {
     // Windows tells of a deleted project folder as endless events, and of no error. An editor that
     // saves package.json by renaming a new copy into place leaves it missing for a moment, so look
@@ -174,15 +183,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () =>
     }
     if (name === null || notSource.test(name)) return;
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      // An error no build expects stops this build only: the next save builds again.
-      building = building
-        .then(() => built(buildPackage(folder), io, json))
-        .then(
-          () => undefined,
-          (error: unknown) => say(error, 'The build stopped. dist keeps the last build that worked.'),
-        );
-    }, 100);
+    timer = setTimeout(() => void build(), 100);
   });
   const stop = () => {
     clearTimeout(timer);
@@ -190,7 +191,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () =>
     watcher.close();
   };
   watcher.on('error', end);
-  return { stop, failed };
+  return { first: build(), stop, failed };
 }
 
 // A build's outcome as the command line prints it. A failed build leaves the last good one in dist.
@@ -324,8 +325,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       print({ folder: path }, `Made a package in ${path}. Next, in that folder:\n  npm install\n  cadflow dev .\n`);
     } else if (command === 'build' && sub) {
       const path = resolve(sub);
-      const done = await built(buildPackage(path), io, json);
-      if (!values.watch) return done ? 0 : 1;
+      if (!values.watch) return (await built(buildPackage(path), io, json)) ? 0 : 1;
       await rebuildOnSave(path, io, json).failed;
       return 1;
     } else if (command === 'dev' && sub) {
@@ -333,13 +333,13 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const path = source ? join(resolve(sub), 'dist') : resolve(sub);
       // With --json, the answer is the package alone, so what the build says goes to stderr.
       const report = json ? { ...io, out: io.err } : io;
-      if (source && !(await built(buildPackage(resolve(sub)), report, json))) return 1;
-      const connected = await connect();
-      const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
-      let after = logAfter;
-      print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
-      const stop = source && values.follow ? rebuildOnSave(resolve(sub), report, json).stop : null;
+      const watching = source && values.follow ? rebuildOnSave(resolve(sub), report, json) : null;
       try {
+        if (source && !(await (watching?.first ?? built(buildPackage(resolve(sub)), report, json)))) return 1;
+        const connected = await connect();
+        const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
+        let after = logAfter;
+        print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
         // As logs --follow: the server waits for the next entries, so nothing here sleeps.
         while (values.follow) {
           const read = await connected.call(packagesLog, { id: item.id, after, wait: true });
@@ -347,7 +347,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
           after = read.next;
         }
       } finally {
-        stop?.();
+        watching?.stop();
       }
     } else if (command === 'pack' && sub) {
       // Packing never builds, so it never runs code from a folder that was only downloaded.

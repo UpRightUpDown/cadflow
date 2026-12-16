@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createRequire, registerHooks, SourceMap } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createContext, Script } from 'node:vm';
 import { z } from 'zod';
 import { manifest, packageId, type Manifest } from '@cadflow/contracts/package';
@@ -170,7 +170,7 @@ async function writeTypes(folder: string): Promise<void> {
 }
 
 /** The project's own TypeScript compiler, found as Node finds the project's packages. */
-function tscOf(folder: string): string {
+export async function tscOf(folder: string): Promise<string> {
   let found: string;
   try {
     found = createRequire(join(folder, 'package.json')).resolve('typescript/package.json');
@@ -180,21 +180,29 @@ function tscOf(folder: string): string {
   // The build's compiler options are TypeScript 7's.
   const { version } = JSON.parse(readFileSync(found, 'utf8')) as { version: string };
   if (Number.parseInt(version, 10) < 7) throw new BuildError([{ file: 'package.json', message: `The build needs TypeScript 7 or later, and the project has ${version}. Run \`npm install --save-dev typescript@7\`.` }]);
-  return join(dirname(found), 'bin', 'tsc');
+  // TypeScript's own bin/tsc starts this program without hiding its window, and the installed cadflow
+  // has no console to lend it, so Windows would open one on every build. Start it directly instead.
+  try {
+    const { default: exePath } = (await import(pathToFileURL(join(dirname(found), 'lib', 'getExePath.js')).href)) as { default: () => string };
+    return exePath();
+  } catch (error) {
+    throw new BuildError([{ file: 'package.json', message: `TypeScript ${version} has no compiler for this computer: ${error instanceof Error ? error.message : String(error)} Run \`npm install\`.` }]);
+  }
 }
 
 // Checks and compiles the project to CommonJS in out, with source maps, or throws its type errors.
 function compile(folder: string, out: string, tsc: string): void {
   const run = spawnSync(
-    process.execPath,
+    tsc,
     [
-      tsc,
       // The project's tsconfig is for its editor. These turn it into a build of CommonJS files cadflow can link.
       '-p', folder, '--pretty', 'false', '--noEmit', 'false', '--outDir', out, '--rootDir', folder, '--module', 'commonjs', '--sourceMap',
       '--rewriteRelativeImportExtensions', '--noEmitOnError', '--verbatimModuleSyntax', 'false', '--declaration', 'false', '--composite', 'false', '--incremental', 'false',
       '--inlineSourceMap', 'false', '--importHelpers', 'false', '--sourceRoot', '', '--mapRoot', '',
+      // A comment that names require() or import() would look like code to the linker and to cadflow.
+      '--removeComments',
     ],
-    { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true },
   );
   if (run.status === 0) return;
   const problems: BuildProblem[] = [];
@@ -324,7 +332,7 @@ async function declarations(linked: Linked, source: string): Promise<{ command: 
     rejected.unshift(error);
   } finally {
     // Node tells of an unhandled rejection after the current task.
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((done) => setImmediate(done));
     process.off('unhandledRejection', reject);
   }
   if (rejected.length > 0) {
@@ -356,7 +364,7 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
   await writeTypes(folder);
   const out = mkdtempSync(join(tmpdir(), 'cadflow-build-'));
   try {
-    compile(folder, out, options.tsc ?? tscOf(folder));
+    compile(folder, out, options.tsc ?? (await tscOf(folder)));
     const linked = link(folder, out, project.source);
     const found = await declarations(linked, project.source);
     const commands = found.map(({ command }) => ({

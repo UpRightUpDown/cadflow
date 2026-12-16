@@ -1,15 +1,14 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createContext, Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { framesOf, guardHostCode, hostCodeProblem } from '@cadflow/runtime/package-code';
 import { SourceMaps } from '@cadflow/runtime/source-map';
-import { BuildError, buildPackage, createProject } from './build.ts';
+import { BuildError, buildPackage, createProject, tscOf } from './build.ts';
 
 // The repo's own TypeScript stands in for the one a project installs.
-const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc');
+const tsc = await tscOf(import.meta.dirname);
 
 async function project(source?: string, files: Record<string, string> = {}): Promise<string> {
   const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-build-test-')), 'shop');
@@ -74,14 +73,14 @@ describe('buildPackage', { timeout: 30_000 }, () => {
     expect(await run({ values: [0.31, 0.5, 1.9, 2], under: 2 })).toEqual({ matches: [0.31, 0.5, 1.9], count: 3 });
   });
 
-  it('splits commands between page code and host code, and follows imports of its own files and folders', async () => {
+  it('splits commands between page code and host code, follows imports of its own files and folders, and drops comments', async () => {
     const folder = await project(
       `import { command, number } from 'cadflow';
 import { twice } from './twice';
 export const doubled = command({ id: 'doubled', title: 'Doubled', places: ['app'], input: { n: number() }, output: number(), run: ({ n }) => twice(n) });
 export default command({ id: 'here', title: 'Here', places: ['partStudio'], run: () => twice(1) });
 `,
-      { 'src/twice/index.ts': "export { twice } from './twice.ts';\n", 'src/twice/twice.ts': 'export const twice = (n: number): number => n * 2;\n' },
+      { 'src/twice/index.ts': "export { twice } from './twice.ts';\n", 'src/twice/twice.ts': '/** Unlike require("fs") or import("./slow"), it only doubles. */\nexport const twice = (n: number): number => n * 2;\n' },
     );
     const built = await buildPackage(folder, { tsc });
     expect(built.manifest.page).toBe('page.js');
@@ -90,6 +89,7 @@ export default command({ id: 'here', title: 'Here', places: ['partStudio'], run:
     const host = handed(readFileSync(join(folder, 'dist', 'host.js'), 'utf8'));
     expect([...page.keys()]).toEqual(['shop.here']);
     expect([...host.keys()]).toEqual(['shop.doubled']);
+    expect(hostCodeProblem(readFileSync(join(folder, 'dist', 'host.js'), 'utf8'))).toBeNull();
     expect(await host.get('shop.doubled')!({ n: 4 })).toBe(8);
   });
 
