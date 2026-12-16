@@ -41,6 +41,8 @@ void app.whenReady().then(() => {
     minHeight: 480,
     title: 'Inspection station',
     show: false,
+    // The page's --background, so the window shows no other color before it draws. Keep in step
+    // with tokens.css.
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1a1c1f' : '#f7f8fa',
     ...(unseen ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
