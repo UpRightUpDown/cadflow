@@ -754,8 +754,6 @@ function picturePage(elementType = 0) {
   const draws: { camera: Cam | null; shown: string[]; cube: boolean }[] = [];
   let failDraw = false;
   let cube = true;
-  // What runs as the view is about to draw, as part looks do.
-  const willDraw = new Set<() => void>();
   const viewer = {
     getCamera: () => camera,
     animateToView: () => undefined,
@@ -768,7 +766,6 @@ function picturePage(elementType = 0) {
     getPrimaryViewController: () => ({ getZoomFitTargetCamera: (frame: number[]) => makeCamera({ up: frame.slice(0, 3), direction: frame.slice(3, 6), eye: frame.slice(3, 6).map((n) => -n), top: 0.05, bottom: -0.05 }) }),
     draw: (_time?: number, options?: { camera?: Cam; forPrint?: boolean }) => {
       if (failDraw && options?.camera) throw new Error('lost the GL context');
-      for (const fn of willDraw) fn();
       const used = options?.camera ?? null;
       draws.push({ camera: used && { eye: used.eye, direction: used.direction, up: used.up, top: used.top, bottom: used.bottom }, shown: Object.keys(visibility).filter((part) => visibility[part] === 1), cube });
     },
@@ -781,13 +778,9 @@ function picturePage(elementType = 0) {
     // The view keeps an Assembly's occurrences by number, given for each path.
     getOccurrenceIdManager: () => ({ getIdForName: (path: string) => Object.keys(visibility).indexOf(path) }),
     getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => occurrence(Object.keys(visibility)[id] ?? '') }),
-    getEventDispatcher: () => ({ on: (_: string, fn: () => void) => willDraw.add(fn), off: (_: string, fn: () => void) => willDraw.delete(fn) }),
   };
-  const appearance = () => ({ appearance: { color: new Uint8Array([100, 100, 100]), opacity: 255 } });
   const studio = {
-    changePartColor: () => undefined,
-    changePartOpacity: () => undefined,
-    bodyComponent: { bodyMetaData: { JHD: appearance(), JID: appearance(), JKD: appearance() }, getBodyOccurrenceData: (part: string) => occurrence(part) },
+    bodyComponent: { bodyMetaData: { JHD: {}, JID: {}, JKD: {} }, getBodyOccurrenceData: (part: string) => occurrence(part) },
   };
   const canvas = { width: 800, height: 600, toDataURL: () => `data:image/png;base64,${Buffer.from(JSON.stringify(draws.at(-1))).toString('base64')}` };
   const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key], definition };

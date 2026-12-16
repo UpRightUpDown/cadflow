@@ -7,7 +7,8 @@ import { call, fail, Failure, has, Missing, piecesIn, shapeless, wait, type Any,
 
 export function commandsKit(world: PageWorld): void {
   type Tool = { namespace?: string; command: string; commandDetails?: string | null; name: string; ignoreNamespace?: boolean };
-  type FeatureDialog = { featureModel?: { get(key: string): unknown }; isSketchFeatureController?(): boolean; getIsNewFeature?(): boolean };
+  type Parameter = { gbtParameter?: { value?: unknown }; getParameterId(): string };
+  type FeatureDialog = { featureModel?: { parameters?: Parameter[]; get(key: string): unknown }; isSketchFeatureController?(): boolean; getIsNewFeature?(): boolean };
   const { use, btTs } = world;
   // Onshape's result for a dialog closed without its changes: its enum's CANCEL.
   const cancel = 0;
@@ -163,8 +164,9 @@ export function commandsKit(world: PageWorld): void {
     );
 
   function checkRun(args: Any): string {
-    const { id } = args;
+    const { id, values } = args;
     if (typeof id !== 'string' || id.length === 0 || id.length > 500) throw new RangeError('Give run the id of one of Onshape\'s commands, as onshape.commands() lists it.');
+    if (values !== undefined) throw new RangeError('run opens a command\'s dialog for the person and puts no values in it. To make a feature with values, use cadflow.partStudio.change.');
     return id;
   }
 
@@ -181,6 +183,12 @@ export function commandsKit(world: PageWorld): void {
   // The tab on screen, as the document model has it.
   const activeTab = () => call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement');
   const tabNow = () => (activeTab() as { get(key: string): unknown } | null)?.get('elementId');
+
+  // The kind of dialog a command opens is its own name, but for these, seen live in an Assembly.
+  // A command whose dialog's kind cannot be matched is left to the person, never closed.
+  const kindOf: Record<string, string> = { assemblyLinearPattern: 'pattern', assemblyCircularPattern: 'pattern', rigidFeature: 'rigid' };
+  // Where several Assembly tools open one kind, the choice that holds a tool's details, seen live.
+  const variantOf: Record<string, string> = { mate: 'mateType', pattern: 'patternType', mateRelation: 'relationType', load: 'type' };
 
   async function run(args: Any): Promise<{ dialog: boolean }> {
     const id = checkRun(args);
@@ -222,22 +230,28 @@ export function commandsKit(world: PageWorld): void {
       throw fail('busy', `A sketch is open in Onshape, and ${label} would finish it. Close the sketch, then try again.`);
     }
     call(use('toolbar'), 'executeCommand', tool.ignoreNamespace ? '' : (tool.namespace ?? ''), tool.command, tool.commandDetails ?? undefined);
-    // A new feature's dialog, never an edit the person opened; an operation's only when it names the
-    // command, as Replace instance's does. A Part Studio feature's dialog is of the command's own
-    // feature and names its Feature Studio, empty for Onshape's own.
+    // A new feature's dialog of the command's own kind, never an edit the person opened or another
+    // tool's; an operation's only when it names the command, as Replace instance's does. A Part
+    // Studio feature's dialog names its Feature Studio, empty for Onshape's own. Where other
+    // commands here open the same kind, such as an Assembly's mates, its variant choice must hold
+    // the command's details; a shared kind without a known choice is left alone.
+    const kind = kindOf[tool.command] ?? tool.command;
+    const shared = listed.some((t) => t.tool !== tool && (kindOf[t.tool.command] ?? t.tool.command) === kind);
     const ours = (feature: FeatureDialog) =>
       feature !== before &&
       feature.featureModel !== undefined &&
       feature.getIsNewFeature?.() === true &&
-      (tool.namespace !== 'CREATE_FEATURE' ||
-        (feature.featureModel.get('featureType') === tool.command && String(feature.featureModel.get('namespace') ?? '') === (tool.commandDetails ?? '')));
-    const opened = await until((): { dialog: Dialog; feature: FeatureDialog | null } | { moved: true } | null => {
+      feature.featureModel.get('featureType') === kind &&
+      (tool.namespace === 'CREATE_FEATURE'
+        ? String(feature.featureModel.get('namespace') ?? '') === (tool.commandDetails ?? '')
+        : !shared || (variantOf[kind] !== undefined && (feature.featureModel.parameters ?? []).find((parameter) => parameter.getParameterId() === variantOf[kind])?.gbtParameter?.value === tool.commandDetails));
+    const opened = await until((): { dialog: Dialog } | { moved: true } | null => {
       if (tabNow() !== tab) return { moved: true };
       const feature = featureDialog();
-      if (feature && ours(feature)) return { dialog: feature, feature };
+      if (feature && ours(feature)) return { dialog: feature };
       const operation = operationDialog();
       if (operation && (operation as { getDialogOpenCommandKey?(): unknown }).getDialogOpenCommandKey?.() !== tool.command) return null;
-      return operation ? { dialog: operation, feature: null } : null;
+      return operation ? { dialog: operation } : null;
     }, within);
     if (opened && 'moved' in opened) throw fail('wrong-place', `The tab on screen changed while Onshape opened ${label}, so cadflow left it as it is.`);
     if (!opened) {

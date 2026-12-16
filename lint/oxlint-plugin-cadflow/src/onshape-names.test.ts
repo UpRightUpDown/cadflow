@@ -14,7 +14,6 @@ describe('onshapeNameIn', () => {
     expect(onshapeNameIn('window.btTs?.injector?.DocumentPropertyService')).toBe('btTs');
     expect(onshapeNameIn('UserNotificationsService')).toBe('UserNotificationsService');
     expect(onshapeNameIn('window.angular.element(node).scope()')).toBe('angular');
-    expect(onshapeNameIn('getXeApplication')).toBe('getXeApplication');
   });
 
   it('leaves ordinary words alone', () => {

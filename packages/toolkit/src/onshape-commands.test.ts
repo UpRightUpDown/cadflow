@@ -57,12 +57,15 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     setTimeout(() => delete connections[tab]![id], ms);
   };
   let operation: { getDialogOpenCommandKey(): string; onDialogClosed: (result: number) => void } | null = null;
-  // A Part Studio feature's `namespace` is its Feature Studio's, empty for Onshape's own.
-  function dialog(type: string, sketch = false, editing?: string, namespace?: string) {
+  // A Part Studio feature's `namespace` is its Feature Studio's, empty for Onshape's own. `variant`
+  // is the value of an Assembly dialog's choice of its kind, such as a mate's FASTENED.
+  function dialog(type: string, sketch = false, editing?: string, namespace?: string, variant?: string) {
     const featureId = editing ?? `F-${type}`;
     inModel.add(featureId);
+    // As seen live, the choice that holds an Assembly tool's variant is named after its kind.
+    const parameters = variant ? [{ getParameterId: () => (type === 'pattern' ? 'patternType' : 'mateType'), gbtParameter: { value: variant } }] : [];
     return {
-      featureModel: { get: (key: string) => (key === 'featureType' ? type : key === 'featureId' ? featureId : key === 'namespace' ? (namespace ?? '') : undefined) },
+      featureModel: { parameters, get: (key: string) => (key === 'featureType' ? type : key === 'featureId' ? featureId : key === 'namespace' ? (namespace ?? '') : undefined) },
       isSketchFeatureController: () => sketch,
       getIsNewFeature: () => editing === undefined,
     };
@@ -81,8 +84,8 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       // Onshape asks its server for the feature's settings before its dialog shows.
       setTimeout(() => {
         if (opens === 'feature') {
-          // An Assembly's patterns open a dialog of the kind pattern.
-          feature = namespace === 'CREATE_FEATURE' ? dialog(command, command === 'newSketch', undefined, details) : dialog(command === 'assemblyLinearPattern' ? 'pattern' : command);
+          // As seen live: an Assembly's patterns open a dialog of the kind pattern.
+          feature = namespace === 'CREATE_FEATURE' ? dialog(command, command === 'newSketch', undefined, details) : dialog(command === 'assemblyLinearPattern' ? 'pattern' : command, false, undefined, undefined, details);
           callFor(50);
         }
         if (opens === 'operation') operation = operationFor(command);
@@ -125,7 +128,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       }),
     },
   };
-  return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(connections[shownTab]!).length, pending: callFor, switchTab: (id: string) => ((elementId = id), (shownTab = id)), open: (type: string, sketch = false, editing?: string, namespace?: string) => (feature = dialog(type, sketch, editing, namespace)), shown: () => ({ feature, operation }) };
+  return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(connections[shownTab]!).length, pending: callFor, switchTab: (id: string) => ((elementId = id), (shownTab = id)), open: (type: string, sketch = false, editing?: string, namespace?: string, variant?: string) => (feature = dialog(type, sketch, editing, namespace, variant)), shown: () => ({ feature, operation }) };
 }
 
 const run = (root: unknown, args: unknown, off: string[] = []) => onshapeCommands(root, off).call('onshape.run', args);
@@ -398,10 +401,10 @@ describe('onshapeCommands', () => {
     expect(operation.log).toEqual(['run CREATE_FEATURE/fillet']);
   });
 
-  it("takes in an Assembly a new feature's dialog, or the operation that names its tool, never an edit", async () => {
+  it("takes in an Assembly only its own tool's dialog: its kind, or the operation that names it", async () => {
     const other = page({ place: 1, opens: 'nothing' });
     const answer = run(other.root, { id: 'mate:FASTENED' });
-    setTimeout(() => other.open('mateConnector', false, 'F1'), 30);
+    setTimeout(() => other.open('mateConnector'), 30);
     await vi.runAllTimersAsync();
     await expect(answer).resolves.toEqual({ value: { dialog: false } });
     expect(other.log).toEqual(['run START_ASSEMBLY_TOOL/mate/FASTENED']);
@@ -415,6 +418,24 @@ describe('onshapeCommands', () => {
     const patterned = run(pattern.root, { id: 'assemblyLinearPattern:LINEAR' });
     await vi.runAllTimersAsync();
     await expect(patterned).resolves.toEqual({ value: { dialog: true } });
+  });
+
+  it("tells apart commands that open the same kind of dialog by the choice it holds, and leaves another's alone", async () => {
+    const own = page({ place: 1 });
+    const fastened = run(own.root, { id: 'mate:FASTENED' });
+    await vi.runAllTimersAsync();
+    await expect(fastened).resolves.toEqual({ value: { dialog: true } });
+    const revolute = page({ place: 1, opens: 'nothing' });
+    const answer = run(revolute.root, { id: 'mate:FASTENED' });
+    setTimeout(() => {
+      revolute.open('mate', false, undefined, undefined, 'REVOLUTE');
+      // Another of its parameters happens to hold FASTENED.
+      (revolute.shown().feature!.featureModel.parameters as unknown[]).push({ getParameterId: () => 'other', gbtParameter: { value: 'FASTENED' } });
+    }, 30);
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ value: { dialog: false } });
+    expect(revolute.log).toEqual(['run START_ASSEMBLY_TOOL/mate/FASTENED']);
+    expect(revolute.shown().feature).not.toBeNull();
   });
 
   it('confirms a closed feature is gone from the tab it was closed in, not the tab on screen after', async () => {
@@ -477,9 +498,10 @@ describe('onshapeCommands', () => {
     await expect(blind).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('could not confirm') } });
   });
 
-  it("refuses a run without a command's id before running anything", async () => {
+  it("refuses a run without a command's id, or with values to put in its dialog, before running anything", async () => {
     const { root, log } = page();
     expect(await run(root, { id: 7 })).toEqual({ error: { code: 'invalid-args', message: expect.any(String) } });
+    expect(await run(root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('puts no values') } });
     expect(log).toEqual([]);
   });
 
