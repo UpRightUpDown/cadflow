@@ -11,7 +11,7 @@ import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 import { whileRunning } from '../src/running.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
@@ -100,14 +100,23 @@ try {
   await move(tab, { x, y });
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
   await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
-  // Acme views picks, as any package's page code would. Once it holds the pointer it is listening,
-  // and one click takes the top.
+  // Acme views picks, as any package's page code would, with a filter slow enough that the click
+  // comes before it has answered for the face under the pointer. Once it holds the pointer it is
+  // listening, and one click takes the top. The pointer leaves straight after: the pick keeps the
+  // face and the point the click was on.
   const held = await logMark(client);
-  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block' });") as Promise<(Item & { at: Point | null }) | null>;
-  picking.catch(() => {});
+  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block', filter: () => new Promise((yes) => setTimeout(() => yes(true), 500)) });") as Promise<(Item & { at: Point | null }) | null>;
+  let answered: { picked: (Item & { at: Point | null }) | null } | undefined;
+  let failed: unknown;
+  picking.then((picked) => (answered = { picked }), (error: unknown) => (failed = error ?? new Error('The pick failed.')));
   await whileRunning(logLine(client, 'Acme views took the keyboard and pointer', held), picking, 'Acme views took the keyboard and pointer');
   await press(tab, { x, y });
-  const picked = await picking;
+  await move(tab, { x: 5, y: 5 });
+  // A pick that fails fails here; one that never answers gives up, so the run still cleans up.
+  const { picked } = await poll('the pick to answer', async () => {
+    if (failed) throw new Stop(failed instanceof Error ? failed.message : String(failed), { cause: failed });
+    return answered;
+  }, 20_000);
   assert.ok(picked, 'The pick ended without a face.');
   tab.close();
   const { at, ...item } = picked;

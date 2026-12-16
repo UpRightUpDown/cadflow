@@ -547,8 +547,8 @@ export class PageScreen {
     holder.unhook = this.#dom!.input((event) => this.#input(holder, event, tell));
     const hover = this.#hover((over) => tell({ type: 'over', id: over }));
     if (hover) holder.stops.push(hover);
-    // Onshape tells only of changes: what is under the pointer now is told at once, so a click
-    // there counts before the pointer moves. From this log line on, the package is listening.
+    // Onshape tells only of changes: what is under the pointer now is told at once, so the package
+    // knows it before the pointer moves. From this log line on, the package is listening.
     tell({ type: 'over', id: this.#kit()?.hovered() ?? null });
     this.#send({ type: 'log', package: pkg.id, level: 'info', message: `${pkg.name} took the keyboard and pointer.` });
     this.#send({ type: 'input', package: pkg.id });

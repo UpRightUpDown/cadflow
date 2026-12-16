@@ -244,7 +244,7 @@ describe('PageScreen', () => {
     // The main process hears who holds them, so that package's commands wait on the person meanwhile.
     expect(holders()).toEqual([{ type: 'input', package: 'acme.a' }]);
 
-    // The package hears at once what is under the pointer, so a click there counts before the pointer moves.
+    // The package hears at once what is under the pointer, before the pointer moves.
     expect(told).toEqual([{ type: 'over', id: 'JHK' }]);
     // Keys reach the package and are kept from Onshape.
     expect(event('keydown', { key: 'r', code: 'KeyR' })).toBe(true);

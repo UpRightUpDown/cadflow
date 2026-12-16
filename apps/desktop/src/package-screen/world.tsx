@@ -572,22 +572,26 @@ function makeScreen(raw: ScreenRaw) {
         }, 0);
       };
       const answer = () => finish(() => resolve(many ? picked.map((entry) => entry.item) : picked[0]!.item));
-      // The click takes the item Onshape shows under the pointer as it happens, read at once, for
-      // an instance the rereads have not caught up with, and only if its filter says yes. It needs
-      // no news of the item first, so a click counts as soon as the pick holds the pointer.
+      // The click takes the item Onshape shows under the pointer as it happens, and the point there,
+      // both read at once, for an instance the rereads have not caught up with; it keeps the item
+      // only if its filter says yes. It needs no news of the item first, so a click counts as soon
+      // as the pick holds the pointer. A click while the one before is still being checked is ignored.
       const click = (event: Extract<ScreenInput, { type: 'pointer' }>) => {
         if (adding || !event.over) return;
         adding = true;
         const before = hover;
+        const reading = itemOf(event.over);
+        const pointing = raw.pointAt(event.x, event.y);
+        pointing.catch(() => {});
         void (async () => {
-          const fresh = await itemOf(event.over!);
+          const fresh = await reading;
           const now = fresh && before?.item && same(fresh, before.item) ? before : await assess(fresh);
           const item = now.item;
           if (done) return;
           const index = item ? isPicked(item) : -1;
           if (index >= 0) picked.splice(index, 1)[0]!.mark?.close();
           else if (item && now.ok) {
-            const point = await raw.pointAt(event.x, event.y);
+            const point = await pointing;
             if (done) return;
             const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
             picked.push(entry);
