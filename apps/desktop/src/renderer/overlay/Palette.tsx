@@ -168,7 +168,10 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
       if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
       // If a package stops the close, the page stays and nothing ran.
-      void close().then((closed) => (closed ? run(command.id, given) : setRunning(false)));
+      void close().then((closed) => {
+        if (closed) void run(command.id, given);
+        else setRunning(false);
+      });
       return;
     }
     void runOf(command.id, given).then(settle);
