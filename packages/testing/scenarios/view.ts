@@ -5,7 +5,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -29,14 +28,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const camera = { eye: [150, -250, 120], direction: [-0.45, 0.75, -0.48], up: [0, 0, 1], perspective: false, height: 200 };
-  // The self-test can finish before Onshape has drawn the model, and the view turns only once it
-  // has: until then the turn fails with failed, as it tells a package to try again.
-  let tried: unknown;
-  const set = await poll(() => `the view to turn once Onshape draws the model: ${JSON.stringify(tried)}`, async () => {
-    tried = await evaluate(`return await cadflow.view.setCamera(${JSON.stringify(camera)});`);
-    if ((tried as { code?: string }).code === 'failed') return undefined;
-    return tried as { height: number };
-  }, 30_000);
+  const set = (await app.untilModelDrawn('acme.views', camera)) as { height: number };
   assert.ok(Math.abs(set.height - 200) < 0.01, JSON.stringify(set));
   saw(`camera set and read back: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
   const named = (await evaluate('return await cadflow.view.namedViews();')) as string[];

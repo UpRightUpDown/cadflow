@@ -45,6 +45,8 @@ try {
       saw(`MCP functions.call acme.views.view: ${JSON.stringify(called.structuredContent)}`);
 
       // Reading Acme's events has the tab send them; a turn sends the before-event and the after-event.
+      // The turns wait until Onshape has drawn the model, as the self-test can finish first.
+      await app.untilModelDrawn('acme.views');
       let { next } = await client.call(eventsRead, { names: ['acme.views.turning', 'acme.views.turned'] });
       for (const view of ['front', 'top']) await client.call(commandsRun, { id: 'acme.views.turn', args: { view } });
       const heard = await poll('Acme views\' events', async () => {
