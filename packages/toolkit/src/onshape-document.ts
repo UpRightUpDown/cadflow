@@ -715,11 +715,10 @@ export function documentKit(world: PageWorld): void {
   const observationOf = (value: unknown): Observation => {
     const o = value as Partial<Record<keyof Observation, unknown>> | null;
     const id = (v: unknown) => typeof v === 'string' && v !== '' && v.length <= 200;
-    if (typeof o !== 'object' || o === null || !id(o.documentId) || !id(o.workspaceId) || !id(o.elementId) || typeof o.configuration !== 'string' || !id(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
+    const fields = ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'];
+    if (typeof o !== 'object' || o === null || Object.keys(o).some((key) => !fields.includes(key)) || !id(o.documentId) || !id(o.workspaceId) || !id(o.elementId) || typeof o.configuration !== 'string' || !id(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
       throw new RangeError('Give the observation as model.observation answers it.');
-    // Only what is observed comes back in the answer, never what else the caller added.
-    const { documentId, workspaceId, elementId, place, configuration, microversion } = o as Observation;
-    return { documentId, workspaceId, elementId, place, configuration, microversion };
+    return o as Observation;
   };
 
   // A read measures at most this many edges, within this long; the rest answer `limit`, so a big

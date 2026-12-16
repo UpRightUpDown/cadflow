@@ -14,7 +14,8 @@ const id = z.string().min(1).max(200);
  * document. Every change anywhere in the workspace moves the document's microversion, by anyone
  * and in any tab, which a tab that uses another, as an Assembly uses its Part Studios, needs; a
  * configuration switch does not. The configuration is the value of each of the tab's inputs,
- * defaults included, as JSON sorted by input id, or '' for a tab without inputs.
+ * defaults included, as JSON sorted by input id, or '' for a tab without inputs. The toolkit's
+ * own check of an observation it is given holds to the same shape.
  */
 const observation = z
   .object({
@@ -22,7 +23,7 @@ const observation = z
     workspaceId: id,
     elementId: id,
     place: z.enum(['partStudio', 'assembly']),
-    configuration: z.string().max(10_000),
+    configuration: z.string(),
     microversion: id,
   })
   .strict();

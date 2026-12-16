@@ -126,10 +126,14 @@ try {
   const observe = () => call('cadflow.model.observation') as Promise<Observation>;
   const again = (observation: Observation) => call('cadflow.model.edgeLengths', { edges, observation }) as Promise<Read>;
   assert.deepEqual(lengthsOf(await again(seen)), [0.31, 0.5, 1.9, 2]);
+  // Onshape fires three events for one change of the model: a package hears them as one.
+  await evaluate("globalThis.changes = []; cadflow.events.on('model.changed', () => { globalThis.changes.push(Date.now()); }); return null;");
+  const changesHeard = async () => (await evaluate('return globalThis.changes;')) as number[];
   await evaluate("return await cadflow.partStudio.change([{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [300, 0] }] } }]);");
   const edited = await observe();
   assert.notEqual(edited.microversion, seen.microversion, 'An edit moves the microversion.');
   assert.equal(await codeOf(again(seen)), 'stale');
+  const beforeUndo = (await changesHeard()).length;
   await call('cadflow.onshape.undo');
   const undone = await poll('the undo to show', async () => {
     const now = await observe();
@@ -140,6 +144,9 @@ try {
   const afterUndo = await again(seen).then((r) => lengthsOf(r), (error: { code?: string }) => error.code);
   assert.ok(undone.microversion === seen.microversion ? Array.isArray(afterUndo) && afterUndo.join() === '0.31,0.5,1.9,2' : afterUndo === 'stale', `After the undo, the read before the edit answered ${JSON.stringify(afterUndo)}.`);
   assert.deepEqual(lengthsOf(await again(undone)), [0.31, 0.5, 1.9, 2]);
+  const heard = await changesHeard();
+  assert.equal(heard.length - beforeUndo, 1, 'An undo is one change.');
+  console.log(`  model.changed: ${beforeUndo} for the edit, at +${heard.slice(0, beforeUndo).map((t) => t - heard[0]!).join(', +')} ms, then 1 for the undo`);
 
   // A configuration switch shows other geometry with no new microversion. The observation names
   // every input's value, defaults filled in, and a read measures the configuration it observed:

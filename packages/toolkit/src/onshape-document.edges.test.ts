@@ -198,10 +198,9 @@ describe('model.edgeLengths', () => {
     expect(await world.call('model.edgeLengths', { edges: Array.from({ length: 10_001 }, () => ({ id: 'E1' })) })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it('answers the observation it read, without anything else the caller added to it', async () => {
+  it('refuses an observation with anything added to it, as the contract does', async () => {
     const { world } = edgePage();
-    const read = (await world.call('model.edgeLengths', { edges: [], observation: { ...seen, note: 'mine' } })) as { value: { observation: object } };
-    expect(read.value.observation).toEqual(seen);
+    expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, note: 'mine' } })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 });
 

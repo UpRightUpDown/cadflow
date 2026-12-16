@@ -971,10 +971,14 @@ describe('onshapePage', () => {
       model.edited();
       await settled();
       expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }, { elementId: 'e1' }]);
+      // A change heard just before the watch stops is still told, once.
       element.edited();
       stop?.();
       await settled();
-      expect(seen).toHaveLength(3);
+      expect(seen).toHaveLength(4);
+      element.edited();
+      await settled();
+      expect(seen).toHaveLength(4);
       expect([...changes.values(), ...documentChanges.values()].every((heard) => heard.size === 0)).toBe(true);
     });
 

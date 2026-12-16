@@ -31,6 +31,11 @@ describe('cadflow.lengths', () => {
     expect(lengths.parse('0 mm').value).toBe(0);
   });
 
+  it('refuses a long run of digits at once, as each digit can be read only one way', () => {
+    // Read two ways, 200,000 digits took about 40 seconds to refuse.
+    expect(refused(() => lengths.parse(`${'1'.repeat(200_000)}!`))).toBe('invalid-args');
+  });
+
   it('compares across units, strict or inclusive as the caller writes it', () => {
     const limit = lengths.parse('2 mm');
     const edges = ['0.31 mm', '0.5 mm', '1.9 mm', '2 mm'];

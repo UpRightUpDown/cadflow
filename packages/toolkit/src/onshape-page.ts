@@ -1173,7 +1173,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           const element = use('modelVersion') as Emitter;
           const document = use('documentModel') as Emitter;
           const elementId = String(get(element, 'elementId'));
-          // One edit fires several of these, a moment apart: they make one change.
+          // Onshape fires several of these for one change of the model: those within 50 ms of the
+          // first make one change. Later ones make another, which costs a reader one more read.
           let gathering: ReturnType<typeof setTimeout> | undefined;
           const changed = () => {
             gathering ??= setTimeout(() => {
@@ -1192,7 +1193,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           return () => {
             watching = false;
             for (const [emitter, event] of heard) emitter.off(event, changed);
+            // A change heard before the stop is still told, as a watch stops and starts again on
+            // every switch of tab, and the change would fall between the two.
+            if (gathering === undefined) return;
             clearTimeout(gathering);
+            setTimeout(() => {
+              try {
+                fn({ elementId });
+              } catch {
+                // The watcher's failure is its own.
+              }
+            }, 0);
           };
         }
         if (kind === 'dialog') {

@@ -10,7 +10,7 @@ export const lengthsCode = `(() => {
   const units = Object.keys(per).join(', ');
   const wrong = (message) => { const error = new TypeError(message); error.code = 'invalid-args'; return error; };
   const round = (n) => Number(n.toPrecision(12));
-  const text = /^\\s*([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)\\s*([a-z]+)\\s*$/i;
+  const text = /^\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\\s*([a-z]+)\\s*$/i;
   const parse = (given, options) => {
     let value;
     let unit;
