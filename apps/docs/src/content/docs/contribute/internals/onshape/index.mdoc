@@ -16,7 +16,7 @@ Onshape's client is one webpack build. Its chunks are pushed onto `window.webpac
 
 - **Needles.** `Function.prototype.toString.call(require.m[id])` gives a module's source. A needle is stable text in it, such as a method definition or a string literal. All of a lookup's needles together must match exactly one module, then the export is picked by its method names.
 - **Read before requiring.** Requiring a module runs its code, so match on its source first.
-- **A needle holds no minified name**, and no text that another module holds too: `getOpenDocumentModel(){` alone also matches an empty mirror module, and `case"exit_isolate"` sits in several menus.
+- **A needle holds no minified name**, and a lookup's needles together match no other module: `getOpenDocumentModel(){` alone also matches an empty mirror module, and `case"exit_isolate"` sits in several menus.
 - **`btTs` names survive minification**, but `btTs` exists only once a document loads, and Onshape makes no promise to keep it. The toolkit reaches its pieces through `btTs` alone. Needles find the same objects, but the toolkit does not fall back to them (see below).
 
 ### Onshape's services
