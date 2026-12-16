@@ -1147,12 +1147,35 @@ describe('starting', () => {
     const logged: string[] = [];
     const options = { userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: (_l: string, _s: string, m: string) => logged.push(m), onChange: () => {} };
     const installs = new PackageInstalls(options);
-    expect(logged).toEqual([expect.stringContaining('next start')]);
+    expect(logged).toEqual([expect.stringContaining('when cadflow next starts')]);
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
     expect(existsSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
     held.path = '';
     expect(new PackageInstalls(options).waiting).toEqual([]);
     expect(leftovers(set.folder)).toEqual([]);
+  });
+
+  // A version set aside by an update that finished, which start could not delete.
+  it.each([
+    ['marked done by the update', true],
+    ['left unmarked when cadflow stopped before deleting it', false],
+  ])('never brings back a removed package whose old version start could not delete, %s', async (_case, marked) => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const aside = join(set.folder, '.staging', 'acme.notes.0123456789ab.previous');
+    mkdirSync(aside, { recursive: true });
+    writeFileSync(join(aside, 'manifest.json'), notes('0.9.0'));
+    if (marked) {
+      await set.installs.remove('acme.notes', false);
+      writeFileSync(`${aside}.done`, '');
+    }
+    held.path = aside;
+    const installs = new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: () => {}, onChange: () => {} });
+    if (!marked) await installs.remove('acme.notes', false);
+    held.path = '';
+    await installs.checkUpdates();
+    expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
   });
 });
