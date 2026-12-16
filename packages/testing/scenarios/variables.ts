@@ -110,7 +110,7 @@ try {
   saw('one undo took the configuration back');
 } finally {
   try {
-    if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => saw(`could not delete the pair: ${String(error)}`));
+    if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
     if (partStudioChanged && partStudio !== null) {
       await client.call(tabsSwitch, { id: partStudio });
       // Deleting #width is part of what this run checks.
@@ -119,7 +119,7 @@ try {
         (now) => now !== null && now.variables.length === 0,
         'Acme variables deleting #width',
       );
-      saw(`left: ${JSON.stringify(left?.variables)}`);
+      console.log(`  left: ${JSON.stringify(left?.variables)}`);
     }
   } finally {
     await app.quit();

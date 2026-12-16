@@ -124,7 +124,7 @@ try {
   for (const [index, example] of order) {
     if (stage[placeOf(example)] > 0 && !tidied) {
       // The Part Studio is left as it was before the run moves on.
-      saw(`took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`);
+      console.log(`  took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`);
       tidied = true;
     }
     if (placeOf(example) === 'variableStudio' && !inStudioTab) {
@@ -212,7 +212,7 @@ try {
   const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
   if (cleanup) {
     const left = await client.call(commandsRun, cleanup).catch((error: unknown) => ({ result: String(error) }));
-    saw(`took out what the examples added: ${JSON.stringify(left.result)}`);
+    console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);
   }
   await app.quit();
 }

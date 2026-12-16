@@ -44,7 +44,7 @@ To keep a check, write a scenario in `packages/testing/scenarios/` with `launchA
 
 Print what proves the scenario's point with `saw('<what it saw>')` from `packages/testing/src/evidence.ts`. Wrap a step that moves in `app.record('<name>', () => ...)` to get a GIF of it.
 
-For a PR's proof, run it with `--prove`. It prints the folder it gathered, holding `evidence.md`, the pictures and the recordings. Look at every picture before it goes anywhere. Then put the folder in a secret gist and paste the gist's `evidence.md` under Verification. `gh` makes a gist from text files only, so the pictures go in by git:
+For a PR's proof, run it with `--prove`. It prints the path of `evidence.md`, whose folder holds the pictures and recordings too. Look at every picture before it goes anywhere. Then put the folder in a secret gist and paste the gist's `evidence.md` under Verification. `gh` makes a gist from text files only, so the pictures go in by git:
 
 ```sh
 folder=<the evidence folder>; clone=<an empty folder in your scratch folder>

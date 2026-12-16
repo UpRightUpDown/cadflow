@@ -14,7 +14,7 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client, call } = app;
@@ -158,8 +158,8 @@ try {
       () => ({ error: undefined }),
       (error: { code?: string; message: string }) => ({ error: { code: error.code ?? 'failed', message: error.message } }),
     );
-    if (answer.error && answer.error.code !== 'not-available' && answer.error.code !== 'wrong-place') throw new Error(`${answer.error.code} ${answer.error.message}`);
-    if (answer.error && answer.error.message !== said) saw(`waiting: ${(said = answer.error.message)}`);
+    if (answer.error && answer.error.code !== 'not-available' && answer.error.code !== 'wrong-place') throw new Stop(`${answer.error.code} ${answer.error.message}`);
+    if (answer.error && answer.error.message !== said) console.log(`  waiting: ${(said = answer.error.message)}`);
     return answer.error ? undefined : true;
   }, 30_000);
   await client.call(tabsOpen, { url: app.assembly });

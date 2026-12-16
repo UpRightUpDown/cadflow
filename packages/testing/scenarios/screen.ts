@@ -142,6 +142,6 @@ try {
   assert.equal(await center('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
   await app.windowShot('measure-off');
 } finally {
-  if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => saw(`could not take the block out: ${String(error)}`));
+  if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));
   await app.quit();
 }

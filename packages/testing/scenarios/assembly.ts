@@ -159,8 +159,8 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.stop', value: false });
 } finally {
   // Leaves the Assembly as it was.
-  for (const id of inserted) await run('acme.pairs.delete', { id }).catch((error: unknown) => saw(`could not delete ${id}: ${String(error)}`));
-  for (const pair of made.toReversed()) await run('acme.pairs.remove', pair).catch((error: unknown) => saw(`could not delete ${JSON.stringify(pair)}: ${String(error)}`));
-  saw(`left: ${JSON.stringify(await tree().catch(() => 'unknown'))}`);
+  for (const id of inserted) await run('acme.pairs.delete', { id }).catch((error: unknown) => console.log(`  could not delete ${id}: ${String(error)}`));
+  for (const pair of made.toReversed()) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(pair)}: ${String(error)}`));
+  console.log(`  left: ${JSON.stringify(await tree().catch(() => 'unknown'))}`);
   await app.quit();
 }

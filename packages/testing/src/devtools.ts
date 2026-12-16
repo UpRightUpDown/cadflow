@@ -4,7 +4,7 @@ import { appQuit, tabsClose, tabsOpen } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
 import type { TestRun } from '@cadflow/contracts/test-run';
-import { poll } from './poll.ts';
+import { poll, Stop } from './poll.ts';
 
 // A test run's cadflow, started with DevTools on and read and driven through Chromium's DevTools
 // protocol, for what outside control does not offer, such as reading a page or giving it a person's input.
@@ -82,7 +82,7 @@ export class Page {
       else waiter.resolve(message.result);
     });
     socket.addEventListener('close', () => {
-      for (const waiter of this.waiting.values()) waiter.reject(new Error('The page closed.'));
+      for (const waiter of this.waiting.values()) waiter.reject(new Stop('The page closed.'));
       this.waiting.clear();
     });
   }
@@ -96,7 +96,7 @@ export class Page {
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('The page closed.'));
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Stop('The page closed.'));
     const id = ++this.next;
     this.socket.send(JSON.stringify({ id, method, params }));
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));

@@ -117,15 +117,15 @@ try {
   assert.deepEqual(await run('acme.pairs.tree'), items);
 } finally {
   // Leaves the document as it was: no folder, no pair, no block.
-  if (folder) await run('acme.finish.unfold', { folder }).catch((error: unknown) => saw(`could not unpack ${folder}: ${String(error)}`));
-  if (pair) await run('acme.pairs.remove').catch((error: unknown) => saw(`could not delete the pair: ${String(error)}`));
+  if (folder) await run('acme.finish.unfold', { folder }).catch((error: unknown) => console.log(`  could not unpack ${folder}: ${String(error)}`));
+  if (pair) await run('acme.pairs.remove').catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
   if (block) {
     const back = await logMark(client);
     await client.call(tabsOpen, { url: document });
     await logLine(client, 'toolkit: The self-test found everything', back);
     await filled();
-    if (second) await run('acme.blocks.remove', second).catch((error: unknown) => saw(`could not delete ${JSON.stringify(second)}: ${String(error)}`));
-    await run('acme.blocks.remove', block).catch((error: unknown) => saw(`could not delete ${JSON.stringify(block)}: ${String(error)}`));
+    if (second) await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
+    await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }
   await app.quit();
 }

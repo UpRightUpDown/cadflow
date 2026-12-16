@@ -10,7 +10,7 @@ import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, call } = app;
@@ -114,7 +114,7 @@ try {
     (error: unknown) => (refused = { error }),
   );
   const picked = await poll('the pick to take the top', async () => {
-    if (refused) throw refused.error;
+    if (refused) throw new Stop(refused.error instanceof Error ? refused.error.message : String(refused.error), { cause: refused.error });
     if (chosen) return chosen;
     await press(tab, { x, y });
     return chosen;
