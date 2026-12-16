@@ -239,7 +239,7 @@ export const commandsRun = defineOperation({
     'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
     'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",
     'command-changed': 'The command changed while it waited to run, as when its package reloaded, so it did not run. Run it again.',
-    canceled: 'The command was canceled before it finished, as when the person stopped its step of changes.',
+    canceled: "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
     'not-allowed': 'Only the person can run this command, from a key or the palette.',
     refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
     failed: 'The command ran and failed. The message says why.',
