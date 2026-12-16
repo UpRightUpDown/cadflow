@@ -5,6 +5,7 @@ import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contract
 import { sidebarWidth } from '@cadflow/ui/layout';
 import { pageTop, shellHeight, tabRowHeight, toolbarBackground, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
+import { picture } from './drawn.ts';
 import { isOwnPage, shellPageUrl, shellPartition } from './own-page.ts';
 import { tabOf, Tabs } from './tabs.ts';
 
@@ -24,19 +25,7 @@ interface ShellWindowOptions {
 const preloads = join(import.meta.dirname, '../preload');
 // The dev server only for a run from source: the page it names gets the bridge with full access.
 const ownPage = shellPageUrl(app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL);
-
-// Tries a picture again for a short while when it fails, as a page that has not drawn yet makes it.
-async function firstFrame(capture: () => Promise<Electron.NativeImage>): Promise<Electron.NativeImage> {
-  const end = Date.now() + 2000;
-  for (;;) {
-    try {
-      return await capture();
-    } catch (error) {
-      if (Date.now() >= end) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-}
+const windowNotDrawn = 'The window is not drawn: it is covered, minimized or on a locked screen.';
 
 /**
  * The window: the shell's toolbar and sidebar drawn by the window's own page, native pages, and an
@@ -343,30 +332,20 @@ export class ShellWindow {
 
   /** The pictures that make up the window, top to bottom, for window.screenshot. */
   async capture() {
-    // The shell gets its state a moment after a change, then draws it: the picture waits for both,
-    // so it shows what was just done, such as a screen opened or a notice.
+    // Changes reach the shell in one state on the next turn (push in index.ts): the picture waits a
+    // turn, then for the page to draw it, so it shows what was just done, such as a screen opened.
     await new Promise((resolve) => setImmediate(resolve));
-    // A window that is not drawn has no frames to wait for: the capture then fails as not drawn.
-    // Motion that is running ends first, so a card growing in is pictured whole.
-    const drawn = (contents: WebContents) =>
-      Promise.race([
-        contents
-          .executeJavaScript(
-            'Promise.all(document.getAnimations().map((each) => each.finished.catch(() => {}))).then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))',
-          )
-          .catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 500)),
-      ]);
     const overlayShown = this.#overlayShowing() || this.#previewing;
-    await Promise.all([drawn(this.window.webContents), ...(overlayShown ? [drawn(this.#overlay.webContents)] : [])]);
-    // Just after cadflow starts, the shell's page may have no frame to give yet: it gets a moment, as a tab does.
-    const shell = await firstFrame(() => this.window.webContents.capturePage());
+    const [shell, overlayImage] = await Promise.all([
+      picture(this.window.webContents, windowNotDrawn, { motion: true }),
+      overlayShown ? picture(this.#overlay.webContents, windowNotDrawn, { motion: true }) : null,
+    ]);
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
     // would look like Onshape had drawn nothing.
     const pages = await Promise.all(this.tabs.visiblePanes.map(async ({ tab, bounds }) => ({
       image: await this.tabs.captureImage(tab), bounds,
     })));
-    const overlay = overlayShown ? { bounds: this.#overlay.getBounds(), image: await this.#overlay.webContents.capturePage() } : null;
+    const overlay = overlayImage ? { bounds: this.#overlay.getBounds(), image: overlayImage } : null;
     return { shell, pages, overlay };
   }
 

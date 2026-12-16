@@ -4,6 +4,7 @@ import type { Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { OperationError } from '@cadflow/runtime/operations';
 import { pageLayout } from '@cadflow/ui/layout';
+import { picture } from './drawn.ts';
 import { arrange, fit, focusedTab, insert, move, order, show, startLayout, step, take, topId } from './arrange.ts';
 
 /**
@@ -19,8 +20,6 @@ const pageOf = (url: string) => url.replace(/[?#].*$/, '');
 // keeps loading gets its answer after this long anyway.
 const longestLoad = 30_000;
 const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen.';
-// How long a picture waits for a page just opened to draw its first frame.
-const firstFrameWait = 2000;
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
 // Each page's tab, by the page's id, until the page is gone. It outlives a closing tab and a closed
@@ -448,18 +447,17 @@ export class Tabs {
     const minimized = () => (entry.window ?? this.#window).isMinimized();
     if (!onScreen() || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
-    // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing. So does
-    // one just opened, such as a reopened tab, until its first frame: that gets a moment to come.
-    const end = Date.now() + firstFrameWait;
-    for (;;) {
-      const image = await live.capturePage().catch(() => null);
-      // The tab may have left the screen meanwhile; a picture of it would be of a hidden page.
+    // The tab may leave the screen while its page draws; a picture of it would be of a hidden page.
+    const stillShown = () => {
       if (live.isDestroyed() || !onScreen()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
       if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
-      if (image && !image.isEmpty()) return image;
-      if (Date.now() >= end) throw new OperationError('not-on-screen', notDrawn);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    };
+    const image = await picture(live, notDrawn).catch((error: unknown) => {
+      stillShown();
+      throw error;
+    });
+    stillShown();
+    return image;
   }
 
   /**

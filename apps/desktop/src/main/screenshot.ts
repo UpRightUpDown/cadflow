@@ -35,7 +35,6 @@ export async function windowPicture(shell: ShellWindow): Promise<{ png: string; 
     throw new OperationError('not-on-screen', 'The window is not drawn: it is covered, minimized or on a locked screen.');
   });
   const { width, height } = parts.shell.getSize();
-  if (width === 0 || height === 0) throw new OperationError('not-on-screen', 'The window is not drawn.');
   const scale = height / shell.window.getContentBounds().height;
   const canvas = Buffer.from(parts.shell.toBitmap());
   const lay = (image: NativeImage, x: number, y: number, opaque: boolean) => {
