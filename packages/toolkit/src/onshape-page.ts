@@ -1151,7 +1151,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.
-      // A stopped watch tells nothing more, even what it queued; nor does a told dialog that has gone.
+      // A stopped watch tells nothing more, even what it queued, but for a change to the model it
+      // heard before the stop; nor does a told dialog that has gone.
       let last: string | undefined;
       let watching = true;
       const tell = (data: unknown, still = () => true) => {
@@ -1176,12 +1177,16 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           // Onshape fires several of these for one change of the model: those within 50 ms of the
           // first make one change. Later ones make another, which costs a reader one more read.
           let gathering: ReturnType<typeof setTimeout> | undefined;
+          const report = () => {
+            gathering = undefined;
+            try {
+              fn({ elementId });
+            } catch {
+              // The watcher's failure is its own.
+            }
+          };
           const changed = () => {
-            gathering ??= setTimeout(() => {
-              gathering = undefined;
-              last = undefined;
-              tell({ elementId });
-            }, 50);
+            gathering ??= setTimeout(report, 50);
           };
           // The tab's own edits and undos, a configuration switch, which Onshape loads as a new model
           // without a new microversion, and a change to another tab, which this one may use, as an
@@ -1197,13 +1202,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
             // every switch of tab, and the change would fall between the two.
             if (gathering === undefined) return;
             clearTimeout(gathering);
-            setTimeout(() => {
-              try {
-                fn({ elementId });
-              } catch {
-                // The watcher's failure is its own.
-              }
-            }, 0);
+            setTimeout(report, 0);
           };
         }
         if (kind === 'dialog') {

@@ -133,7 +133,13 @@ try {
   const edited = await observe();
   assert.notEqual(edited.microversion, seen.microversion, 'An edit moves the microversion.');
   assert.equal(await codeOf(again(seen)), 'stale');
-  const beforeUndo = (await changesHeard()).length;
+  // The edit's own changes end before the undo's are counted: none new over three checks, half a second.
+  const counts: number[] = [];
+  const beforeUndo = await poll('the changes of the edit to end', async () => {
+    counts.push((await changesHeard()).length);
+    const [a, b, c] = counts.slice(-3);
+    return counts.length >= 3 && a === b && b === c ? c : undefined;
+  }, 10_000);
   await call('cadflow.onshape.undo');
   const undone = await poll('the undo to show', async () => {
     const now = await observe();
