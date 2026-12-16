@@ -19,7 +19,7 @@ const pageOf = (url: string) => url.replace(/[?#].*$/, '');
 // tabs.open answers once the page has loaded, so a screenshot after it shows the page. A page that
 // keeps loading gets its answer after this long anyway.
 const longestLoad = 30_000;
-const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen.';
+const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen, or the page is busy.';
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
 // Each page's tab, by the page's id, until the page is gone. It outlives a closing tab and a closed

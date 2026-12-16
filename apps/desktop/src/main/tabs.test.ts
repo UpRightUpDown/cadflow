@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let frame: Promise<void> = Promise.resolve();
 let emptyPicture = false;
 let pictures = 0;
+// Whether a picture never comes back.
+let pictureHangs = false;
 // Whether pages are still loading: then, as in Electron, the page's own executeJavaScript waits for
 // loading to end and its main frame's does not.
 let loading = false;
@@ -50,6 +52,7 @@ class FakeView {
     mainFrame: { executeJavaScript: async (_code: string): Promise<unknown> => frame },
     capturePage: async () => {
       pictures++;
+      if (pictureHangs) await new Promise(() => {});
       return image(emptyPicture);
     },
   });
@@ -146,6 +149,7 @@ beforeEach(() => {
   emptyPicture = false;
   pictures = 0;
   loading = false;
+  pictureHangs = false;
 });
 
 describe('Tabs.captureImage', () => {
@@ -185,6 +189,23 @@ describe('Tabs.captureImage', () => {
       await vi.runAllTimersAsync();
       expect(await failed).toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('not drawn') });
       expect(pictures).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails as not drawn after 5 s when the picture never comes back', async () => {
+    vi.useFakeTimers();
+    try {
+      const strip = tabs();
+      await strip.open('https://example.com/');
+      pictureHangs = true;
+      let failed: unknown;
+      void strip.captureImage().catch((error: unknown) => (failed = error));
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(failed).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('not drawn') });
     } finally {
       vi.useRealTimers();
     }
