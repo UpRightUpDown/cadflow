@@ -873,6 +873,16 @@ describe('onshapePage', () => {
     await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
   });
 
+  it('turns the feature list off when Onshape no longer marks it loaded, since readiness then goes on without it', () => {
+    const { root } = page();
+    const element = root.btTs.ui.model.document.Model.getOpenDocumentModel().getActiveElement() as { featuresInitialized?: unknown };
+    delete element.featuresInitialized;
+    const toolkit = onshapePage(root);
+    expect(toolkit.ready()).toBe(true);
+    expect(toolkit.selfTest().find((check) => check.piece === 'featureList')).toEqual({ piece: 'featureList', ok: false, message: 'Found, but not in the shape cadflow expects.' });
+    expect(toolkit.call('partStudio.features', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('only looks, without turning anything off, while the self-test is not committed', async () => {
     const { root } = page();
     const viewers = root.btTs.graphics.viewer as { getActiveViewer: () => unknown };

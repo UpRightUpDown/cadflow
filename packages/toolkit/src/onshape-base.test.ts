@@ -23,16 +23,18 @@ describe('the shared base of the toolkit', () => {
   });
 
   // A Part Studio's feature list reads empty for a moment after its tab shows, until Onshape sets
-  // its own flag. Another kind of tab has no such flag, and a Part Studio without it waits for nothing.
+  // its own flag. Another kind of tab has no such flag, and a Part Studio without it waits for nothing:
+  // the featureList piece fails the self-test instead.
   it("counts a Part Studio ready only once Onshape has loaded its feature list", () => {
     const element: { get: (key: string) => unknown; featuresInitialized?: boolean } = { get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key], featuresInitialized: false };
     const model = { get: () => undefined, getActiveElement: () => element };
     const world = pageWorld({ btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } } } });
     world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 } } });
     expect([world.place(), world.ready()]).toEqual(['partStudio', false]);
-    expect(world.call('lamp.on', {})).toMatchObject({ error: { code: 'not-available' } });
+    // A call sent anyway, as one in turn after a step, runs, and the function tells a tab still loading itself.
+    expect(world.call('lamp.on', {})).toEqual({ value: 1 });
     element.featuresInitialized = true;
-    expect([world.ready(), world.call('lamp.on', {})]).toEqual([true, { value: 1 }]);
+    expect(world.ready()).toBe(true);
     delete element.featuresInitialized;
     expect(world.ready()).toBe(true);
     element.get = (key: string) => ({ elementId: 'e2', elementType: 1 })[key];
