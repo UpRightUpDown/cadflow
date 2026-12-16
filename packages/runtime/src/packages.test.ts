@@ -2857,6 +2857,20 @@ describe('proposals', () => {
     expect(packages.proposals.list(undefined)).toEqual([]);
   });
 
+  it('keeps a fillet only against the observation its edges were named in, when it is given one', async () => {
+    const { packages, tab, world } = running();
+    const ask = async (call: number, observation: object) => {
+      const revision = tab.last('packages')!.packages.find((p) => p.id === 'acme.rounds')!.revision;
+      packages.pages.receive(1, { type: 'service', call, package: 'acme.rounds', revision, request: { name: 'proposals.fillet', ...fillet, observation } });
+      return tab.answer(call);
+    };
+    expect(await ask(901, model)).toMatchObject({ value: { state: 'proposed', target: { microversion: 'm1' } } });
+    world.shown.microversion = 'm2';
+    expect(await ask(902, model)).toMatchObject({ error: { code: 'stale', message: 'The model changed since the observation the edges were named in. Read it again.' } });
+    expect(await ask(903, { ...model, microversion: 'm2', elementId: 'e9' })).toMatchObject({ error: { code: 'wrong-target', message: 'The tab on screen is not the one the observation is of: The tab shows another tab of the document now.' } });
+    expect(packages.proposals.list(undefined)).toHaveLength(1);
+  });
+
   it('shows a program only the proposals made while its own calls ran, and the person all of them', async () => {
     const { packages, propose } = running();
     const mine = idOf(await propose('acme.rounds', ['p1']));

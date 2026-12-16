@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ValueType } from './value-type.ts';
 
 // The model a read of it was made against. A read is made against one observation of one tab of a
 // document, and a caller that names an observation gets that model or an error, never the model of
@@ -6,6 +7,19 @@ import { z } from 'zod';
 
 /** Millimeters in one of each unit a length can be given in, exactly. */
 export const millimetersPer = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, yd: 914.4 } as const;
+
+/** A length written as text: a number, then its unit, such as `2 mm`, `2mm` or `0.08 in`. */
+export const lengthText = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)\s*$/i;
+
+/** What is wrong with a length given as text, in the words `cadflow.lengths.parse` uses, or null when it fits. */
+export function lengthTextProblem(text: string, positive: boolean): string | null {
+  const found = lengthText.exec(text);
+  if (!found) return `Give a length as a number and its unit, such as "2 mm", not ${JSON.stringify(text.slice(0, 40))}.`;
+  if (!Object.hasOwn(millimetersPer, found[2]!)) return `A length is in one of ${Object.keys(millimetersPer).join(', ')}, not ${found[2]}.`;
+  const value = Number(found[1]);
+  if (!Number.isFinite(value)) return 'A length is a finite number.';
+  return positive && !(value > 0) ? 'This length must be more than zero.' : null;
+}
 
 const id = z.string().min(1).max(200);
 
@@ -32,3 +46,20 @@ export type Observation = z.infer<typeof observation>;
 /** A face, edge or vertex by Onshape's id for it, with the path of its instance from the top of an Assembly. */
 export const edgeRef = z.object({ id, path: z.array(id).min(1).max(50).optional() });
 export type EdgeRef = z.infer<typeof edgeRef>;
+
+// The same edges and observation as value types, for a command's arguments in a manifest, where a
+// command picks edges. A ref takes no other field, so a caller names edges and never gives a length.
+const text: ValueType = { type: 'string' };
+
+/** A list of edges by id, with the path of each one's instance in an Assembly: what a command's pick of edges takes. */
+export const edgeRefsType: ValueType = {
+  type: 'array',
+  items: { type: 'object', properties: { id: text, path: { type: 'array', items: text } }, required: ['id'] },
+};
+
+/** An observation as a value type: what a command that picks takes beside its edges. */
+export const observationType: ValueType = {
+  type: 'object',
+  properties: { documentId: text, workspaceId: text, elementId: text, place: { type: 'string', enum: ['partStudio', 'assembly'] }, configuration: text, microversion: text },
+  required: ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'],
+};

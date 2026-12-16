@@ -65,12 +65,12 @@ export class Proposals {
     const pkg = this.#world.running(made.package);
     const tab = this.#world.tabOf(made.page);
     if (!pkg || tab === undefined) throw new OperationError('off', `${made.package} stopped, or its tab closed, before the proposal was kept.`);
-    const { edges, radius } = made.asked;
+    const { edges, radius, observation } = made.asked;
     const checking = { id: made.package, revision: pkg.revision, ended: false };
     this.#checking.add(checking);
     let now: Observation;
     try {
-      now = await this.#checkEdges(made.page, edges);
+      now = await this.#checkEdges(made.page, edges, observation);
       if (checking.ended) throw new OperationError('off', `${made.package} stopped while cadflow checked the edges.`);
     } finally {
       this.#checking.delete(checking);
@@ -92,15 +92,48 @@ export class Proposals {
     return structuredClone(proposal);
   }
 
-  /** The model the page shows, once each edge is found in it and it is read again unchanged. */
-  async #checkEdges(page: number, edges: string[]): Promise<Observation> {
-    const before = await this.#observe(page, true);
+  /**
+   * The model the page shows, once each edge is found in it and it is read again unchanged. Edges
+   * named with an observation must still be in that model, in the tab on screen.
+   */
+  async #checkEdges(page: number, edges: string[], named: Observation | undefined): Promise<Observation> {
+    // Edges named in another tab are the wrong target, whatever the tab on screen is, even a version
+    // or a Drawing with no model to read. The same tab in another configuration or microversion is
+    // the target changed, as model reads answer.
+    const targeted = (error: unknown): never => {
+      if (named && error instanceof OperationError && error.code === 'wrong-place') throw new OperationError('wrong-target', `The tab on screen is not the one the observation is of: ${error.message}`);
+      throw error;
+    };
+    // Named edges whose tab moved away during the checks are the wrong target, not a changed model or
+    // a missing edge.
+    const stillNamed = async (now?: Observation) => {
+      if (!named) return;
+      const seen = now ?? (await this.#observe(page, true).catch(targeted));
+      const moved = elsewhere({ ...named, configuration: seen.configuration }, seen);
+      if (moved) throw new OperationError('wrong-target', `The tab on screen is not the one the observation is of: ${moved}`);
+      // Looked at again after a failed read or a missing edge: an edit since is a changed model.
+      if (!now && !sameModel(before, seen)) throw new OperationError('stale', 'The model changed while cadflow checked the edges. Propose it again.');
+    };
+    const before = await this.#observe(page, true).catch(targeted);
+    if (named) {
+      const away = elsewhere({ ...named, configuration: before.configuration }, before);
+      if (away) throw new OperationError('wrong-target', `The tab on screen is not the one the observation is of: ${away}`);
+      if (named.microversion !== before.microversion) throw new OperationError('stale', 'The model changed since the observation the edges were named in. Read it again.');
+      if (named.configuration !== before.configuration) throw new OperationError('stale', 'Another configuration shows since the observation the edges were named in. Read it again.');
+    }
     if (before.place !== 'partStudio') throw new OperationError('wrong-place', 'A fillet is proposed in a Part Studio, and the tab on screen is an Assembly.');
-    const read = await this.#world.read(page, 'cadflow.partStudio.geometry', { ids: edges });
+    const read = await this.#world.read(page, 'cadflow.partStudio.geometry', { ids: edges }).catch(async (error: unknown) => {
+      await stillNamed();
+      return targeted(error);
+    });
     const items = Array.isArray(read) ? (read as ({ kind?: unknown } | null)[]) : [];
     const at = edges.findIndex((_, index) => items[index]?.kind !== 'edge');
-    if (at !== -1) throw new OperationError('invalid-args', `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.`);
-    const now = await this.#observe(page, true);
+    if (at !== -1) {
+      await stillNamed();
+      throw new OperationError('invalid-args', `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.`);
+    }
+    const now = await this.#observe(page, true).catch(targeted);
+    await stillNamed(now);
     if (!sameModel(before, now)) throw new OperationError('stale', 'The model changed while cadflow checked the edges. Propose it again.');
     return now;
   }

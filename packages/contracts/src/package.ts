@@ -3,7 +3,8 @@ import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
 import { pagePlace, problem, tabId, tabNotFound } from './operations.ts';
 import { proposalKind } from './proposals.ts';
-import { fieldName, problemWith, valueType } from './value-type.ts';
+import { edgeRefsType, observationType } from './geometry.ts';
+import { fieldName, problemWith, sameShape, valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
 // list, turn on, turn off and reload them.
@@ -76,6 +77,12 @@ const manifestCommand = z
       .record(fieldName, z.union([z.string(), z.number(), z.boolean()]))
       .optional()
       .describe('A value for each field of `args` a caller may leave out, such as { "under": 2 }. Each names a string, number, integer or boolean field of `args` and fits it'),
+    picks: z
+      .record(fieldName, z.literal('edges'))
+      .optional()
+      .describe(
+        'Fields of `args` that a key or the palette fills from the selection, such as { "edges": "edges" }. Each is an optional list of { id, path }, beside an optional `observation` field. An outside program must give the edges and the observation they were read against: cadflow opens no picker for it',
+      ),
   })
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
@@ -85,6 +92,19 @@ const manifestCommand = z
     const needed = (c.args?.required ?? []).filter((name) => !given(name));
     if (c.keys && c.keys.length > 0 && needed.length > 0)
       context.addIssue({ code: 'custom', path: ['keys'], message: `A key gives no arguments, and ${c.id} needs ${needed.join(', ')}. Give each a default, or suggest no keys` });
+    const argOf = (name: string) => (c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined);
+    for (const name of Object.keys(c.picks ?? {})) {
+      const at = ['picks', name];
+      if (!argOf(name)) context.addIssue({ code: 'custom', path: at, message: `${name} is not a field of args` });
+      else if (c.args?.required?.includes(name)) context.addIssue({ code: 'custom', path: at, message: `A key or the palette leaves ${name} out to pick the selection, so it cannot be required` });
+      else if (!sameShape(argOf(name)!, edgeRefsType)) context.addIssue({ code: 'custom', path: at, message: 'A pick of edges is a list of { id, path }, so a caller names edges and cadflow measures them' });
+    }
+    if (c.picks && Object.keys(c.picks).length > 0) {
+      const seen = argOf('observation');
+      if (!seen || c.args?.required?.includes('observation') || !sameShape(seen, observationType))
+        context.addIssue({ code: 'custom', path: ['args', 'properties', 'observation'], message: 'A command that picks takes the observation its edges were read against, as an optional observation field' });
+      if (c.places.includes('app')) context.addIssue({ code: 'custom', path: ['picks'], message: 'The selection is in a tab, so a command in the app place picks nothing' });
+    }
     for (const [name, value] of Object.entries(c.defaults ?? {})) {
       const field = c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined;
       if (!field) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is not a field of args` });

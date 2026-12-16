@@ -28,6 +28,8 @@ export const filletAsked = z.strictObject({
     .max(500, 'Give at most 500 edges')
     .refine((edges) => new Set(edges).size === edges.length, 'Give each edge once'),
   radius,
+  // The model the edges were named in, when a caller named them: the proposal is kept only against it.
+  observation: observation.optional(),
 });
 export type FilletAsked = z.infer<typeof filletAsked>;
 
