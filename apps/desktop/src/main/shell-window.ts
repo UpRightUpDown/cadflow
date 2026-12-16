@@ -282,11 +282,15 @@ export class ShellWindow {
       if (!this.#previewing) return;
       this.#previewing = false;
       this.#overlay.setVisible(false);
+      this.#overlay.webContents.send(channels.event, { type: 'preview', on: false } satisfies ShellEvent);
       return;
     }
     const { width, height } = this.window.getContentBounds();
     if (this.#overlayOff || this.#overlayShowing() || bounds.y < this.pageTop() || bounds.x + bounds.width > width || bounds.y + bounds.height > height) return;
-    if (!this.#previewing) this.window.contentView.addChildView(this.#overlay);
+    if (!this.#previewing) {
+      this.window.contentView.addChildView(this.#overlay);
+      this.#overlay.webContents.send(channels.event, { type: 'preview', on: true } satisfies ShellEvent);
+    }
     this.#previewing = true;
     this.#overlay.setBounds(bounds);
     this.#overlay.setVisible(true);

@@ -46,8 +46,8 @@ export function Shell() {
       ))}
       {arranged.left > 0 && <Sidebar state={state} space={space} arranged={arranged} top={top} />}
       <Seams seams={arranged.seams} />
-      {/* With more than one pane on screen, a line along its top marks the focused one, under the toolbar's controls for it. */}
-      {focused && arranged.panes.length > 1 && !state.hidden && (
+      {/* With more than one pane on screen, a line along its top marks the focused one, under the toolbar's controls for it, or along the window's top edge while the toolbar is hidden. */}
+      {focused && arranged.panes.length > 1 && (
         <div aria-hidden className="pointer-events-none absolute h-0.5 bg-primary" style={{ left: focused.x, top: focused.y - 2, width: focused.width }} />
       )}
       {space.root === null && (

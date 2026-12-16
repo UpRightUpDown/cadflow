@@ -262,6 +262,13 @@ describe('tab keys', () => {
     expect(did).toEqual([]);
   });
 
+  it('closes the tab a package in the chain names instead', async () => {
+    const { commands, did, run } = setUp();
+    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { id: 1 } }) }));
+    await run('tabs.close', { id: 3 }, 'outside');
+    expect(did).toEqual(['close 1']);
+  });
+
   it('step through and reorder the tabs of the focused pane only', async () => {
     const { commands, did, run, tabs } = setUp();
     // Tab 2 is last in its pane, though tab 3 follows it in the tab list.

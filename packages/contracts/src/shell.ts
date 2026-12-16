@@ -131,7 +131,11 @@ export const shellState = z.object({
 export type ShellState = z.infer<typeof shellState>;
 
 /** One-off requests from the main process to the shell. */
-export const shellEvent = z.discriminatedUnion('type', [z.object({ type: z.literal('focus-address') })]);
+export const shellEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('focus-address') }),
+  // To the overlay: it shows over a page only as a dragged tab's drop target.
+  z.object({ type: z.literal('preview'), on: z.boolean() }),
+]);
 export type ShellEvent = z.infer<typeof shellEvent>;
 
 

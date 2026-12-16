@@ -86,8 +86,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     capture: ({ args }) => ({ id: args.id, focused: asked() }),
     run: (args, captured) => {
       const at = captured as { id: unknown; focused: unknown };
-      if (args.id !== at.id) throw new OperationError('not-available', 'The tab to close changed before the command ran.');
-      return tabs().close(still(at.id === undefined ? at.focused : at.id));
+      // A package in the chain may name another tab. One that drops the id must not close the tab on screen instead.
+      if (at.id !== undefined && args.id === undefined) throw new OperationError('not-available', 'The tab to close changed before the command ran.');
+      return tabs().close(still(args.id ?? at.focused));
     },
   });
   // A package's own tab can sit in a window of its own, such as on a second screen, and come back.

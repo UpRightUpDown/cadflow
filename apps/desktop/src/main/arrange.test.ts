@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { currentSpace, findNode, layout as layoutSchema, type Layout, type LayoutAction, type LayoutNode, type Pane } from '@cadflow/contracts/layout';
+import { pageLayout } from '@cadflow/ui/layout';
 import { arrange as arranged, fit, focusedTab, insert, move, order, show, startLayout, step, take, topId } from './arrange.ts';
 
 const pane = (id: number, tabs: number[], active = tabs[0]!): Pane => ({ kind: 'pane', id, tabs, active });
@@ -326,5 +327,51 @@ describe('restoring a saved layout', () => {
     expect(draw(holds(startLayout([4, 5, 6], 5)))).toBe('>[4 5* 6]');
     expect(draw(holds(startLayout([4, 5], 9)))).toBe('>[4* 5]');
     expect(holds(startLayout()).spaces[0]!.root).toBeNull();
+  });
+});
+
+// Hand-written cases miss the trees that only a long run of edits builds. A fixed seed keeps a
+// failure the same on every run; the error names the step and action to replay.
+describe('a long run of random edits', () => {
+  it('keeps every layout whole, and the pages tiling the window at any size', () => {
+    let seed = 41071;
+    const rand = (n: number) => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) >>> 4) % n;
+    const pick = <T,>(list: readonly T[]): T => list[rand(list.length)]!;
+    const nodes = (node: LayoutNode | null): LayoutNode[] => (!node ? [] : node.kind === 'pane' ? [node] : [node, ...nodes(node.first), ...nodes(node.second)]);
+    const types = ['create', 'remove', 'nextSpace', 'nextPane', 'previousPane', 'send', 'sidebar', 'dock', 'dock', 'splitRight', 'splitDown', 'merge', 'zoom', 'out', 'reset', 'balance'] as const;
+    let state = startLayout([1, 2]);
+    const ids = counter(state);
+    const live = new Set([1, 2]);
+    let next = 3;
+    for (let i = 0; i < 4000; i++) {
+      const kind = live.size < 2 ? 'insert' : live.size > 40 ? 'take' : pick(['insert', 'insert', 'take', 'take', 'show', 'step', 'move', 'arrange', 'arrange', 'arrange'] as const);
+      const tab = pick([...live]);
+      const action = { type: pick(types), space: pick(state.spaces).id, tab, target: pick(state.spaces.flatMap((each) => nodes(each.root)))?.id ?? 0, edge: pick(['left', 'right', 'top', 'bottom', 'center'] as const) };
+      const before = JSON.stringify(state);
+      try {
+        if (kind === 'insert') {
+          state = insert(state, next, {}, ids);
+          live.add(next++);
+        } else if (kind === 'take') {
+          state = take(state, tab);
+          live.delete(tab);
+        } else if (kind === 'show') state = show(state, tab);
+        else if (kind === 'step') state = step(state, 1);
+        else if (kind === 'move') state = move(state, tab, rand(live.size), ids);
+        else state = arranged(state, action as LayoutAction, ids);
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'not-available') throw new Error(`step ${i}, ${kind} ${JSON.stringify(action)} on ${before}: ${String(error)}`, { cause: error });
+      }
+      holds(state);
+      expect(new Set(order(state))).toEqual(live);
+      const width = 640 + rand(1450);
+      const height = 400 + rand(1000);
+      const { left, panes, seams } = pageLayout(state, { width, height, top: 40, hidden: false });
+      // The focused tab is on screen, or there is none and nothing is.
+      expect(panes.find((each) => each.tab === focusedTab(state))?.tab ?? null).toBe(focusedTab(state));
+      const parts = [...panes, ...seams].map((each) => each.bounds);
+      for (const box of parts) expect(box.x >= left && box.y >= 40 && box.x + box.width <= width && box.y + box.height <= height && box.width > 0 && box.height > 0).toBe(true);
+      expect(parts.reduce((sum, box) => sum + box.width * box.height, 0)).toBe(panes.length > 0 ? (width - left) * (height - 40) : 0);
+    }
   });
 });

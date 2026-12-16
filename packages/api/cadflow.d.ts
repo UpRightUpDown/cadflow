@@ -1391,9 +1391,9 @@ export interface Commands {
    * Runs one of your package's own commands from your own tab's page, as the palette would, and
    * answers what it answered. Those are the commands your manifest declares, and the show and close
    * commands cadflow makes for your panels and tabs. A command for an Onshape document runs in the
-   * document on screen in cadflow's main window: while your own tab is the one on screen in the
-   * strip there is none, and the call fails with `not-available`. From a tab in a window of its own,
-   * the document stays on screen beside it.
+   * document in the focused pane of cadflow's main window: while your own tab is the one in that
+   * pane there is none, even with a document on screen in another pane, and the call fails with
+   * `not-available`. From a tab in a window of its own, the document stays in front beside it.
    * @places tab
    * @throws command-not-found Your package declares no command with that id.
    * @throws stopped A package stopped the command before it ran.

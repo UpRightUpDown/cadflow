@@ -47,6 +47,12 @@ const moveTab = (id: number, index: number) => void call(tabsMove, { id, index }
  */
 export function Sidebar({ state, space, arranged, top }: { state: ShellState; space: Space; arranged: Arranged; top: number }) {
   const nav = useRef<HTMLElement>(null);
+  // The same element, for the rows' tooltips, which must stay inside it.
+  const [boundary, setBoundary] = useState<HTMLElement | null>(null);
+  const navRef = useCallback((element: HTMLElement | null) => {
+    nav.current = element;
+    setBoundary(element);
+  }, []);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const drag = useTabDrag(nav, state, space, arranged);
@@ -58,6 +64,17 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   const known = useRef<Set<number> | null>(null);
   // The space whose name is being typed, in the header while that space is in front.
   const [renaming, setRenaming] = useState<number | null>(null);
+  // The keyboard follows what it acted on when that leaves its place: a tab moved to another pane,
+  // or the space's name after the space changes.
+  const follow = useRef<{ tab: number; pane: number } | 'space' | null>(null);
+  useLayoutEffect(() => {
+    const want = follow.current;
+    const element =
+      want === 'space' ? nav.current?.querySelector<HTMLElement>('h2 button') : want ? nav.current?.querySelector<HTMLElement>(`[data-pane="${want.pane}"] [data-row="${want.tab}"]`) : null;
+    if (!element) return;
+    follow.current = null;
+    element.focus({ preventScroll: true });
+  });
 
   const stacks = panes(space.root);
   const byId = new Map(state.tabs.map((tab) => [tab.id, tab]));
@@ -79,6 +96,7 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
     setGrowing(added.id);
   }, [state.tabs]);
   const open = (request: Omit<MenuRequest, 'within'>) => {
+    follow.current = null;
     const within = nav.current?.getBoundingClientRect();
     if (within) setMenu({ ...request, within });
   };
@@ -103,25 +121,39 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
       () => {},
     );
   const spaceMenu: MenuEntry[] = [
-    ...state.layout.spaces.map((each) => ({ label: each.name, checked: each.id === space.id, run: () => void run('layout.select', { space: each.id }) })),
+    ...state.layout.spaces.map((each) => ({
+      label: each.name,
+      checked: each.id === space.id,
+      run: () => {
+        follow.current = 'space';
+        void run('layout.select', { space: each.id });
+      },
+    })),
     null,
     { label: 'New space', run: newSpace },
-    { label: 'Rename space', run: () => setRenaming(space.id) },
-    { label: 'Remove space, keep tabs', disabled: otherSpaces.length === 0, run: () => void run('layout.remove', { space: space.id }) },
+    { label: 'Rename the space', run: () => setRenaming(space.id) },
+    { label: 'Remove the space and keep its tabs', disabled: otherSpaces.length === 0, run: () => void run('layout.remove', { space: space.id }) },
   ];
 
   const paneMenu = (pane: Pane): MenuEntry[] => [
-    { label: 'Zoom this pane', run: then(pane, 'layout.zoom') },
+    // The sidebar goes with the zoom, so the keyboard goes to the page, as a click on it would.
+    { label: 'Zoom this pane', run: () => void inFront(pane, pane.active).then((ok) => ok && run('layout.zoom').then((done) => done && switchTo(pane.active))) },
     { label: 'Split right', run: then(pane, 'layout.splitRight') },
     { label: 'Split down', run: then(pane, 'layout.splitDown') },
-    { label: 'Merge into the pane beside it', run: then(pane, 'layout.merge') },
+    { label: 'Merge the pane into the one beside it', run: then(pane, 'layout.merge') },
     null,
     { label: 'Even out the panes', run: () => void run('layout.balance') },
     { label: 'Stack every tab in one pane', run: () => void run('layout.reset') },
   ];
 
-  const tabMenu = (tab: Tab, pane: Pane | undefined): MenuEntry[] => {
-    if (!pane) return [{ label: 'Move back to the sidebar', run: () => void run('tabs.toStrip', { id: tab.id }) }, null, { label: 'Close tab', run: () => void closeTab(tab.id) }];
+  const tabMenu = (tab: Tab, pane: Pane | undefined, opener: HTMLElement): MenuEntry[] => {
+    // A choice that takes the row out of the sidebar leaves the keyboard on the row beside it.
+    const leaving = (act: () => void) => () => {
+      besideRow(opener)?.focus({ preventScroll: true });
+      act();
+    };
+    const close = leaving(() => void closeTab(tab.id));
+    if (!pane) return [{ label: 'Move tab back to the main window', run: () => void run('tabs.toStrip', { id: tab.id }) }, null, { label: 'Close tab', run: close }];
     const at = pane.tabs.indexOf(tab.id);
     const list = state.tabs.map((each) => each.id);
     const move = (slot: number) => () => {
@@ -132,10 +164,19 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
       { label: 'Split right', run: then(pane, 'layout.splitRight', tab.id) },
       { label: 'Split down', run: then(pane, 'layout.splitDown', tab.id) },
       ...(pane.tabs.length > 1 ? [{ label: 'Move up', disabled: at === 0, run: move(at - 1) }, { label: 'Move down', disabled: at === pane.tabs.length - 1, run: move(at + 2) }] : []),
-      ...otherSpaces.map((each) => ({ label: `Move to ${each.name}`, run: () => void run('layout.send', { tab: tab.id, space: each.id }) })),
+      ...stacks
+        .filter((each) => each.id !== pane.id)
+        .map((each) => ({
+          label: `Move to the ${(places.get(each.id) ?? 'other').toLowerCase()} pane`,
+          run: () => {
+            follow.current = { tab: tab.id, pane: each.id };
+            void run('layout.dock', { tab: tab.id, target: each.id, edge: 'center' });
+          },
+        })),
+      ...otherSpaces.map((each) => ({ label: `Move to ${each.name}`, run: leaving(() => void run('layout.send', { tab: tab.id, space: each.id })) })),
       ...(tab.url.startsWith(`${packageTabScheme}:`) ? [{ label: 'Move to its own window', run: then(pane, 'tabs.toWindow', tab.id) }] : []),
       null,
-      { label: 'Close tab', run: () => void closeTab(tab.id) },
+      { label: 'Close tab', run: close },
     ];
   };
 
@@ -157,11 +198,12 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
         closing={closing.has(tab.id)}
         closeKeys={focused ? closeKeys : undefined}
         pointer={pane ? drag.handlers(tab.id, focused) : undefined}
+        within={boundary}
         onSelect={() => void switchTo(tab.id)}
         onClose={(now) => (now ? void closeTab(tab.id) : setClosing((all) => new Set(all).add(tab.id)))}
         onClosed={() => void closeTab(tab.id).finally(() => setClosing((all) => new Set([...all].filter((id) => id !== tab.id))))}
         onGrown={() => setGrowing(null)}
-        onMenu={(at, keyboard, opener) => open({ label: tabTitle(tab), entries: tabMenu(tab, pane), at, keyboard, opener })}
+        onMenu={(at, keyboard, opener) => open({ label: tabTitle(tab), entries: tabMenu(tab, pane, opener), at, keyboard, opener })}
       />
     );
   };
@@ -206,7 +248,7 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   };
 
   return (
-    <nav ref={nav} aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
+    <nav ref={navRef} aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
       <SpaceHeader
         key={space.id}
         space={space}
@@ -339,6 +381,7 @@ interface RowProps {
   closing: boolean;
   closeKeys: string | undefined;
   pointer: ReturnType<ReturnType<typeof useTabDrag>['handlers']> | undefined;
+  within: HTMLElement | null;
   onSelect: () => void;
   onClose: (now: boolean) => void;
   onClosed: () => void;
@@ -346,7 +389,7 @@ interface RowProps {
   onMenu: (at: { x: number; y: number }, keyboard: boolean, opener: HTMLElement) => void;
 }
 
-function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, closeKeys, pointer, onSelect, onClose, onClosed, onGrown, onMenu }: RowProps) {
+function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, closeKeys, pointer, within, onSelect, onClose, onClosed, onGrown, onMenu }: RowProps) {
   const title = tabTitle(tab);
   const text = useRef<HTMLSpanElement>(null);
   // Its title shows in a tooltip only when the row cuts it short, and not while the close button shows its own.
@@ -365,7 +408,10 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const key = event.key;
     if (key === 'Enter' || key === ' ') onSelect();
-    else if (key === 'Delete') onClose(true);
+    else if (key === 'Delete') {
+      besideRow(event.currentTarget)?.focus();
+      onClose(true);
+    }
     else if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) {
       const box = event.currentTarget.getBoundingClientRect();
       onMenu({ x: box.left + 8, y: box.bottom + 2 }, true, event.currentTarget);
@@ -378,7 +424,7 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
   };
 
   return (
-    <Tooltip label={title} hidden={!cut || overClose || dragging}>
+    <Tooltip label={title} hidden={!cut || overClose || dragging} within={within}>
       <div
         ref={element}
         role="tab"
@@ -440,6 +486,13 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
       </div>
     </Tooltip>
   );
+}
+
+// The row after this one in the sidebar, or the one before it when it is the last.
+function besideRow(row: HTMLElement): HTMLElement | undefined {
+  const rows = [...(row.closest('nav')?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
+  const at = rows.indexOf(row);
+  return rows[at + 1] ?? rows[at - 1];
 }
 
 // A box on the half pixel, so each edge of a 1px stroke is one crisp line.
