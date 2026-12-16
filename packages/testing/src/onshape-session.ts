@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { appQuit, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
@@ -47,27 +47,39 @@ export async function startSignedIn(options: Parameters<typeof startWithDevtools
   }
 }
 
-// Waits until the tab shows its Onshape document, or throws once Onshape has sent it to its sign-in page.
+// Waits until the tab shows its Onshape document, or throws once Onshape has sent it to its sign-in
+// page, where Onshape sends a document opened on an ended session.
 async function shows(client: ControlClient, tab: number): Promise<void> {
   const seen = await waitFor('the Onshape document to open, or Onshape to ask for a sign-in', async () => {
     const url = (await client.call(tabsList, {})).tabs.find((each) => each.id === tab)?.url;
     if (url && new URL(url).pathname.startsWith('/signin')) return 'ended';
     return (await client.call(toolkitChecks, { id: tab })).place !== 'none' && 'shown';
+  }).catch((error: unknown) => {
+    throw new Error(`The Onshape document did not open within a minute, and Onshape did not ask for a sign-in. If the shared Onshape test session has ended, ask the person to run \`npm run sign-in\`.`, { cause: error });
   });
   if (seen === 'ended') throw new Error(`The shared Onshape test session has ended. ${ask}`);
 }
 
-// npm run sign-in: a person signs in to the test account in cadflow on the kept profile, and closes
-// its window. From source, so the cookie store is plain text, which a run from source and an
-// installed cadflow (CADFLOW_APP) can both read.
+// npm run sign-in: a person signs in to the test account in cadflow on the kept profile, and it quits
+// once Onshape has let them in, so Chromium writes its cookie store whole. From source, so the store
+// is plain text, which a run from source and an installed cadflow (CADFLOW_APP) can both read.
 if (import.meta.main) {
   const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
   writeFileSync(join(userFolder, 'settings.json'), '{ "tabs.restore": false, "tabs.home": "https://cad.onshape.com/signin" }\n');
   const { CADFLOW_APP: _installed, ...env } = process.env;
   const { client, child } = await launch({ userFolder, profile: keptProfile, detached: false, show: true, env });
+  // The user folder is new, so no other cadflow runs on it and this one has a process.
+  const exited = new Promise((closed) => child!.once('exit', closed));
+  console.log('Sign in to the Onshape test account in the cadflow window. It closes once Onshape lets you in.');
+  // Onshape sends a person it let in from its sign-in page to their documents.
+  const inside = waitFor('a sign-in', async () => (await client.call(tabsList, {})).tabs.some(({ url }) => url.startsWith('https://cad.onshape.com/') && !new URL(url).pathname.startsWith('/signin')), 30 * 60_000);
+  const signedIn = await Promise.race([inside.then(() => true), exited.then(() => false)]);
+  if (signedIn) {
+    await client.call(appQuit, {});
+    await exited;
+  }
   await client.close();
-  console.log('Sign in to the Onshape test account in the cadflow window, then close the window.');
-  await new Promise((closed) => child?.once('exit', closed));
   rmSync(userFolder, { recursive: true, force: true });
-  console.log(`Test runs now start from the session kept in ${keptProfile}.`);
+  console.log(signedIn ? `Signed in. Test runs now start from the session kept in ${keptProfile}.` : 'cadflow closed before Onshape let you in. Run `npm run sign-in` again.');
+  process.exit(signedIn ? 0 : 1);
 }

@@ -72,7 +72,7 @@ Outside control cannot send the pointer or keys. To check hover, keys or focus, 
 
 Every live run, a scenario or `npm run live`, starts on an empty profile of its own, signed in on one shared session of the Onshape test account, so any number run at once.
 
-- A person signs the test account in with `npm run sign-in`. It opens cadflow on a profile kept in `~/.cadflow-test-session`, at Onshape's sign-in page. The person signs in and closes the window. Chromium's own cookie store in that profile holds the session, and no password is saved anywhere.
+- A person signs the test account in with `npm run sign-in`. It opens cadflow on a profile kept in `~/.cadflow-test-session`, at Onshape's sign-in page. The person signs in, and cadflow closes once Onshape lets them in. Chromium's own cookie store in that profile holds the session, and no password is saved anywhere.
 - Before a run starts cadflow, it copies that cookie store into its own profile. Onshape lets many browsers use one session, and each run renews it.
 - A run opens an Onshape document and counts as signed in once the toolkit reports the document's place. If Onshape sends the tab to its sign-in page instead, the session has ended: the run stops at once and says to run `npm run sign-in`.
 
