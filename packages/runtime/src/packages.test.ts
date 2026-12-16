@@ -1217,6 +1217,24 @@ describe('Packages calling each other', () => {
     await expect(versions).resolves.toEqual({ error: { code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' } });
   });
 
+  it("holds a call into a tab just opened until its page has loaded cadflow's code, and fails it if the tab closes first", async () => {
+    const { packages } = setUp({ packagesJson: '{ "on": [] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    const info = packages.callFunction('cadflow.document.info', {}, 1);
+    await Promise.resolve();
+    expect(tab.last('call')).toBeUndefined();
+    packages.pages.receive(1, { type: 'hello' });
+    await vi.waitFor(() => expect(tab.last('call')).toBeDefined());
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });
+    await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
+    page(packages, 2);
+    packages.pages.setActive(() => 2);
+    const closed = packages.callFunction('cadflow.document.info', {}, 2);
+    packages.pages.detach(2);
+    await expect(closed).rejects.toMatchObject({ code: 'failed', message: 'The tab closed before it loaded.' });
+  });
+
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
     const { packages, folder } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);

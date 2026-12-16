@@ -1,7 +1,6 @@
 import { tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall, toolkitChecks } from '@cadflow/contracts/package';
+import { functionsCall } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
-import { poll } from './poll.ts';
 
 // A branch of the scratch document for each run, so runs that change it never meet.
 //
@@ -35,15 +34,11 @@ export function inWorkspace(url: string, workspace: string): string {
   return `https://cad.onshape.com/documents/${document}/w/${workspace}/e/${element}`;
 }
 
-// Calls a toolkit function in a tab of its own on `url`, once the toolkit has tested that tab, and
-// closes the tab. A piece the function needs that is off answers not-available with its name; a
-// piece it does not need cannot hold it up.
+// Calls a toolkit function in a tab of its own on `url`, and closes the tab. The call waits for
+// Onshape to open the document there.
 async function inTab(client: ControlClient, url: string, id: string, args: Record<string, string>): Promise<unknown> {
   const { tab } = await client.call(tabsOpen, { url });
   try {
-    // Until the tab has a page, toolkit.checks answers not-available, which poll counts as not yet.
-    // The limit outlasts the toolkit's own wait for Onshape and its pieces, so a piece that is off is named.
-    await poll(`the toolkit to test the tab for ${id}`, async () => (await client.call(toolkitChecks, { id: tab.id })).tested, 75_000);
     const answer = await client.call(functionsCall, { id, args, tab: tab.id });
     if (answer.error) throw new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`);
     return answer.result;

@@ -146,6 +146,8 @@ export class PackagePages {
   readonly #opening = new Set<number>();
   // The tabs whose process went, until they load again: a call into one could never be answered.
   readonly #gone = new Set<number>();
+  // Who waits for a tab's page to load cadflow's code, which it says with hello.
+  readonly #loading = new Map<number, { resolve: () => void; reject: (error: Error) => void }[]>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
@@ -297,11 +299,23 @@ export class PackagePages {
     }
   }
 
+  /**
+   * Waits for a tab's page to load cadflow's code, as just after the tab opens, however long it
+   * takes; closing the tab ends the wait. Null when the page has loaded, or there is no such page.
+   */
+  loaded(id: number | null): Promise<void> | null {
+    const page = id === null ? undefined : this.#pages.get(id);
+    if (!page || page.ready || this.#gone.has(page.link.id)) return null;
+    return new Promise((resolve, reject) => this.#loading.set(page.link.id, [...(this.#loading.get(page.link.id) ?? []), { resolve, reject }]));
+  }
+
   detach(id: number): void {
     const page = this.#pages.get(id);
     this.#pages.delete(id);
     this.#gone.delete(id);
     this.#placesKnown();
+    for (const waiting of this.#loading.get(id) ?? []) waiting.reject(new OperationError('failed', 'The tab closed before it loaded.'));
+    this.#loading.delete(id);
     this.#end(id, page, 'the tab closed before the command finished.');
   }
 
@@ -630,6 +644,8 @@ export class PackagePages {
         this.#send(page);
         if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         if (this.#hostTasks.length > 0) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
+        for (const waiting of this.#loading.get(id) ?? []) waiting.resolve();
+        this.#loading.delete(id);
         break;
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);

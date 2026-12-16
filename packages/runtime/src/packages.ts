@@ -628,8 +628,11 @@ export class Packages {
    * since cannot take its call.
    */
   async callFunction(id: string, args: Record<string, unknown>, page?: number): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
+    const onScreen = () => {
+      if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    };
+    onScreen();
+    if (id.startsWith('cadflow.')) return this.#callInTab(id, args, onScreen);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
     const m = owner.entry.manifest!;
@@ -643,7 +646,7 @@ export class Packages {
       if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
-    return this.#callInTab(id, args);
+    return this.#callInTab(id, args, onScreen);
   }
 
   /** The packages that run and that the person lets outside programs call and hear. */
@@ -656,7 +659,13 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+  async #callInTab(id: string, args: Record<string, unknown>, onScreen: () => void): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    // A tab just opened may not have loaded cadflow's code yet, and the call waits for it.
+    const loading = this.pages.loaded(this.pages.activeId());
+    if (loading) {
+      await loading;
+      onScreen();
+    }
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);
