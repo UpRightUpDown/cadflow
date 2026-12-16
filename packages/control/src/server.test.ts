@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { controlFile } from '@cadflow/contracts/control';
 import { defineOperation } from '@cadflow/contracts/operation';
-import { afterAnswer, OperationError, Operations } from '@cadflow/runtime/operations';
+import { afterAnswer, OperationError, Operations, waitForMore } from '@cadflow/runtime/operations';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { Programs } from './programs.ts';
 import { startControlServer, type ControlServer } from './server.ts';
@@ -179,6 +179,25 @@ describe('the control server', () => {
     await started;
     await server.close();
     await expect(answer).rejects.toMatchObject({ code: 'closed' });
+  });
+
+  it('answers a read woken as it closes, as a follower gets the last log line', async () => {
+    const { server, userFolder, operations } = await start();
+    const waiters = new Set<() => void>();
+    let last = '';
+    operations.handle(slow, async () => {
+      await waitForMore(waiters, () => last !== '');
+      return { text: last };
+    });
+    const client = await ControlClient.connect(userFolder);
+    const answer = client.call(slow, { text: 'follow' });
+    await vi.waitFor(() => expect(waiters.size).toBe(1));
+    // As cadflow's closing writes its last line, then closes outside control in the same turn.
+    last = 'cadflow is closing.';
+    for (const wake of waiters) wake();
+    const closing = server.close();
+    expect(await answer).toEqual({ text: 'cadflow is closing.' });
+    await closing;
   });
 
   it('starts closing for a call, as app.quit does, only once its answer has gone out', async () => {

@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
 import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
 import { pairAsk, type PairAnswer } from '@cadflow/contracts/programs';
-import { answering, OperationError, type Operations } from '@cadflow/runtime/operations';
+import { answering, answersComing, OperationError, type Operations } from '@cadflow/runtime/operations';
 import { connectIfRunning } from './client.ts';
 import { readControlFile, removeControlFile, writeControlFile } from './control-file.ts';
 import { Programs } from './programs.ts';
@@ -133,9 +133,11 @@ export async function startControlServer(options: {
     async close() {
       // Another cadflow may have taken over the folder since; its file stays.
       if (readControlFile(userFolder)?.token === token) removeControlFile(userFolder);
-      // A call still running loses its answer, and its caller sees the connection close. One that
-      // closes cadflow, as app.quit does, starts closing only once its answer has gone out.
       unsubscribe();
+      // A read woken as cadflow closes, such as a follower given the last log line, answers first.
+      // Any other call still running loses its answer, and its caller sees the connection close.
+      // One that closes cadflow, as app.quit does, starts closing only once its answer has gone out.
+      await answersComing();
       for (const socket of [...sockets.clients, ...pairing.clients]) socket.close(1001, 'cadflow is closing');
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));

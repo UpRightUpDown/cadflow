@@ -648,7 +648,7 @@ app.on('will-quit', (event) => {
   packageWatcher?.close();
   packages.closeWatchers();
   packages.hosts.stopAll();
-  // A program waiting for the next event is answered now, so closing does not wait on it.
+  // A program waiting for the next event is answered now, before outside control closes.
   outsideEvents.close();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();

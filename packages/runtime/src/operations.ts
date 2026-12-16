@@ -41,6 +41,37 @@ export function afterAnswer(work: () => void): void {
   else work();
 }
 
+// The answers of reads that have stopped waiting and are on their way out.
+const coming = new Set<Promise<unknown>>();
+
+/**
+ * For a read asked to wait: settles once `ready` holds when one of `waiters` is called, or after
+ * 25 seconds. From then its call's answer is on its way, and answersComing waits for it.
+ */
+export function waitForMore(waiters: Set<() => void>, ready: () => boolean): Promise<void> {
+  const sent = answers.getStore();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(check);
+      if (sent) {
+        coming.add(sent);
+        const gone = () => coming.delete(sent);
+        void sent.then(gone, gone);
+      }
+      resolve();
+    };
+    const check = () => {
+      if (ready()) done();
+    };
+    const timer = setTimeout(done, 25_000);
+    waiters.add(check);
+  });
+}
+
+/** Settles once every read that has stopped waiting has its answer out. Each settles as its answer is written. */
+export const answersComing = (): Promise<unknown> => Promise.allSettled(coming);
+
 interface Caller {
   access: Access;
   /** Where the call came from: cadflow's own shell, or an outside program. */
