@@ -90,7 +90,10 @@ for (const theme of ['light', 'dark'] as const) {
         await key(overlay, 'Escape');
       };
       await refused('x'.repeat(settingLimits.listText + 1), `An item can be at most ${settingLimits.listText} characters.`, 'list-item-too-long');
-      await app.client.call(settingsSet, { id: 'acme.settings.prefixes', value: Array.from({ length: settingLimits.listTexts }, (_, n) => `P${n}`) });
+      const full = Array.from({ length: settingLimits.listTexts }, (_, n) => `P${n}`);
+      await app.client.call(settingsSet, { id: 'acme.settings.prefixes', value: full });
+      // The screen draws the chips after settings.set answers; until it has, the box can still move.
+      await poll('the full list on the Settings screen', () => overlay.read<boolean>(`document.querySelector('[aria-label="Remove ${full.at(-1)}"]') !== null`));
       await refused('ONE-MORE', `A list can hold at most ${settingLimits.listTexts} items.`, 'list-full');
       saw(`${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused on the screen with the limit; the text stayed in the box and the list kept its items`);
     } finally {
