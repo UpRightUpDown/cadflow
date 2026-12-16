@@ -10,7 +10,9 @@ import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll, Stop } from '../src/poll.ts';
+import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
+import { whileRunning } from '../src/running.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, call } = app;
@@ -93,27 +95,20 @@ try {
   const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(app.document.split('/e/')[0]!));
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
   const [x, y] = await tab.read<[number, number]>(`(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`);
-  // Acme views picks, as any package's page code would.
-  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block' });") as Promise<(Item & { at: Point | null }) | null>;
-  picking.catch(() => {});
+  // The pointer rests on the top before the pick starts: the pick hears what is under it as it begins.
   await move(tab, { x: x + 1, y });
   await move(tab, { x, y });
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
   await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
-  // A click while pick still reads the face picks nothing, so it clicks until the pick answers.
-  let chosen: (Item & { at: Point | null }) | undefined;
-  let refused: { error: unknown } | undefined;
-  // A pick that ends without a face answers null: the scenario fails there, as on an error.
-  void picking.then(
-    (answer) => (answer ? (chosen = answer) : (refused = { error: new Error('The pick ended without a face.') })),
-    (error: unknown) => (refused = { error }),
-  );
-  const picked = await poll('the pick to take the top', async () => {
-    if (refused) throw new Stop(refused.error instanceof Error ? refused.error.message : String(refused.error), { cause: refused.error });
-    if (chosen) return chosen;
-    await press(tab, { x, y });
-    return chosen;
-  }, 20_000);
+  // Acme views picks, as any package's page code would. Once it holds the pointer it is listening,
+  // and one click takes the top.
+  const held = await logMark(client);
+  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block' });") as Promise<(Item & { at: Point | null }) | null>;
+  picking.catch(() => {});
+  await whileRunning(logLine(client, 'Acme views took the keyboard and pointer', held), picking, 'Acme views took the keyboard and pointer');
+  await press(tab, { x, y });
+  const picked = await picking;
+  assert.ok(picked, 'The pick ended without a face.');
   tab.close();
   const { at, ...item } = picked;
   assert.deepEqual(item, top, 'Picked, the top reads as it did by name.');
