@@ -781,7 +781,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
           findLibraries: (params: { documentId?: string }) => answers(params.documentId === '2718281828459eacfeeda11f' ? [onshapeLibrary] : [shopLibrary]),
           getLibraryAtRecentVersion: (ids: { documentId: string; elementId: string }) => {
             materialReads.push(ids.elementId);
-            // Onshape's limit on the account's reads, with a wait it names as nothing.
+            // Onshape's limit on the account's reads, with a wait of 0 seconds, shown as 1.
             if (materialReads.length <= (options.librariesLimited ?? 0)) {
               return { subscribe: (to: { error(e: unknown): void }) => void setTimeout(() => to.error({ status: 429, headers: { get: () => '0' } }), 1) };
             }
