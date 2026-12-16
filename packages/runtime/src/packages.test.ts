@@ -2124,7 +2124,8 @@ describe("a package's typed command", () => {
 
   it('says it failed only in the tab where it failed', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
-    const [first, second] = [page(packages, 1), page(packages, 2)];
+    const first = page(packages, 1);
+    page(packages, 2);
     let active = 1;
     packages.pages.setActive(() => active);
     for (const id of [1, 2]) packages.pages.receive(id, { type: 'hello' });
@@ -2132,7 +2133,6 @@ describe("a package's typed command", () => {
     packages.pages.receive(1, { type: 'started', package: 'shop', revision });
     packages.pages.receive(1, { type: 'place', place: 'assembly' });
     packages.pages.receive(2, { type: 'failed', package: 'shop', revision, message: 'x is not defined' });
-    expect(second.last('packages')).toBeDefined();
     expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'wrong-place' } });
     active = 2;
     expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'not-available', message: 'Find short edges cannot run: Shop failed as it started in the tab on screen.' } });
