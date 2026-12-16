@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { OperationError } from '@cadflow/runtime/operations';
 
@@ -51,7 +51,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
         await writePath(options.key, { ...path, value });
         // Windows tells running programs of a new PATH only by a message Node cannot send, so a terminal
         // started by one, such as File Explorer, may not see it until the person signs in again.
-        return `The cadflow command line is on your PATH. Open a new terminal to use it, and if that terminal does not find cadflow, sign out of Windows and back in. It is in ${folder}.`;
+        return `The cadflow command line is on your PATH. Open a new terminal, or sign out and back in, to use it. It is in ${folder}.`;
       },
       remove: async () => {
         const folder = dirname(launcher());
@@ -71,7 +71,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const found = await readlink(link).catch(() => null);
       if (found === target) return `The cadflow command line is already on your PATH, as ${link}.`;
       // Another cadflow's link, or one to nothing, gives way; anything else, such as an npm link, stays.
-      const replaceable = found !== null && (launcherLink(found) || !(await exists(found)));
+      const replaceable = found !== null && (launcherLink(found) || !(await exists(resolve(folder, found))));
       if (!replaceable && (await lstat(link).catch(() => null))) {
         throw new OperationError('failed', `${link} is already there and is not a link of cadflow's, so cadflow left it alone. Delete it, then try again.`);
       }

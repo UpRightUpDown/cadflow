@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { commandLine, parsePath, pathFile, withEntry, withoutEntry } from './command-line.ts';
 
@@ -149,10 +149,11 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
     const npm = join(root, 'npm/lib/node_modules/@cadflow/control/bin/cadflow.ts');
     mkdirSync(join(npm, '..'), { recursive: true });
     writeFileSync(npm, '');
-    symlinkSync(npm, join(system, 'cadflow'));
+    // npm makes its links relative to their own folder.
+    symlinkSync(relative(system, npm), join(system, 'cadflow'));
     await expect(commandLine(options).add()).rejects.toMatchObject({ code: 'failed' });
     await commandLine(options).remove();
-    expect(readlinkSync(join(system, 'cadflow'))).toBe(npm);
+    expect(readlinkSync(join(system, 'cadflow'))).toBe(relative(system, npm));
   });
 
   it('replaces the link of a cadflow that has moved, and takes it off', async () => {
