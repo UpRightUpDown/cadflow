@@ -67,6 +67,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     const neighbor = stack[stack.indexOf(active) + by];
     return tabs().move(active, tabs().list().findIndex((tab) => tab.id === neighbor));
   };
+  // Within a group of macOS's menu bar, as in the palette, commands keep the order they are added in.
   const add = commands.register.bind(commands);
   // Closing, reloading and going back or forward act on the tab on screen when they were asked
   // for, even if a package's chain ran long and the person switched tabs meanwhile.

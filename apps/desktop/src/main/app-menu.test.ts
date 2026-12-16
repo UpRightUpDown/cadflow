@@ -119,6 +119,11 @@ describe('menuTemplate', () => {
     const ran: string[] = [];
     for (const item of items(menuTemplate(all, (id) => ran.push(id)))) (item.click as ((...args: unknown[]) => void) | undefined)?.({}, undefined, {});
     expect(ran.toSorted()).toEqual(ids.toSorted());
+    // With the window closed the menu still quits and opens a tab, but offers nothing that acts on one.
+    const closed = new Map(withoutWindow(all).map((c) => [c.id, c.available]));
+    expect([closed.get('app.quit'), closed.get('tabs.new'), closed.get('tabs.close'), closed.get('app.stop')]).toEqual([true, true, false, false]);
+    // Stop what is running shows only while something can be stopped.
+    expect(all.find((c) => c.id === 'app.stop')?.menu?.onlyWhenAvailable).toBe(true);
   });
 
   it('offers Stop what is running only while something can be stopped', () => {
