@@ -218,7 +218,7 @@ function merged(answer: MergeAnswer, copy: string): string {
     answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}.${answer.before ? ` As they were before: ${answer.before}` : ''}`,
     ...(answer.resolved.length > 0 ? [`Kept as yours, with the original's change counted as taken: ${answer.resolved.join(', ')}`] : []),
     ...(answer.version ? [`Recorded the original's version, ${answer.version}, in cadflow.copiedFrom.`] : []),
-    ...(changed.length > 0 ? [`Kept as yours, because you both changed them: ${changed.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
+    ...(changed.length > 0 ? [`Left as they are, in conflict: ${changed.join(', ')}. The review says why. The original's versions are in ${answer.incoming}.`] : []),
     ...(answer.deleted.length > 0 ? [`Kept as yours, though the original deleted them: ${answer.deleted.join(', ')}.`] : []),
     ...(answer.notText.length > 0 ? [`Not taken, because they are not text: ${answer.notText.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
     ...(answer.conflicts.length > 0 ? ['Make each as you want it, then merge again with --resolved <file>.'] : []),
