@@ -4,6 +4,7 @@ import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
+import { readTestRun } from '@cadflow/contracts/test-run';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
@@ -44,7 +45,6 @@ import { secretStore } from './secrets.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
-import { readTestRun } from './test-run.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPackaged));
 // Windows names a notification's app by this id: the installer's shortcut carries the appId, and a run from source has none.
@@ -68,11 +68,16 @@ const folder = userFolder(process.env, app.getPath('home'));
 const firstRun = isNew(folder);
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
+// What a test run asks of the app. This is the only place the app reads it; the code that acts on
+// a value gets it from here. `cadflow launch` checks it before it starts the app, so a value that
+// does not fit gets here only from a hand-made start, whose terminal shows why it stopped.
 const testRun = (() => {
   try {
     return readTestRun(process.env);
   } catch (error) {
-    log.write('error', 'cadflow', error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    log.write('error', 'cadflow', message);
     app.exit(1);
     return process.exit(1);
   }

@@ -51,6 +51,11 @@ describe('launch', () => {
     expect(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u' }).CADFLOW_TEST_RUN).toBeUndefined();
   });
 
+  it('keeps what the caller asked of a test run, and refuses what does not fit before the app starts', () => {
+    expect(JSON.parse(childEnv({ CADFLOW_TEST_RUN: '{"theme":"light"}' }, { userFolder: 'u' }).CADFLOW_TEST_RUN ?? '')).toEqual({ theme: 'light', hidden: true });
+    expect(() => childEnv({ CADFLOW_TEST_RUN: '{"theme":"blue"}' }, { userFolder: 'u' })).toThrow('CADFLOW_TEST_RUN does not fit');
+  });
+
   it('gives the app what a test run asks for in one variable', () => {
     expect(JSON.parse(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u', test: { picks: ['/tmp/a.txt'], hostIdle: 3 } }).CADFLOW_TEST_RUN ?? '')).toEqual({ picks: ['/tmp/a.txt'], hostIdle: 3 });
   });

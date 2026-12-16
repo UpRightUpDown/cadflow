@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { findPage } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -39,9 +39,11 @@ const changeOnshape = `(() => {
     set: (taken) => (push = taken),
   });
   window.webpackChunkNewton = chunks;
-  // The view's namespace fills in a few seconds before the document opens.
+  // The view's namespace fills in a few seconds before the document opens; a frame that never gets one stops looking.
+  const until = Date.now() + 60_000;
   const renamed = setInterval(() => {
     const viewer = window.btTs?.graphics?.viewer;
+    if (Date.now() > until) clearInterval(renamed);
     if (typeof viewer?.getActiveViewer !== 'function') return;
     clearInterval(renamed);
     viewer.getCurrentViewer = viewer.getActiveViewer;
@@ -55,13 +57,15 @@ const app = await launchOnshape({
   files: { 'packages.json': '{ "on": ["acme.views", "acme.blocks"] }\n' },
 });
 const { document, client } = app;
+let page: Page | undefined;
 
 try {
   const start = 'https://example.com/?toolkit-off';
   const { tab } = await client.call(tabsOpen, { url: start });
-  const page = await findPage(join(app.run, 'profile'), 'the new tab', (url) => url === start);
+  // The script stays only while this DevTools session does, so the session stays open to the end.
+  page = await findPage(join(app.run, 'profile'), 'the new tab', (url) => url === start);
+  await page.send('Page.enable');
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: changeOnshape });
-  page.close();
 
   const mark = await logMark(client);
   await client.call(tabsNavigate, { id: tab.id, to: document });
@@ -71,12 +75,11 @@ try {
   const { checks, place } = await client.call(toolkitChecks, {});
   assert.equal(place, 'partStudio');
   console.log(`  toolkit.checks: ${JSON.stringify(checks)}`);
-  // Only the pieces that need the 3D view or the message classes are off; every other piece, the
-  // ones added since included, still works.
-  assert.deepEqual(
-    checks.filter((c) => !c.ok).map((c) => c.piece),
-    ['viewer', 'partGeometry', 'sketchGeometry', 'standardViews', 'zoomFit', 'cameraAnimation', 'messageClasses'],
-  );
+  // The pieces found through the 3D view or the message classes are off, and so is any other piece
+  // that reads either itself; pieces that need neither still work.
+  const off = checks.filter((c) => !c.ok).map((c) => c.piece);
+  for (const piece of ['viewer', 'partGeometry', 'sketchGeometry', 'standardViews', 'zoomFit', 'cameraAnimation', 'messageClasses']) assert.ok(off.includes(piece), `${piece} is not off`);
+  for (const piece of ['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'selected', 'shownView']) assert.ok(!off.includes(piece), `${piece} is off`);
   await app.windowShot('toolkit-off-notice');
 
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), (error: Error) => {
@@ -91,5 +94,6 @@ try {
   console.log(`  acme.views.count still works: ${JSON.stringify(counted.result)}`);
   await app.screenshot('toolkit-off-onshape-draws');
 } finally {
+  page?.close();
   await app.quit();
 }

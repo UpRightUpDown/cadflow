@@ -25,7 +25,7 @@ A scenario that works in Onshape starts with `launchOnshape()`, which signs its 
 
 ### What a test run asks of the app
 
-A test run differs from a person's start only through one environment variable, `CADFLOW_TEST_RUN`, which holds JSON. The app reads it in one place as it starts and checks it with the `testRun` schema in `@cadflow/contracts/test-run`; a value that does not fit stops the run. A scenario fills it through `launchApp({ test })`, and `cadflow launch` adds that a run from source works off screen. Nothing else in the app or the runtime reads the environment for a test, so a new need of a test becomes a field of that schema.
+A test run differs from a person's start only through one environment variable, `CADFLOW_TEST_RUN`, which holds JSON. The app reads it in one place as it starts and checks it with the `testRun` schema in `@cadflow/contracts/test-run`; a value that does not fit stops the run. A scenario fills it through `launchApp({ test })`. `cadflow launch` lays that over any `CADFLOW_TEST_RUN` it was started with, adds that a run from source works off screen, and checks the whole before it starts the app. Nothing else in the app or the runtime reads the environment for a test, so a new need of a test becomes a field of that schema.
 
 ### Packages from GitHub
 

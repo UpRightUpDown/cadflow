@@ -26,3 +26,21 @@ export const testRun = z.strictObject({
 export type TestRun = z.infer<typeof testRun>;
 
 export const testRunVariable = 'CADFLOW_TEST_RUN';
+
+/**
+ * What `env` asks of a test run, or nothing for a person's own start. A value that does not fit
+ * throws, so the run stops rather than test something it did not ask for.
+ */
+export function readTestRun(env: NodeJS.ProcessEnv): TestRun {
+  const given = env[testRunVariable];
+  if (!given) return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(given);
+  } catch {
+    throw new Error(`${testRunVariable} is not JSON.`);
+  }
+  const parsed = testRun.safeParse(value);
+  if (!parsed.success) throw new Error(`${testRunVariable} does not fit: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
