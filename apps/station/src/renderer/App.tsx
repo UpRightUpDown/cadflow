@@ -62,7 +62,7 @@ function Body({ state }: { state: StationState }) {
       <p className="text-sm font-medium text-foreground">{run.title}</p>
       <RunStatus run={run} />
       {/* A run whose tab closed may still be going, and here is the only place to cancel it. */}
-      {run.status === 'running' && run.id !== undefined && (
+      {(run.status === 'starting' || run.status === 'running') && run.id !== undefined && (
         <Button variant="outline" className="mt-2" onClick={() => void ask({ type: 'cancel' })}>
           Cancel run
         </Button>

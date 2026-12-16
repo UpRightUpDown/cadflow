@@ -104,6 +104,7 @@ describe('Station', () => {
   // read, may come after the run began.
   it.each([
     [{ error: 'too-many-runs' }, 'not-run'],
+    [{ error: 'invalid-args' }, 'not-run'],
     [{ error: 'internal' }, 'unknown'],
     [{ result: { run: { id: 'run-1' } } }, 'unknown'],
   ] as const)('shows runs.start answering %j as %s', async (answer, status) => {
