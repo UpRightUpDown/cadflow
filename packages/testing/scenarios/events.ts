@@ -43,9 +43,7 @@ try {
   await logLine(client, 'acme.views: Started in a tab', mark);
   await logLine(client, 'globex.watch: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  // Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is
-  // asked for that same view first, so the run first turns to two views, either of which may be it.
-  for (const view of ['front', 'right']) await client.call(commandsRun, { id: 'acme.views.turn', args: { view } }).catch(() => {});
+  await app.untilModelDrawn('acme.views');
   // Globex hears the place change as Onshape opens the Part Studio, and the document open.
   saw(`logged: ${await logLine(client, 'to partStudio.', mark)}`);
   saw(`logged: ${await logLine(client, 'globex.watch: A document opened in this tab', mark)}`);
