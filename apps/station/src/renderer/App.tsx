@@ -1,0 +1,183 @@
+import { useEffect, useState } from 'react';
+import type { Tab } from '@cadflow/contracts/operations';
+import { Button } from '@cadflow/ui/components/button';
+import { Empty } from '@cadflow/ui/components/empty';
+import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { Notice } from '@cadflow/ui/components/notice';
+import type { StationState } from '../shared/state.ts';
+import { ToolPanel } from './ToolPanel.tsx';
+
+const ask = window.station.request;
+
+function useStation(): StationState | null {
+  const [state, setState] = useState<StationState | null>(null);
+  useEffect(() => window.station.onState(setState), []);
+  return state;
+}
+
+export function App() {
+  const state = useStation();
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-4 border-b border-border bg-toolbar px-4">
+        <h1 className="text-md font-semibold text-foreground">Inspection station</h1>
+        {state && <ContactLine state={state} />}
+      </header>
+      <main className="min-h-0 flex-1 overflow-y-auto">{state ? <Body state={state} /> : null}</main>
+    </div>
+  );
+}
+
+/** Where the station stands with cadflow, beside the title, read out when it changes. */
+function ContactLine({ state }: { state: StationState }) {
+  const { contact } = state;
+  const text =
+    contact.kind === 'connected'
+      ? `Paired with cadflow, ${contact.access} access`
+      : contact.kind === 'asking'
+        ? 'Waiting for you in cadflow'
+        : contact.kind === 'ready'
+          ? 'Not paired'
+          : 'cadflow is not running';
+  return (
+    <p role="status" className="truncate text-xs text-muted-foreground">
+      {text}
+    </p>
+  );
+}
+
+function Body({ state }: { state: StationState }) {
+  const { contact, note } = state;
+  const noteLine = note && (
+    <Notice tone="warning" role="status" className="mx-auto mt-2">
+      {note}
+    </Notice>
+  );
+  if (contact.kind === 'not-running') {
+    return (
+      <Centered>
+        <Empty heading="cadflow is not running" line={`Start cadflow on ${state.folder}. The station sees it as soon as it starts.`} />
+        {noteLine}
+      </Centered>
+    );
+  }
+  if (contact.kind === 'ready' || contact.kind === 'asking') {
+    const asking = contact.kind === 'asking';
+    return (
+      <Centered>
+        <Empty
+          heading={asking ? 'Approve the station in cadflow' : 'Pair the station with cadflow'}
+          line={
+            asking
+              ? "cadflow's Programs screen asks whether to pair it. The pairing lasts until the station or cadflow closes."
+              : 'cadflow asks you to approve it. The pairing lasts until the station or cadflow closes, and you pair it again after that.'
+          }
+          action={
+            <Button disabled={asking} onClick={() => void ask({ type: 'pair' })}>
+              {asking ? 'Waiting for approval' : 'Ask to pair'}
+            </Button>
+          }
+        />
+        {noteLine}
+      </Centered>
+    );
+  }
+  return (
+    <div className="grid min-h-full grid-cols-1 md:grid-cols-[18rem_1fr]">
+      <nav aria-label="Target and tools" className="border-b border-border p-4 md:border-r md:border-b-0">
+        <TargetPicker state={state} />
+        <ToolList state={state} />
+      </nav>
+      <section aria-label="Tool" className="min-w-0 p-4">
+        {noteLine}
+        <ToolPanel state={state} />
+      </section>
+    </div>
+  );
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="flex min-h-full flex-col items-center justify-center p-6">{children}</div>;
+}
+
+const where = (tab: Tab) => {
+  try {
+    return new URL(tab.url).host;
+  } catch {
+    return tab.url;
+  }
+};
+
+/** The tab to inspect. The station never picks one: with none chosen, nothing runs. */
+function TargetPicker({ state }: { state: StationState }) {
+  const tabs = state.tabs;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="target" className="text-xs font-medium text-foreground">
+        Tab to inspect
+      </label>
+      {tabs === null ? (
+        <div aria-hidden className="h-7 w-full rounded-md bg-hover" />
+      ) : tabs.length === 0 ? (
+        <p className="text-xs text-muted-foreground">cadflow has no tabs open. Open a document in cadflow to inspect it.</p>
+      ) : (
+        <NativeSelect
+          id="target"
+          className="w-full min-w-0"
+          value={state.target ?? ''}
+          onChange={(event) => void ask({ type: 'target', tab: event.target.value === '' ? null : Number(event.target.value) })}
+        >
+          <option value="">Choose a tab</option>
+          {tabs.map((tab) => (
+            <option key={tab.id} value={tab.id}>
+              {tab.title || where(tab)}
+              {tab.active ? ' (on screen)' : ''}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+      {state.targetNote && (
+        <Notice tone="warning" role="status">
+          {state.targetNote}
+        </Notice>
+      )}
+    </div>
+  );
+}
+
+function ToolList({ state }: { state: StationState }) {
+  if (state.target === null) return null;
+  const tools = state.tools;
+  return (
+    <div className="mt-5">
+      <h2 id="tools-heading" className="text-xs font-medium text-foreground">
+        Tools
+      </h2>
+      {tools === null ? (
+        <div aria-hidden className="mt-2 flex flex-col gap-1">
+          {[0, 1, 2].map((row) => (
+            <div key={row} className="h-8 rounded-md bg-hover" />
+          ))}
+        </div>
+      ) : tools.length === 0 ? (
+        <p className="mt-1 text-xs text-muted-foreground">No package has a command for this tab. Turn on a package in cadflow to add its tools here.</p>
+      ) : (
+        <ul aria-labelledby="tools-heading" className="mt-1 flex flex-col">
+          {tools.map((tool) => (
+            <li key={tool.id}>
+              <button
+                type="button"
+                aria-current={state.tool === tool.id}
+                onClick={() => void ask({ type: 'tool', id: tool.id })}
+                className="hover-fade flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-pressed"
+              >
+                <span className="truncate">{tool.title}</span>
+                {!tool.available && <span className="shrink-0 text-xs text-muted-foreground">Not here now</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
