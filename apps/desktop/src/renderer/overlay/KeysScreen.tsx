@@ -182,7 +182,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">Onshape's own keys are not listed here yet. They keep working unless a binding here takes the same keys.</p>
+      <p className="text-xs text-muted-foreground">Onshape's own keys are not listed here. They keep working unless a binding here takes the same keys.</p>
     </Screen>
   );
 }
