@@ -67,10 +67,10 @@ export async function launchApp(
   const env = { ...process.env, ...options.env };
   const theme = options.theme ?? options.test?.theme ?? readTestRun(env).theme ?? 'dark';
   const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env, args: options.args };
-  const { client, exited, quit, tab } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
+  const { client, exited, quit, tab: checked } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
   try {
     // The tab the session was checked in: a scenario opens the tabs it works in.
-    if (tab !== undefined) await client.call(tabsClose, { id: tab });
+    if (checked !== undefined) await client.call(tabsClose, { id: checked });
     const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
     if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
   } catch (error) {

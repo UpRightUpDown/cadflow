@@ -51,12 +51,16 @@ export async function startSignedIn(options: Parameters<typeof startWithDevtools
 // Waits until the tab shows its Onshape document, or throws once Onshape has sent it to its sign-in
 // page, where Onshape sends a document opened on an ended session.
 async function shows(client: ControlClient, tab: number): Promise<void> {
+  let last: string | undefined;
   const seen = await waitFor('the Onshape document to open, or Onshape to ask for a sign-in', async () => {
-    const url = (await client.call(tabsList, {})).tabs.find((each) => each.id === tab)?.url;
-    if (url && new URL(url).pathname.startsWith('/signin')) return 'ended';
+    last = (await client.call(tabsList, {})).tabs.find((each) => each.id === tab)?.url ?? last;
+    if (last && new URL(last).pathname.startsWith('/signin')) return 'ended';
     return (await client.call(toolkitChecks, { id: tab })).place !== 'none' && 'shown';
   }).catch((error: unknown) => {
-    throw new Error(`The Onshape document did not open within a minute, and Onshape did not ask for a sign-in. If the shared Onshape test session has ended, ask the person to run \`npm run sign-in\`.`, { cause: error });
+    throw new Error(
+      `The tab did not show an Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}. If that is the document, the toolkit does not recognize Onshape's page; otherwise the shared Onshape test session may have ended, and the person should run \`npm run sign-in\`.`,
+      { cause: error },
+    );
   });
   if (seen === 'ended') throw new Error(`The shared Onshape test session has ended. ${ask}`);
 }
@@ -83,7 +87,8 @@ if (import.meta.main) {
   const signedIn = await Promise.race([inside.then(() => true, () => false), exited.then(() => false)]);
   // Quit by cadflow itself, so Chromium writes its cookie store whole.
   if (!closed) {
-    await client.call(appQuit, {});
+    // The person may close the window at the same moment, and outside control stops answering first.
+    await client.call(appQuit, {}).catch(() => undefined);
     await exited;
   }
   await client.close();
