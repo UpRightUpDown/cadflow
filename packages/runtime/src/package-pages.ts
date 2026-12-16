@@ -136,6 +136,8 @@ export class PackagePages {
   // The tabs that wait for Onshape to open their document. A call into one does not run out its
   // time meanwhile, however long Onshape takes; closing, loading again or leaving ends it.
   readonly #opening = new Set<number>();
+  // The tabs whose process went, until they load again: a call into one could never be answered.
+  readonly #gone = new Set<number>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
@@ -240,6 +242,7 @@ export class PackagePages {
   detach(id: number): void {
     const page = this.#pages.get(id);
     this.#pages.delete(id);
+    this.#gone.delete(id);
     this.#end(id, page, 'the tab closed before the command finished.');
   }
 
@@ -247,6 +250,7 @@ export class PackagePages {
   gone(id: number): void {
     const page = this.#pages.get(id);
     if (page) page.ready = false;
+    this.#gone.add(id);
     this.#end(id, page, 'the tab stopped working before the command finished.');
   }
 
@@ -536,6 +540,7 @@ export class PackagePages {
     const current = (pkg: string) => this.#source().find((p) => p.id === pkg)?.revision;
     switch (message.type) {
       case 'hello':
+        this.#gone.delete(id);
         page.generation += 1;
         this.#endAsks(id);
         this.#endCalls(id, 'the tab loaded again before the command finished.');
@@ -861,6 +866,7 @@ export class PackagePages {
   #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
+    if (this.#gone.has(page.link.id)) return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Reload it to use it again.`));
     const call = this.#nextCall++;
     // Work an outside program asked for says which programs it is for, so its changes wait for the person.
     const programs = programsNow();

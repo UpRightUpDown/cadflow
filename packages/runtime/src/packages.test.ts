@@ -1877,6 +1877,10 @@ describe('time a command waits on the person', () => {
     packages.pages.gone(1);
     expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('the tab stopped working') });
     expect(packages.pages.opened(1)).toBe(false);
+    await expect(packages.pages.run('acme.views', 'acme.views.turn', {}, 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('the tab stopped working') });
+    packages.pages.receive(1, { type: 'hello' });
+    const again = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    expect(await settled(again)).toBe(false);
   });
 
   it('says a document is open in a tab once the tab tested it and no longer waits for Onshape, until it loads again', () => {

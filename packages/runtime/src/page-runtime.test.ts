@@ -714,6 +714,70 @@ describe('startPage', () => {
     }
   });
 
+  it('gives another tab of the same kind all its time to mount its pieces', async () => {
+    vi.useFakeTimers();
+    try {
+      let shown = 'e1';
+      let mounted = false;
+      const page = tab({ element: () => shown, selfTest: () => [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])), 9000);
+      shown = 'e2';
+      await step(page.send({ type: 'navigated' }), 4000);
+      expect(page.of('checks')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts a test out of time afresh when Onshape had no tab on screen as it ended', async () => {
+    vi.useFakeTimers();
+    try {
+      let ready = true;
+      let mounted = false;
+      const page = tab({ ready: () => ready, place: () => 'onshape', selfTest: () => [{ piece: 'documentArea', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])), 5000);
+      ready = false;
+      await vi.advanceTimersByTimeAsync(10_000);
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentArea', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a held call though the self-test threw as the wait began', async () => {
+    vi.useFakeTimers();
+    const thrown = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(() => {});
+    try {
+      let place: 'partStudio' | 'assembly' = 'partStudio';
+      let throws = false;
+      const selfTest = () => {
+        if (throws) {
+          throws = false;
+          throw new Error('Onshape moved under it.');
+        }
+        return [];
+      };
+      const page = tab({ place: () => place, selfTest });
+      await step(page.send(packages([])), 1000);
+      place = 'assembly';
+      throws = true;
+      await step(page.send({ type: 'call', call: 1, function: 'cadflow.view.fit', args: {} }), 1000);
+      expect(thrown).toHaveBeenCalled();
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'toolkit answer' }]);
+    } finally {
+      thrown.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   // Onshape may take minutes to open the document: nothing is tested or turned off on a clock, and once
   // the tab is on screen the self-test runs as on any page.
   it('waits for a document that opens late, however late, then tests it', async () => {

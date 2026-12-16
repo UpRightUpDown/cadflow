@@ -876,17 +876,21 @@ export function startPage(host: PageHost): void {
       // A test cut short starts afresh on coming back, with all its time to find what mounts late.
       testUntil.delete(previous);
     } else if (shown !== element) {
-      // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
+      // Another tab of the same kind, such as a second Part Studio: what is watched is its own, and
+      // so is the time its pieces get to mount.
       element = shown;
+      testUntil.delete(place);
       watch(true);
       screen.placeChanged();
       endEffects();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
-    // Not ready: wait, but a test already under way still ends on time.
-    if (!toolkit.ready() && (pending === undefined || Date.now() < pending)) {
-      if (pending !== undefined) again();
+    // Not ready: a test under way waits, and one out of time starts afresh once the tab is back,
+    // since a piece found missing now may be missing only for want of a tab.
+    if (!toolkit.ready()) {
+      if (pending !== undefined && Date.now() < pending) again();
+      else testUntil.delete(place);
       return;
     }
     const until = pending ?? Date.now() + settleFor;
@@ -926,12 +930,16 @@ export function startPage(host: PageHost): void {
       // Before Onshape has a tab on screen there is no place to read, unless a test is under way.
       try {
         if (toolkit?.ready() || testUntil.has(place)) check();
-      } finally {
-        if (isOpen()) {
-          end();
-          open();
-        } else setTimeout(tick, readyEvery);
+      } catch (error) {
+        // Thrown on its own, so the call that started the wait still gets its answer.
+        queueMicrotask(() => {
+          throw error;
+        });
       }
+      if (isOpen()) {
+        end();
+        open();
+      } else setTimeout(tick, readyEvery);
     };
     tick();
     return done;
