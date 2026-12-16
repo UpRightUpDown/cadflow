@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import type { KeyboardLayout } from '@cadflow/runtime/keys';
+import { settingLimits } from '@cadflow/contracts/package';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Button } from '@cadflow/ui/components/button';
@@ -103,7 +104,7 @@ function SecretSetting({ setting, onError }: { setting: SettingInfo; onError: On
     <Input
       id={setting.id}
       type="password"
-      maxLength={4000}
+      maxLength={settingLimits.secret}
       autoComplete="off"
       spellCheck={false}
       className="w-72"
@@ -261,10 +262,11 @@ function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (va
     if (event.key !== 'Enter') return;
     const items = Array.isArray(setting.value) ? setting.value : [];
     const text = box.value.trim();
-    if (text.length <= 500 && (text === '' || items.includes(text) || items.length < 200)) return onError(null);
+    const { listText, listTexts } = settingLimits;
+    if (text.length <= listText && (text === '' || items.includes(text) || items.length < listTexts)) return onError(null);
     event.preventDefault();
     event.stopPropagation();
-    onError(text.length > 500 ? 'An item can be at most 500 characters.' : 'A list can hold at most 200 items.');
+    onError(text.length > listText ? `An item can be at most ${listText} characters.` : `A list can hold at most ${listTexts} items.`);
   };
   return (
     <div className="contents" onKeyDownCapture={tooLong}>

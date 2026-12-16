@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pagePlace } from './operations.ts';
-import { eventKinds, toolkitCheck, type Manifest } from './package.ts';
+import { eventKinds, settingLimits, toolkitCheck, type Manifest } from './package.ts';
 import type { WatchedOutside } from './events.ts';
 import type { SettingValue } from './shell.ts';
 
@@ -141,10 +141,10 @@ export type TopRowItem = z.infer<typeof topRowItem>;
  * checks that it is the package's own to ask, such as one of its own settings.
  */
 export const packageRequest = z.discriminatedUnion('name', [
-  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(500)).max(200)]) }),
+  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(settingLimits.listText)).max(settingLimits.listTexts)]) }),
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
   z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
-  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(4000).nullable() }),
+  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(settingLimits.secret).nullable() }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
 const pixels = z.number().int().min(0).max(100_000);

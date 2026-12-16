@@ -1,12 +1,17 @@
 // A package's settings of every type on the Settings screen, in light and dark: a number with its
 // unit, several choices, keys, a color and a list, a section, and a setting that shows only while
-// another is on. Outside control sets each, and a value that does not fit is refused.
+// another is on. Outside control sets each, and a value that does not fit is refused. A list item
+// typed past the list's limits is refused on the screen with the limit, and stays in the box.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesTurnOn } from '@cadflow/contracts/package';
+import { packagesTurnOn, settingLimits } from '@cadflow/contracts/package';
 import { settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
+import { key, press, typeText } from '../src/input.ts';
 import { launchApp } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 
 const standards = [
   { value: 'iso', label: 'ISO' },
@@ -64,6 +69,29 @@ for (const theme of ['light', 'dark'] as const) {
     await app.client.call(shellShow, { screen: 'settings', search: 'Acme parts' });
     await app.windowShot('package-settings-changed');
     saw(`${theme}: every type set from outside; a number out of range and an unknown choice refused`);
+
+    // Typed past the limits, an item is refused with the limit in words, and stays in the box to fix.
+    const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+    try {
+      const box = '[id="acme.settings.prefixes"]';
+      const refused = async (text: string, message: string, shot: string) => {
+        const before = (await setting('prefixes'))?.value;
+        await press(overlay, box);
+        await typeText(overlay, text);
+        await key(overlay, 'Enter');
+        await poll(`"${message}" on the Settings screen`, () => overlay.read<boolean>(`document.body.innerText.includes(${JSON.stringify(message)})`));
+        await app.windowShot(shot);
+        assert.equal(await overlay.read<string>(`document.querySelector('${box}').value`), text);
+        assert.deepEqual((await setting('prefixes'))?.value, before);
+        await key(overlay, 'Escape');
+      };
+      await refused('x'.repeat(settingLimits.listText + 1), `An item can be at most ${settingLimits.listText} characters.`, 'list-item-too-long');
+      await app.client.call(settingsSet, { id: 'acme.settings.prefixes', value: Array.from({ length: settingLimits.listTexts }, (_, n) => `P${n}`) });
+      await refused('ONE-MORE', `A list can hold at most ${settingLimits.listTexts} items.`, 'list-full');
+      saw(`${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused on the screen with the limit; the text stayed in the box and the list kept its items`);
+    } finally {
+      overlay.close();
+    }
   } finally {
     await app.quit();
   }
