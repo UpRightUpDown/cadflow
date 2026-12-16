@@ -4,6 +4,7 @@ import type { AppUpdater } from 'electron-updater';
 import { z } from 'zod';
 import type { UpdateState } from '@cadflow/contracts/shell';
 import type { Log } from '@cadflow/runtime/log';
+import { afterAnswer } from '@cadflow/runtime/operations';
 
 const releases = 'https://github.com/UpRightUpDown/cadflow/releases';
 // Written just before installing, so the next start can tell whether the install happened.
@@ -116,7 +117,7 @@ export class Updates {
     }
     writeFileSync(this.#recordPath(), JSON.stringify({ from: this.#version, to: version }));
     this.#installing = true;
-    updater.quitAndInstall(true, true);
+    afterAnswer(() => updater.quitAndInstall(true, true));
   }
 
   async #check(asked: boolean): Promise<CheckResult> {

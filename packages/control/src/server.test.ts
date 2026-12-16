@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import { z } from 'zod';
 import { controlFile } from '@cadflow/contracts/control';
 import { defineOperation } from '@cadflow/contracts/operation';
-import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { afterAnswer, OperationError, Operations } from '@cadflow/runtime/operations';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { Programs } from './programs.ts';
 import { startControlServer, type ControlServer } from './server.ts';
@@ -169,26 +169,48 @@ describe('the control server', () => {
     expect(controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')))).toEqual(file);
   });
 
-  it('answers a call still running before it closes, as app.quit does', async () => {
+  it('closes at once, and a call still running ends with the connection', async () => {
     const { server, userFolder, operations } = await start();
-    let finish: ((answer: { text: string }) => void) | undefined;
-    const reply = new Promise<{ text: string }>((done) => (finish = done));
     const started = new Promise<void>((resolve) => {
-      operations.handle(slow, () => (resolve(), reply));
+      operations.handle(slow, () => (resolve(), new Promise<never>(() => {})));
+    });
+    const client = await ControlClient.connect(userFolder);
+    const answer = client.call(slow, { text: 'never' });
+    await started;
+    await server.close();
+    await expect(answer).rejects.toMatchObject({ code: 'closed' });
+  });
+
+  it('starts closing for a call, as app.quit does, only once its answer has gone out', async () => {
+    const { server, userFolder, operations } = await start();
+    let closeStarted = false;
+    let finish = () => {};
+    const handled = new Promise<void>((resolve) => {
+      operations.handle(slow, async ({ text }) => {
+        afterAnswer(() => {
+          closeStarted = true;
+          void server.close();
+        });
+        resolve();
+        await new Promise<void>((done) => (finish = done));
+        return { text };
+      });
     });
     const client = await ControlClient.connect(userFolder);
     const answer = client.call(slow, { text: 'bye' });
-    await started;
-    const closing = server.close();
-    finish?.({ text: 'bye' });
+    await handled;
+    expect(closeStarted).toBe(false);
+    finish();
     expect(await answer).toEqual({ text: 'bye' });
-    await closing;
+    await client.closed;
+    expect(closeStarted).toBe(true);
+    expect(existsSync(join(userFolder, 'control.json'))).toBe(false);
   });
 
   it('answers a call that starts closing it, over JSON-RPC and MCP', async () => {
     const closing = async () => {
       const started = await start();
-      started.operations.handle(slow, ({ text }) => (void started.server.close(), { text }));
+      started.operations.handle(slow, ({ text }) => (afterAnswer(() => void started.server.close()), { text }));
       return started;
     };
     const { userFolder } = await closing();

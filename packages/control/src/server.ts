@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
 import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
 import { pairAsk, type PairAnswer } from '@cadflow/contracts/programs';
-import { OperationError, type Operations } from '@cadflow/runtime/operations';
+import { answering, OperationError, type Operations } from '@cadflow/runtime/operations';
 import { connectIfRunning } from './client.ts';
 import { readControlFile, removeControlFile, writeControlFile } from './control-file.ts';
 import { Programs } from './programs.ts';
@@ -20,11 +20,6 @@ export interface ControlServer {
   port: number;
   close(): Promise<void>;
 }
-
-// How long closing waits for calls still running to answer.
-const answerWait = 500;
-
-type Track = (work: () => Promise<unknown>) => void;
 
 type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
 
@@ -72,19 +67,12 @@ export async function startControlServer(options: {
   const pairing = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   pairing.on('connection', (socket) => servePair(socket, programs, log));
   const held = new Map<WebSocket, { caller: Caller; token: string }>();
-  // Each call counts from before it starts, as app.quit can begin closing cadflow at once.
-  const answering = new Set<Promise<void>>();
-  const track: Track = (work) => {
-    const done = Promise.resolve().then(work).then(() => {}, () => {});
-    answering.add(done);
-    void done.finally(() => answering.delete(done));
-  };
   sockets.on('connection', (socket: WebSocket, caller: Caller, token: string) => {
     if (caller.program) {
       held.set(socket, { caller, token });
       socket.once('close', () => held.delete(socket));
     }
-    serveRpc(socket, operations, caller, token, programs, log, track);
+    serveRpc(socket, operations, caller, token, programs, log);
   });
 
   const http = createServer((request, response) => {
@@ -94,7 +82,9 @@ export async function startControlServer(options: {
       return reply(response, ...caller);
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
-    track(() => serveMcp(request, response, operations, caller, programs, log));
+    // The answer has gone out once the response closes, finished or cut.
+    const sent = new Promise((resolve) => response.once('close', resolve));
+    void answering(sent, () => serveMcp(request, response, operations, caller, programs, log));
   });
 
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -143,11 +133,8 @@ export async function startControlServer(options: {
     async close() {
       // Another cadflow may have taken over the folder since; its file stays.
       if (readControlFile(userFolder)?.token === token) removeControlFile(userFolder);
-      // Calls still running answer first, such as app.quit, which a package's chain lets go ahead
-      // while cadflow is already closing. One that hangs does not keep cadflow open.
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([Promise.allSettled(answering), new Promise((resolve) => (timer = setTimeout(resolve, answerWait)))]);
-      clearTimeout(timer);
+      // A call still running loses its answer, and its caller sees the connection close. One that
+      // closes cadflow, as app.quit does, starts closing only once its answer has gone out.
       unsubscribe();
       for (const socket of [...sockets.clients, ...pairing.clients]) socket.close(1001, 'cadflow is closing');
       http.closeAllConnections();
@@ -218,7 +205,7 @@ function servePair(socket: WebSocket, programs: Programs, log: Log): void {
   });
 }
 
-function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, token: string | undefined, programs: Programs, log: Log, track: Track): void {
+function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, token: string | undefined, programs: Programs, log: Log): void {
   log('info', caller.program ? 'A paired program connected over JSON-RPC.' : 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
   socket.on('message', (data) => {
@@ -239,17 +226,20 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
     // A program unpaired since it connected runs nothing more, even before its socket is gone.
     if (!stillPaired(caller, token, programs)) return socket.terminate();
     logCall(operations, method, 'JSON-RPC', log);
-    track(() => operations.call(method, params, caller).then(
-      (result) => send({ jsonrpc: '2.0', id, result }),
+    // The answer has gone out once it is written, or once writing it failed on a closed socket.
+    let sent = () => {};
+    const answer = (message: RpcResponse) => socket.send(JSON.stringify(message), () => sent());
+    void answering(new Promise<void>((resolve) => (sent = resolve)), () => operations.call(method, params, caller)).then(
+      (result) => answer({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
         const failure = asOperationError(error, method, log);
-        send({
+        answer({
           jsonrpc: '2.0',
           id,
           error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code } },
         });
       },
-    ));
+    );
   });
 }
 
