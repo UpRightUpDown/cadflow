@@ -164,18 +164,15 @@ describe('onshapeView', () => {
     expect(view.call('view.setSection', { planes: [{ point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  // The place is read through btTs, which a release may drop. Without it the tab cannot be told apart
-  // from one that is no Part Studio, so the self-test looks for everything.
-  it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
+  // The place is read through btTs, which a release may drop. Without it cadflow never finds the
+  // document open, which is no reason to call the tab the wrong place.
+  it('answers not-available when Onshape drops btTs, rather than call the tab the wrong place', async () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView(root);
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'highlights', 'highlightColors', 'occurrencePaths', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'picture', 'names']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews']) {
-      expect(await view.call(name, { mode: 'shaded' })).toMatchObject({ error: { code: 'not-available' } });
+      expect(await view.call(name, { mode: 'shaded' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('waits for Onshape to open the document') } });
     }
-    // Before the self-test, as while a document still loads, the tab is no place yet.
-    expect(onshapeView(root).call('view.setRenderMode', { mode: 'shaded' })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
@@ -708,16 +705,14 @@ describe('view.isolate', () => {
   });
 });
 
-// btTs is Onshape's own namespace and may go in a release. The place then reads as none, so the
-// view looks for its pieces anyway, turns them off and says which is missing.
+// btTs is Onshape's own namespace and may go in a release. cadflow then never finds the document
+// open, and the view's effects say they wait for it.
 describe('the view without btTs', () => {
-  it('turns its pieces off and answers not-available, rather than call the tab the wrong place', () => {
+  it('answers not-available, rather than call the tab the wrong place', () => {
     const view = onshapeView({});
-    // Before the self-test, as while a document still loads, the tab is no place yet.
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'highlights', 'highlightColors', 'occurrencePaths', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'picture', 'names']);
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
-    expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
+    for (const name of ['view.highlight', 'view.isolate']) {
+      expect(view.call(name, { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('waits for Onshape to open the document') } });
+    }
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {

@@ -142,13 +142,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('onshapeCommands', () => {
-  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it the
-  // tab cannot be told apart from one that is no Part Studio, so the self-test looks for everything.
-  it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
+  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it
+  // cadflow never finds the document open, which is no reason to call the tab the wrong place.
+  it('answers not-available when Onshape drops btTs, rather than call the tab the wrong place', async () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const commands = onshapeCommands(root);
-    expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureSpecsLoaded', 'toolbar', 'dialogs', 'dialogConnection', 'commandBus', 'workspace']);
     for (const name of ['onshape.commands', 'onshape.run', 'onshape.closeDialog', 'onshape.pin']) {
       expect(await commands.call(name, { id: 'extrude' })).toMatchObject({ error: { code: 'not-available' } });
     }

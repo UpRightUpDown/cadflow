@@ -4460,6 +4460,7 @@ export function changesKit(world: PageWorld): void {
           if (tabId !== elementId) throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
         }
         if (placeNow() !== kind) {
+          world.needReady(name);
           world.need(name, ['documentModel', 'activeElement']);
           throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
         }

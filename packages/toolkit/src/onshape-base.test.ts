@@ -47,6 +47,23 @@ describe('the shared base of the toolkit', () => {
     expect(world.call('lamp.code', {})).toMatchObject({ error: { code: 'busy' } });
   });
 
+  // Onshape may take as long as it takes to open the document: until then a function of the document
+  // or the tab on screen says why it cannot run, and once the tab is there it runs. One that needs
+  // neither runs at once.
+  it('refuses a call of the tab with not-available until Onshape has the tab of the document on screen, however late', () => {
+    let open = false;
+    const element = { get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key] };
+    const model = { get: () => undefined, getActiveElement: () => (open ? element : null) };
+    const world = pageWorld({ btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } } } });
+    world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 }, 'lamp.document': { needs: ['documentModel'], run: () => 3 }, 'lamp.anywhere': { needs: [], run: () => 2 } } });
+    for (const name of ['lamp.on', 'lamp.document']) {
+      expect(world.call(name, {})).toEqual({ error: { code: 'not-available', message: `${name} waits for Onshape to open the document: cadflow has not found its tab on screen yet. Onshape itself is fine.` } });
+    }
+    expect(world.call('lamp.anywhere', {})).toEqual({ value: 2 });
+    open = true;
+    expect([world.call('lamp.on', {}), world.call('lamp.document', {})]).toEqual([{ value: 1 }, { value: 3 }]);
+  });
+
   // Without the tab on screen the place reads as a document with no tab, which is no reason to call
   // a Part Studio the wrong place.
   it('names the piece the place is read through when it is off, rather than answer wrong-place', () => {

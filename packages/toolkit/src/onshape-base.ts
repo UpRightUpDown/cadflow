@@ -285,6 +285,22 @@ export function pageWorld(root: unknown = globalThis) {
     if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
   };
 
+  /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
+  function ready(): boolean {
+    try {
+      return pieces.activeElement!.find() !== undefined;
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * Refuses `name`, a function of the document or the tab on screen, with not-available until Onshape
+   * has the tab on screen. Until then the place cannot be read, which is no reason to call it the wrong place.
+   */
+  const needReady = (name: string) => {
+    if (!ready()) throw fail('not-available', `${name} waits for Onshape to open the document: cadflow has not found its tab on screen yet. Onshape itself is fine.`);
+  };
+
   return {
     root: any,
     /** The pieces turned off until the page loads again, with why: by the self-test, or by a kit that found one failing. */
@@ -313,14 +329,7 @@ export function pageWorld(root: unknown = globalThis) {
       }
       return flagged;
     },
-    /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
-    ready(): boolean {
-      try {
-        return pieces.activeElement!.find() !== undefined;
-      } catch {
-        return false;
-      }
-    },
+    ready,
     /** The id of the tab of the document on screen, or null before one is open. */
     element(): string | null {
       try {
@@ -340,14 +349,13 @@ export function pageWorld(root: unknown = globalThis) {
       }
     },
     /**
-     * Looks for every piece the place on screen uses, or every piece when the place cannot be told.
-     * With `commit`, a piece not found stays off until the page loads again; without it, the test
-     * only looks, as while Onshape still loads.
+     * Looks for every piece the place on screen uses. With `commit`, a piece not found stays off
+     * until the page loads again; without it, the test only looks, as while Onshape still loads.
      */
     selfTest(commit = true): ToolkitCheck[] {
       const here = place();
       return Object.entries(pieces)
-        .filter(([, piece]) => here === 'none' || piece.places.includes(here))
+        .filter(([, piece]) => piece.places.includes(here))
         .map(([name]) => {
           try {
             use(name);
@@ -360,13 +368,17 @@ export function pageWorld(root: unknown = globalThis) {
         });
     },
     need,
+    needReady,
     /** Runs a toolkit function by name. Never throws. */
     call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
       const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const given = (typeof args === 'object' && args !== null ? args : {}) as Any;
       try {
-        need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
+        const needs = typeof fn.needs === 'function' ? fn.needs(given) : fn.needs;
+        need(name, needs);
+        // A function of the open document or the place on screen waits for Onshape to open it.
+        if (fn.places || needs.includes('documentModel') || needs.includes('activeElement')) needReady(name);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
           // The place is read through these two: with one off, it is not known, so say which.

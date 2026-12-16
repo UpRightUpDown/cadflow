@@ -661,9 +661,8 @@ function described(name: string, args: unknown): string[] {
   if (lines.length === 0) return [name];
   return lines.length > mostLines ? [...lines.slice(0, mostLines - 1), `and ${lines.length - mostLines + 1} more`] : lines;
 }
-// How often, and how long, a page waits for Onshape to open its document before the self-test.
+// How often a page looks whether Onshape has opened its document, for the self-test.
 const readyEvery = 500;
-const readyFor = 60_000;
 // After the address changes inside Onshape, how long the tab on screen may take to change.
 const placeEvery = 250;
 const placeFor = 5000;
@@ -900,13 +899,14 @@ export function startPage(host: PageHost): void {
     retest = setTimeout(check, readyEvery);
   }
 
-  // Looks for the document every so often until it opens or the time is up, then tests once.
-  function waitForDocument(every: number, until: number, then: () => void): void {
+  // Looks for the document every so often until Onshape opens it, however long that takes, then
+  // tests once. Until then a call of the tab answers not-available, saying it waits for Onshape.
+  function waitForDocument(): void {
     clearTimeout(waitingForDocument);
     const tick = () => {
       if (!document) return;
-      if (toolkit?.ready() || Date.now() >= until) return then();
-      waitingForDocument = setTimeout(tick, every);
+      if (toolkit?.ready()) return check();
+      waitingForDocument = setTimeout(tick, readyEvery);
     };
     tick();
   }
@@ -1638,15 +1638,7 @@ export function startPage(host: PageHost): void {
           // A piece that fails as Onshape changes under it is said once, as the self-test says one.
           toolkit.lost((check) => host.send({ type: 'checks', checks: [check] }));
           screen.toolkitReady();
-          waitForDocument(readyEvery, Date.now() + readyFor, () => {
-            check();
-            if (toolkit?.ready()) return;
-            // Onshape never got ready: what is missing is reported all the same.
-            if (tested.size === 0 && document && toolkit) {
-              tested.add(place);
-              host.send({ type: 'checks', checks: toolkit.selfTest() });
-            }
-          });
+          waitForDocument();
         }
         break;
       }

@@ -1622,14 +1622,12 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiUndo')).toEqual([]);
   });
 
-  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it the
-  // tab cannot be told apart from one that is no Part Studio, so the self-test looks for everything.
-  it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
+  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it
+  // cadflow never finds the document open, which is no reason to call the tab the wrong place.
+  it('answers not-available when Onshape drops btTs, rather than call the tab the wrong place', async () => {
     const page = studio();
     delete (page.root as { btTs?: unknown }).btTs;
     const changes = onshapeChanges(page.root);
-    const off = changes.selfTest().filter((check) => !check.ok).map((check) => check.piece);
-    expect(off).toEqual(expect.arrayContaining(['documentController', 'featureSpecs', 'configurations']));
     for (const name of ['partStudio.change', 'assembly.change', 'assembly.configuration', 'onshape.undo', 'onshape.redo']) {
       expect(await changes.call(name, { plan: [], elementId: 'e1', workspaceId: 'w1' })).toMatchObject({ error: { code: 'not-available' } });
     }
