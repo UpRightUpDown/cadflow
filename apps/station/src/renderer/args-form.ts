@@ -3,7 +3,7 @@ import type { FieldProblem, ValueType } from '@cadflow/contracts/value-type';
 import type { Json } from '../shared/state.ts';
 
 /** How the station asks for one argument. `json` is for a type no simpler box can hold. */
-export type FieldKind = 'choice' | 'number' | 'switch' | 'text' | 'list' | 'json';
+type FieldKind = 'choice' | 'number' | 'switch' | 'text' | 'list' | 'json';
 
 export interface Field {
   name: string;

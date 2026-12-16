@@ -17,7 +17,8 @@ import { findPage, pressButton, pressHidden, waitFor, type Page } from '../src/d
 import { launchApp } from '../src/launcher.ts';
 
 const root = join(import.meta.dirname, '../../..');
-const electron = createRequire(import.meta.url)('electron') as string;
+// The station's own Electron, as `npm run station` starts it.
+const electron = createRequire(join(root, 'apps/station/package.json'))('electron') as string;
 
 // Built once, as `npm run station` does before it starts.
 const built = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build', '-w', 'apps/station'], { cwd: root, stdio: 'ignore', shell: process.platform === 'win32' });

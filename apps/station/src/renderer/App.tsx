@@ -120,9 +120,11 @@ function TargetPicker({ state }: { state: StationState }) {
   // through each earlier pick as its answer came. The main process sets a target only when the person
   // picks one, and clears it when the tab closes or contact ends, so a clear is all the list follows.
   const [picked, setPicked] = useState(String(state.target ?? ''));
-  useEffect(() => {
+  const [answered, setAnswered] = useState(state.target);
+  if (state.target !== answered) {
+    setAnswered(state.target);
     if (state.target === null) setPicked('');
-  }, [state.target]);
+  }
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor="target" className="text-xs font-medium text-foreground">

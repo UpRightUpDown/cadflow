@@ -18,7 +18,6 @@ export const controlFileName = 'control.json';
  * alone, so a paired program finds cadflow without reading a token that grants everything.
  */
 export const portFile = controlFile.pick({ port: true });
-export type PortFile = z.infer<typeof portFile>;
 
 export const portFileName = 'port.json';
 

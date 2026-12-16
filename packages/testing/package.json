@@ -7,7 +7,6 @@
     "@cadflow/contracts": "*",
     "@cadflow/control": "*",
     "@cadflow/toolkit": "*",
-    "electron": "45.7.0",
     "rolldown": "^1.5.0"
   }
 }

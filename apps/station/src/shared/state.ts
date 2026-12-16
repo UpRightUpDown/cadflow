@@ -8,7 +8,7 @@ import type { FieldProblem } from '@cadflow/contracts/value-type';
 // never holds the token: it sees what the main process chooses to show, and asks for one of these.
 
 /** How the station stands with cadflow. */
-export type Contact =
+type Contact =
   | { kind: 'not-running' }
   | { kind: 'ready' }
   | { kind: 'asking' }
