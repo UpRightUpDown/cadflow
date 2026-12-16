@@ -210,8 +210,22 @@ export function pageWorld(root: unknown = globalThis) {
         needs: [],
         run: (args) => {
           const owner = typeof args.owner === 'string' ? args.owner : '';
-          const pending = ends.map((end) => end(owner)).filter((done) => done instanceof Promise);
-          return pending.length > 0 ? Promise.all(pending).then(() => ({})) : {};
+          // Each kit's end runs, though an earlier one throws; the first error is the answer.
+          const errors: unknown[] = [];
+          const pending: Promise<unknown>[] = [];
+          for (const end of ends) {
+            try {
+              const done = end(owner);
+              if (done instanceof Promise) pending.push(done);
+            } catch (error) {
+              errors.push(error);
+            }
+          }
+          const answer = () => {
+            if (errors.length > 0) throw errors[0];
+            return {};
+          };
+          return pending.length > 0 ? Promise.all(pending).then(answer) : answer();
         },
       },
     },

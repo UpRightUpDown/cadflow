@@ -8,7 +8,7 @@
 
 import { call, fail, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-/** Adds shapes to the toolkit, and answers how to end a caller's shapes, or every caller's with none named. */
+/** Adds shapes to the toolkit, and ends a caller's shapes, or every caller's with none named, when effects end. */
 export function shapesKit(world: PageWorld): void {
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };

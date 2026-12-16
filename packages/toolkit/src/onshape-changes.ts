@@ -187,6 +187,7 @@ export function changesKit(world: PageWorld): void {
       const partList = call(use('documentController'), 'getActivePartListController');
       if (partList == null) throw new Missing('The part list was not found.');
       if (!has(partList, 'createRenameMessage') || !has((partList as Any).partListModel, 'getPartsArray')) throw shapeless();
+      if (!Array.isArray((partList as Any).partListModel.getPartsArray())) throw shapeless();
       return partList;
     },
     // The material dialog's own service builds a material of the package's own, so it is sent exactly
@@ -911,7 +912,7 @@ export function changesKit(world: PageWorld): void {
       const { materials = [], propertyDefinitions = [], externalElementReference } = await ask<Read>(`${from.documentId}/${from.elementId}`, () =>
         call(resource, 'getLibraryAtRecentVersion', { documentId: from.documentId, elementId: from.elementId }),
       );
-      const id = oneNamed(name, materials.map((m) => ({ id: m.id, name: m.displayName.trim() })), ['material', 'materials'], from.libraryName);
+      const id = oneNamed(name.trim(), materials.map((m) => ({ id: m.id, name: m.displayName.trim() })), ['material', 'materials'], from.libraryName);
       const material = materials.find((m) => m.id === id)!;
       // As the dialog picks one: its own words, the library's name and reference, and a value for
       // each property the library defines.
@@ -3831,7 +3832,7 @@ export function changesKit(world: PageWorld): void {
             const reference = held.find((p) => p.parameterId === id);
             if (!('lookup' in value) || !reference?.getMessageName().startsWith('bsedit.GBTMParameterReference') || !Array.isArray(reference.configuration) || !reference.namespace) continue;
             const owner = `${String(found.get('featureType'))}'s ${id}`;
-            const unread = () => fail('rejected', `Onshape does not offer the Part Studio ${owner} points at, so cadflow cannot read its inputs.`);
+            const unread = () => fail('invalid-args', `cadflow cannot read the inputs of the Part Studio ${owner} points at, so it cannot set them.`);
             const specs = await insertable.referencedInputs(String(reference.namespace)).catch((error: unknown) => {
               throw (error as { code?: unknown }).code === 'rejected' ? unread() : error;
             });

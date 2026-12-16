@@ -233,7 +233,7 @@ const specFor = (type: string, namespace = '') => {
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -763,7 +763,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return { material };
     },
   };
-  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '10' ? { BO: (points: [number, number][]) => points, aG: generalFit, eq: class {} } : {}), {
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '10' ? { BO: (points: [number, number][]) => points, aG: generalFit, ...(options.twoFits ? { cG: generalFit } : {}), eq: class {} } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
     m: {
       '3': () => 'nothing here',
@@ -992,6 +992,11 @@ describe('onshapeChanges', () => {
     expect(vectors.dist([1, 1], [4, 5])).toBe(5);
     expect(vectors.scale(vectors.create(), [0.1, 3], 3)).toEqual(Float32Array.of(Math.fround(0.3), 9));
     expect(vectors.subtract(vectors.create(), [0.3, 1], [0.1, 2])).toEqual(Float32Array.of(Math.fround(0.3 - 0.1), -1));
+  });
+
+  it("turns off only splines when Onshape's spline library has two functions that could be its fit", async () => {
+    const changes = onshapeChanges(studio({ twoFits: true }).root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }] } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('splineFit') } });
   });
 
   it('turns off only splines when Onshape\'s spline fit cannot be found', async () => {
@@ -1484,7 +1489,7 @@ describe('onshapeChanges', () => {
   it('refuses to set a reference to a Part Studio it cannot read, by ids or names, and sends nothing', async () => {
     const step = (parameters: unknown) => ({ elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: parameters } }]) });
     const unread = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
-    const refused = { error: { code: 'rejected', message: "Onshape does not offer the Part Studio importDerived's partStudio points at, so cadflow cannot read its inputs." } };
+    const refused = { error: { code: 'invalid-args', message: "cadflow cannot read the inputs of the Part Studio importDerived's partStudio points at, so it cannot set them." } };
     expect(await onshapeChanges(unread.root).call('partStudio.change', step({ List_src: 'Large' }))).toEqual(refused);
     expect(await onshapeChanges(unread.root).call('partStudio.change', step({ Size: 'Small' }))).toEqual(refused);
     expect(unread.sent).toEqual([]);
@@ -2588,6 +2593,8 @@ describe('onshapeChanges', () => {
     expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminium - 6061. Its materials are Aluminum - 6061') } });
     expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
     expect(page.sent).toEqual([]);
+    // A name read back with spaces around it is still the library's own.
+    expect(await go({ name: ' Aluminum - 6061 ' })).toHaveProperty('value');
   });
 
   it('keeps a hidden part hidden when its color or material changes', async () => {

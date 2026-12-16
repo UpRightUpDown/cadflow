@@ -1078,7 +1078,7 @@ export function startPage(host: PageHost): void {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     // How the call is sent is the toolkit's to say, on each of its functions.
     const flags = Object.hasOwn(toolkit.calls, name) ? toolkit.calls[name]! : {};
-    // Pinning, ending effects and stopping a step are cadflow's own: the page runtime's, or the person's through the main process.
+    // Pinning, ending effects, stopping a step and reading what is drawn now are cadflow's own: the page runtime's, or the person's through the main process.
     if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call of the document waits for Onshape to open it, however long that takes, and only then
     // binds to what is open, so it never finds the wrong place for being early.

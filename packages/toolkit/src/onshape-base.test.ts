@@ -121,4 +121,15 @@ describe('the shared base of the toolkit', () => {
     expect(await answer).toEqual({ value: {} });
     expect(ended).toEqual(['view acme', 'shapes acme']);
   });
+
+  it("ends every kit's effects though one kit's end throws, and answers that kit's error", async () => {
+    const world = pageWorld({});
+    const ended: string[] = [];
+    world.endsEffects(() => {
+      throw new RangeError('no such caller');
+    });
+    world.endsEffects((owner) => void ended.push(`shapes ${owner}`));
+    expect(await world.call('view.endEffects', { owner: 'acme' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(ended).toEqual(['shapes acme']);
+  });
 });
