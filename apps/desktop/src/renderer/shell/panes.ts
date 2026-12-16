@@ -52,12 +52,13 @@ function union(boxes: Box[]): Box {
   return { x, y, width: Math.max(...boxes.map((box) => box.x + box.width)) - x, height: Math.max(...boxes.map((box) => box.y + box.height)) - y };
 }
 
-// The word for where a pane sits along one way, by which third its middle falls in. A pane that
-// spans the space that way is named by the other way alone.
+// The word for where a pane sits along one way, by the space's edges it touches, so a divider moved
+// far never renames it. A pane that spans the space that way is named by the other way alone.
 function word(start: number, size: number, from: number, whole: number, names: readonly [string, string, string]): string {
-  if (size >= whole * 0.99) return '';
-  const at = (start + size / 2 - from) / whole;
-  return names[at < 1 / 3 ? 0 : at > 2 / 3 ? 2 : 1];
+  const first = start <= from + whole * 0.01;
+  const last = start + size >= from + whole * 0.99;
+  if (first && last) return '';
+  return names[first ? 0 : last ? 2 : 1];
 }
 
 /** A name for where each pane sits, such as "Left" or "Top right", numbered where two share one. */

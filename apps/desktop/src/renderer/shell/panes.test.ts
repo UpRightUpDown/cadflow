@@ -23,6 +23,9 @@ describe('placeNames', () => {
   it('names a pane by where it sits, leaving out the side it spans', () => {
     expect(named(root)).toEqual(['Left', 'Top right', 'Bottom right']);
     expect(named(split(7, 'y', pane(1), split(8, 'y', pane(2), pane(3)), 0.33))).toEqual(['Top', 'Middle', 'Bottom']);
+    // However far the divider moves, two panes stay left and right.
+    expect(named(split(7, 'x', pane(1), pane(2), 0.15))).toEqual(['Left', 'Right']);
+    expect(named(split(7, 'x', pane(1), pane(2), 0.85))).toEqual(['Left', 'Right']);
   });
 
   it('numbers panes that share a place, in the order the next-pane keys visit them', () => {
