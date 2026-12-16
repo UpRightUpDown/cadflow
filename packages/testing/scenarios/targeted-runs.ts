@@ -54,7 +54,9 @@ try {
   assert.equal(first.joined, false);
   const again = await program.call(runsStart, asked);
   assert.deepEqual([again.joined, again.run.id], [true, first.run.id]);
-  const done = (await program.call(runsGet, { id: first.run.id, wait: true })).run;
+  let done = (await program.call(runsGet, { id: first.run.id, wait: true })).run;
+  // Each wait is at most 25 seconds; a cold Part Studio can take longer to count.
+  for (let waits = 1; waits < 4 && (done.status === 'starting' || done.status === 'running'); waits++) done = (await program.call(runsGet, { id: first.run.id, wait: true })).run;
   assert.equal(done.status, 'done', JSON.stringify(done));
   const result = done.result as { features: number; part: string };
   assert.ok(result.features >= 3, JSON.stringify(result));

@@ -25,6 +25,7 @@ import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
+import { keepAwake } from './awake.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { commandLine } from './command-line.ts';
@@ -133,6 +134,9 @@ commands.onFinished((event) => outsideEvents.add('command.finished', { ...event 
 const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+// A tab's page, for a command a caller aimed at the tab; none for a tab not open or never shown.
+const tabContents = (tab: number) => (shell?.tabs.list().some((t) => t.id === tab) ? shell.tabs.contentsOf(tab) : null);
+let awakeCommands = 0;
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -169,6 +173,14 @@ const packages = new Packages({
       return (await shell.tabs.open(url)).id;
     },
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
+    pageOf: (tab) => tabContents(tab)?.id ?? null,
+    awake: (tab) => {
+      const contents = tabContents(tab);
+      if (!contents) return () => {};
+      const reason = `command ${++awakeCommands}` as const;
+      keepAwake(contents, reason, true);
+      return () => keepAwake(contents, reason, false);
+    },
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
@@ -563,7 +575,7 @@ ipcMain.on(channels.page, (event, message: unknown) => {
 // stretch. So a tab where a step waits on Onshape stays awake until the step ends.
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
-  if (shell?.isTabFrame(event) && awake.success && !event.sender.isDestroyed()) event.sender.setBackgroundThrottling(!awake.data);
+  if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.holding, (event, holding: unknown) => {
   if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);

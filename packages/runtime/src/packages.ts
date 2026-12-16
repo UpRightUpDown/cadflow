@@ -99,6 +99,10 @@ export interface Desktop {
   openTab(url: string): Promise<number>;
   /** The ids of the tabs open now. */
   tabs(): number[];
+  /** The id of a tab's page, as packages know it, or null for a tab with none yet. */
+  pageOf(tab: number): number | null;
+  /** Keeps a tab awake though it is out of sight, while a command aimed at it runs there; answers how to let it go. */
+  awake(tab: number): () => void;
 }
 
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
@@ -262,7 +266,7 @@ export class Packages {
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
-    options.commands.setChain((event, final, { unchained, tab }) => this.pages.command(event, final, unchained, tab));
+    options.commands.setChain((event, final, { unchained, tab }) => this.pages.command(event, final, unchained, this.#pageOf(tab)));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.
@@ -1130,6 +1134,28 @@ ${code}
     }
   }
 
+  // A tab a caller named, as the page packages know; one with no page yet is no page (-1), never the tab on screen.
+  #pageOf(tab: number | undefined): number | undefined {
+    return tab === undefined ? undefined : (this.#desktop?.pageOf(tab) ?? -1);
+  }
+
+  // Where a page command acts, as asked: the tab named, or the tab on screen.
+  #aim({ tab }: Asked): { at: PageTarget | null; tab?: number } {
+    return { at: this.pages.target(this.#pageOf(tab)), ...(tab === undefined ? {} : { tab }) };
+  }
+
+  // A tab out of sight is throttled and reads Onshape late, so one a caller named stays awake while
+  // the command's code runs there, as it does for a step.
+  async #runAimed(aimed: unknown, run: (at: PageTarget | null) => Promise<unknown>): Promise<unknown> {
+    const { at, tab } = aimed as { at: PageTarget | null; tab?: number };
+    const release = tab === undefined ? undefined : this.#desktop?.awake(tab);
+    try {
+      return await run(at);
+    } finally {
+      release?.();
+    }
+  }
+
   #addCommands(p: Installed): void {
     const m = p.entry.manifest!;
     const removes: (() => void)[] = [];
@@ -1146,9 +1172,9 @@ ${code}
               ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)) }
               : {
                   inTab: true,
-                  available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, tab),
-                  capture: ({ tab }: Asked) => this.pages.target(tab),
-                  run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
+                  available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, this.#pageOf(tab)),
+                  capture: (asked: Asked) => this.#aim(asked),
+                  run: (args: JsonObject, aimed: unknown) => this.#runAimed(aimed, (at) => this.pages.run(p.id, c.id, args, at)),
                 }),
           }),
         );
@@ -1162,9 +1188,9 @@ ${code}
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
             inTab: true,
-            available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], tab) && this.pages.panelOpen(p.id, c.panel, tab) === c.open,
-            capture: ({ tab }: Asked) => this.pages.target(tab),
-            run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
+            available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
+            capture: (asked: Asked) => this.#aim(asked),
+            run: (args: JsonObject, aimed: unknown) => this.#runAimed(aimed, (at) => this.pages.run(p.id, c.id, args, at)),
           }),
         );
       }

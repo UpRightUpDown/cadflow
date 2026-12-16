@@ -47,7 +47,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   const levels: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
-  const desktop = { opened: [] as string[], closed: [] as number[] };
+  const desktop = { opened: [] as string[], closed: [] as number[], awake: [] as number[] };
   const packages = new Packages({
     userFolder: folder,
     commands,
@@ -62,6 +62,9 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
     desktop: {
       openTab: async (url) => desktop.opened.push(url) + 10,
       tabs: () => desktop.opened.map((_, index) => index + 11).filter((tab) => !desktop.closed.includes(tab)),
+      // A tab's page has another id, as in the app: tab 101 shows page 1. Tabs up to 100 have none yet.
+      pageOf: (tab) => (tab > 100 ? tab - 100 : null),
+      awake: (tab) => (desktop.awake.push(tab), () => desktop.awake.push(-tab)),
     },
   });
   packages.load();
@@ -572,14 +575,14 @@ describe('Packages', () => {
     });
 
     it('runs a command in the tab named, and its chain there, whichever tab is on screen', async () => {
-      const { commands, packages, tab } = listening(['command.running']);
+      const { commands, packages, tab, desktop } = listening(['command.running']);
       const shown = page(packages, 2);
       packages.pages.receive(2, { type: 'hello' });
       packages.pages.setActive(() => 2);
       const available = (at?: number) => commands.list([], at).find((c) => c.id === 'acme.views.turn')?.available;
-      // Not started in the tab on screen, but in the tab named.
-      expect([available(), available(1)]).toEqual([false, true]);
-      const ran = commands.run('acme.views.turn', { source: 'outside', tab: 1 });
+      // Not started in the tab on screen, but in the tab named, whose page is page 1.
+      expect([available(), available(101), available(1)]).toEqual([false, true, false]);
+      const ran = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
       const chain = tab.last('chain')!;
       packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
       expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
@@ -588,11 +591,15 @@ describe('Packages', () => {
       await settle();
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'turned' });
       await expect(ran).resolves.toEqual({ value: 'turned' });
+      // The tab named stayed awake while the command's code ran there, though out of sight.
+      expect(desktop.awake).toEqual([101, -101]);
       // Not where the person is either, with no tab on screen: never another tab.
       packages.pages.setActive(() => null);
-      expect(available(1)).toBe(true);
+      expect(available(101)).toBe(true);
       await expect(commands.run('acme.views.turn', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
+      // A tab with no page yet, and one whose page is gone, are no page: never the tab on screen.
       await expect(commands.run('acme.views.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({ code: 'not-available' });
+      await expect(commands.run('acme.views.turn', { source: 'outside', tab: 103 })).rejects.toMatchObject({ code: 'not-available' });
     });
 
     it("refuses to run a command's code where its tab moved to another element, or loaded again, after it was asked for", async () => {
@@ -610,7 +617,7 @@ describe('Packages', () => {
       await expect(moved).rejects.toMatchObject({ code: 'target-changed' });
       // Named, and the tab loads again while its chain runs: the chain gives up, and the command does not run there.
       tab.go(doc);
-      const reloaded = commands.run('acme.views.turn', { source: 'outside', tab: 1 });
+      const reloaded = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
       tab.load(doc);
       await expect(reloaded).rejects.toMatchObject({ code: 'target-changed', message: expect.stringContaining('loaded again') });
       expect(runs()).toBe(0);
