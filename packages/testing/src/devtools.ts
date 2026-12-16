@@ -240,12 +240,29 @@ export function judge(seen: Seen, signIn: boolean): 'signed-in' | 'signed-out' |
   return signIn && state === 'signed-out' ? undefined : state;
 }
 
+// Onshape moves a page whose session has ended to /signin within a few seconds. One still on
+// /documents after this long is held there, and cadflow's sign-back-in, which starts on /signin,
+// would never run.
+const heldFor = 15_000;
+
 /**
  * Whether the page is signed in to Onshape, or on its sign-in page or with an ended session. With
- * `signIn`, it waits for a person to sign in, for as long as `signIn` gives them.
+ * `signIn`, it waits for a person to sign in, for as long as `signIn` gives them, and sends a page
+ * held on /documents with an ended session to /signin, as Onshape would.
  */
 export function settles(page: Page, signIn?: { within: number }): Promise<'signed-in' | 'signed-out'> {
-  return waitFor('Onshape to say whether it is signed in', async () => judge(await page.read<Seen>(look), signIn !== undefined), signIn?.within);
+  let since: number | undefined;
+  return waitFor('Onshape to say whether it is signed in', async () => {
+    const seen = await page.read<Seen>(look);
+    if (signIn && seen.session === 'signed-out' && seen.path.startsWith('/documents')) {
+      since ??= Date.now();
+      if (Date.now() - since >= heldFor) {
+        since = undefined;
+        await page.send('Page.navigate', { url: 'https://cad.onshape.com/signin' });
+      }
+    } else since = undefined;
+    return judge(seen, signIn !== undefined);
+  }, signIn?.within);
 }
 
 /** Whether the cadflow behind `client` is signed in to Onshape. Opening Onshape renews the session. */

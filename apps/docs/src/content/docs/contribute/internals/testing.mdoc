@@ -72,6 +72,7 @@ Every live run, a scenario or `npm run live`, starts on an empty profile of its 
 - Onshape lets many browsers use one session, and each run renews it. Onshape ends it after four idle hours.
 - A run tells whether the session has ended by asking the page for the current user, as Onshape's own session check does, not by where the page is: a page can stay on `/documents` after its session has ended.
 - When Onshape has ended it, the run starts cadflow on a profile kept beside the cookies, which signs itself back in with its saved login as cadflow does for anyone, and every run takes the new session from it. That profile is kept, not made fresh, because a login one profile saved cannot be read by another.
+- cadflow's sign-back-in starts when a tab lands on Onshape's sign-in page, and a freshly loaded page with an ended session goes there within seconds. If the kept profile's page stays on `/documents` with an ended session anyway, the run sends it to the sign-in page itself.
 
 A person signs that profile in by hand with `npm run sign-in` once per computer, and again only when cadflow stops signing in on its own, after Onshape refuses the login or someone signs out in it; a run says when.
 
