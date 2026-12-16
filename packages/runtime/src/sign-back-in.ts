@@ -6,8 +6,9 @@ import { isAccountPage, isOnshapePage, isSignIn, isSignInPage, isSignOut, onshap
 // signs in by hand again, and so does Onshape refusing the saved login.
 //
 // The sign-in page is the only trigger. Onshape checks an open page's session only after the
-// person acts in it, so an idle tab keeps its page until they come back, then goes to the sign-in
-// page. Signing in before then would keep an account signed in that no one is using.
+// person acts in it, so an idle tab can keep its page after the session ends, and moves to the
+// sign-in page once an action finds it ended. Signing in before then would keep an account
+// signed in that no one is using.
 
 export interface Login {
   email: string;
