@@ -153,19 +153,19 @@ try {
 
   // From the palette, Find short edges takes the selection, and with no edge selected says so.
   let after = (await client.call(eventsRead, {})).next;
-  const finished = async () => {
+  const finished = async (command = 'shop.short-edges') => {
     for (;;) {
       const answer = await client.call(eventsRead, { after, names: ['command.finished'], wait: true });
       after = answer.next;
-      const mine = answer.events.map((e) => e.data as { command: string; source: string; error?: { code: string; message: string } }).find((e) => e.command === 'shop.short-edges');
+      const mine = answer.events.map((e) => e.data as { command: string; source: string; error?: { code: string; message: string } }).find((e) => e.command === command);
       if (mine) return mine;
     }
   };
-  const fromPalette = async () => {
-    await client.call(shellShow, { screen: 'palette', search: 'Find short edges' });
-    await waitFor('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="shop.short-edges"]')`));
+  const fromPalette = async (command = 'shop.short-edges', search = 'Find short edges') => {
+    await client.call(shellShow, { screen: 'palette', search });
+    await waitFor('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="${command}"]')`));
     for (const type of ['keyDown', 'keyUp']) await overlay.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
-    return finished();
+    return finished(command);
   };
   const noEdges = await fromPalette();
   assert.deepEqual([noEdges.source, noEdges.error?.code], ['shell', 'missing-args']);
@@ -192,6 +192,13 @@ try {
   assert.equal(await features(), start, 'A proposal adds no feature.');
   assert.equal(((await call('cadflow.model.observation')) as Observation).microversion, seen.microversion, 'The model is as it was.');
   console.log(`  the program proposed ${proposed.title}: ${proposal.state}, and the features are as they were`);
+  // From the palette, Round edges takes the selected edges unmeasured, leaves the face out, and proposes.
+  // Only events from now on: the program's own run of Round edges finished before.
+  after = (await client.call(eventsRead, {})).next;
+  const rounded = await fromPalette('shop.round-edges', 'Propose rounding the edges');
+  assert.deepEqual([rounded.source, rounded.error], ['shell', undefined]);
+  assert.equal(await features(), start, 'A proposal from the palette adds no feature.');
+  console.log('  the palette proposed rounding the four selected edges, and the features are as they were');
 
   // An edit since the observation makes it stale, for a read and a proposal alike.
   await evaluate("return await cadflow.partStudio.change([{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [300, 0] }] } }]);");
