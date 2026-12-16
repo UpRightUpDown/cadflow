@@ -265,18 +265,22 @@ describe('layout commands', () => {
   it('opens the name box only when run bare: a caller that names the space must give the name', async () => {
     const { did, run } = setUp();
     await expect(run('layout.rename', { space: 1 }, 'outside')).rejects.toMatchObject({ code: 'invalid-args' });
+    // Even where the box could not open, the caller hears that the name is missing.
+    const zoomed = setUp();
+    zoomed.tabs.layout.spaces[0]!.zoom = 10;
+    await expect(zoomed.run('layout.rename', { space: 1 }, 'outside')).rejects.toMatchObject({ code: 'invalid-args' });
     expect(did).toEqual([]);
   });
 
-  it('tells an outside program what rename and send may also be given, while the palette still offers them', () => {
+  it('tells an outside program every argument an action may also be given, while the palette still offers it', () => {
     // Only the layout commands: the others read more of the window than these fakes give.
     const commands = new Commands();
     registerLayoutCommands(commands, { shell: () => ({ tabs: { layoutState: twoPanes() }, hidden: false }) } as unknown as Browser);
-    const listed = commands.list([]).filter((command) => command.id === 'layout.rename' || command.id === 'layout.send');
-    expect(listed.map((command) => [command.takes, command.accepts?.includes('as space')])).toEqual([
-      [undefined, true],
-      [undefined, true],
-    ]);
+    const listed = new Map(commands.list([]).map((command) => [command.id, command]));
+    const optional = layoutAction.options.filter((option) => Object.entries(option.shape).some(([field, schema]) => field !== 'type' && schema.safeParse(undefined).success));
+    expect(optional.map((option) => option.shape.type.value).toSorted()).toEqual(['create', 'remove', 'rename', 'send']);
+    for (const option of optional) expect(listed.get(`layout.${option.shape.type.value}`)?.accepts).toBeDefined();
+    expect([listed.get('layout.rename')?.takes, listed.get('layout.send')?.takes]).toEqual([undefined, undefined]);
   });
 
   it('sends the tab to the next space, round to the first, when none is named', async () => {

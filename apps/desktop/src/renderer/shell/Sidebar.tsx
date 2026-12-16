@@ -133,6 +133,11 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
     opening.current = false;
     setGrowing(added.id);
   }, [state.tabs]);
+  // A row whose tab stays after all takes the keyboard back, unless the person has moved it on since.
+  const giveBack = (row: HTMLElement) => {
+    const now = document.activeElement;
+    if (row.isConnected && (now === document.body || nav.current?.contains(now))) row.focus({ preventScroll: true });
+  };
   // A command that was refused leaves nothing for the keyboard to follow.
   const following = (want: NonNullable<typeof follow.current>, act: () => Promise<boolean>) => {
     follow.current = want;
@@ -192,9 +197,7 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
     // and gives it back to the row if the row stays after all.
     const leaving = (act: () => Promise<boolean>) => () => {
       besideRow(opener)?.focus({ preventScroll: true });
-      void act().then((done) => {
-        if (!done && opener.isConnected) opener.focus({ preventScroll: true });
-      });
+      void act().then((done) => !done && giveBack(opener));
     };
     const close = leaving(() => closeTab(tab.id));
     const at = pane.tabs.indexOf(tab.id);
@@ -242,9 +245,7 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
         onSelect={() => void switchTo(tab.id)}
         onClose={(now, from) =>
           now
-            ? void closeTab(tab.id).then((done) => {
-                if (!done && from?.isConnected) from.focus({ preventScroll: true });
-              })
+            ? void closeTab(tab.id).then((done) => !done && from && giveBack(from))
             : setClosing((all) => new Set(all).add(tab.id))
         }
         onClosed={() => void closeTab(tab.id).finally(() => setClosing((all) => new Set([...all].filter((id) => id !== tab.id))))}
@@ -299,7 +300,10 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
       onFocus={(event) => (had.current = event.target)}
       // Focus that leaves by itself, as to a click elsewhere, is not taken back. React sends no blur
       // for an element it removes, so what a merge or a move takes away still is.
-      onBlur={() => (had.current = null)}
+      // The window losing the focus leaves its element focused, and that is not leaving.
+      onBlur={(event) => {
+        if (document.activeElement !== event.target) had.current = null;
+      }}
       aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
       <SpaceHeader
         key={space.id}
@@ -588,14 +592,11 @@ function useTabDrag(nav: RefObject<HTMLElement | null>, state: ShellState, space
   useLayoutEffect(() => {
     latest.current = { state, space, arranged };
   });
-  const sent = useRef('null');
-
+  // Sent on every move, not only when it changes: the main process clears it when a screen opens
+  // over the drag, and the next move must light it again.
   const preview = useCallback((box: Box | null) => {
     // Inset, so the lit part reads as a place inside the pane rather than the pane itself.
     const bounds = box && { x: Math.round(box.x) + 4, y: Math.round(box.y) + 4, width: Math.max(0, Math.round(box.width) - 8), height: Math.max(0, Math.round(box.height) - 8) };
-    const text = JSON.stringify(bounds);
-    if (text === sent.current) return;
-    sent.current = text;
     window.cadflow.preview(bounds);
   }, []);
   const set = (next: Drag | null) => {

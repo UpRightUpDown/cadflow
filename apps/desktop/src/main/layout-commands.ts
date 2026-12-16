@@ -51,8 +51,8 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
   const specs: Record<Type, Spec> = {
     create: { title: 'New space', accepts: 'a name as name' },
     // Without a name, the palette and keys open the sidebar's box for it; the sidebar goes with a zoom.
-    rename: { title: 'Rename the space', accepts: `the new name as name, and another space's id ${id} as space`, available: ({ args }) => args.name !== undefined || (!browser.shell().hidden && space().zoom === null) },
-    remove: { title: 'Remove the space and keep its tabs', available: spaces },
+    rename: { title: 'Rename the space', accepts: `the new name as name, and another space's id ${id} as space`, available: ({ args }) => Object.keys(args).length > 0 || (!browser.shell().hidden && space().zoom === null) },
+    remove: { title: 'Remove the space and keep its tabs', accepts: `another space's id ${id} as space`, available: spaces },
     select: { title: 'Go to a space', takes: `the space's id ${id} as space` },
     nextSpace: { title: 'Next space', available: spaces, on: 'space' },
     previousSpace: { title: 'Previous space', available: spaces, on: 'space' },

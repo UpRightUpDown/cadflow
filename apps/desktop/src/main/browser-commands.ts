@@ -96,7 +96,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'tabs.toWindow',
     title: 'Move tab to its own window',
-    available: () => (page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window,
+    // A tab named by id may be behind; Tabs.toWindow refuses one that is not a package's.
+    available: ({ args }) => args.id !== undefined || ((page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window),
     capture: asked,
     accepts: "another tab's id as id",
     run: (args, id) => tabs().toWindow(still(args.id ?? id)),
