@@ -9,7 +9,6 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
 import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
-import { functionsCall, type Manifest } from '@cadflow/contracts/package';
 import { pairAsk, type PairAnswer } from '@cadflow/contracts/programs';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
 import { connectIfRunning } from './client.ts';
@@ -28,10 +27,6 @@ const answerWait = 500;
 type Track = (work: () => Promise<unknown>) => void;
 
 type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
-
-/** A package's function the person lets outside programs call, which MCP offers as a tool of its own. */
-type OfferedFunction = Pick<Manifest['functions'][number], 'id' | 'description' | 'args' | 'errors'>;
-type Offered = () => readonly OfferedFunction[];
 
 /** Who is calling: the holder of the control file's token, or a paired program at its own access. */
 interface Caller {
@@ -55,12 +50,9 @@ export async function startControlServer(options: {
   userFolder: string;
   /** The paired programs. Left out, they are read from the user folder. */
   programs?: Programs;
-  /** The package functions the person lets outside programs call, for MCP to offer as tools. */
-  functions?: Offered;
   log: Log;
 }): Promise<ControlServer> {
   const { operations, userFolder, log } = options;
-  const offered = options.functions ?? (() => []);
   const programs = options.programs ?? new Programs(userFolder);
   const token = randomBytes(32).toString('base64url');
   const tokenDigest = digest(token);
@@ -102,7 +94,7 @@ export async function startControlServer(options: {
       return reply(response, ...caller);
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
-    track(() => serveMcp(request, response, operations, offered, caller, programs, log));
+    track(() => serveMcp(request, response, operations, caller, programs, log));
   });
 
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -275,42 +267,18 @@ function toolOf(definition: OperationDefinition) {
   };
 }
 
-// A package function's arguments are already a JSON Schema object type, from its manifest. Its
-// answer can be any JSON, so it has no output schema: MCP's structured content must be an object.
-const functionTool = (f: OfferedFunction) => ({ name: f.id, description: describe(f.description, f.errors), inputSchema: f.args ?? { type: 'object' as const } });
-
-// The package functions a caller may run as tools: those allowed now, by a caller that may call
-// functions. One whose id an operation has is left to the operation.
-function functionsFor(caller: Caller, operations: Operations, offered: Offered): OfferedFunction[] {
-  if (!allows(caller.access, functionsCall.access)) return [];
-  const taken = new Set(operations.list().map((d) => d.name));
-  return offered().filter((f) => !taken.has(f.id));
-}
-
 // One MCP server and transport per request, with no session: every request carries the token and
 // nothing is kept between them.
-async function serveMcp(request: IncomingMessage, response: ServerResponse, operations: Operations, offered: Offered, caller: Caller, programs: Programs, log: Log) {
+async function serveMcp(request: IncomingMessage, response: ServerResponse, operations: Operations, caller: Caller, programs: Programs, log: Log) {
   const server = new McpServer({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [...operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf), ...functionsFor(caller, operations, offered).map(functionTool)],
+    tools: operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf),
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
     if (caller.program) programs.acted(caller.program);
     // The request was let in before its body arrived, and the program may be unpaired since.
     if (!stillPaired(caller, bearer(request), programs)) return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
-    // A package function runs as functions.call does, with the same checks; its own error is the tool's.
-    if (functionsFor(caller, operations, offered).some((f) => f.id === params.name)) {
-      logCall(operations, functionsCall.name, 'MCP', log);
-      try {
-        const answer = (await operations.call(functionsCall.name, { id: params.name, args: params.arguments ?? {} }, caller)) as { result?: unknown; error?: { code: string; message: string } };
-        if (answer.error) return { isError: true, content: [{ type: 'text', text: `${answer.error.code}: ${answer.error.message}` }] };
-        return { content: [{ type: 'text', text: answer.result === undefined ? 'null' : JSON.stringify(answer.result) }] };
-      } catch (error) {
-        const failure = asOperationError(error, params.name, log);
-        return { isError: true, content: [{ type: 'text', text: `${failure.code}: ${failure.message}` }] };
-      }
-    }
     logCall(operations, params.name, 'MCP', log);
     try {
       const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;

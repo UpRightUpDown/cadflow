@@ -649,11 +649,6 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  /** The functions of the packages that run and that the person lets outside programs call. */
-  outsideFunctions(): Manifest['functions'] {
-    return this.outsideIds().flatMap((id) => this.#find(id)?.entry.manifest?.functions ?? []);
-  }
-
   async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {

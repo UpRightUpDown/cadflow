@@ -58,12 +58,12 @@ export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>) {
 }
 
 /**
- * What cadflow's own world in a tab gets: the screen, a way to hand over what it does, and a way to
- * say the person canceled a host's progress note.
+ * What cadflow's own world in a tab gets: the screen, a way to hand over how it shows hosts'
+ * progress notes, and a way to say the person canceled one.
  */
 interface CadflowRaw {
   screen: ScreenRaw;
-  serve(fn: (action: string, args: JsonObject) => Promise<FunctionAnswer>): void;
+  serve(show: (tasks: HostTaskNote[]) => void): void;
   cancel(id: string): void;
 }
 
@@ -117,80 +117,32 @@ type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 // its own copies of these functions, so this changes nothing for the page or another package. Code
 // that means harm can get round it; turning a package off reloads the tab instead.
 // cadflow's own world in a tab runs the screen library and this, and nothing of a package's. It
-// keeps what each outside program showed by the id the main process gave it, shows the progress
-// notes of packages' hosts, and says when the person cancels one.
+// shows the progress notes of packages' hosts, and says when the person cancels one.
 const cadflowBootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
   const screen = globalThis.__cadflowScreen(raw.screen);
   delete globalThis.__cadflowScreen;
-  const shown = new Map();
   const hostNotes = new Map();
   const canceled = new Set();
-  const coded = (code, message) => Object.assign(new Error(message), { code });
-  const actions = {
-    // All of the hosts' progress notes, each time they change: a note no longer in the list ended.
-    tasks: ({ tasks }) => {
-      const now = new Set(tasks.map((task) => task.id));
-      for (const [id, note] of hostNotes) if (!now.has(id)) { hostNotes.delete(id); note.end(); }
-      for (const id of canceled) if (!now.has(id)) canceled.delete(id);
-      for (const task of tasks) {
-        if (canceled.has(task.id)) continue;
-        // A note that cannot show leaves the others alone.
-        try {
-          let note = hostNotes.get(task.id);
-          if (!note) {
-            const onCancel = () => { hostNotes.delete(task.id); canceled.add(task.id); raw.cancel(task.id); };
-            note = screen.progress(task.text, task.cancelable ? { onCancel } : {});
-            hostNotes.set(task.id, note);
-          }
-          note.update(task.text, task.done);
-        } catch {}
-      }
-      return {};
-    },
-    ask: async ({ question, choices }) => ({ choice: await screen.ask(question, choices) }),
-    pick: async ({ kind, prompt, count }) => {
-      const picked = await screen.pick(count === undefined ? { kind, prompt } : { kind, prompt, count });
-      return { picked: picked === null || Array.isArray(picked) ? picked : [picked] };
-    },
-    progress: ({ id, text, done }) => {
-      const note = screen.progress(text);
-      if (done !== undefined) note.update(text, done);
-      shown.set(id, { kind: 'progress', note, text, done });
-      return {};
-    },
-    label: ({ id, text, at }) => {
-      shown.set(id, { kind: 'label', label: screen.show(at === 'pointer' ? { place: 'pointer' } : { place: 'point', at }, text), point: at !== 'pointer' });
-      return {};
-    },
-    update: ({ id, text, done, at }) => {
-      const entry = shown.get(id);
-      if (!entry) throw coded('not-found', 'Nothing this program showed in the tab has the id ' + id + '.');
-      if (entry.kind === 'progress') {
-        if (at !== undefined) throw coded('invalid-args', 'A progress note has no point to move to.');
-        entry.text = text ?? entry.text;
-        entry.done = done ?? entry.done;
-        entry.note.update(entry.text, entry.done);
-        return {};
-      }
-      if (done !== undefined) throw coded('invalid-args', 'Only a progress note has a part done.');
-      if (at !== undefined && !entry.point) throw coded('invalid-args', 'Only a label at a point moves.');
-      if (at !== undefined) entry.label.move(at);
-      if (text !== undefined) entry.label.render(text);
-      return {};
-    },
-    remove: ({ id }) => {
-      const entry = shown.get(id);
-      shown.delete(id);
-      if (entry?.kind === 'progress') entry.note.end();
-      else entry?.label.close();
-      return {};
-    },
-  };
-  raw.serve((action, args) => Promise.resolve().then(() => actions[action](args)).then(
-    (value) => ({ value }),
-    (error) => ({ error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
-  ));
+  // All of the hosts' progress notes, each time they change: a note no longer in the list ended.
+  raw.serve((tasks) => {
+    const now = new Set(tasks.map((task) => task.id));
+    for (const [id, note] of hostNotes) if (!now.has(id)) { hostNotes.delete(id); note.end(); }
+    for (const id of canceled) if (!now.has(id)) canceled.delete(id);
+    for (const task of tasks) {
+      if (canceled.has(task.id)) continue;
+      // A note that cannot show leaves the others alone.
+      try {
+        let note = hostNotes.get(task.id);
+        if (!note) {
+          const onCancel = () => { hostNotes.delete(task.id); canceled.add(task.id); raw.cancel(task.id); };
+          note = screen.progress(task.text, task.cancelable ? { onCancel } : {});
+          hostNotes.set(task.id, note);
+        }
+        note.update(task.text, task.done);
+      } catch {}
+    }
+  });
 })();`;
 
 const bootstrap = `(() => {
@@ -1661,43 +1613,29 @@ export function startPage(host: PageHost): void {
   // and says what it gave through the world's own link to cadflow, so nothing waits on how the
   // browser hands back a script's value.
   const evaluating = new Map<number, { pkg: string; done: (answer: Evaluated) => void }>();
-  // What outside programs and packages' hosts show in this tab runs in a world of cadflow's own,
-  // made when one first shows something, as a package named cadflow, an id no package may take.
-  // A world that could not be made is tried again the next time.
+  // What packages' hosts show in this tab runs in a world of cadflow's own, made when one first
+  // shows something, as a package named cadflow, an id no package may take. A world that could not
+  // be made is tried again the next time.
   const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], asks: { network: [], onshape: false } };
-  type Serve = (action: string, args: JsonObject) => Promise<FunctionAnswer>;
-  let cadflowWorld: Promise<Serve | null> | null = null;
-  // The latest of the hosts' notes, which a world made after a failed try shows at once.
+  type Show = (tasks: HostTaskNote[]) => void;
+  let cadflowWorld: Promise<Show | null> | null = null;
+  // The latest of the hosts' notes, which the world shows once it is made.
   let hostTasks: HostTaskNote[] = [];
   // The notes a world could not be made for: it is tried again for other notes, not for each update.
   let failedFor: string | null = null;
-  function cadflowServe(library: string): Promise<Serve | null> {
-    cadflowWorld ??= new Promise<Serve | null>((resolve) => {
-      const api: CadflowRaw = { screen: screen.raw(cadflowScreen, () => true), serve: (fn) => resolve(fn), cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }) };
+  function cadflowShow(library: string): Promise<Show | null> {
+    cadflowWorld ??= new Promise<Show | null>((resolve) => {
+      const api: CadflowRaw = { screen: screen.raw(cadflowScreen, () => true), serve: (show) => resolve(show), cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }) };
       const scripts = [
         { code: library, url: 'cadflow-package:///screen.js' },
         { code: cadflowBootstrap, url: 'cadflow-world:///bootstrap.js' },
       ];
       host.world(nextWorld++, 'cadflow', api, scripts, worldPolicy(cadflowScreen.asks)).then(() => resolve(null), () => resolve(null));
-    }).then((serve) => {
-      if (!serve) cadflowWorld = null;
-      else if (hostTasks.length > 0) void serve('tasks', { tasks: hostTasks as unknown as JsonObject[] });
-      return serve;
+    }).then((show) => {
+      if (!show) cadflowWorld = null;
+      return show;
     });
     return cadflowWorld;
-  }
-  // A question or a pick nobody answers ends after five minutes, as Esc ends it.
-  const outsideWait = 5 * 60_000;
-  async function showOutside(call: number, action: string, args: JsonObject): Promise<void> {
-    const library = host.screen?.library;
-    if (library === undefined) return host.send({ type: 'error', call, code: 'not-available', message: 'This page has no screen.' });
-    const serve = await cadflowServe(library);
-    if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });
-    const asking = action === 'ask' || action === 'pick';
-    const timer = asking ? setTimeout(() => screen.endInput(cadflowScreen.id), outsideWait) : undefined;
-    const answer = await serve(action, args).finally(() => clearTimeout(timer));
-    if ('error' in answer) return host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
-    host.send({ type: 'result', call, value: jsonCopy(answer.value) as never });
   }
   // Each list of hosts' notes is the whole of them; a page that never showed one makes no world for none.
   function showHostTasks(tasks: HostTaskNote[]): void {
@@ -1705,9 +1643,9 @@ export function startPage(host: PageHost): void {
     hostTasks = tasks;
     const ids = tasks.map((task) => task.id).join('\n');
     if (library === undefined || (!cadflowWorld && (tasks.length === 0 || ids === failedFor))) return;
-    void cadflowServe(library).then((serve) => {
-      failedFor = serve ? null : ids;
-      return serve?.('tasks', { tasks: hostTasks as unknown as JsonObject[] });
+    void cadflowShow(library).then((show) => {
+      failedFor = show ? null : ids;
+      show?.(hostTasks);
     });
   }
 
@@ -1847,9 +1785,6 @@ export function startPage(host: PageHost): void {
         answer?.({ allowed: message.allowed, ...(message.reason === undefined ? {} : { reason: message.reason }) });
         break;
       }
-      case 'screen':
-        void showOutside(message.call, message.action, message.args);
-        break;
       case 'chain':
         // Its handlers do the work of the programs whose call set it off.
         void forOutside(`chain ${message.chain}`, message.outside, () => runChain(message.chain, message.name, message.event));

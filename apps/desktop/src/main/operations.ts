@@ -51,13 +51,11 @@ import {
   packagesSearch,
 } from '@cadflow/contracts/package-install';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
-import { screenAsk, screenLabel, screenPick, screenProgress, screenRemove, screenUpdate } from '@cadflow/contracts/outside-screen';
 import { programsApprove, programsDecline, programsList, programsRevoke, programsSetChanges } from '@cadflow/contracts/programs';
 import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
-import { OutsideScreen } from '@cadflow/runtime/outside-screen';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
@@ -185,15 +183,6 @@ export function registerBrowserOperations(
   operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
   operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
   operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
-  // What outside programs show in a tab. What a program showed goes when the person unpairs it.
-  const outsideScreen = new OutsideScreen(packages.pages);
-  programs.subscribe(() => outsideScreen.unpaired(new Set(programs.list().map((p) => p.id))));
-  operations.handle(screenAsk, ({ tab, ...args }) => outsideScreen.ask(tabs().pageOf(tab), 'ask', args) as never);
-  operations.handle(screenPick, ({ tab, ...args }) => outsideScreen.ask(tabs().pageOf(tab), 'pick', args as never) as never);
-  operations.handle(screenProgress, ({ tab, ...args }, caller) => outsideScreen.show(tabs().pageOf(tab), 'progress', args, caller.program));
-  operations.handle(screenLabel, ({ tab, ...args }, caller) => outsideScreen.show(tabs().pageOf(tab), 'label', args as never, caller.program));
-  operations.handle(screenUpdate, async ({ id, ...args }, caller) => (await outsideScreen.update(id, args as never, caller.program), {}));
-  operations.handle(screenRemove, async ({ id }, caller) => (await outsideScreen.remove(id, caller.program), {}));
   // Every tab's page is known to packages from the moment it has one; one that is not is not tested.
   operations.handle(toolkitChecks, ({ id }) => packages.pages.checks(tabs().pageOf(id)) ?? { place: 'none' as const, tested: false, checks: [] });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));

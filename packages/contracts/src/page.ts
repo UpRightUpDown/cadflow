@@ -105,18 +105,10 @@ export type MainToPage =
   | { type: 'hostTasks'; tasks: HostTaskNote[] }
   /** Stops the step of changes running in this page before its next change. */
   | { type: 'stopStep' }
-  /**
-   * Shows or changes what an outside program shows in the page, in cadflow's own world in the
-   * page. A progress note or label is known by the `id` the main process gave it. The page
-   * answers `result` or `error`, as for `run`.
-   */
-  | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
   /** The person's answer to the page's `ask`, or cadflow's for them. */
   | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
   /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
   | { type: 'panelPlaces'; panels: PlacedPanel[] };
-
-export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 
 /** A progress note of a package's host, as a page shows it: its text names the package. */
 export interface HostTaskNote {

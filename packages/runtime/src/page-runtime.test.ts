@@ -1725,66 +1725,6 @@ describe('startPage', () => {
     expect(page.of('place')).toEqual([]);
   });
 
-  describe('what outside programs show', () => {
-    // A screen library that says what it was asked to do, in place of the real one.
-    const library = `globalThis.shown = [];
-      globalThis.__cadflowScreen = () => ({
-        ask: async (question, choices) => (shown.push(['ask', question]), choices[0]),
-        pick: async (options) => (shown.push(['pick', options.prompt]), options.prompt === 'Esc' ? null : { kind: 'face', id: 'JHD', at: null }),
-        progress: (text) => (shown.push(['progress', text]), { update: (t, done) => shown.push(['note', t, done]), end: () => shown.push(['end']) }),
-        show: (where, text) => (shown.push([where.place, text]), { move: (at) => shown.push(['move', at]), render: (t) => shown.push(['render', t]), close: () => shown.push(['close']) }),
-      });`;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {}, float: () => {} };
-    const screened = () => tab({}, undefined, undefined, { library, icon: () => null, dom });
-    const answers = (page: ReturnType<typeof tab>) => page.sent.flatMap((m) => (m.type === 'result' ? [[m.call, m.value]] : m.type === 'error' ? [[m.call, m.code]] : []));
-
-    it('shows them in a world of its own, made once, which keeps what each showed by its id', async () => {
-      const page = screened();
-      await page.send(packages([]));
-      await page.send({ type: 'screen', call: 1, action: 'label', args: { id: 1, text: 'Hole', at: [0, 0, 0] } });
-      await page.send({ type: 'screen', call: 2, action: 'update', args: { id: 1, text: 'Bolt', at: [1, 2, 3] } });
-      await page.send({ type: 'screen', call: 3, action: 'update', args: { id: 1, done: 0.5 } });
-      await page.send({ type: 'screen', call: 4, action: 'progress', args: { id: 2, text: 'Checking' } });
-      await page.send({ type: 'screen', call: 5, action: 'update', args: { id: 2, done: 0.5 } });
-      await page.send({ type: 'screen', call: 6, action: 'remove', args: { id: 2 } });
-      await page.send({ type: 'screen', call: 7, action: 'update', args: { id: 2, text: 'Gone' } });
-      await page.send({ type: 'screen', call: 8, action: 'ask', args: { question: 'Replace?', choices: ['Replace', 'Keep'] } });
-      await page.send({ type: 'screen', call: 9, action: 'pick', args: { kind: 'face', prompt: 'Pick a face' } });
-      await page.send({ type: 'screen', call: 10, action: 'pick', args: { kind: 'face', prompt: 'Esc' } });
-      expect(answers(page)).toEqual([
-        [1, {}],
-        [2, {}],
-        [3, 'invalid-args'],
-        [4, {}],
-        [5, {}],
-        [6, {}],
-        [7, 'not-found'],
-        [8, { choice: 'Replace' }],
-        [9, { picked: [{ kind: 'face', id: 'JHD', at: null }] }],
-        [10, { picked: null }],
-      ]);
-      // Never 999: that is Electron's preload world, where cadflow's own page runtime runs.
-      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'cadflow']]);
-      expect(page.worlds[0]?.context.shown).toEqual([
-        ['point', 'Hole'],
-        ['move', [1, 2, 3]],
-        ['render', 'Bolt'],
-        ['progress', 'Checking'],
-        ['note', 'Checking', 0.5],
-        ['end'],
-        ['ask', 'Replace?'],
-        ['pick', 'Pick a face'],
-        ['pick', 'Esc'],
-      ]);
-    });
-
-    it('says when the page has no screen to show anything on', async () => {
-      const page = tab();
-      await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 1, text: 'Checking' } });
-      expect(answers(page)).toEqual([[1, 'not-available']]);
-    });
-  });
-
   describe('the package log and code from outside', () => {
     // Entries go to the main process a few at a time, a tenth of a second after the first. A test
     // that reads them fakes the timers, then moves the clock a second on, well past that.
@@ -2324,27 +2264,11 @@ describe("the progress notes of packages' hosts", () => {
     expect(plain.worlds).toEqual([]);
   });
 
-  it('shows the notes it has when a world that failed to start is made again for an outside program', async () => {
-    let fail = true;
-    const page = tab({}, async () => {
-      if (fail) {
-        fail = false;
-        throw new Error('The world could not be made.');
-      }
-    }, undefined, { library, icon: () => null, dom: undefined as never });
-    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
-    await page.settle();
-    expect(page.worlds).toEqual([]);
-    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
-    await page.settle();
-    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text).toSorted()).toEqual(['Acme: Counting', 'Exporting']);
-  });
-
-  it('tries a world that could not be made again for other notes, not for each update of the same ones', async () => {
+  it('tries a world that could not be made again for other notes, not for each update of the same ones, and shows them once it is made', async () => {
     let tries = 0;
     const page = tab({}, async () => {
       tries++;
-      throw new Error('The world could not be made.');
+      if (tries === 1) throw new Error('The world could not be made.');
     }, undefined, { library, icon: () => null, dom: undefined as never });
     for (const done of [0.1, 0.2, 0.3]) {
       await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { done })] });
@@ -2354,14 +2278,6 @@ describe("the progress notes of packages' hosts", () => {
     await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting'), task('globex/1', 'Globex: Reading')] });
     await page.settle();
     expect(tries).toBe(2);
-  });
-
-  it('shows the notes in the same world of cadflow\'s own that outside programs show things in', async () => {
-    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
-    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
-    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
-    await page.settle();
-    expect(page.worlds.map((w) => w.name)).toEqual(['cadflow']);
-    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text)).toEqual(['Acme: Counting', 'Exporting']);
+    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text)).toEqual(['Acme: Counting', 'Globex: Reading']);
   });
 });

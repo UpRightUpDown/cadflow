@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { screenAsk } from '@cadflow/contracts/outside-screen';
 import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { functionsCall, toolkitChecks } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
@@ -50,7 +49,6 @@ try {
       'toolkit.checks': () => second.client.call(toolkitChecks, { id: unshown }),
       'packages.eval': () => second.client.call(packagesEval, { id: 'acme', code: 'return 1;', tab: unshown }),
       'functions.call': () => second.client.call(functionsCall, { id: 'cadflow.document.info', tab: unshown }),
-      'screen.ask': () => second.client.call(screenAsk, { question: 'Replace?', choices: ['Replace'], tab: unshown }),
     };
     for (const [name, call] of Object.entries(inPage)) {
       const refused = await call().then(() => null, (error: unknown) => error);
