@@ -219,14 +219,15 @@ export class PackageInstalls {
       // its manifest says now; an id under another package's longer id is that package's.
       const owned = (setting: string) => setting.startsWith(`${id}.`) && !others.some((other) => other !== id && setting.startsWith(`${other}.`));
       const name = entry?.manifest?.name ?? id;
-      // What can be put back goes first: packages.json, then its folder, set aside. Its values and
-      // secrets are cleared last, before anyone can install a package with its id, and if either
-      // cannot be, the rest goes back and the package stays installed; removing it again finishes.
-      // Tabs and packages hear of it only once it stands.
+      // What can be put back goes first: packages.json, then its folder, set aside as an update sets
+      // aside the version it replaces, so #putBack brings it back if cadflow stops before the end.
+      // Its values and secrets are cleared last, before anyone can install a package with its id,
+      // and if either cannot be, the rest goes back and the package stays installed; removing it
+      // again finishes. Tabs and packages hear of it only once it stands.
       try {
         this.#packages.hold(() => {
           const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined);
-          const aside = ours ? join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`) : null;
+          const aside = ours ? join(this.#staging, `${basename(entry.path)}.${hex()}${previous}`) : null;
           try {
             if (aside) {
               mkdirSync(this.#staging, { recursive: true });
@@ -235,14 +236,24 @@ export class PackageInstalls {
             this.#settings.forget(owned);
             this.#settings.forgetSecretsOf(id);
           } catch (error) {
-            // It goes back as it was: its folder in place, on and allowed outside as before.
+            // It goes back as it was: its folder in place, and on, allowed outside and loaded from a
+            // picked folder as before. A folder that cannot move back yet comes back before the
+            // next piece of work.
+            let later = '';
+            if (aside && existsSync(aside)) {
+              try {
+                this.#move(aside, entry!.path, 'its folder could not be put back');
+              } catch {
+                setTimeout(() => void this.#serial(async () => {}), 2000).unref();
+                later = ` Its folder is set aside in ${aside}, and cadflow puts it back as soon as it can.`;
+              }
+            }
             try {
-              if (aside && existsSync(aside)) this.#move(aside, entry!.path, 'its folder could not be put back');
               this.#packages.restore(id, was);
             } catch (back) {
-              throw new Error(`${reason(error)} It is off, and could not be turned back on: ${reason(back)}`, { cause: back });
+              throw new Error(`${reason(error)}${later} It is off, and could not be turned back on: ${reason(back)}`, { cause: back });
             }
-            throw error;
+            throw later ? new Error(`${reason(error)}${later}`, { cause: error }) : error;
           }
           if (aside) this.#clear(aside);
         });
@@ -529,8 +540,8 @@ export class PackageInstalls {
     return source.type === 'github' ? `${source.repo} ${source.tag}` : source.path;
   }
 
-  // Puts back a version an update set aside and could not put back, unless a mark says its update
-  // finished. A removed package is never put back. Answers what else is in the staging folder.
+  // Puts back a folder an update or a removal set aside and could not put back, unless a mark says
+  // its work finished. Answers what else is in the staging folder.
   // At start, the start reads the packages.
   #putBack(atStart = false): string[] {
     let names: string[] = [];
@@ -550,7 +561,7 @@ export class PackageInstalls {
       }
       try {
         this.#rename(path, target);
-        this.#log('warn', 'packages', `An update of ${aside![1]} stopped half way. The version before it is back.`);
+        this.#log('warn', 'packages', `An update or removal of ${aside![1]} stopped half way. Its folder is back as it was.`);
         if (!atStart) {
           this.#packages.load();
           this.#onChange();
@@ -570,7 +581,6 @@ export class PackageInstalls {
 }
 
 const previous = '.previous';
-const removed = '.removed';
 const done = '.done';
 
 // Writes a package's release record whole: a half-written one would read as no record, and the

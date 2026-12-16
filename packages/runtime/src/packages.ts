@@ -51,6 +51,13 @@ interface PackagesFile {
   unknownLines: Map<string, number>;
 }
 
+/** What packages.json said of a package before forget took it out, so restore can put it back. */
+export interface Forgotten {
+  onAt: number | null;
+  outside: boolean;
+  folder: { path: string; at: number } | null;
+}
+
 // How often, in milliseconds, the built output of a folder loaded in place is looked at.
 const builtOutputEvery = 250;
 
@@ -431,10 +438,10 @@ export class Packages {
    * Takes a package out of packages.json, as removing it does: off, not allowed outside, and its
    * folder no longer loaded in place, in one save. Its folder on disk is the caller's to remove.
    */
-  forget(id: string, folder?: string): { onAt: number | null; outside: boolean } {
-    let was = { onAt: null as number | null, outside: false };
+  forget(id: string, folder?: string): Forgotten {
+    let was: Forgotten = { onAt: null, outside: false, folder: null };
     this.#save(({ on, outsideAt, foldersAt }) => {
-      was = { onAt: on.includes(id) ? on.indexOf(id) : null, outside: outsideAt.some((entry) => entry.id === id) };
+      was = { onAt: on.includes(id) ? on.indexOf(id) : null, outside: outsideAt.some((entry) => entry.id === id), folder: foldersAt.find((entry) => entry.path === folder) ?? null };
       const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
       return [
@@ -446,9 +453,12 @@ export class Packages {
     return was;
   }
 
-  /** Puts a package back on, at its place in the order, and allowed outside, as forget found it, when its removal cannot finish. */
-  restore(id: string, was: { onAt: number | null; outside: boolean }): void {
-    this.#save(({ on, outsideAt, outsideLength }) => {
+  /**
+   * Puts a package back on, at its place in the order, allowed outside and loaded from its folder,
+   * as forget found it, when its removal cannot finish.
+   */
+  restore(id: string, was: Forgotten): void {
+    this.#save(({ on, outsideAt, outsideLength, foldersAt, foldersLength }) => {
       const edits: Edit[] = [];
       if (was.onAt !== null && !on.includes(id)) {
         const at = Math.min(was.onAt, on.length);
@@ -456,6 +466,11 @@ export class Packages {
       }
       if (was.outside && !outsideAt.some((entry) => entry.id === id)) {
         edits.push(outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', outsideLength], value: id, insertAt: outsideLength });
+      }
+      const folder = was.folder;
+      if (folder && !foldersAt.some((entry) => entry.path === folder.path)) {
+        const at = Math.min(folder.at, foldersLength ?? 0);
+        edits.push(foldersLength === null ? { path: ['folders'], value: [folder.path] } : { path: ['folders', at], value: folder.path, insertAt: at });
       }
       return edits;
     });
