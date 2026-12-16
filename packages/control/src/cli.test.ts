@@ -291,13 +291,17 @@ describe('the cadflow command line', () => {
       const out = mkdtempSync(join(tmpdir(), 'cadflow-ts-out-'));
       // Packing never builds, so a project that was never built has nothing to pack.
       expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('cadflow build') });
+      // A const enum's value is built into the code, so its file is in no source map.
+      writeFileSync(join(folder, 'src', 'limits.ts'), 'export const enum Limit { Under = 2 }\n');
+      const index = join(folder, 'src', 'index.ts');
+      writeFileSync(index, `import { Limit } from './limits.ts';\n${readFileSync(index, 'utf8').replace('default: 2', 'default: Limit.Under')}`);
       expect(await cli('build', folder)).toEqual({ code: 0, out: 'Built shop 0.1.0: shop.under\n', err: '' });
       expect((await cli('pack', folder, '--out', out)).code).toBe(0);
       const archive = readFileSync(join(out, 'shop-0.1.0.zip'));
       expect(readZip(archive).map((f) => f.path).toSorted()).toEqual(['host.js', 'host.js.map', 'manifest.json']);
       // A source saved after the build would ship old code under the same version, so pack refuses.
-      writeFileSync(join(folder, 'src', 'index.ts'), readFileSync(join(folder, 'src', 'index.ts'), 'utf8'));
-      expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('src/index.ts changed after the last build') });
+      writeFileSync(join(folder, 'src', 'limits.ts'), 'export const enum Limit { Under = 3 }\n');
+      expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('src/limits.ts changed after the last build') });
     });
 
     it('builds before dev loads it, and loads what it built', async () => {

@@ -152,6 +152,7 @@ function id(text: string | undefined): number {
 // watching fails or the project goes away, when `failed` settles.
 function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () => void; failed: Promise<void> } {
   let timer: NodeJS.Timeout | undefined;
+  let missing: NodeJS.Timeout | undefined;
   let building = Promise.resolve();
   let ended = () => {};
   const failed = new Promise<void>((resolve) => (ended = resolve));
@@ -162,8 +163,14 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () =>
     ended();
   };
   const watcher = watch(folder, { recursive: true }, (_event, name) => {
-    // Windows tells of a deleted project folder as endless events, and of no error.
-    if (!existsSync(join(folder, 'package.json'))) return end(`${folder} has no package.json any more.`);
+    // Windows tells of a deleted project folder as endless events, and of no error. An editor that
+    // saves package.json by renaming a new copy into place leaves it missing for a moment, so look
+    // again after a while that later events do not put off.
+    const project = join(folder, 'package.json');
+    if (!existsSync(project)) {
+      missing ??= setTimeout(() => (existsSync(project) ? (missing = undefined) : end(`${folder} has no package.json any more.`)), 500);
+      return;
+    }
     if (name === null || notSource.test(name)) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -178,6 +185,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () =>
   });
   const stop = () => {
     clearTimeout(timer);
+    clearTimeout(missing);
     watcher.close();
   };
   watcher.on('error', end);

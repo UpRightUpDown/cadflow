@@ -128,7 +128,7 @@ export function packProblem(folder: string): string | null {
 const builtMap = z.object({ sections: z.array(z.object({ map: z.object({ sources: z.array(z.string()) }) })) });
 
 /** Paths in a source project, from its folder, that are not the project's own: what builds, npm, git and pack write. */
-export const notSource = /^(dist|node_modules|\.cadflow|\.git|release)([\\/]|$)/;
+export const notSource = /^(dist|\.cadflow|\.git|release)([\\/]|$)|(^|[\\/])node_modules([\\/]|$)/;
 
 // The project's own .ts files and tsconfigs, by their paths from its folder.
 function typeScriptIn(folder: string, under = ''): string[] {
