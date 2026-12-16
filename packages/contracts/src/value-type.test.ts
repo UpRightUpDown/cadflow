@@ -46,6 +46,10 @@ describe('value types', () => {
     expect(problemWith(under, '2 parsecs')).toContain('mm, cm, m, in, ft, yd');
     expect(problemWith(under, 'two mm')).toContain('such as "2 mm"');
     expect(typeScriptOf(under)).toBe('string');
+    // An outside program's text is read in the main process: a long one is refused at once.
+    const began = performance.now();
+    expect(problemWith(under, `${'1'.repeat(200_000)}!`)).toContain('such as "2 mm"');
+    expect(performance.now() - began).toBeLessThan(500);
   });
 
   it('writes the TypeScript type, with each field described', () => {

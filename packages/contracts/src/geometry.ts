@@ -9,7 +9,8 @@ import type { ValueType } from './value-type.ts';
 export const millimetersPer = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, yd: 914.4 } as const;
 
 /** A length written as text: a number, then its unit, such as `2 mm`, `2mm` or `0.08 in`. */
-export const lengthText = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)\s*$/i;
+// Each digit can match one way only, so a long text fails in time linear in its length.
+export const lengthText = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)\s*$/i;
 
 /** What is wrong with a length more than zero given as text, in the words `cadflow.lengths.parse` uses, or null when it fits. */
 export function positiveLengthProblem(text: string): string | null {
