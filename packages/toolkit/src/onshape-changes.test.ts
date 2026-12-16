@@ -865,16 +865,14 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   return { root, sent, features, lists, undo, redo, now, configuration, insertableService, editOpen: () => open !== null, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller };
 }
 
-// Two Part Studios of one document, with the first on screen.
+// A document of two Part Studios and an Assembly, with the first Part Studio on screen.
 function twoTabs(options: Parameters<typeof studio>[0] = {}) {
   const tabs = [
     { elementId: 'e1', elementType: 0 },
     { elementId: 'e2', elementType: 0, name: 'Part Studio 2' },
     { elementId: 'a1', elementType: 1, name: 'Assembly 1' },
   ];
-  const one = studio({ ...options, tabs });
-  const two = studio({ id: 'e2', tabs });
-  return { root: one.root, one, two };
+  return studio({ ...options, tabs });
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -999,18 +997,17 @@ describe('onshapeChanges', () => {
   });
 
   it('changes only the tab on screen, and refuses a step given another tab without opening it', async () => {
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root);
+    const page = twoTabs();
+    const changes = onshapeChanges(page.root);
     for (const tab of ['e2', 'Part Studio 2']) {
       expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toEqual({
         error: { code: 'wrong-place', message: `partStudio.change changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.` },
       });
     }
-    expect([...tabs.one.sent, ...tabs.two.sent]).toEqual([]);
+    expect(page.sent).toEqual([]);
     // The tab on screen as the tab given.
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e1', plan: plan(block) })).toHaveProperty('value');
-    expect(tabs.one.features()).toEqual(['Sketch 1', 'Extrude 1']);
-    expect(tabs.two.features()).toEqual([]);
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
     for (const tab of ['a1', 'v1', 'nope']) {
       expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining(tab) } });
     }
@@ -1046,10 +1043,10 @@ describe('onshapeChanges', () => {
   });
 
   it('refuses the tab on screen as the tab given when it is the wrong kind', async () => {
-    const tabs = twoTabs({ elementType: 1 });
-    tabs.one.switchTab('a1');
-    expect(await onshapeChanges(tabs.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'not-found' } });
-    expect(tabs.one.sent).toEqual([]);
+    const page = twoTabs({ elementType: 1 });
+    page.switchTab('a1');
+    expect(await onshapeChanges(page.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'not-found' } });
+    expect(page.sent).toEqual([]);
   });
 
   it('sends nothing when another workspace opened in the tab after the step was asked for, though its tab has the same id', async () => {
