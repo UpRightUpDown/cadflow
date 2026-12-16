@@ -2120,7 +2120,7 @@ export interface DocumentTools {
    * `switchWorkspace` does, and answers its id. Making a workspace has no entry in Onshape's undo
    * list: delete it with `deleteWorkspace`.
    * @places onshape
-   * @throws invalid-args `version` is not text, or is empty, or `name` is empty.
+   * @throws invalid-args `version` or `name` is not text, or is empty.
    * @throws not-found The document has no version by that name or id, or several have that name. The message lists the versions, or the ids of those that share the name. Nothing is made.
    * @throws cannot-edit The person can only view this document.
    * @throws not-allowed The person cannot read this document's workspaces or versions, or make a workspace in it.

@@ -321,7 +321,14 @@ export function documentKit(world: PageWorld): void {
   async function deleteWorkspace(args: Any): Promise<unknown> {
     if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give deleteWorkspace a workspace's name or id, as document.workspaces answers them.");
     const asked = use('documentModel') as Model;
-    const moved = () => typeof args.workspaceId !== 'string' || (use('documentModel') as Model).get('workspaceId') !== args.workspaceId;
+    // A tab between workspaces has no model, and counts as moved.
+    const moved = () => {
+      try {
+        return typeof args.workspaceId !== 'string' || (use('documentModel') as Model).get('workspaceId') !== args.workspaceId;
+      } catch {
+        return true;
+      }
+    };
     const movedAway = 'Another workspace opened in this tab after the delete was asked for, so nothing was deleted.';
     if (moved()) throw fail('wrong-place', movedAway);
     if (asked.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot delete its workspaces.');
