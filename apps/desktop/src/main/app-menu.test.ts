@@ -118,6 +118,11 @@ describe('menuTemplate', () => {
     expect(template.at(-1)?.label).toBe('Help');
   });
 
+  it('leaves out a package command that must be given arguments, as the palette does', () => {
+    const template = menuTemplate([command('acme.short', { package: 'acme', takes: 'lengths' })], () => {});
+    expect(template.map((menu) => menu.label)).not.toContain('Packages');
+  });
+
   it('has no Packages menu when no package adds a command', () => {
     expect(menuTemplate([command('tabs.new')], () => {}).map((menu) => menu.label)).not.toContain('Packages');
   });

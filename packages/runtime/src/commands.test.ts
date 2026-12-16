@@ -231,7 +231,11 @@ describe('a typed command', () => {
     const ran = vi.fn<typeof run>(run);
     commands.register({ ...short, run: ran });
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: 'everything' } }) }));
-    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      message: expect.stringMatching(/^Find short edges cannot take the arguments a package in its chain passed on: under: /),
+      fields: [{ path: 'under' }],
+    });
     // A field the handler dropped gets its default again.
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: 1 } }) }));
     expect(await commands.run('shop.short', { args: { under: 2, strict: false }, source: 'key' })).toEqual({ value: [0.31, 0.5] });

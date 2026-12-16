@@ -234,7 +234,7 @@ export const commandsRun = defineOperation({
     'tab-not-found': 'No open tab has that id.',
     'space-not-found': 'No space has that id.',
     'node-not-found': 'No pane or split has that id.',
-    'not-available': 'The command cannot run now, as when no document is on screen, its package has not started there, or its package is on but waits for another or failed as it started.',
+    'not-available': 'The command cannot run now, as when no document is on screen, its package has not started or failed as it started there, or its package is on but waits for another.',
     'missing-args': 'A required argument was not given and has no default. The error names each field.',
     'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
     'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",

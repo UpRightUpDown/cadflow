@@ -1314,18 +1314,18 @@ ${code}
     const m = p.entry.manifest;
     if (!m || p.problem) return 'invalid';
     if (!this.#on.includes(p.id)) return 'off';
-    if (!this.#active.has(p.id)) return 'waiting';
+    if (!this.#active.has(p.id) && this.#waitingFor(p.id, m.needs)) return 'waiting';
     return this.pages.failure(p.id) ? 'failed' : 'on';
   }
 
   /**
-   * Why a package's command cannot run while its package does not: package-off for one turned off
-   * or that cannot be used, not-available for one on that waits or failed. Nothing while it runs.
+   * Why a package's command cannot run anywhere: package-off for one turned off or that cannot be
+   * used, not-available for one that waits for another. A failure is a tab's, so the tab says it.
    */
   #notRunning(p: Installed, title: string): { code: string; message: string } | undefined {
     const state = this.#stateOf(p);
-    if (state === 'on') return undefined;
-    return { code: state === 'off' || state === 'invalid' ? 'package-off' : 'not-available', message: `${title} cannot run: ${p.entry.manifest?.name ?? p.id} ${offWords[state]}.` };
+    if (state === 'on' || state === 'failed') return undefined;
+    return { code: state === 'waiting' ? 'not-available' : 'package-off', message: `${title} cannot run: ${p.entry.manifest?.name ?? p.id} ${offWords[state]}.` };
   }
 
   #info(p: Installed): PackageInfo {
@@ -1370,10 +1370,9 @@ ${code}
 }
 
 // Why a package's declared command is not in the registry, by the package's state.
-const offWords: Record<Exclude<PackageInfo['state'], 'on'>, string> = {
+const offWords: Record<'off' | 'waiting' | 'invalid', string> = {
   off: 'is turned off',
   waiting: 'waits for a package it requires',
-  failed: 'failed as it started',
   invalid: 'cannot be used: its manifest has a mistake',
 };
 

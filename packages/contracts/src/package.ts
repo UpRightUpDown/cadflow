@@ -80,6 +80,11 @@ const manifestCommand = z
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
   .superRefine((c, context) => {
+    // A key gives no arguments, so a command that must be given some has none.
+    const given = (name: string) => c.defaults !== undefined && Object.hasOwn(c.defaults, name);
+    const needed = (c.args?.required ?? []).filter((name) => !given(name));
+    if (c.keys && c.keys.length > 0 && needed.length > 0)
+      context.addIssue({ code: 'custom', path: ['keys'], message: `A key gives no arguments, and ${c.id} needs ${needed.join(', ')}. Give each a default, or suggest no keys` });
     for (const [name, value] of Object.entries(c.defaults ?? {})) {
       const field = c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined;
       if (!field) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is not a field of args` });

@@ -233,6 +233,11 @@ describe('a typed command', () => {
     expect(manifest.parse(typed({})).commands[0]).not.toHaveProperty('args');
   });
 
+  it('suggests no keys for a command that needs an argument without a default, since a key gives none', () => {
+    expect(problems(typed({ args: under, keys: ['Alt+S'] }))).toEqual(['commands.0.keys: A key gives no arguments, and shop.short needs under. Give each a default, or suggest no keys']);
+    expect(problems(typed({ args: under, defaults: { under: 2 }, keys: ['Alt+S'] }))).toEqual([]);
+  });
+
   it('takes only an object type as arguments', () => {
     expect(problems(typed({ args: { type: 'string' } }))).toEqual(['commands.0.args: Give an object type: { "type": "object", "properties": { ... } }']);
   });

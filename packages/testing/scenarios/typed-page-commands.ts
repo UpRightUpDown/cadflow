@@ -35,6 +35,7 @@ try {
       const passed = await refusal(client.call(commandsRun, { id: 'acme.edges.short', args: { lengths } }));
       assert.equal(passed && typeof passed === 'object' ? passed.code : passed, 'invalid-args');
       assert.deepEqual(passed && typeof passed === 'object' ? passed.fields?.map((f) => f.path) : [], ['under']);
+      assert.match(passed && typeof passed === 'object' ? passed.message : '', /cannot take the arguments a package in its chain passed on/);
       console.log(`  a handler passed on a limit that is not a number: ${JSON.stringify(passed)}`);
 
       await client.call(settingsSet, { id: 'acme.edges.meddle', value: 'answer' });

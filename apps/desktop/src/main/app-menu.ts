@@ -150,8 +150,9 @@ export function menuTemplate(
     // The Window menu is macOS's own; giving it items would replace them.
     return role === 'windowMenu' ? { label, role } : { label, ...(role ? { role } : {}), submenu };
   });
+  // A menu item gives no arguments, so a command that must be given some is not one, as in the palette.
   const byPackage = Map.groupBy(
-    commands.filter((command) => command.package !== undefined),
+    commands.filter((command) => command.package !== undefined && !command.takes),
     (command) => command.package!,
   );
   if (byPackage.size > 0) {

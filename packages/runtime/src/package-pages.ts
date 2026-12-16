@@ -796,6 +796,7 @@ export class PackagePages {
     const page = this.#activePage();
     if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and none is on screen.` };
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
+    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in the tab on screen.` };
     if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the tab on screen.` };
     const inPlace = places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
     return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.join(', ')}, not in the tab on screen.` };
