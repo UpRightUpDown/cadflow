@@ -10,3 +10,9 @@ cadflow.commands.handle('acme.typed.echo', (args) => args);
 
 // Takes nothing and answers something, so the palette shows its answer as it runs.
 cadflow.commands.handle('acme.typed.unit', () => 'mm');
+
+// Fails after a while, so a scenario can leave its page in the palette before the failure comes.
+cadflow.commands.handle('acme.typed.slow', async () => {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  throw new Error('The edges took too long.');
+});

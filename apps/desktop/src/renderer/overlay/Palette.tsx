@@ -40,6 +40,12 @@ export function Palette({ state }: { state: ShellState }) {
   const [selected, setSelected] = useState(ringed ?? available[0]?.id ?? '');
   const [opened, setOpened] = useState<Opened | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Whether the palette is still open, so a run is not started for a page that can no longer show it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
 
   const open = async (id: string) => {
     try {
@@ -52,6 +58,7 @@ export function Palette({ state }: { state: ShellState }) {
     if (command.package) {
       // A package's command may need arguments or answer something, which only its description says.
       const described = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, () => null);
+      if (!mounted.current) return;
       if (described?.takes || described?.result) return setOpened({ command: described, ...(described.takes ? {} : { running: runOf(described.id, {}) }) });
     }
     // The palette closes first, so a command that opens a screen or focuses a page keeps it.
@@ -167,6 +174,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       if (now.unavailable) return settle({ kind: 'error', code: now.unavailable.code, message: now.unavailable.message, fields: [] });
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
       if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
+      // Gone back to the list, or closed, while it was described: it does not run.
+      if (!live.current) return;
       // If a package stops the close, the page stays and nothing ran.
       void close().then((closed) => {
         if (closed) void run(command.id, given);

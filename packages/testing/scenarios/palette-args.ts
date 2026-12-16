@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { eventsRead } from '@cadflow/contracts/events';
 import { tabsList } from '@cadflow/contracts/operations';
-import { packagesTurnOff } from '@cadflow/contracts/package';
+import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { keysList, shellShow } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { findPage, pressButton, pressHidden, waitFor, type Page } from '../src/devtools.ts';
@@ -47,6 +47,7 @@ for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ env: { CADFLOW_THEME: theme, ...env }, packages: ['acme.edges'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": ["acme.edges"] }\n' } });
   const { client } = app;
   const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+  const shellPage = await findPage(join(app.run, 'profile'), 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
   try {
     await pick(client, overlay, 'short edges', 'acme.edges.short');
     await key(overlay, 'Enter');
@@ -133,6 +134,30 @@ for (const theme of ['light', 'dark'] as const) {
     await pressButton(overlay, 'Run New tab');
     await waitFor('the palette closed and a new tab', async () => !(await overlay.read<boolean>(`!!document.querySelector('h2')`)) && (await client.call(tabsList, {})).tabs.length === before + 1);
     console.log(`  ${theme}: Tab on New tab showed its page, one of cadflow's own, with its example call; Run closed the palette and opened a tab`);
+
+    // A failure that comes after its page was left is said at the right end of the address bar.
+    await pick(client, overlay, 'measure slowly', 'acme.edges.slow');
+    await key(overlay, 'Enter');
+    await waitFor('its page, running', () => overlay.read<boolean>(`document.body.innerText.includes('Running')`));
+    await key(overlay, 'Escape');
+    await waitFor('the list again', () => overlay.read<boolean>(`document.activeElement?.hasAttribute('cmdk-input') === true`));
+    await waitFor('the failure in the address bar', () => shellPage.read<boolean>(`document.body.innerText.includes('The edges took too long.')`));
+    await app.windowShot('palette-unshown');
+    await key(overlay, 'Escape');
+    console.log(`  ${theme}: Measure slowly failed after its page was left, and the address bar said why`);
+
+    // A command that answers nothing, whose package went off while its page was open, says why on its page.
+    await pick(client, overlay, 'answer the arguments', 'acme.edges.echo');
+    await key(overlay, 'Tab');
+    await waitFor('its page', () => overlay.read<boolean>(`document.body.innerText.includes('Run Answer the arguments given')`));
+    await client.call(packagesTurnOff, { id: 'acme.edges' });
+    await pressButton(overlay, 'Run Answer the arguments given');
+    const echoOff = await waitFor('the refusal', () => overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] [role="alert"]')?.textContent ?? null`));
+    assert.match(echoOff, /Acme edges is turned off/);
+    console.log(`  ${theme}: with Acme edges turned off, Run on Answer the arguments given stayed on its page and said "${echoOff}"`);
+    await key(overlay, 'Escape');
+    await key(overlay, 'Escape');
+    await client.call(packagesTurnOn, { id: 'acme.edges' });
 
     // Its package turned off while its page was open, the command says why when run.
     await pick(client, overlay, 'short edges', 'acme.edges.short');
