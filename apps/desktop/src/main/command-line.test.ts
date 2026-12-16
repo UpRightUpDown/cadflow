@@ -72,9 +72,11 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
   const line = commandLine({ launcher: join(folder, 'cadflow.cmd'), platform: 'win32', appImage: false, folders: [], path: '', key });
 
   function exported(): string {
-    const file = join(mkdtempSync(join(tmpdir(), 'cadflow-reg-')), 'key.reg');
-    execFileSync(reg, ['export', `HKCU\\${key}`, file, '/y'], { stdio: 'ignore' });
-    return readFileSync(file, 'utf16le');
+    const folder = mkdtempSync(join(tmpdir(), 'cadflow-reg-'));
+    execFileSync(reg, ['export', `HKCU\\${key}`, join(folder, 'key.reg'), '/y'], { stdio: 'ignore' });
+    const text = readFileSync(join(folder, 'key.reg'), 'utf16le');
+    rmSync(folder, { recursive: true });
+    return text;
   }
 
   afterEach(() => {
@@ -178,6 +180,12 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
     const launcher = '/private/var/folders/x/AppTranslocation/1234/d/cadflow.app/Contents/Resources/bin/cadflow';
     await expect(commandLine({ ...options, launcher }).add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/Applications folder/) });
   });
+});
+
+it('says why when it cannot make the folder to link into', async () => {
+  const { root, options } = setUp();
+  writeFileSync(join(root, 'home'), 'a file where the home folder would be');
+  await expect(commandLine({ ...options, folders: [join(root, 'home/.local/bin')] }).add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/could not make/) });
 });
 
 it('refuses in a cadflow run from source, which has no launcher', async () => {

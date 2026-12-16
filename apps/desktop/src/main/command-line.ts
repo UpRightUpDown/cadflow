@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { OperationError } from '@cadflow/runtime/operations';
 
@@ -59,7 +59,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
         const value = withoutEntry(path.value, folder);
         if (value === path.value) return 'The cadflow command line was not on your PATH.';
         await writePath(options.key, { ...path, value });
-        return 'The cadflow command line is off your PATH. Terminals you open from now on will not find it.';
+        return 'The cadflow command line is off your PATH.';
       },
     };
   }
@@ -71,12 +71,12 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const found = await readlink(link).catch(() => null);
       if (found === target) return `The cadflow command line is already on your PATH, as ${link}.`;
       // Another cadflow's link, or one to nothing, gives way; anything else, such as an npm link, stays.
-      const replaceable = found !== null && (launcherLink(found) || !(await exists(resolve(folder, found))));
+      const replaceable = found !== null && (launcherLink(found) || !(await exists(link)));
       if (!replaceable && (await lstat(link).catch(() => null))) {
         throw new OperationError('failed', `${link} is already there and is not a link of cadflow's, so cadflow left it alone. Delete it, then try again.`);
       }
-      if (replaceable) await rm(link);
-      await symlink(target, link);
+      if (replaceable) await onDisk(`replace ${link}`, () => rm(link));
+      await onDisk(`make ${link}`, () => symlink(target, link));
       // A terminal looks in /usr/local/bin already. The folder in the home folder it may not, and an app
       // started from the Dock has too short a PATH to tell.
       const told = folder === options.folders.at(-1) && !options.path.split(delimiter).includes(folder);
@@ -87,7 +87,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const links = options.folders.map((folder) => join(folder, 'cadflow'));
       const ours = (await Promise.all(links.map(async (link) => (launcherLink((await readlink(link).catch(() => null)) ?? '') ? link : null)))).filter((link) => link !== null);
       if (ours.length === 0) return 'The cadflow command line was not on your PATH.';
-      await Promise.all(ours.map((link) => rm(link)));
+      await Promise.all(ours.map((link) => onDisk(`remove ${link}`, () => rm(link))));
       return `The cadflow command line is off your PATH: ${ours.join(' and ')} is gone.`;
     },
   };
@@ -121,8 +121,17 @@ async function writable(folders: string[]): Promise<string> {
     if (await access(folder, constants.W_OK).then(() => true, () => false)) return folder;
   }
   const last = folders.at(-1)!;
-  await mkdir(last, { recursive: true });
+  await onDisk(`make ${last}`, () => mkdir(last, { recursive: true }));
   return last;
+}
+
+// A refusal of the system's, such as a folder cadflow may not write, said as the person's answer.
+async function onDisk(what: string, act: () => Promise<unknown>): Promise<void> {
+  try {
+    await act();
+  } catch (error) {
+    throw new OperationError('failed', `cadflow could not ${what}: ${(error as Error).message}`, { cause: error });
+  }
 }
 
 // A cadflow launcher, this one or one of a cadflow that has moved.
@@ -130,6 +139,7 @@ function launcherLink(target: string): boolean {
   return /\/[Rr]esources\/bin\/cadflow$/.test(target);
 }
 
+// Through a link, from the link's own folder, as a terminal would.
 async function exists(path: string): Promise<boolean> {
   return await access(path).then(() => true, () => false);
 }
