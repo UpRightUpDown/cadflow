@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -120,7 +120,9 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
     const { launcher, system, options } = setUp();
     mkdirSync(system);
     const line = commandLine(options);
-    expect(await line.add()).toContain(join(system, 'cadflow'));
+    const said = await line.add();
+    expect(said).toContain(join(system, 'cadflow'));
+    expect(said).not.toMatch(/Add .* to your PATH/);
     expect(readlinkSync(join(system, 'cadflow'))).toBe(launcher);
     expect(await line.add()).toMatch(/already/);
     await line.remove();
@@ -135,33 +137,52 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
     expect(said).toContain(`Add ${home} to your PATH`);
   });
 
-  it("leaves a file that is not cadflow's link alone", async () => {
-    const { system, options } = setUp();
+  it("leaves a file, or a link to another program such as an npm link, that is not cadflow's alone", async () => {
+    const { root, system, options } = setUp();
     mkdirSync(system);
     writeFileSync(join(system, 'cadflow'), 'mine');
-    await expect(commandLine(options).add()).rejects.toMatchObject({ code: 'not-available' });
+    await expect(commandLine(options).add()).rejects.toMatchObject({ code: 'failed' });
     expect(lstatSync(join(system, 'cadflow')).isSymbolicLink()).toBe(false);
     await commandLine(options).remove();
     expect(existsSync(join(system, 'cadflow'))).toBe(true);
+    rmSync(join(system, 'cadflow'));
+    const npm = join(root, 'npm/lib/node_modules/@cadflow/control/bin/cadflow.ts');
+    mkdirSync(join(npm, '..'), { recursive: true });
+    writeFileSync(npm, '');
+    symlinkSync(npm, join(system, 'cadflow'));
+    await expect(commandLine(options).add()).rejects.toMatchObject({ code: 'failed' });
+    await commandLine(options).remove();
+    expect(readlinkSync(join(system, 'cadflow'))).toBe(npm);
   });
 
-  it('replaces a link to a cadflow that has moved', async () => {
+  it('replaces the link of a cadflow that has moved, and takes it off', async () => {
     const { root, launcher, system, options } = setUp();
     mkdirSync(system);
-    symlinkSync(join(root, 'gone/cadflow'), join(system, 'cadflow'));
+    const moved = join(root, 'Downloads/cadflow.app/Contents/Resources/bin/cadflow');
+    symlinkSync(moved, join(system, 'cadflow'));
     await commandLine(options).add();
     expect(readlinkSync(join(system, 'cadflow'))).toBe(launcher);
+    rmSync(join(system, 'cadflow'));
+    symlinkSync(moved, join(system, 'cadflow'));
+    await commandLine(options).remove();
+    expect(existsSync(join(system, 'cadflow'))).toBe(false);
   });
 
   it('refuses from an AppImage, whose files go when it quits', async () => {
     const { system, options } = setUp();
     mkdirSync(system);
-    await expect(commandLine({ ...options, platform: 'linux', appImage: true }).add()).rejects.toMatchObject({ code: 'not-available', message: expect.stringMatching(/AppImage/) });
+    await expect(commandLine({ ...options, platform: 'linux', appImage: true }).add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/AppImage/) });
     expect(existsSync(join(system, 'cadflow'))).toBe(false);
+  });
+
+  it('refuses from the temporary copy macOS runs a downloaded app from', async () => {
+    const { options } = setUp();
+    const launcher = '/private/var/folders/x/AppTranslocation/1234/d/cadflow.app/Contents/Resources/bin/cadflow';
+    await expect(commandLine({ ...options, launcher }).add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/Applications folder/) });
   });
 });
 
 it('refuses in a cadflow run from source, which has no launcher', async () => {
   const line = commandLine({ launcher: null, platform: process.platform, appImage: false, folders: [], path: '', key: '' });
-  await expect(line.add()).rejects.toMatchObject({ code: 'not-available', message: expect.stringMatching(/npx cadflow/) });
+  await expect(line.add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/npx cadflow/) });
 });

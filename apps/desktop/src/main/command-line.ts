@@ -16,7 +16,7 @@ interface Options {
   appImage: boolean;
   /** On macOS and Linux, the folders to link the launcher into, best first. The last is made if need be. */
   folders: string[];
-  /** The PATH cadflow started with, to tell whether a terminal will look in the folder. */
+  /** The PATH cadflow started with, to tell whether a terminal will look in the folder in the home folder. */
   path: string;
   /** On Windows, the key under HKEY_CURRENT_USER that holds the person's Path. */
   key: string;
@@ -28,10 +28,16 @@ interface Options {
  * and Linux a link to the launcher goes in a folder a terminal looks in.
  */
 export function commandLine(options: Options): { add: () => Promise<string>; remove: () => Promise<string> } {
+  // A refusal is `failed`, which says why wherever the person asked; `not-available` from a command
+  // of cadflow's own would go unsaid (sayFailures).
   const launcher = (): string => {
-    if (options.launcher === null) throw new OperationError('not-available', 'A cadflow run from source has no command line of its own to put on your PATH. Run npx cadflow in the repository instead.');
+    if (options.launcher === null) throw new OperationError('failed', 'A cadflow run from source has no command line of its own to put on your PATH. Run npx cadflow in the repository instead.');
     if (options.appImage) {
-      throw new OperationError('not-available', 'An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits. cadflow cannot put it on your PATH from an AppImage.');
+      throw new OperationError('failed', 'An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits. cadflow cannot put it on your PATH from an AppImage.');
+    }
+    // macOS runs a downloaded app from a temporary copy until it is moved, and the copy goes when it quits.
+    if (options.launcher.includes('/AppTranslocation/')) {
+      throw new OperationError('failed', 'macOS runs this cadflow from a temporary copy, which goes when it quits. Move cadflow to your Applications folder, start it from there, then try again.');
     }
     return options.launcher;
   };
@@ -45,7 +51,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
         await writePath(options.key, { ...path, value });
         // Windows tells running programs of a new PATH only by a message Node cannot send, so a terminal
         // started by one, such as File Explorer, may not see it until the person signs in again.
-        return `The cadflow command line is on your PATH. Open a new terminal to use it. It is in ${folder}.`;
+        return `The cadflow command line is on your PATH. Open a new terminal to use it, and if that terminal does not find cadflow, sign out of Windows and back in. It is in ${folder}.`;
       },
       remove: async () => {
         const folder = dirname(launcher());
@@ -62,19 +68,24 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const target = launcher();
       const folder = await writable(options.folders);
       const link = join(folder, 'cadflow');
-      if (await linksTo(link, target)) return `The cadflow command line is already on your PATH, as ${link}.`;
-      const found = await lstat(link).catch(() => null);
-      if (found && !found.isSymbolicLink()) throw new OperationError('not-available', `${link} is already there and is not a link of cadflow's, so cadflow left it alone. Delete it, then try again.`);
-      // A link here is to a cadflow that has moved or gone, which this one takes the place of.
-      if (found) await rm(link);
+      const found = await readlink(link).catch(() => null);
+      if (found === target) return `The cadflow command line is already on your PATH, as ${link}.`;
+      // Another cadflow's link, or one to nothing, gives way; anything else, such as an npm link, stays.
+      const replaceable = found !== null && (launcherLink(found) || !(await exists(found)));
+      if (!replaceable && (await lstat(link).catch(() => null))) {
+        throw new OperationError('failed', `${link} is already there and is not a link of cadflow's, so cadflow left it alone. Delete it, then try again.`);
+      }
+      if (replaceable) await rm(link);
       await symlink(target, link);
-      const onPath = options.path.split(delimiter).some((entry) => entry.replace(/\/+$/, '') === folder);
-      return `The cadflow command line is on your PATH, as ${link}.${onPath ? '' : ` Add ${folder} to your PATH if your terminal does not find it.`}`;
+      // A terminal looks in /usr/local/bin already. The folder in the home folder it may not, and an app
+      // started from the Dock has too short a PATH to tell.
+      const told = folder === options.folders.at(-1) && !options.path.split(delimiter).includes(folder);
+      return `The cadflow command line is on your PATH, as ${link}.${told ? ` Add ${folder} to your PATH if your terminal does not find it.` : ''}`;
     },
     remove: async () => {
-      const target = launcher();
+      launcher();
       const links = options.folders.map((folder) => join(folder, 'cadflow'));
-      const ours = (await Promise.all(links.map(async (link) => ((await linksTo(link, target)) ? link : null)))).filter((link) => link !== null);
+      const ours = (await Promise.all(links.map(async (link) => (launcherLink((await readlink(link).catch(() => null)) ?? '') ? link : null)))).filter((link) => link !== null);
       if (ours.length === 0) return 'The cadflow command line was not on your PATH.';
       await Promise.all(ours.map((link) => rm(link)));
       return `The cadflow command line is off your PATH: ${ours.join(' and ')} is gone.`;
@@ -114,8 +125,13 @@ async function writable(folders: string[]): Promise<string> {
   return last;
 }
 
-async function linksTo(link: string, target: string): Promise<boolean> {
-  return (await readlink(link).catch(() => null)) === target;
+// A cadflow launcher, this one or one of a cadflow that has moved.
+function launcherLink(target: string): boolean {
+  return /\/[Rr]esources\/bin\/cadflow$/.test(target);
+}
+
+async function exists(path: string): Promise<boolean> {
+  return await access(path).then(() => true, () => false);
 }
 
 // Node has no registry API, so reg.exe reads and writes Path. Its export and import carry a value's

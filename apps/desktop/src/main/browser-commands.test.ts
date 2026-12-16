@@ -34,6 +34,16 @@ describe('registerBrowserCommands', () => {
     expect(commands.access('app.removeFromPath')).toBe('full');
   });
 
+  it('says why the command line could not go on the PATH when the palette asked', async () => {
+    const commands = new Commands();
+    const warned: string[] = [];
+    const commandLine = { add: async () => Promise.reject(new OperationError('failed', 'An AppImage has its files only while it runs.')) };
+    registerBrowserCommands(commands, { commandLine } as unknown as Browser);
+    sayFailures(commands, { log: () => {}, warn: (text) => warned.push(text) });
+    await expect(commands.run('app.addToPath', { source: 'shell' })).rejects.toThrow('An AppImage has its files only while it runs.');
+    expect(warned).toEqual(['An AppImage has its files only while it runs.']);
+  });
+
   describe('answering outside programs', () => {
     // Two changes wait, and two Onshape tabs are open; a package's handler hangs on every command it
     // hears, and would point the person's answer elsewhere.
