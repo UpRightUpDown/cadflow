@@ -4,9 +4,9 @@
 // under 2 mm, under 0.5 mm, and in inches. Left out by the program, the edges are a missing
 // argument, never a picker; from the palette, they are the selection. An edge cadflow cannot
 // measure, an edit since the observation and another tab each refuse with their own code. The
-// panel, by the same rule, says what the program's report says, and follows a new selection. The
-// fillet proposal is the program's alone and changes nothing. Turning the package off takes its
-// panel and commands away.
+// panel, by the same rule, says what the program's report says, and follows a new selection. Round
+// edges proposes a fillet, from the program on its named edges and from the palette on the selected
+// ones, and changes nothing. Turning the package off takes its panel and commands away.
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,7 +16,7 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
-import { proposalsApply, proposalsGet } from '@cadflow/contracts/proposals';
+import { proposalsApply, proposalsGet, proposalsList } from '@cadflow/contracts/proposals';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { buildPackage } from '@cadflow/control/build';
 import { main } from '@cadflow/control/cli';
@@ -197,8 +197,11 @@ try {
   after = (await client.call(eventsRead, {})).next;
   const rounded = await fromPalette('shop.round-edges', 'Propose rounding the edges');
   assert.deepEqual([rounded.source, rounded.error], ['shell', undefined]);
+  const [newest] = (await client.call(proposalsList, {})).proposals;
+  assert.ok(newest, 'The palette made a proposal.');
+  assert.deepEqual([newest.title, [...(newest.fillet?.edges ?? [])].sort()], ['Fillet 4 edges at 1 mm', [e031.id, e05.id, e19.id, e2.id].sort()]);
   assert.equal(await features(), start, 'A proposal from the palette adds no feature.');
-  console.log('  the palette proposed rounding the four selected edges, and the features are as they were');
+  console.log(`  the palette proposed ${newest.title} on the four selected edges, and the features are as they were`);
 
   // An edit since the observation makes it stale, for a read and a proposal alike.
   await evaluate("return await cadflow.partStudio.change([{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [300, 0] }] } }]);");

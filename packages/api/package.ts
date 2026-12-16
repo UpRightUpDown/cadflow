@@ -239,8 +239,9 @@ export interface EdgesRead<E> {
 export interface EdgeList<E> extends Field<E[]> {
   /**
    * Reads the edges given, against the observation given, or else the selected ones. With
-   * `'length'`, it measures each one, at most 100 in one read, and throws `incomplete`, naming the
-   * edges, if one could not be measured, so no edge is left out unsaid. Without it, it measures
+   * `'length'`, it measures each one, at most 100 in one read, and throws `incomplete` if one could
+   * not be measured, naming the first few edges and why and counting the rest, so no edge is left
+   * out unsaid. Without it, it measures
    * nothing and does not check that each is an edge: what the edges are for checks them. In page
    * code only, as in `run` or a panel's `read`.
    */
