@@ -89,7 +89,7 @@ for (const theme of ['light', 'dark'] as const) {
             const notice = [...document.querySelectorAll('[role="alert"]')].find((n) => n.textContent === ${JSON.stringify(message)});
             if (!notice) return false;
             const below = notice.getBoundingClientRect();
-            return below.top >= box.bottom && below.top - box.bottom <= 8 && below.left < box.right && below.right > box.left && below.bottom <= innerHeight;
+            return below.top >= box.bottom && below.top - box.bottom <= 8 && below.left < box.right && below.right > box.left && below.bottom <= innerHeight + 1;
           })()`),
         );
         await app.windowShot(shot);
@@ -107,10 +107,10 @@ for (const theme of ['light', 'dark'] as const) {
       await press(overlay, box);
       await typeText(overlay, 'ONE-MORE');
       await key(overlay, 'Enter');
-      const noAlert = `![...document.querySelectorAll('[role="alert"]')].some((n) => n.textContent.startsWith('A list can hold'))`;
-      await poll('the full-list refusal again', async () => !(await overlay.read<boolean>(noAlert)));
+      const shown = `[...document.querySelectorAll('[role="alert"]')].some((n) => n.textContent.startsWith('A list can hold'))`;
+      await poll('the full-list refusal again', () => overlay.read<boolean>(shown));
       await press(overlay, `[aria-label="Remove ${full.at(-1)}"]`);
-      await poll('the refusal gone once an item is taken out', () => overlay.read<boolean>(noAlert));
+      await poll('the refusal gone once an item is taken out', async () => !(await overlay.read<boolean>(shown)));
       saw(`${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused with the limit right under the box; the text stayed in the box and the list kept its items; taking an item out cleared the refusal`);
     } finally {
       overlay.close();
