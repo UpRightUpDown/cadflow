@@ -220,7 +220,7 @@ export class PackageInstalls {
       const name = entry?.manifest?.name ?? id;
       // Its secrets and values go first, since a package installed later from anywhere can take its
       // id. Whatever fails, the package stays installed, and removing it again finishes the job.
-      // Tabs and packages hear of it only once it stands, so a removal undone changes nothing else.
+      // packages.json and its folder change, and tabs and packages hear of it, only once it stands.
       try {
         this.#settings.forgetSecretsOf(id);
         this.#settings.forget(owned);

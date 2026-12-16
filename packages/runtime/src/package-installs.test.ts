@@ -462,6 +462,16 @@ describe('removing packages', () => {
     expect(readFileSync(join(folder, 'packages.json'), 'utf8')).not.toContain('cadflow-mine');
   });
 
+  it('removes a package with no values in settings.json while that file has a mistake, and leaves the file alone', async () => {
+    const { folder, packages, installs } = await setUp();
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    writeFileSync(join(folder, 'settings.json'), '{ "tabs.restore": false, }}');
+    await installs.remove('acme.notes');
+    expect(packages.entry('acme.notes')).toBeUndefined();
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).toBe('{ "tabs.restore": false, }}');
+  });
+
   it('refuses to remove a package that is not there', async () => {
     const { installs } = await setUp();
     await expect(installs.remove('acme.none')).rejects.toMatchObject({ code: 'package-not-found' });
@@ -720,7 +730,7 @@ describe('council round 4', () => {
     expect(packages.info('acme.b').on).toBe(true);
   });
 
-  it('changes nothing when a removal cannot save packages.json', async () => {
+  it('keeps the package and its folder when a removal cannot save packages.json', async () => {
     const { folder, installs } = await setUp();
     await installs.install('acme/notes');
     await installs.agree('acme.notes');

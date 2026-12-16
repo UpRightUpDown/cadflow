@@ -162,13 +162,15 @@ export class Settings {
    * Only ids a package declares are given: another package's id can start with the same words.
    */
   forget(ids: readonly string[]): void {
+    const held = (text: string | null) =>
+      (this.#file.parse(text).root?.children ?? []).flatMap((property) => {
+        const id = property.children?.[0]?.value;
+        return typeof id === 'string' && ids.includes(id) ? [id] : [];
+      });
+    // A file that holds none of them stays as it is, even one with a mistake in it, or none at all.
+    if (held(this.#file.readText()).length === 0) return;
     try {
-      const text = this.#file.update((current) =>
-        (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
-          const id = property.children?.[0]?.value;
-          return typeof id === 'string' && ids.includes(id) ? [{ path: [id], value: undefined }] : [];
-        }),
-      );
+      const text = this.#file.update((current) => held(current).map((id) => ({ path: [id], value: undefined })));
       this.load(text);
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
@@ -200,12 +202,11 @@ export class Settings {
   }
 
   /**
-   * Clears every secret kept for this package, declared still or not: a removed package's
-   * definitions are gone by then, and a folder's manifest may have dropped one. Answers whether
-   * there were any. Throws not-saved, clearing none, when they cannot be cleared.
+   * Clears every secret kept for this package, declared still or not: a folder's manifest may have
+   * dropped one. Throws not-saved, clearing none, when they cannot be cleared.
    */
-  forgetSecretsOf(pkg: string): boolean {
-    if (!this.#secrets) return false;
+  forgetSecretsOf(pkg: string): void {
+    if (!this.#secrets) return;
     let ids: string[];
     try {
       ids = this.#secrets.forget(pkg);
@@ -214,7 +215,6 @@ export class Settings {
     }
     const heard = ids.filter((id) => this.#definitions.has(id));
     if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
-    return ids.length > 0;
   }
 
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */
