@@ -114,14 +114,20 @@ export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
   );
 }
 
-/** Whether two value types take the same values, whatever their descriptions say. */
+/** Whether two value types take the same values, whatever their descriptions say and in whatever order they list fields. */
 export function sameShape(a: ValueType, b: ValueType): boolean {
+  const sorted = (entries: [string, unknown][]) => entries.toSorted(([x], [y]) => x.localeCompare(y));
   const bare = (type: ValueType): unknown =>
     Object.fromEntries(
-      Object.entries(type)
-        .filter(([key, value]) => key !== 'description' && value !== undefined)
-        .map(([key, value]) => [key, key === 'items' ? bare(value as ValueType) : key === 'properties' ? Object.fromEntries(Object.entries(value as Record<string, ValueType>).map(([name, field]) => [name, bare(field)])) : value])
-        .toSorted(([x], [y]) => (x as string).localeCompare(y as string)),
+      sorted(
+        Object.entries(type)
+          .filter(([key, value]) => key !== 'description' && value !== undefined)
+          .map(([key, value]): [string, unknown] => {
+            if (key === 'items') return [key, bare(value as ValueType)];
+            if (key === 'properties') return [key, Object.fromEntries(sorted(Object.entries(value as Record<string, ValueType>).map(([name, field]) => [name, bare(field)])))];
+            return [key, key === 'required' ? (value as string[]).toSorted() : value];
+          }),
+      ),
     );
   return JSON.stringify(bare(a)) === JSON.stringify(bare(b));
 }

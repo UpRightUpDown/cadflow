@@ -114,15 +114,25 @@ function noDefaultsIn(fields: (Field<unknown, boolean> | undefined)[], where: st
   }
 }
 
+// cadflow measures picks and reads lengths only in a command's own input fields: anywhere else `run`
+// would get a length as text, and an edge list would take lengths its caller made up.
+function onlyInInput(fields: (Field<unknown, boolean> | undefined)[], where: string, edgeLists = true): void {
+  if (fields.some((f) => f !== undefined && (f.decode !== undefined || f.picks !== undefined || (edgeLists && 'read' in f)))) {
+    throw new Error(`${where} cannot be a positiveLength${edgeLists ? ', a pick or an edgeList' : ' or a pick'}: only a command's own input fields are measured and read as lengths.`);
+  }
+}
+
 /** A list of values of one field, such as `list(number())`. A list and its item have no default. */
 export function list<T, const O extends Leavable<never> = {}>(item: Field<T, boolean>, options?: O): Field<T[], IsOptional<O>> {
   noDefaultsIn([item], 'The item of list()');
+  onlyInInput([item], 'The item of list()');
   return field({ type: 'array', items: item.type }, options);
 }
 
 /** An object with fields of its own. Neither it nor its fields have a default. */
 export function object<const F extends Fields, const O extends Leavable<never> = {}>(fields: F, options?: O): Field<ArgsOf<F>, IsOptional<O>> {
   noDefaultsIn(Object.values(fields), 'A field inside object()');
+  onlyInInput(Object.values(fields), 'A field inside object()');
   return field(objectType(fields), options);
 }
 
@@ -312,12 +322,19 @@ export class Command {
 
   constructor(declaration: CommandDeclaration<Fields, unknown, ProposalKind>, at: string) {
     noDefaultsIn([declaration.output], "A command's output");
+    // An edge list is a fine answer: cadflow checks it as data.
+    onlyInInput([declaration.output], "A command's output", false);
     this.declaration = declaration;
     this.at = at;
     const input = declaration.input ?? {};
     this.picks = Object.fromEntries(Object.entries(input).flatMap(([name, f]) => (f.picks ? [[name, 'edges' as const]] : [])));
     const picking = Object.keys(this.picks).length > 0;
     if (picking && 'observation' in input) throw new Error('observation is the field cadflow gives a command that picks: name your field otherwise.');
+    // The selection is one, and so is the model it was read in, which a proposal is pinned to.
+    if (Object.keys(this.picks).length > 1) throw new Error('A command picks one list of edges.');
+    if ((declaration.places as readonly string[] | undefined)?.includes('app') && (declaration.proposes ?? []).length > 0) {
+      throw new Error('A command in the app place cannot propose: a proposal is made in the tab whose model it reads.');
+    }
     const args = objectType(input);
     // The model picked edges were read against, which an outside program gives beside them.
     this.args = picking ? { ...args, properties: { ...args.properties, observation: { ...observationType, description: 'The model the edges were read against, as model.observation or an earlier read answered it' } } } : args;
@@ -330,7 +347,9 @@ export class Command {
    * picks, makes each length a `Length`, and gives `run` only the proposals it declares.
    */
   async invoke(given: Record<string, unknown>): Promise<unknown> {
-    const { observation: named, ...args } = given as Record<string, unknown> & { observation?: Observation };
+    // Only a command that picks takes observation from cadflow; another keeps a field of that name.
+    const { observation: named, ...rest } = given as Record<string, unknown> & { observation?: Observation };
+    const args = Object.keys(this.picks).length > 0 ? rest : { ...given };
     let seen: Observation | undefined;
     for (const [name, f] of Object.entries(this.declaration.input ?? {})) {
       if (f.picks) {

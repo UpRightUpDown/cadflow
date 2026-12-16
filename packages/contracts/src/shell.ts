@@ -215,7 +215,7 @@ const commandDescription = z.object({
   picks: z
     .record(z.string(), z.literal('edges'))
     .optional()
-    .describe('The arguments a key or the palette fills from the selection. An outside program gives them, with an observation'),
+    .describe('The arguments a key or the palette leaves out, for the command\'s code to read the selection. An outside program gives them, with an observation'),
   takes: z.string().optional().describe('What it must be given: words for one of cadflow\'s own commands, which the palette and keys then do not offer; the required arguments without a default for a package\'s, which the palette asks for and a key needs a preset to give'),
   accepts: z.string().optional().describe("What it may also be given, such as a tab's id as id. Without it, it acts on what is on screen"),
   access: z.enum(['read', 'act', 'full']).describe('The access an outside program needs to run it'),

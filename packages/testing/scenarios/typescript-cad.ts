@@ -116,11 +116,13 @@ try {
   const page = await findPage(profile, 'the Part Studio', (url) => url.startsWith(app.document));
   type DomNode = { nodeValue?: string; children?: DomNode[]; shadowRoots?: DomNode[] };
   const textOf = (node: DomNode): string => (node.nodeValue ?? '') + [...(node.children ?? []), ...(node.shadowRoots ?? [])].map(textOf).join('');
-  const screens = async () => {
+  // The text of each of cadflow's screens in the tab, one per host.
+  const hosts = async () => {
     const { root } = (await page.send('DOM.getDocument', { depth: 0 })) as { root: { nodeId: number } };
     const { nodeIds } = (await page.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-cadflow-screen]' })) as { nodeIds: number[] };
-    return (await Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node))).map(textOf).join('\n');
+    return (await Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node))).map(textOf);
   };
+  const screens = async () => (await hosts()).join('\n');
   const panelSays = (text: string) => waitFor(`the panel to say "${text}"`, async () => (await screens()).includes(text), 20_000);
   await app.runCommand('shop.short-edges.show');
   await panelSays('3 of 4 edges are shorter than 2 mm.');
@@ -168,6 +170,9 @@ try {
   const noEdges = await fromPalette();
   assert.deepEqual([noEdges.source, noEdges.error?.code], ['shell', 'missing-args']);
   console.log(`  the palette with only a face selected: ${noEdges.error?.code}: ${noEdges.error?.message}`);
+  // The person reads why, in cadflow's notice.
+  await waitFor('the notice', () => overlay.read<boolean>(`document.body.innerText.includes('Select edges, then run it again.')`));
+  await app.windowShot('ts-short-edges-palette-no-edges');
   await call('cadflow.selection.set', { ids: [e031.id, e05.id, e19.id, e2.id, face.id] });
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   const picked = await fromPalette();
@@ -214,6 +219,7 @@ try {
     await app.runCommand('shop.short-edges.show');
   }
   await panelSays('3 of 4 edges are shorter than 2 mm.');
+  assert.equal((await hosts()).filter((text) => text.includes('edges are shorter')).length, 1, 'One panel shows after ten closes and shows.');
   // Turning it off reloads the tab to stop the package's code: its picture waits for Onshape again.
   const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'shop' });

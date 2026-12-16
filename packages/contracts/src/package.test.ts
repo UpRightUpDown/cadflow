@@ -272,6 +272,12 @@ describe('a command that picks edges', () => {
     // Described edges are the same edges.
     const described = { ...args, properties: { ...args.properties, edges: { ...edgeRefsType, description: 'The edges to measure' } } };
     expect(problems(picking({ args: described, picks: { edges: 'edges' } }))).toEqual([]);
+    // A hand-written manifest may list fields and required names in any order.
+    const reversed = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).toReversed()) as T;
+    const item = edgeRefsType.items as { properties: object; required: string[] };
+    const edges = { ...edgeRefsType, items: { ...item, properties: reversed(item.properties) } };
+    const observation = { ...observationType, properties: reversed(observationType.properties!), required: observationType.required!.toReversed() };
+    expect(problems(picking({ args: { ...args, properties: { ...args.properties, edges, observation } }, picks: { edges: 'edges' } }))).toEqual([]);
   });
 
   it('refuses a pick a caller cannot leave out, of another shape, without an observation, or in the app place', () => {

@@ -242,7 +242,7 @@ interface Linked {
 }
 
 const library = '.cadflow/package.js';
-const noCommand = 'It exports no command. Export one made with command(), such as `export default command({ ... })`.';
+const noCommand = 'It exports no command or panel. Export one made with command() or panel(), such as `export default command({ ... })`.';
 
 // Follows the requires the compiled entry makes, relative ones and "cadflow". shortcut: a
 // `require("...")` written in a string is read as one too; a parser would tell them apart.
@@ -316,10 +316,10 @@ function bundle({ modules }: Linked, ending: string): { code: string; map: { ver
 const handing = (id: string, entry: string, host: boolean) =>
   [
     `const { Command, Panel } = load(${JSON.stringify(library)});`,
-    `for (const value of new Set(Object.values(load(${JSON.stringify(entry)})))) {`,
-    `  if (value instanceof Command && (value.declaration.places ?? []).includes('app') === ${host}) cadflow.commands.handle(${JSON.stringify(`${id}.`)} + value.declaration.id, (args) => value.invoke(args));`,
-    ...(host ? [] : [`  if (value instanceof Panel) value.show(${JSON.stringify(`${id}.`)} + value.declaration.id);`]),
-    '}',
+    `const exported = new Set(Object.values(load(${JSON.stringify(entry)})));`,
+    `for (const value of exported) if (value instanceof Command && (value.declaration.places ?? []).includes('app') === ${host}) cadflow.commands.handle(${JSON.stringify(`${id}.`)} + value.declaration.id, (args) => value.invoke(args));`,
+    // A panel that cannot show leaves the commands and the other panels working.
+    ...(host ? [] : [`for (const value of exported) if (value instanceof Panel) try { value.show(${JSON.stringify(`${id}.`)} + value.declaration.id); } catch (error) { console.warn(\`\${value.declaration.title} cannot show:\`, error); }`]),
   ].join('\n');
 
 const bundleName = 'cadflow-build:///bundle.js';
@@ -362,7 +362,7 @@ async function declarations(linked: Linked, source: string): Promise<{ declared:
     const hint = message.endsWith(' is not defined') ? '. The build runs your code\'s top level as plain JavaScript to read its declarations, without cadflow, timers or the page: use them inside run.' : '';
     throw new BuildError([{ ...at, message: `${message}${hint}` }]);
   }
-  if (!found.some((declared) => 'invoke' in declared)) throw new BuildError([{ file: source, message: noCommand }]);
+  if (found.length === 0) throw new BuildError([{ file: source, message: noCommand }]);
   return found.map((declared) => ({ declared, at: placeIn(sourceMap, declared.at) ?? { file: source } }));
 }
 
@@ -395,7 +395,8 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
     const commands = found.map(({ command }) => {
       const picking = Object.keys(command.picks).length > 0;
       // The selection is in a Part Studio or an Assembly, so a command that picks works there unless it says.
-      const places = command.declaration.places ?? (picking ? (['partStudio', 'assembly'] as const) : undefined);
+      // A fillet is proposed in a Part Studio, so a command that proposes one picks only there.
+      const places = command.declaration.places ?? (picking ? ((command.declaration.proposes ?? []).includes('fillet') ? (['partStudio'] as const) : (['partStudio', 'assembly'] as const)) : undefined);
       return {
         id: `${project.id}.${command.declaration.id}`,
         title: command.declaration.title,

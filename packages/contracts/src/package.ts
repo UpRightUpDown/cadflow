@@ -81,7 +81,7 @@ const manifestCommand = z
       .record(fieldName, z.literal('edges'))
       .optional()
       .describe(
-        'Fields of `args` that a key or the palette fills from the selection, such as { "edges": "edges" }. Each is an optional list of { id, path }, beside an optional `observation` field. An outside program must give the edges and the observation they were read against: cadflow opens no picker for it',
+        'Fields of `args` that a key or the palette may leave out, for the command\'s code to read the selection, such as { "edges": "edges" }. Each is an optional list of { id, path }, beside an optional `observation` field. An outside program must give the edges and the observation they were read against: cadflow opens no picker for it',
       ),
   })
   .strict()

@@ -33,10 +33,10 @@ async function problems(folder: string) {
 
 // Runs built code as cadflow runs host code, with a cadflow that keeps the commands handed to it,
 // and any more of cadflow the code is to reach.
-function handed(code: string, file = 'host.js', more: object = {}) {
+function handed(code: string, file = 'host.js', more: object = {}, globals: object = {}) {
   const commands = new Map<string, (args: unknown) => unknown>();
   let failed: unknown;
-  const context = createContext({ cadflow: { ...more, commands: { handle: (id: string, run: (args: unknown) => unknown) => commands.set(id, run) } }, __cadflowFailed: (e: unknown) => (failed = e) });
+  const context = createContext({ ...globals, cadflow: { ...more, commands: { handle: (id: string, run: (args: unknown) => unknown) => commands.set(id, run) } }, __cadflowFailed: (e: unknown) => (failed = e) });
   (new Script(guardHostCode(code), { filename: file }).runInContext(context) as () => void)();
   if (failed) throw failed;
   return commands;
@@ -233,6 +233,16 @@ export default command({
       expect(asked).toEqual([{ edges: [{ id: 'A' }, { id: 'B' }], options: { observation } }]);
     });
 
+    it('leaves a field named observation to a command that does not pick', async () => {
+      const folder = await project(`import { command, text } from 'cadflow';
+
+export default command({ id: 'note', title: 'Note', input: { observation: text() }, run: ({ observation }) => observation });
+`);
+      await buildPackage(folder, { tsc });
+      const run = handed(readFileSync(join(folder, 'dist', 'page.js'), 'utf8'), 'page.js', page().cadflow).get('shop.note')!;
+      expect(await run({ observation: 'square' })).toBe('square');
+    });
+
     it('refuses to answer from edges it could not measure, an empty selection, or a read that went stale', async () => {
       const folder = await project(shortEdges);
       await buildPackage(folder, { tsc });
@@ -276,7 +286,8 @@ export default command({
 });
 `);
       const built = await buildPackage(folder, { tsc });
-      expect(built.manifest).toMatchObject({ proposes: ['fillet'], panels: [{ id: 'shop.short', title: 'Short edges', place: 'side' }] });
+      // A fillet is proposed in a Part Studio, so the command that proposes one picks only there.
+      expect(built.manifest).toMatchObject({ proposes: ['fillet'], panels: [{ id: 'shop.short', title: 'Short edges', place: 'side' }], commands: [{ places: ['partStudio'] }] });
       const proposed: unknown[] = [];
       const lives: { started: number; stopped: number }[] = [];
       const panels = new Map<string, { draw: () => unknown; onClose: () => void }>();
@@ -301,6 +312,27 @@ export default command({
       shown.draw();
       shown.onClose();
       expect(lives).toEqual([{ started: 2, stopped: 1, state: { status: 'stopped' } }]);
+    });
+
+    it('builds a package that is only panels, and a panel that cannot show leaves the commands working', async () => {
+      const panelOnly = await project(`import { panel } from 'cadflow';
+
+export const readout = panel({ id: 'readout', title: 'Readout', place: 'side', read: () => 1, draw: () => 'one' });
+`);
+      expect((await buildPackage(panelOnly, { tsc })).manifest).toMatchObject({ commands: [], panels: [{ id: 'shop.readout' }] });
+      const folder = await project(`import { command, panel } from 'cadflow';
+
+export const readout = panel({ id: 'readout', title: 'Readout', place: 'side', read: () => 1, draw: () => 'one' });
+export const after = command({ id: 'after', title: 'After', places: ['partStudio'], run: () => 'ran' });
+`);
+      await buildPackage(folder, { tsc });
+      const warned: unknown[] = [];
+      const off = () => {
+        throw new Error('The screen is off.');
+      };
+      const run = handed(readFileSync(join(folder, 'dist', 'page.js'), 'utf8'), 'page.js', { live: () => ({}), screen: { panel: off } }, { console: { warn: (...parts: unknown[]) => warned.push(parts.join(' ')) } }).get('shop.after')!;
+      expect(await run({})).toBe('ran');
+      expect(warned).toEqual(['Readout cannot show: Error: The screen is off.']);
     });
 
     it("builds the shop example as it is in the repo, and its command and panel share one rule", async () => {
@@ -331,6 +363,30 @@ export const here = command({ id: 'here', title: 'Here', places: ['app'], input:
 export const here = command({ id: 'here', title: 'Here', input: { edges: pick(edgeList()), observation: text() }, run: () => null });
 `);
       expect(await problems(folder)).toEqual([expect.objectContaining({ file: 'src/index.ts', line: 3, message: 'observation is the field cadflow gives a command that picks: name your field otherwise.' })]);
+    });
+
+    it('refuses, at the declaration, a length or edges where run would get them unread', async () => {
+      const folder = await project('');
+      const refusals: [string, string][] = [
+        ['input: { under: list(positiveLength()) }', "The item of list() cannot be a positiveLength, a pick or an edgeList: only a command's own input fields are measured and read as lengths."],
+        ['input: { box: object({ edges: pick(edgeList()) }) }', "A field inside object() cannot be a positiveLength, a pick or an edgeList: only a command's own input fields are measured and read as lengths."],
+        ['output: positiveLength()', "A command's output cannot be a positiveLength or a pick: only a command's own input fields are measured and read as lengths."],
+        ['input: { a: pick(edgeList()), b: pick(edgeList()) }', 'A command picks one list of edges.'],
+        ["places: ['app'], proposes: ['fillet']", 'A command in the app place cannot propose: a proposal is made in the tab whose model it reads.'],
+      ];
+      for (const [declared, message] of refusals) {
+        writeFileSync(join(folder, 'src', 'index.ts'), `import { command, edgeList, list, object, pick, positiveLength } from 'cadflow';
+
+export const here = command({ id: 'here', title: 'Here', ${declared}, run: () => null as never });
+`);
+        expect({ declared, problems: await problems(folder) }).toEqual({ declared, problems: [expect.objectContaining({ file: 'src/index.ts', line: 3, message })] });
+      }
+      // TypeScript refuses an edge list taken without pick, whose lengths a caller would make up.
+      writeFileSync(join(folder, 'src', 'index.ts'), `import { command, edgeList } from 'cadflow';
+
+export const here = command({ id: 'here', title: 'Here', input: { edges: edgeList('length') }, run: () => null });
+`);
+      expect(await problems(folder)).toEqual([expect.objectContaining({ line: 3, message: expect.stringMatching(/^TS2322: Type 'EdgeList/) })]);
     });
   });
 });
