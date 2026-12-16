@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPackage, createProject } from './build.ts';
+import { buildPackage, createProject, tscOf } from './build.ts';
 import { applyMerge, copySource, reviewMerge } from './copy.ts';
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `cadflow-${name}-`));
@@ -511,7 +510,7 @@ describe('merging the original into a copy', () => {
 // Two real TypeScript builds, which take seconds on a busy computer.
 describe('building a copy', { timeout: 30_000 }, () => {
   // The repo's own TypeScript stands in for the one a project installs.
-  const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc');
+  const tsc = tscOf(import.meta.dirname);
 
   it('builds a package of its own beside the original: its own ids, and none of the original\'s keys', async () => {
     const from = join(temp('original'), 'shop');
