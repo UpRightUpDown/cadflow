@@ -2049,7 +2049,7 @@ export interface DocumentTools {
    * Answers the open document's workspaces, as Onshape's Versions and history panel lists them.
    * @places onshape
    * @throws not-allowed The person cannot read this document's workspaces.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
@@ -2097,7 +2097,7 @@ export interface DocumentTools {
    * @throws invalid-args `workspace` is not text, or is empty.
    * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is opened.
    * @throws not-allowed The person cannot read this document's workspaces.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused to list the workspaces. The message says why.
    * @throws failed Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
    * @throws wrong-place Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is opened.
@@ -2166,7 +2166,7 @@ export interface DocumentsTools {
    * document open in the tab is among them.
    * @places onshape
    * @throws invalid-args `search` is not text, or `limit` is not a whole number from 1 to 100.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape's page has changed and cadflow cannot list documents.
@@ -2182,7 +2182,7 @@ export interface DocumentsTools {
    * @places onshape
    * @throws invalid-args `document` is not a document id, 24 letters and digits as in its address after `/documents/`.
    * @throws not-allowed The person cannot open that document, or it does not exist.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape's page has changed and cadflow cannot read versions.
@@ -2200,7 +2200,7 @@ export interface DocumentsTools {
    * @places onshape
    * @throws invalid-args `document` or `version` is not an id, 24 letters and digits.
    * @throws not-allowed The person cannot open that document or version, or it does not exist.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape's page has changed and cadflow cannot read other documents.

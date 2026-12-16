@@ -39,6 +39,15 @@ export class Failure extends Error {
   }
 }
 export const fail = (code: string, message: string) => new Failure(code, message);
+/** When to ask Onshape again after a 429, as its Retry-After names the wait: a number of seconds or a date. */
+export function tryAgain(retryAfter: unknown): string {
+  const seconds = Number(retryAfter);
+  const date = typeof retryAfter === 'string' ? Date.parse(retryAfter) : Number.NaN;
+  const wait = retryAfter == null || retryAfter === '' ? Number.NaN : Number.isFinite(seconds) ? seconds : (date - Date.now()) / 1000;
+  if (!Number.isFinite(wait)) return 'in a while';
+  const whole = Math.max(1, Math.ceil(wait));
+  return `in ${whole} second${whole === 1 ? '' : 's'}, as Onshape asks`;
+}
 export const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
 /** Whether `value` has a method of each name. */
 export const has = (value: unknown, ...names: string[]) =>

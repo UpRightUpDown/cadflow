@@ -7,7 +7,7 @@
 // part-studio-changes.ts or assembly-changes.ts, which was checked before it got here.
 
 import type { PlannedAssemblyChange, PlannedConnector, PlannedSettings, StandardContent } from './assembly-changes.ts';
-import { call, fail, Failure, has, Missing, oneNamed, shapeless, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, oneNamed, shapeless, tryAgain, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
 export function changesKit(world: PageWorld): void {
@@ -480,16 +480,6 @@ export function changesKit(world: PageWorld): void {
         reject(error);
       }
     });
-  }
-
-  // When to ask again, as Onshape's Retry-After names it: a number of seconds or a date.
-  function tryAgain(retryAfter: unknown): string {
-    const seconds = Number(retryAfter);
-    const date = typeof retryAfter === 'string' ? Date.parse(retryAfter) : Number.NaN;
-    const wait = retryAfter == null || retryAfter === '' ? Number.NaN : Number.isFinite(seconds) ? seconds : (date - Date.now()) / 1000;
-    if (!Number.isFinite(wait)) return 'in a while';
-    const whole = Math.max(1, Math.ceil(wait));
-    return `in ${whole} second${whole === 1 ? '' : 's'}, as Onshape asks`;
   }
 
   // An answer from one of Onshape's services that ask its server as the person, such as the Insert

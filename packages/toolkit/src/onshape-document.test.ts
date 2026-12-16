@@ -775,14 +775,14 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; color?: boolean; noDefault?: boolean } = {}) {
+function otherDocuments(options: { refuse?: number; retryAfter?: string; never?: boolean; encodeRefuses?: number | Error; color?: boolean; noDefault?: boolean } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
     return {
       subscribe({ next, error }: { next: (v: unknown) => void; error: (e: unknown) => void }) {
         if (options.never) return;
-        if (options.refuse) setTimeout(() => error({ status: options.refuse, error: { message: 'Not found.' } }), 0);
+        if (options.refuse) setTimeout(() => error({ status: options.refuse, error: { message: 'Not found.' }, headers: { get: (name: string) => (name === 'Retry-After' ? (options.retryAfter ?? null) : null) } }), 0);
         else setTimeout(() => next(value), 0);
       },
     };
@@ -973,10 +973,11 @@ describe('other documents, when Onshape refuses', () => {
     expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-allowed' } });
   });
 
-  it('is busy, and asks once only, when Onshape says the account has made too many requests', async () => {
-    const { root, asked } = otherDocuments({ refuse: 429 });
-    expect(await otherCall(root, 'documents.find')).toMatchObject({ error: { code: 'busy' } });
+  it('is busy with the wait Onshape names, and asks once only, when Onshape says the account has made too many requests', async () => {
+    const { root, asked } = otherDocuments({ refuse: 429, retryAfter: '30' });
+    expect(await otherCall(root, 'documents.find')).toEqual({ error: { code: 'busy', message: 'Onshape says this account has asked too much for now. Try again in 30 seconds, as Onshape asks.' } });
     expect(asked).toHaveLength(1);
+    expect(await otherCall(otherDocuments({ refuse: 429 }).root, 'documents.find')).toEqual({ error: { code: 'busy', message: 'Onshape says this account has asked too much for now. Try again in a while.' } });
   });
 
   it('gives the same codes when Onshape refuses to encode a configuration', async () => {
