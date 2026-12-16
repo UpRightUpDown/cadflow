@@ -9,7 +9,7 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
-import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, type Built } from './build.ts';
+import { BuildError, buildPackage, createProject, isSourceProject, packProblem, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { launch, profileFor } from './launch.ts';
@@ -147,9 +147,13 @@ function id(text: string | undefined): number {
   return value;
 }
 
+// What a build writes, and what npm, git and pack write: none of it is a save.
+const notSource = /^(dist|node_modules|\.cadflow|\.git|release)([\\/]|$)/;
+
 // Builds a package written in TypeScript again each time a file of its own changes, one build at a
-// time, and prints what each built or what stopped it. It watches until the answer is called.
-function rebuildOnSave(folder: string, io: Output, json: boolean): () => void {
+// time, and prints what each built or what stopped it. It watches until `stop` is called, or until
+// the watcher fails, when `failed` settles.
+function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () => void; failed: Promise<void> } {
   let timer: NodeJS.Timeout | undefined;
   let building = Promise.resolve();
   const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
@@ -171,11 +175,14 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): () => void {
     watcher.close();
   };
   // Such as the folder itself going away.
-  watcher.on('error', (error) => {
-    stop();
-    say(error, 'Stopped building on save.');
-  });
-  return stop;
+  const failed = new Promise<void>((resolve) =>
+    watcher.on('error', (error) => {
+      stop();
+      say(error, 'Stopped building on save.');
+      resolve();
+    }),
+  );
+  return { stop, failed };
 }
 
 // A build's outcome as the command line prints it. A failed build leaves the last good one in dist.
@@ -311,8 +318,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const path = resolve(sub);
       const done = await built(buildPackage(path), io, json);
       if (!values.watch) return done ? 0 : 1;
-      rebuildOnSave(path, io, json);
-      await new Promise(() => {});
+      await rebuildOnSave(path, io, json).failed;
+      return 1;
     } else if (command === 'dev' && sub) {
       const source = isSourceProject(sub);
       const path = source ? join(resolve(sub), 'dist') : resolve(sub);
@@ -323,7 +330,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
       let after = logAfter;
       print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
-      const stop = source && values.follow ? rebuildOnSave(resolve(sub), report, json) : null;
+      const stop = source && values.follow ? rebuildOnSave(resolve(sub), report, json).stop : null;
       try {
         // As logs --follow: the server waits for the next entries, so nothing here sleeps.
         while (values.follow) {

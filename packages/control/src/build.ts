@@ -104,23 +104,20 @@ export function packProblem(folder: string): string | null {
     return `${folder} is written in TypeScript and has not been built.`;
   }
   if (built.id !== project.id || built.version !== project.version) return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
-  const changed = changedSince(folder, statSync(join(folder, 'dist', 'manifest.json')).mtimeMs);
-  return changed === null ? null : `${changed} changed after the last build.`;
-}
-
-/** Paths in a source project, from its folder, that are not the project's own source: what tools and builds write. */
-export const notSource = /^(dist|node_modules|\.cadflow|\.git|release)([\\/]|$)/;
-
-// The first file of the project's own changed after `time`, or null.
-function changedSince(folder: string, time: number, under = ''): string | null {
-  for (const entry of readdirSync(join(folder, under), { withFileTypes: true })) {
-    const path = posix.join(under, entry.name);
-    if (notSource.test(path)) continue;
-    const found = entry.isDirectory() ? changedSince(folder, time, path) : statSync(join(folder, path)).mtimeMs > time ? path : null;
-    if (found !== null) return found;
+  // What the build read: the sources its maps name, and the two files that configure it.
+  const dist = join(folder, 'dist');
+  const read = ['package.json', 'tsconfig.json'];
+  for (const name of ['page.js.map', 'host.js.map']) {
+    const map = builtMap.safeParse(existsSync(join(dist, name)) ? JSON.parse(readFileSync(join(dist, name), 'utf8')) : null);
+    if (map.success) read.push(...map.data.sections.flatMap((s) => s.map.sources.map((source) => relative(folder, resolve(dist, source)).split(sep).join('/'))));
   }
-  return null;
+  const builtAt = statSync(join(dist, 'manifest.json')).mtimeMs;
+  // A source that is gone counts as changed.
+  const changed = read.find((file) => (statSync(join(folder, file), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > builtAt);
+  return changed === undefined ? null : `${changed} changed after the last build.`;
 }
+
+const builtMap = z.object({ sections: z.array(z.object({ map: z.object({ sources: z.array(z.string()) }) })) });
 
 // Run from source, Node has no `?raw` imports, which vitest and electron-vite give, so load them
 // as text here. In the app's bundle the texts are already inlined.

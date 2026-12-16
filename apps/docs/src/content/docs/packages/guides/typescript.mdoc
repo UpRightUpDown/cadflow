@@ -75,7 +75,7 @@ Each command you export from the source file joins the package. Its `id` is its 
 
 Every field also takes a `description`. An `optional` field without a default can be left out, and `run` gets it as `undefined`. Only a command's own input fields take a `default`: the build refuses one on a field inside `list` or `object`.
 
-A package written in TypeScript declares commands. It has no place yet for code that sets up when the package starts, such as listening to events or joining a chain, so a package that needs that is still written in JavaScript, as [Build your first package](/packages/guides/first-package/) does.
+The build writes a manifest with the commands you export and the `asks` from `package.json`, and nothing else. A package that also has settings, functions, events, `needs`, panels or tabs, or code that runs when the package starts, such as listening to events or joining a chain, is written in JavaScript, as [Build your first package](/packages/guides/first-package/) does.
 
 Keep code that is not a command in ordinary functions, and import them from other files of the project with relative imports, such as `import { twice } from './twice.ts'`. The build bundles the project's own files and `cadflow`, and no other module.
 
