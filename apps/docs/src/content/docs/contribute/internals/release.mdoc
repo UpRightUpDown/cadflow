@@ -22,17 +22,22 @@ cadflow ships as electron-builder installers on GitHub Releases: NSIS on Windows
 
 ## Packaging overrides
 
-electron-builder 26 asks for versions of `tar`, `glob` and `minimatch` that have security advisories. Only new major versions fix them, and electron-builder moves to those only in its 27 alpha. So overrides in the root `package.json` give its `app-builder-lib`, and everything under it, the fixed majors:
+electron-builder 26 asks for versions of `tar`, `glob`, `minimatch` and `semver` that have security advisories. Only new major versions of the first three fix them, and electron-builder moves to those only in its 27 alpha. It pins `semver` to 7.7, and no 7.7 release has the fix. So overrides in the root `package.json` give its `app-builder-lib`, and everything under it, the fixed versions:
 
 - `tar` 8, and `node-gyp` 13, the first `node-gyp` written for the new API of `tar` 8.
 - `@electron/asar` 4, which packs `app.asar` with a fixed `glob` and `minimatch`. The same rule reaches `electron-winstaller`, which the Squirrel.Windows target uses.
 - `@electron/universal` 3, written for `@electron/asar` 4. Only a universal macOS build runs it.
 - `minimatch` 11 in place of `minimatch` 10. The rule names version 10, so copies of older majors, which the advisories do not cover, keep the API their callers were written for. Version 11 changes what `Minimatch.set` holds, but the file filter in `app-builder-lib` only asks whether an item is a string, which still works.
+- A fixed `semver` 7 in place of any `semver` 7. The rule names version 7, so the older majors that other packages ask for stay as they are.
 - `rimraf` 6 for `temp`, which `electron-winstaller` uses for its temporary folders. `temp` removes them at exit through `rimraf.sync`, which `rimraf` 6 still has. The callback cleanup in `temp` would fail on `rimraf` 6, and nothing calls it.
 
 `@electron/asar` 4 and `@electron/universal` 3 are ESM only. `app-builder-lib` loads both with a native `import()`, and the `require` of `@electron/asar` in `electron-winstaller` works because Node 24 can require ESM.
 
-electron-builder is a dev dependency in the root `package.json`, not in the one in `apps/desktop`, so that these overrides hold. npm keeps an override in place for a dependency of the root, but under a workspace it applies the override only to a new lockfile, and the next `npm update` puts the old versions back. Once electron-builder asks for the fixed versions itself, the overrides can go.
+electron-builder is a dev dependency in the root `package.json`, not in the one in `apps/desktop`, so that these overrides hold. npm keeps an override in place for a dependency of the root, and for a workspace's own dependency. For a package deeper under a workspace it applies the override only to a new lockfile, and the next `npm update` puts the old versions back.
+
+electron-updater pins `semver` to 7.7 too, and it is not part of the build. `apps/desktop` bundles it into the app, where it checks for updates. Its `semver` override is keyed on `electron-updater`, a dependency of `apps/desktop`, so it holds. A `semver` override that names no parent does not reach it.
+
+Once electron-builder and electron-updater ask for the fixed versions themselves, the overrides can go.
 
 ## Installed builds encrypt cookies
 
