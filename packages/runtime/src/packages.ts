@@ -689,8 +689,7 @@ export class Packages {
   }
 
   /**
-   * Answers what a package's tab asks, as that package, with the checks its page code gets. Only
-   * calling a function waits; the rest answers at once, so a tab can read a setting as page code does.
+   * Answers what a package's tab asks, as that package, with the checks its page code gets.
    */
   tabCall(id: string, call: PackageTabCall): PackageTabAnswer | Promise<PackageTabAnswer> {
     const m = this.#find(id)?.entry.manifest;

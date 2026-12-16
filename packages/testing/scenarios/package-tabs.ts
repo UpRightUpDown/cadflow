@@ -74,7 +74,9 @@ try {
   const reread = await logLine(client, 'acme.parts browser: read the folder setting', changed);
   assert.match(reread, new RegExp(`${basename(otherParts)}$`));
   saw(`${reread}`);
-  saw(`${await logLine(client, 'acme.parts browser: showed', changed)}`);
+  const relisted = await logLine(client, 'acme.parts browser: showed', changed);
+  assert.match(relisted, /showed 2 parts$/);
+  saw(`${relisted}`);
   await first.screenshot('parts-browser-other-folder');
   await client.call(settingsSet, { id: 'acme.parts.folder', value: parts });
   await client.call(commandsRun, { id: 'page.reload' });
