@@ -42,7 +42,7 @@ To picture the shell in light or dark whatever your system uses, set `CADFLOW_TH
 
 ## Check a change
 
-Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints, type-checks and tests only the workspaces your branch changed, or everything when shared config or a lint rule changed. Then it runs the checks that look at the whole repo: the made docs, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. `npm run check` runs everything, as CI does on Linux and Windows.
+Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints, type-checks and tests only the workspaces your branch changed, or everything when shared config or a lint rule changed. Then it runs the checks that look at the whole repo: the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. `npm run check` runs everything, as CI does on Linux and Windows.
 
 Two of those checks ask for a reason in the code itself:
 

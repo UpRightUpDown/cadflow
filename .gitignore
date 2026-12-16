@@ -4,7 +4,9 @@ dist/
 *.log
 .DS_Store
 *.tsbuildinfo
-# Left behind by a merge driver that could not run.
-.merge_file_*
 # Astro writes its types and caches here.
 .astro/
+# The docs site makes these from packages/api/cadflow.d.ts and the contracts when it builds.
+apps/docs/src/content/docs/packages/reference/
+apps/docs/src/content/docs/packages/types/
+apps/docs/public/packages/

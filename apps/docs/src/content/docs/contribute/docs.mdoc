@@ -24,20 +24,16 @@ Every page is read in three places: on the site, as plain Markdown at its addres
 
 ## Make the package reference
 
-The package reference pages in `packages/reference/`, the type pages in `packages/types/`, `packages/api/llms.txt` and `packages/api/manifest.schema.json` are made by `npm run docs` from these sources:
+The package reference pages in `packages/reference/`, the type pages in `packages/types/` and the packages section's `llms.txt` are made from these sources:
 
 - the doc comments in `packages/api/cadflow.d.ts`
 - the manifest's schema in `packages/contracts/src/package.ts`
 - the operations
 - the guides
 
-Edit those, never the made files. After you change any of them, run `npm run docs`. It also deletes a made page it no longer makes, such as a renamed type's.
+Edit those. The made pages are not in the repo: `scripts/docs.ts` makes them each time the site builds or serves, and again when a source changes while `npm run docs:dev` runs. The app's build makes its own copy the same way, as plain Markdown with `manifest.schema.json`, for `cadflow docs`.
 
-{% aside type="note" title="Run it again after a merge" %}
-A merge never conflicts on the reference pages, the type pages or `llms.txt`: it keeps one side's copy, which may miss the other side's change. So run `npm run docs` after you merge or rebase onto `main`. The merge driver is set up by `npm install`.
-{% /aside %}
-
-`npm run check:docs` fails when an API item has no doc comment or example, when an example does not type-check, or when the made files are out of date. Examples are plain JavaScript, because page code is.
+`npm run check:docs` fails when an API item has no doc comment or example, when an example does not type-check, or when the docs cannot be made from their sources. Examples are plain JavaScript, because page code is.
 
 In a guide, mark a code block to have it checked or run:
 
@@ -58,14 +54,13 @@ A change to what a package can call or sees touches several places, and the chec
 1. The doc comment and `@example` in `packages/api/cadflow.d.ts`, the one source for the types and the reference. Keep each declaration a plain shape the docs script can read.
 2. The function's name in the `cadflow` object of the page runtime, the host runtime or both, one name per line and sorted, as `runtime-names.test.ts` checks.
 3. A line under **Unreleased** on [API changes](/packages/changes/): `New:` or `Changed:`, then what a package must do about it. The release turns that section into its notes, and a release with no section for its version fails. Lines from branches merged at the same time are all kept.
-4. `npm run docs`.
 
 ## Check the docs
 
 | Run | What it checks |
 |---|---|
 | `npm run check:prose` | Spelling and repeated words, with Vale, in the docs and the README. Add a real word Vale does not know to `.vale/config/vocabularies/cadflow/accept.txt`. The first run downloads Vale, so it needs the network |
-| `npm run check:docs` | The made reference is current, and every API item has a doc comment and an example that type-checks |
+| `npm run check:docs` | Every API item has a doc comment and an example that type-checks, and the reference can be made |
 | `npm run check:site` | Builds the site and fails on any link or `#` anchor that leads nowhere |
 | `npm run docs:dev` | Serves the site on your computer, to read a page as it will look |
 

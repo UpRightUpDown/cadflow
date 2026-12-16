@@ -1,13 +1,14 @@
 // Makes the package api's docs from their sources: the reference pages and each type's page of the
-// docs site from the doc comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
-// packages/api/llms.txt, a map of the guides and that reference for agents. scripts/docs.ts writes
-// or checks them.
+// docs site from the doc comments in packages/api/cadflow.d.ts, the manifest's schema and the
+// operations, and llms.txt, a map of the guides and that reference for agents. The site and the app
+// each make their own copy when they build, through scripts/docs.ts, so none is kept in the repo.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
 import * as packageModule from '@cadflow/contracts/package';
 import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
 import { root } from './run.ts';
+import { plainMarkdown } from '../apps/docs/src/plain-markdown.ts';
 import { base, site } from '../apps/docs/src/site.ts';
 
 interface Schema {
@@ -32,6 +33,8 @@ export interface Sources {
   declarations: string;
   /** Each guide's file name and text, in the order of the site's sidebar. */
   guides: { file: string; text: string }[];
+  /** The API changes page. */
+  changes: string;
 }
 
 /** The site's pages for package developers, which the in-app docs serve too. */
@@ -45,15 +48,32 @@ function pageInfo(text: string): { title?: string; order?: number } {
   return { ...(title ? { title: title.startsWith('"') ? (JSON.parse(title) as string) : title } : {}), ...(order ? { order: Number(order) } : {}) };
 }
 
+const guidesFolder = join(root, packagesDocs, 'guides');
+const contracts = join(root, 'packages/contracts/src');
+const contractFiles = () => readdirSync(contracts).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'));
+const read = (path: string) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+
 export function readSources(): Sources {
-  const folder = join(root, packagesDocs, 'guides');
   return {
-    declarations: readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8'),
-    guides: readdirSync(folder)
+    declarations: read(join(root, 'packages/api/cadflow.d.ts')),
+    guides: readdirSync(guidesFolder)
       .filter((file) => file.endsWith('.mdoc'))
-      .map((file) => ({ file, text: readFileSync(join(folder, file), 'utf8').replaceAll('\r\n', '\n') }))
+      .map((file) => ({ file, text: read(join(guidesFolder, file)) }))
       .toSorted((a, b) => (pageInfo(a.text).order ?? Infinity) - (pageInfo(b.text).order ?? Infinity) || (a.file < b.file ? -1 : 1)),
+    changes: read(join(root, packagesDocs, 'changes.mdoc')),
   };
+}
+
+/** Every file the docs are made from, this code included, so a dev server can make them again when one changes. */
+export function inputs(): string[] {
+  const code = ['scripts/docs.ts', 'scripts/api-docs.ts', 'scripts/api-declarations.ts', 'apps/docs/src/plain-markdown.ts', 'apps/docs/src/site.ts'];
+  return [
+    ...code.map((file) => join(root, file)),
+    join(root, 'packages/api/cadflow.d.ts'),
+    join(root, packagesDocs, 'changes.mdoc'),
+    ...contractFiles().map((file) => join(contracts, file)),
+    ...readdirSync(guidesFolder).map((file) => join(guidesFolder, file)),
+  ];
 }
 
 export const manifestSchema = (): Schema => packageModule.manifest.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema;
@@ -63,13 +83,8 @@ const isOperation = (value: unknown): value is OperationDefinition =>
 
 // Every operation outside control serves, found in every contracts module so a new module needs no
 // list to join the docs. Sorted by name, so where an operation is defined does not move it.
-const contracts = join(root, 'packages/contracts/src');
 const operations = (
-  await Promise.all(
-    readdirSync(contracts)
-      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
-      .map((file) => import(`@cadflow/contracts/${file.slice(0, -'.ts'.length)}`) as Promise<Record<string, unknown>>),
-  )
+  await Promise.all(contractFiles().map((file) => import(`@cadflow/contracts/${file.slice(0, -'.ts'.length)}`) as Promise<Record<string, unknown>>))
 )
   .flatMap((module) => Object.values(module).filter(isOperation))
   .toSorted((a, b) => (a.name < b.name ? -1 : 1));
@@ -355,7 +370,7 @@ function renderOperations(operations: OperationDefinition[], page: (typeof opera
 
 // A YAML comment in the frontmatter, so neither the site nor the in-app docs show it.
 const generated =
-  '# Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.';
+  '# Made by scripts/docs.ts from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.';
 
 /** One page of the reference, as the site and the in-app docs serve it. */
 export interface ReferencePage {
@@ -421,7 +436,7 @@ const start = [
   '## Build a package',
   '',
   '- A package is a folder with a `manifest.json`, which says what the package adds, and its code. Page code runs in every Onshape document tab and gets one object, `cadflow`. Host code does what needs files, the network or programs.',
-  "- Save the api's types and the manifest's schema of the cadflow you run beside your code: `cadflow docs cadflow.d.ts > cadflow.d.ts` and `cadflow docs manifest.schema.json > manifest.schema.json`. In cadflow's repository they are in `packages/api`.",
+  "- Save the api's types and the manifest's schema of the cadflow you run beside your code: `cadflow docs cadflow.d.ts > cadflow.d.ts` and `cadflow docs manifest.schema.json > manifest.schema.json`.",
   '- [Build your first package](guides/first-package.md) goes from an empty folder to a command with a key.',
   '- [Change and check a package](guides/the-loop.md) is the loop an agent runs: `cadflow dev <folder>` loads your working folder, the `commands.run` operation runs a command, and `packages.log` says what happened.',
   '',
@@ -465,15 +480,46 @@ export function renderLlms(sources: Sources, reference: ReferencePage[], types: 
     .concat('\n');
 }
 
-export function renderAll(sources: Sources): Record<string, string> {
+/** A site path as the app serves it: `guides/x.md` for a page in the packages section, else its address on the site. */
+export function appLink(path: string): string {
+  const [route = '', hash] = path.split('#');
+  const served = /^\/packages\/(guides\/[^/]+|reference\/[^/]+|types\/[^/]+|changes)\/$/.exec(route)?.[1];
+  const target = served ? `${served}.md` : route === '/packages/' ? 'llms.txt' : `${site}${base}${route}`;
+  return hash === undefined ? target : `${target}#${hash}`;
+}
+
+function made(sources: Sources) {
   const reference = renderReference(sources.declarations);
   const types = renderTypes(sources.declarations);
+  return { reference, types, llms: renderLlms(sources, reference, types) };
+}
+
+/** What the docs site makes before it builds, by path in the repo: the reference and type pages, and the packages section's llms.txt. */
+export function siteFiles(sources: Sources): Record<string, string> {
+  const { reference, types, llms } = made(sources);
   return {
     ...Object.fromEntries(reference.map((page) => [`${packagesDocs}/reference/${page.slug}.mdoc`, page.text])),
     ...Object.fromEntries(types.map((page) => [`${packagesDocs}/types/${page.slug}.mdoc`, page.text])),
-    'packages/api/llms.txt': renderLlms(sources, reference, types),
-    'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
+    'apps/docs/public/packages/llms.txt': llms,
   };
+}
+
+/**
+ * What `docs.read` serves, by the path llms.txt links to each file with: llms.txt, every page of the
+ * packages section as plain Markdown, the api's types and the manifest's schema.
+ */
+export function appFiles(sources: Sources): Record<string, string> {
+  const { reference, types, llms } = made(sources);
+  const page = (path: string, text: string): [string, string] => [path, plainMarkdown(text, appLink)];
+  return Object.fromEntries([
+    ['llms.txt', llms],
+    ...sources.guides.map((guide) => page(`guides/${guide.file.replace(/\.mdoc$/, '.md')}`, guide.text)),
+    ...reference.map((one) => page(`reference/${one.slug}.md`, one.text)),
+    ...types.map((one) => page(`types/${one.slug}.md`, one.text)),
+    page('changes.md', sources.changes),
+    ['cadflow.d.ts', sources.declarations],
+    ['manifest.schema.json', `${JSON.stringify(manifestSchema(), null, 2)}\n`],
+  ]);
 }
 
 /** Everything the reference would be missing: doc comments, places, examples and manifest descriptions. */

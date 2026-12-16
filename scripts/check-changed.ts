@@ -53,9 +53,10 @@ const script = (file: string, ...args: string[]) =>
 ok = script('docs.ts', '--check') && ok;
 ok = script('check-context-budget.ts') && ok;
 ok = npm('check:prose') && ok;
-// The site takes a build, so it is checked only when something it is made from changed.
-const siteSources = ['packages/ui/src/tokens.css', 'build/icon.png', 'scripts/check-site.ts'];
-if (changed.some((file) => file.startsWith('apps/docs/') || siteSources.includes(file))) ok = npm('check:site') && ok;
+// The site takes a build, so it is checked only when something it is made from changed: its own
+// files, the sources of its package reference, the design tokens or the icon.
+const siteSources = ['apps/docs/', 'packages/api/cadflow.d.ts', 'packages/contracts/src/', 'scripts/docs.ts', 'scripts/api-', 'packages/ui/src/tokens.css', 'build/icon.png', 'scripts/check-site.ts'];
+if (changed.some((file) => siteSources.some((source) => file.startsWith(source)))) ok = npm('check:site') && ok;
 ok = runBin('knip', ['--no-progress']) && ok;
 
 process.exit(ok ? 0 : 1);

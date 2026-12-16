@@ -50,8 +50,8 @@ export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'v
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 
-// The descriptions and examples below are the manifest's reference: npm run docs makes
-// the manifest reference page and packages/api/manifest.schema.json from them, and every field needs one.
+// The descriptions and examples below are the manifest's reference: the docs make the manifest
+// reference page and manifest.schema.json from them, and every field needs one.
 // Keys a package suggests for a command, or for the command that opens one of its tabs.
 const suggestedKeys = z
   .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))

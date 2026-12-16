@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { getCollection } from 'astro:content';
 import { OGImageRoute } from 'astro-og-canvas';
-import tokensCss from '../../../../../packages/ui/src/tokens.css?raw';
+import tokensCss from '@cadflow/ui/tokens.css?raw';
 import { readTokens } from '../../theme/palette.ts';
 
 const [, dark] = readTokens(tokensCss);

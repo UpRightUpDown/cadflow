@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { developerDocs } from './docs-build.ts';
 import { packageScreen } from './screen-build.ts';
 import { pageToolkit } from './toolkit-build.ts';
 
@@ -13,6 +14,7 @@ export default defineConfig({
     // The installed app carries the `cadflow` command line too; its launchers in bin run it. host.js
     // is what each package's host process runs.
     build: { rollupOptions: { input: { index: 'src/main/index.ts', cli: '../../packages/control/bin/cadflow.ts', host: 'src/main/host.ts' } } },
+    plugins: [developerDocs()],
   },
   preload: {
     // Sandboxed pages can only run a preload that is one CommonJS file. A tab's preload carries the

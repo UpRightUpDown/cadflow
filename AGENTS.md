@@ -60,7 +60,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - A local reason goes in a comment next to the code, one to four lines. A doc is for reasons that cross modules.
 - No plans, research or scratch files in the repo. A merged PR is the record.
 - Every doc is a page of the docs site in `apps/docs`, under `src/content/docs`. `npm run docs:dev` serves it.
-- `npm run docs` makes the reference pages and `llms.txt` from doc comments and the guides. Edit those, never the output.
+- The reference pages and `llms.txt` are made at build time from doc comments and the guides, never committed.
 
 ## Where code lives
 

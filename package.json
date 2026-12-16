@@ -13,7 +13,6 @@
   },
   "scripts": {
     "postinstall": "node scripts/install-electron.ts",
-    "prepare": "node scripts/merge-drivers.ts",
     "dev": "npm run dev -w apps/desktop",
     "build": "npm run build -w apps/desktop",
     "docs:dev": "npm run dev -w apps/docs",
@@ -28,9 +27,8 @@
     "check:changed": "node scripts/check-changed.ts",
     "check:budget": "node scripts/check-context-budget.ts",
     "check:unused": "knip --no-progress",
-    "docs": "node scripts/docs.ts",
     "check:docs": "node scripts/docs.ts --check",
-    "check:prose": "node scripts/vale.ts --no-global --output=line apps/docs/src/content/docs README.md",
+    "check:prose": "node scripts/docs.ts --site && node scripts/vale.ts --no-global --output=line apps/docs/src/content/docs README.md",
     "check:site": "npm run docs:build && node scripts/check-site.ts"
   },
   "devDependencies": {
