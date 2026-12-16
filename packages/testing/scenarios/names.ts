@@ -1,6 +1,6 @@
 // Changing the model by the names Onshape shows, on the scratch document: its Part Studio has
 // Part 1, and its Assembly starts empty. A package adds a block, then edits, renames, suppresses,
-// colors, hides and reads it by name only. In the Assembly it inserts Part 1 twice by the Part
+// colors and reads it by name only. In the Assembly it inserts Part 1 twice by the Part
 // Studio's tab name and the part's name, mates them, then renames, edits, suppresses, fixes and hides
 // the instances, mate and connector by name. A step there for the Part Studio, by its tab's name, is
 // refused with wrong-place and changes nothing. A name nothing has, or two things have, is refused
