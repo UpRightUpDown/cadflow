@@ -986,12 +986,12 @@ describe('onshapePage', () => {
       expect(changes.get('change:microversionId')?.size).toBe(0);
     });
 
-    it('tells of each feature dialog once its rows show, with their parameters, even when the same feature opens again', async () => {
+    it('tells of each feature dialog once it shows whole, with its parameters, even when the same feature opens again', async () => {
       const { root } = page();
       // The dialog Onshape shows, and the feature its active feature controller edits.
       // Onshape shows a dialog empty, then draws its rows a moment later.
       let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[]; querySelector: () => object | null; getAttribute: () => string; isConnected: boolean } | null = null;
-      let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean } | null = null;
+      let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean; parameters: { getParameterId(): string }[] } | null = null;
       const pageChanged = new Set<() => void>();
       const dom = root as unknown as Record<string, unknown>;
       dom.document = { ...root.document, documentElement: {}, querySelector: (selector: string) => (selector === '#feature-dialog' ? dialog : null) };
@@ -1017,7 +1017,7 @@ describe('onshapePage', () => {
           },
         };
         dialog = shown;
-        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew };
+        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew, parameters: rows.map((row) => ({ getParameterId: () => row })) };
         for (const fn of pageChanged) fn();
         shown.rows = rows;
         for (const fn of pageChanged) fn();
