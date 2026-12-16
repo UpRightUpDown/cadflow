@@ -325,7 +325,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       print({ folder: path }, `Made a package in ${path}. Next, in that folder:\n  npm install\n  cadflow dev .\n`);
     } else if (command === 'build' && sub) {
       const path = resolve(sub);
-      if (!values.watch) return (await built(buildPackage(path), io, json)) ? 0 : 1;
+      // With no project to watch, the build says why.
+      if (!values.watch || !existsSync(join(path, 'package.json'))) return (await built(buildPackage(path), io, json)) ? 0 : 1;
       await rebuildOnSave(path, io, json).failed;
       return 1;
     } else if (command === 'dev' && sub) {

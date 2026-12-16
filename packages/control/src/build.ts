@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createRequire, registerHooks, SourceMap } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { createContext, Script } from 'node:vm';
 import { z } from 'zod';
 import { manifest, packageId, type Manifest } from '@cadflow/contracts/package';
@@ -170,7 +170,7 @@ async function writeTypes(folder: string): Promise<void> {
 }
 
 /** The project's own TypeScript compiler, found as Node finds the project's packages. */
-export async function tscOf(folder: string): Promise<string> {
+export function tscOf(folder: string): string {
   let found: string;
   try {
     found = createRequire(join(folder, 'package.json')).resolve('typescript/package.json');
@@ -181,13 +181,17 @@ export async function tscOf(folder: string): Promise<string> {
   const { version } = JSON.parse(readFileSync(found, 'utf8')) as { version: string };
   if (Number.parseInt(version, 10) < 7) throw new BuildError([{ file: 'package.json', message: `The build needs TypeScript 7 or later, and the project has ${version}. Run \`npm install --save-dev typescript@7\`.` }]);
   // TypeScript's own bin/tsc starts this program without hiding its window, and the installed cadflow
-  // has no console to lend it, so Windows would open one on every build. Start it directly instead.
+  // has no console to lend it, so Windows would open one on every build. Start it directly instead,
+  // from the package TypeScript installs for this computer.
+  const platform = `@typescript/typescript-${process.platform}-${process.arch}`;
+  let compiler: string;
   try {
-    const { default: exePath } = (await import(pathToFileURL(join(dirname(found), 'lib', 'getExePath.js')).href)) as { default: () => string };
-    return exePath();
-  } catch (error) {
-    throw new BuildError([{ file: 'package.json', message: `TypeScript ${version} has no compiler for this computer: ${error instanceof Error ? error.message : String(error)} Run \`npm install\`.` }]);
+    compiler = join(dirname(createRequire(found).resolve(`${platform}/package.json`)), 'lib', process.platform === 'win32' ? 'tsc.exe' : 'tsc');
+  } catch {
+    throw new BuildError([{ file: 'package.json', message: `TypeScript ${version} is installed without ${platform}, its compiler for this computer. Run \`npm install\` again.` }]);
   }
+  // Windows starts a program by a path this long only in this form.
+  return process.platform === 'win32' && compiler.length >= 248 ? `\\\\?\\${compiler}` : compiler;
 }
 
 // Checks and compiles the project to CommonJS in out, with source maps, or throws its type errors.
@@ -364,7 +368,7 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
   await writeTypes(folder);
   const out = mkdtempSync(join(tmpdir(), 'cadflow-build-'));
   try {
-    compile(folder, out, options.tsc ?? (await tscOf(folder)));
+    compile(folder, out, options.tsc ?? tscOf(folder));
     const linked = link(folder, out, project.source);
     const found = await declarations(linked, project.source);
     const commands = found.map(({ command }) => ({

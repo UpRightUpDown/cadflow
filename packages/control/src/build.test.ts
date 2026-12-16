@@ -8,7 +8,7 @@ import { SourceMaps } from '@cadflow/runtime/source-map';
 import { BuildError, buildPackage, createProject, tscOf } from './build.ts';
 
 // The repo's own TypeScript stands in for the one a project installs.
-const tsc = await tscOf(import.meta.dirname);
+const tsc = tscOf(import.meta.dirname);
 
 async function project(source?: string, files: Record<string, string> = {}): Promise<string> {
   const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-build-test-')), 'shop');
