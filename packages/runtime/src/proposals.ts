@@ -106,7 +106,8 @@ export class Proposals {
 
   discard(id: string, viewer: Viewer): Proposal {
     const k = this.#find(id, viewer);
-    return k.proposal.state === 'proposed' ? this.#end(k, 'discarded', viewer === undefined ? 'You discarded it.' : 'A program discarded it.') : structuredClone(k.proposal);
+    // A stale proposal can be discarded too, so whoever tidies the list needs no check first.
+    return k.proposal.state !== 'discarded' ? this.#end(k, 'discarded', viewer === undefined ? 'You discarded it.' : 'A program discarded it.') : structuredClone(k.proposal);
   }
 
   /** Checks the proposal, then refuses: cadflow sends nothing to Onshape for a proposal. */

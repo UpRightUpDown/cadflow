@@ -2862,6 +2862,8 @@ describe('proposals', () => {
     desktop.gone.length = 0;
     packages.turnOff('acme.rounds');
     expect(await packages.proposals.check(off, undefined)).toMatchObject({ state: 'stale', reason: 'Acme rounds is off or broken now.' });
+    expect(packages.proposals.discard(off, undefined)).toMatchObject({ state: 'discarded', reason: 'You discarded it.' });
+    expect(packages.proposals.discard(off, undefined)).toMatchObject({ state: 'discarded', reason: 'You discarded it.' });
   });
 
   it('refuses to apply a proposal, saying why, and sends nothing to Onshape', async () => {

@@ -98,7 +98,7 @@ export const proposalsCheck = defineOperation({
 
 export const proposalsDiscard = defineOperation({
   name: 'proposals.discard',
-  description: 'Discard a proposal, so no one acts on it. A stale one stays stale.',
+  description: 'Discard a proposal, so no one acts on it, whether it is current or stale. Discarding it again changes nothing.',
   access: 'act',
   args: z.object({ id: z.string().max(100) }),
   result: z.object({ proposal }),
