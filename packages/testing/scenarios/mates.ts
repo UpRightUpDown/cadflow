@@ -53,10 +53,7 @@ const mate = async (id: string) => (await tree()).mates.find((m) => m.id === id)
 
 try {
   await client.call(tabsOpen, { url: app.document });
-  const features = await poll('the feature list', async () => {
-    const listed = await call('cadflow.partStudio.features').catch(() => null);
-    return Array.isArray(listed) && listed.length > 0 ? (listed as { id: string; type: string }[]) : undefined;
-  }, 20_000);
+  const features = (await call('cadflow.partStudio.features')) as { id: string; type: string }[];
   const block = features.find((f) => f.type === 'extrude');
   assert.ok(block, 'The scratch Part Studio makes its block with an extrude.');
 
@@ -131,7 +128,6 @@ try {
   const partConnector = own.refs.own!;
 
   await client.call(tabsOpen, { url: app.assembly });
-  await poll('the Assembly to answer', async () => call('cadflow.assembly.tree').catch(() => null), 20_000);
   assert.deepEqual((await tree()).instances, [], 'The scratch Assembly must start empty.');
 
   // A bolt mated to the center of the hole's rim, its foot on the rim.

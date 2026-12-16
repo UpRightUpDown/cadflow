@@ -44,8 +44,7 @@ try {
   partStudio = (await client.call(tabsOpen, { url: document })).tab.id;
   await logLine(client, 'acme.variables: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  // A Part Studio's feature list is empty for a moment after its tab opens.
-  const start = await until(listed, (now) => now.features > 0, 'the Part Studio showing its features');
+  const start = await listed();
   assert.deepEqual(start.variables, [], 'The scratch Part Studio must start with no variables.');
 
   // #width = 40 mm before every feature, the first extrude's depth on it, then #width = 60 mm.

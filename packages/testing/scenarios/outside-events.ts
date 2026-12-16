@@ -8,7 +8,6 @@ import { onOnshape } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client, call: toolkit } = app;
@@ -47,11 +46,7 @@ try {
       await next('document.opened', (event) => event.tab === opened.tab);
 
       // A rename is a change to the model, and is taken back by renaming again.
-      // The feature list fills in after the tab opens.
-      const features = await poll('the feature list', async () => {
-        const listed = (await toolkit('cadflow.partStudio.features')) as { id: string; name: string }[];
-        return listed.length > 0 ? listed : undefined;
-      }, 10_000);
+      const features = (await toolkit('cadflow.partStudio.features')) as { id: string; name: string }[];
       const [first] = features;
       assert.ok(first, 'The branch starts with features.');
       await toolkit('cadflow.partStudio.change', { changes: [{ rename: first.id, name: `${first.name} renamed` }] });

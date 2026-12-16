@@ -17,8 +17,8 @@ const stoppable = async () => (await client.call(commandsList, {})).commands.fin
 
 try {
   await client.call(tabsOpen, { url: document });
-  // A Part Studio's feature list is empty for a moment after its tab opens.
-  const before = await poll('the Part Studio showing its features', async () => ((await features()).length > 0 ? features() : null), 30_000);
+  const before = await features();
+  assert.ok(before.length > 0, 'The branch starts with features.');
   assert.equal(await stoppable(), false, 'Stop what is running can run with no step running.');
 
   const changes = Array.from({ length: 12 }, (_, i) => ({ addVariable: { name: `stop${i + 1}`, expression: `${i + 1} mm` } }));

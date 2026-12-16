@@ -11,7 +11,6 @@ import { settingsSet } from '@cadflow/contracts/shell';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.blocks', 'acme.finish', 'acme.pairs', 'globex.limits'],
@@ -24,9 +23,6 @@ const { client, runCommand: run } = app;
 type Part = { id: string; name: string; material: { name: string } | null; color: string | null; opacity: number };
 const features = async () => (await run('acme.blocks.list')) as string[];
 const parts = async () => (await run('acme.finish.parts')) as Part[];
-// Onshape fills the feature list a moment after the self-test, and the scratch document has
-// features, so the run reads until it sees them before it changes or deletes anything.
-const filled = () => poll('the scratch Part Studio to show its features', async () => (await features()).length > 0, 10_000);
 // What the run added, so the end takes it away even when a check fails.
 let block: { block: string; sketch: string } | null = null;
 let second: { block: string; sketch: string } | null = null;
@@ -38,7 +34,6 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.finish: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  await filled();
   assert.ok((await features()).length > 0, 'The scratch Part Studio shows its features.');
 
   // A block of its own, so its part can be changed and then deleted with it.
@@ -123,7 +118,6 @@ try {
     const back = await logMark(client);
     await client.call(tabsOpen, { url: document });
     await logLine(client, 'toolkit: The self-test found everything', back);
-    await filled();
     if (second) await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
     await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }

@@ -20,11 +20,6 @@ const geometry = async (ids: string[]) => (await call('cadflow.partStudio.geomet
 
 try {
   await client.call(tabsOpen, { url: app.document });
-  // The feature list fills in a moment after the tab opens.
-  await poll('the feature list', async () => {
-    const features = await call('cadflow.partStudio.features').catch(() => null);
-    return Array.isArray(features) && features.length > 0;
-  }, 20_000);
   // The branch's block runs 0 to 40 mm in x, 0 to 20 in y and 0 to 25 in z. Onshape makes a new
   // extrude on the top plane add outwards, so the hole is turned into a cut through the block after.
   const { refs } = (await call('cadflow.partStudio.change', {
