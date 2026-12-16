@@ -505,8 +505,6 @@ function makeScreen(raw: ScreenRaw) {
       let enter = false;
       let rereading = false;
       let again = false;
-      // A click that came while the item under the pointer was still being judged, for that judgment.
-      let waiting: Extract<ScreenInput, { type: 'pointer' }> | null = null;
       let asked = 0;
       let done = false;
       let release = () => {};
@@ -514,13 +512,16 @@ function makeScreen(raw: ScreenRaw) {
       const picked: { item: Picked; mark: ReturnType<typeof mount> | null }[] = [];
       const isPicked = (item: Item) => picked.findIndex((entry) => same(entry.item, item));
       // What the item with Onshape's id under the pointer is, and whether it can be picked.
-      const judge = async (id: string) => {
+      const itemOf = async (id: string) => {
         const answer = await raw.geometry(id);
-        const item = 'value' in answer ? (answer.value as Item | null) : null;
+        return 'value' in answer ? (answer.value as Item | null) : null;
+      };
+      const assess = async (item: Item | null) => {
         let ok = item !== null && kinds.includes(item.kind);
         if (ok && filter) ok = Boolean(await filter(item!));
         return { item, ok };
       };
+      const judge = async (id: string) => assess(await itemOf(id));
       const hint = () => {
         if (!hover) return null;
         if (!hover.item || !kinds.includes(hover.item.kind)) return <span className="text-muted-foreground">Not {kinds[0] === 'edge' ? 'an' : 'a'} {wanted}</span>;
@@ -571,17 +572,16 @@ function makeScreen(raw: ScreenRaw) {
         }, 0);
       };
       const answer = () => finish(() => resolve(many ? picked.map((entry) => entry.item) : picked[0]!.item));
-      // The click takes the item Onshape shows under the pointer as it happens, and only once its
-      // filter said yes. It reads the item again, for an instance the rereads have not caught up
-      // with; once the pointer has gone, the click keeps what it was over.
+      // The click takes the item Onshape shows under the pointer as it happens, read at once, for
+      // an instance the rereads have not caught up with, and only if its filter says yes. It needs
+      // no news of the item first, so a click counts as soon as the pick holds the pointer.
       const click = (event: Extract<ScreenInput, { type: 'pointer' }>) => {
-        if (adding || !hover?.item || event.over !== hover.item.id) return;
+        if (adding || !event.over) return;
         adding = true;
         const before = hover;
         void (async () => {
-          const read = await raw.geometry(before.item!.id);
-          const fresh = 'value' in read ? (read.value as Item | null) : null;
-          const now = !fresh || same(fresh, before.item!) ? before : await judge(before.item!.id);
+          const fresh = await itemOf(event.over!);
+          const now = fresh && before?.item && same(fresh, before.item) ? before : await assess(fresh);
           const item = now.item;
           if (done) return;
           const index = item ? isPicked(item) : -1;
@@ -607,7 +607,6 @@ function makeScreen(raw: ScreenRaw) {
           const shown = hint();
           return shown === null ? null : <Label>{shown}</Label>;
         });
-        // The hold tells at once what is under the pointer, so from here a click counts.
         release = take((event) => {
           if (event.type === 'end') return finish(() => (off ? reject(off) : resolve(null)));
           if (event.type === 'key') {
@@ -629,19 +628,12 @@ function makeScreen(raw: ScreenRaw) {
               pending = false;
               hover = judged;
               label?.render();
-              if (waiting) {
-                click(waiting);
-                waiting = null;
-              }
               if (again) reread();
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
           if (event.type === 'pointer' && event.phase === 'move') return reread();
-          if (event.type !== 'pointer' || event.phase !== 'click') return;
-          // Until the item is known and the filter answered, a click waits for them: never the item before.
-          if (pending) waiting = event;
-          else click(event);
+          if (event.type === 'pointer' && event.phase === 'click') click(event);
         });
         bar = mount({ place: 'prompt' }, () => {
           if (!many) return <PromptBar text={prompt} />;

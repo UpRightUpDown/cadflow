@@ -3873,8 +3873,8 @@ export interface ScreenTools {
   /**
    * Asks the person to pick an item in the 3D view, and answers it, typed, with `at`, the point in
    * the model they clicked. `kind` is one kind or a list of them. The prompt shows at the top of
-   * the view once the pick is listening, and a click from then on counts, even one on the item
-   * the pointer was already over; as the pointer moves, a label by it says what a click would pick. Give `filter` to
+   * the view once the pick is listening, and every click from then on counts; as the pointer
+   * moves, a label by it says what a click would pick. Give `filter` to
    * allow only some items: it gets each item under the pointer and answers whether it can be
    * picked. In an Assembly, positions and directions are the assembly's, where the instance is.
    *
