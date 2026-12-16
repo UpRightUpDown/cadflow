@@ -365,7 +365,8 @@ export function documentKit(world: PageWorld): void {
     const [given, version, tabId, part, chosen] = strings as [string, string, string, string, string, string];
     const isItem = itemDefinitionId !== '';
     if (!isItem && tabId === '') throw shapeless();
-    const documentId = isItem ? '' : given || String(open.documentId);
+    // An item's ids are Onshape's own, empty: only a part of this workspace takes the open document.
+    const documentId = isItem ? given : given || String(open.documentId);
     const cell = row.columnIdToCell?.[partNumber] as { parameter?: { value?: unknown } } | undefined;
     return {
       id: row.Id,

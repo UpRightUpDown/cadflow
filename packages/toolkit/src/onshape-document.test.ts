@@ -317,7 +317,7 @@ function bomPage(options: { elementType?: number; silent?: boolean } = {}) {
       }
     };
   const [Subscribe, Data, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.GBTUiAddFeatureCall'].map(message);
-  const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '' };
+  const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '', r6: '' };
   const cell = (row: string) => ({ parameter: { value: numbers[row] } });
   // Each row's item as Onshape's pane reads it: a tab of this workspace names no document or
   // version; one of a version, of another document or of standard content names both.
@@ -334,6 +334,8 @@ function bomPage(options: { elementType?: number; silent?: boolean } = {}) {
     { Id: 'r4', name: 'Bracket', uniqueItemId: item('JKD', 'default', 'e5', 'd5', 'v5') },
     // An Onshape item, defined by the item list: its source is Onshape's empty one.
     { Id: 'r5', name: 'Glue', uniqueItemId: item('', '', '', '', '', 'i1') },
+    // A tab of this workspace whose reference names its document, as the tree would name it.
+    { Id: 'r6', name: 'Part 1', uniqueItemId: item('JHD', 'default', 'p1', 'd1') },
   ];
   const table = () => ({ nodeId: 'bomTable', tableRows: rows.map((row) => ({ ...row, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell(row.Id) } })) });
   // Each workspace the tab opens has its own connection, with its own listeners.
@@ -390,6 +392,7 @@ describe("an Assembly's Bill of Materials", () => {
       { id: 'r3', name: 'Hex socket head cap screw M5x0.80 x 12', partNumber: '', source: { documentId: 'd9', versionId: 'v9', elementId: 'e9', tab: null, partId: 'JHD', configuration: 'ZW5jb2RlZA' } },
       { id: 'r4', name: 'Bracket', partNumber: '', source: { documentId: 'd5', versionId: 'v5', elementId: 'e5', tab: null, partId: 'JKD', configuration: '' } },
       { id: 'r5', name: 'Glue', partNumber: '', source: { documentId: '', versionId: '', elementId: '', tab: null, partId: '', configuration: '' } },
+      { id: 'r6', name: 'Part 1', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' } },
     ];
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
@@ -408,13 +411,13 @@ describe("an Assembly's Bill of Materials", () => {
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { getElements?: unknown };
     if (getElements) model.getElements = getElements;
     else delete model.getElements;
-    expect(await onshapeDocument(root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { documentId: 'd1', elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}] });
+    expect(await onshapeDocument(root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { documentId: 'd1', elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}] });
   });
 
   it.each([
     ['has no source methods', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: { elementId: 'p1' } } }],
     ['has no configuration', { partId: 'JHD', sourceElement: { fullElementId: { elementId: 'p1' }, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' } }],
-    ['names no tab, and is no item', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: {}, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' } }],
+    ['names no tab, and is no item', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: { elementId: '' }, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' } }],
     ['answers a document that is not text', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: { elementId: 'p1' }, getSourceDocumentId: (): unknown => undefined, getDocumentVersionId: (): unknown => '' } }],
   ])("is not-available when a row's item %s, as Onshape's pane reads it", async (_, uniqueItemId) => {
     const page = bomPage();
@@ -427,7 +430,7 @@ describe("an Assembly's Bill of Materials", () => {
     const kit = onshapeDocument(root);
     await kit.call('assembly.billOfMaterials', {});
     personSets('r1', 'CF-009');
-    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }] });
+    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }] });
   });
 
   it('reads only a table the open workspace pushed, not a late one from the workspace before', async () => {

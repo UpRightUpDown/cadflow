@@ -923,11 +923,11 @@ export interface MassProperties {
   withoutMaterial: string[];
 }
 
-/** A row of an Assembly's Bill of Materials: a part in one configuration. */
+/** A row of an Assembly's Bill of Materials: a part in one configuration, or an Onshape item such as glue. */
 export interface BillOfMaterialsRow {
   /** The row's id. */
   id: string;
-  /** The part's name. */
+  /** The part's or item's name. */
   name: string;
   /** Its part number in this row's configuration, or `''` when it has none. */
   partNumber: string;

@@ -122,6 +122,18 @@ describe('the shared base of the toolkit', () => {
     expect(ended).toEqual(['view acme', 'shapes acme']);
   });
 
+  it("answers a kit's rejected end once every other kit's end is done", async () => {
+    const world = pageWorld({});
+    let finish = () => {};
+    let done = false;
+    world.endsEffects(() => Promise.reject(new RangeError('no such caller')));
+    world.endsEffects(() => new Promise<void>((resolve) => (finish = () => ((done = true), resolve()))));
+    const answer = world.call('view.endEffects', { owner: 'acme' });
+    finish();
+    expect(await answer).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(done).toBe(true);
+  });
+
   it("ends every kit's effects though one kit's end throws, and answers that kit's error", async () => {
     const world = pageWorld({});
     const ended: string[] = [];
