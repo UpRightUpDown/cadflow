@@ -264,7 +264,11 @@ export function documentKit(world: PageWorld): void {
   // kept from before may be stale. cadflow never takes it back itself, which would stop a pane the
   // person has open.
   type Table = { nodeId: string; tableRows: Row[] };
-  type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any> };
+  // A Bill of Materials row's item: its part and configuration, and the tab it comes from, as
+  // Onshape's own pane reads them to open that tab.
+  type Source = { fullElementId?: { elementId?: unknown }; getSourceDocumentId(): unknown; getDocumentVersionId(): unknown };
+  type Item = { partId?: unknown; apiConfiguration?: unknown; sourceElement?: Source };
+  type Row = { Id: string; name?: string; uniqueItemId?: Item; columnIdToCell?: Record<string, Any> };
   // The id of the Bill of Materials' part number column.
   const partNumber = '57f3fb8efa3416c06701d60f';
   // Kept per connection: each workspace the tab opens has its own, and a table the one before
@@ -334,7 +338,7 @@ export function documentKit(world: PageWorld): void {
     what: 'the Bill of Materials',
   };
   const table = (elementId: string) => pushed(billOfMaterials, elementId);
-  // The open workspace and its tabs' names by id, read together. The names are extra: without
+  // The open document and its tabs' names by id, read together. The names are extra: without
   // them a source has its ids.
   const tabNames = () => {
     const model = use('documentModel') as Model & { getElements?: () => { get(key: string): unknown }[] };
@@ -345,29 +349,29 @@ export function documentKit(world: PageWorld): void {
         if (typeof id === 'string' && typeof name === 'string') names.set(id, name);
       }
     } catch {}
-    return { documentId: model.get('documentId'), workspaceId: model.get('workspaceId'), names };
+    return { documentId: model.get('documentId'), names };
   };
-  // A row's part, from the address Onshape keeps its metadata at: its document, workspace or
-  // version or point in its history, tab, id and configuration. Standard content's address has a
-  // segment of its own before the part. An address of another shape still gives the tab and part.
+  // A row's part, from its item. A tab of this workspace names no document or version, and is
+  // named by the tab bar; one of a version, of another document or of standard content names both.
   const rowOf = (row: Row, open = tabNames()) => {
-    const href = String(row.metadataUpdateHref ?? '');
-    const [, documentId = '', at = '', atId = '', history] = /\/d\/([^/]+)\/([wvm])\/([^/]+)\/(m\/[^/]+\/)?e\//.exec(href) ?? [];
-    const [, elementId = '', partId = ''] = /\/e\/([^/]+)(?:\/c\/[^/]+)?\/p\/([^/?]+)/.exec(href) ?? [];
-    const configuration = new URL(href, 'https://onshape').searchParams.get('configuration') ?? '';
+    const item = row.uniqueItemId;
+    const from = item?.sourceElement;
+    if (!from || !has(from, 'getSourceDocumentId', 'getDocumentVersionId')) throw shapeless();
+    const [documentId, versionId] = [String(from.getSourceDocumentId() ?? ''), String(from.getDocumentVersionId() ?? '')];
+    const elementId = String(from.fullElementId?.elementId ?? '');
+    const configuration = String(item?.apiConfiguration ?? '');
     const cell = row.columnIdToCell?.[partNumber] as { parameter?: { value?: unknown } } | undefined;
-    // A tab of the open workspace now, not at a point in its history.
-    const here = documentId === open.documentId && at === 'w' && atId === open.workspaceId && !history;
+    const here = documentId === '' && versionId === '';
     return {
       id: row.Id,
       name: String(row.name ?? ''),
       partNumber: typeof cell?.parameter?.value === 'string' ? cell.parameter.value : '',
       source: {
-        documentId,
-        versionId: at === 'v' ? atId : '',
+        documentId: here ? String(open.documentId) : documentId,
+        versionId,
         elementId,
         tab: here ? (open.names.get(elementId) ?? null) : null,
-        partId: decodeURIComponent(partId),
+        partId: String(item?.partId ?? ''),
         configuration: configuration === 'default' ? '' : configuration,
       },
     };

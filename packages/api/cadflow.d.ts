@@ -209,19 +209,16 @@ export interface DocumentWorkspace {
  * document, Onshape may name the version in a row's source and not in an instance's.
  */
 export interface PartSource {
-  /** The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. */
+  /** The document's id. */
   documentId: string;
-  /**
-   * The version's id, or `''` when it follows a tab of a workspace or is at a point in a
-   * workspace's history, or the address is not read.
-   */
+  /** The version's id, or `''` when it follows a tab of this workspace. */
   versionId: string;
   /** The tab's id. */
   elementId: string;
   /**
    * The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a
-   * version, a point in history, another workspace or another document, and for a tab this
-   * workspace no longer has. `documents.contents` names a version's tabs.
+   * version or another document, and for a tab this workspace no longer has. `documents.contents`
+   * names a version's tabs.
    */
   tab: string | null;
   /** The part's id, or `''` for an Assembly. */
