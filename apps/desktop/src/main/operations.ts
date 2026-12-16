@@ -241,13 +241,13 @@ export function registerBrowserOperations(
     keymap.add(keys, command, inText, args);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source, row, args }, caller) => {
+  operations.handle(keysChange, ({ command, from, to, source, entry, args }, caller) => {
     bindable(command, caller);
-    keymap.change(command, from, to, source, row, args);
+    keymap.change(command, from, to, source, entry, args);
     return {};
   });
-  operations.handle(keysRemove, ({ keys, command, source, row }) => {
-    keymap.remove(keys, command, source, row);
+  operations.handle(keysRemove, ({ keys, command, source, entry }) => {
+    keymap.remove(keys, command, source, entry);
     return {};
   });
   operations.handle(programsList, () => ({ programs: programs.list(), waiting: programs.waiting, problems: programs.problems }));

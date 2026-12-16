@@ -44,7 +44,7 @@ function Recorder({
       layout={state.keyboardLayout}
       onDone={onDone}
       keep={async (text) => {
-        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, row: rowOf(replacing) });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, ...entryOf(replacing) });
         else await call(keysAdd, { keys: text, command: command.id });
       }}
       renderWarning={(text) => {
@@ -79,7 +79,7 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
 // the meantime cannot make the save act on another entry; keys.change refuses if it no longer matches.
 type Editing = { command: string; replacing: Binding | null } | null;
 
-const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText, ...(binding.args ? { args: binding.args } : {}) });
+const entryOf = (binding: Binding) => (binding.entry === undefined ? {} : { entry: binding.entry });
 
 // A preset's values on one line, such as under: "0.5 mm", count: 3.
 const presetText = (args: NonNullable<Binding['args']>) => Object.entries(args).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join(', ');
@@ -95,7 +95,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
   const [refused, setRefused] = useState<{ id: string; command: string; message: string } | null>(null);
   const remove = (binding: Binding) => {
     setRefused(null);
-    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, row: rowOf(binding) }).catch((failure: unknown) =>
+    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, ...entryOf(binding) }).catch((failure: unknown) =>
       setRefused({ id: idOf(binding), command: binding.command, message: failureMessage(failure) }),
     );
   };

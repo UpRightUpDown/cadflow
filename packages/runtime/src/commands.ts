@@ -179,6 +179,15 @@ export class Commands {
     };
   }
 
+  /**
+   * Checks arguments a key will run a command with, as running it would: missing-args or
+   * invalid-args naming each field. An untyped command, or one not registered, takes anything.
+   */
+  check(id: string, args: JsonObject): void {
+    const spec = this.#specs.get(id);
+    if (spec) checkedArgs(spec, args, 'these arguments');
+  }
+
   /** The access an outside program needs to run a command. */
   access(id: string): Access {
     return this.#specs.get(id)?.access ?? 'act';

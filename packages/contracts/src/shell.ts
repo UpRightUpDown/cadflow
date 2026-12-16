@@ -33,25 +33,24 @@ export const presetArgs = z
 const binding = z.object({
   keys: z.string().describe('Such as Ctrl+Shift+T, or a sequence such as Ctrl+K Ctrl+S'),
   command: z.string(),
-  place: z.enum(['app']).describe('Where its keys are listened for: the whole app. A package command names the places it runs in on the command itself'),
   source: z.enum(['cadflow', 'you']).describe("'cadflow' for a suggested binding, from cadflow or from the package named in `package`; 'you' for the person's own"),
   inText: z.boolean().describe('Whether it runs while typing in a text box'),
   runs: z.boolean().describe('Whether pressing its keys runs it, outside text boxes'),
   runsInText: z.boolean().describe('Whether pressing its keys runs it while typing in a text box'),
   clashesWith: z.array(z.string()).describe('The commands of the bindings it clashes with'),
-  entry: z.number().int().nonnegative().optional().describe("For one of your bindings, its place in keys.json's list"),
+  entry: z.number().int().nonnegative().optional().describe("For one of your bindings, its place in keys.json's list. keys.change and keys.remove take it to pick this one"),
   package: z.string().optional().describe('For a suggested binding, the package that suggested it'),
   args: presetArgs.optional().describe('The arguments it runs its command with, its preset. Only the person and programs with full access see them'),
   argsHidden: z.literal(true).optional().describe('It has a preset this caller may not see'),
 });
 export type Binding = z.infer<typeof binding>;
 
-/** One of your bindings as keys.list showed it, so a change made to keys.json since cannot be applied to another. */
-const row = z.object({
-  entry: z.number().int().nonnegative().describe("Its place in keys.json's list"),
-  inText: z.boolean().describe('Whether it runs in text boxes'),
-  args: presetArgs.optional().describe('Its preset, if it has one. Refused if that has changed since'),
-});
+/** Which of your bindings, when several have the same keys and command. */
+const entry = z
+  .number()
+  .int()
+  .nonnegative()
+  .describe("For one of yours, which one, by its entry from keys.list. Refused if that place in keys.json no longer holds those keys and that command");
 
 const settingValue = z.union([z.boolean(), z.string(), z.number(), z.array(z.string())]);
 export type SettingValue = z.infer<typeof settingValue>;
@@ -305,6 +304,11 @@ export const keysList = defineOperation({
 const keysErrors = { 'not-saved': 'keys.json could not be written.' };
 const personOnly = { 'not-allowed': 'Only the person can bind a key to this command, on the Keys screen.' };
 const noPreset = { 'cannot-take-args': "Only a package's command can have a preset. cadflow's own commands run as their key or the palette gives them." };
+// A key runs its command with its preset and the command's defaults, so what it would run with is checked first.
+const unfit = {
+  'missing-args': 'The command needs an argument that has no default, which the preset does not give. The error names each field.',
+  'invalid-args': "The preset does not fit the command's arguments. The error names each field.",
+};
 
 export const keysAdd = defineOperation({
   name: 'keys.add',
@@ -317,7 +321,7 @@ export const keysAdd = defineOperation({
     args: presetArgs.optional().describe("Arguments the key runs the command with, its preset. Only for a package's command"),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, ...personOnly, ...commandNotFound, ...noPreset, 'invalid-keys': 'cadflow cannot read those keys.' },
+  errors: { ...keysErrors, ...personOnly, ...commandNotFound, ...noPreset, ...unfit, 'invalid-keys': 'cadflow cannot read those keys.' },
 });
 
 export const keysRemove = defineOperation({
@@ -328,7 +332,7 @@ export const keysRemove = defineOperation({
     keys: z.string(),
     command: z.string(),
     source: binding.shape.source.optional().describe("Which binding, when yours and cadflow's have the same keys. Without it, yours"),
-    row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
+    entry: entry.optional(),
   }),
   result: z.object({}),
   errors: { ...keysErrors, 'binding-not-found': 'No binding has those keys and that command.' },
@@ -345,10 +349,10 @@ export const keysChange = defineOperation({
     to: z.string().optional().describe('The new keys. Without them, the keys stay'),
     args: presetArgs.nullable().optional().describe("Its new preset, or null to take its preset away. Only for a package's command"),
     source: binding.shape.source.describe('Which binding: yours, or the one cadflow suggests'),
-    row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
+    entry: entry.optional(),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, ...personOnly, ...noPreset, ...commandNotFound, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
+  errors: { ...keysErrors, ...personOnly, ...noPreset, ...commandNotFound, ...unfit, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
 });
 
 export const shellShow = defineOperation({

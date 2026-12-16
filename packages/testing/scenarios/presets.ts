@@ -1,8 +1,8 @@
 // A binding's preset, in light and dark. A program with full access binds a key to a package's
 // command with saved arguments; pressing the key runs the command with them, while the package's
 // own key runs it with none. A program that may only act sees that the binding has a preset, not
-// its values. A preset cannot point at cadflow's own command, and an edit made to keys.json since
-// a binding was listed is refused. While the package is off the key runs nothing and keys.list
+// its values. A preset cannot point at cadflow's own command, and a change never lands on a line
+// a hand edit moved into the binding's place. While the package is off the key runs nothing and keys.list
 // says why; turned on again, the preset works. The Keys screen marks the binding.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
 import { findPage, type Page } from '../src/devtools.ts';
+import { keyboard } from '../src/keyboard.ts';
 import { launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 import { saw } from '../src/evidence.ts';
@@ -50,57 +51,17 @@ writeFileSync(
 `,
 );
 
-// A key from the keyboard reaches cadflow's main process before the page; the DevTools protocol's
-// key events skip that step, so they cannot press a binding. This runs in the app's main process
-// and sends a key through Electron's own input path, as the keyboard does, to the shell's page.
-const keyboardFolder = mkdtempSync(join(tmpdir(), 'cadflow-keyboard-'));
-const keyboard = join(keyboardFolder, 'keyboard.cjs');
-writeFileSync(
-  keyboard,
-  // Loaded before Electron's own module is, so it waits a turn for it.
-  `if (process.type === 'browser') setImmediate(() => {
-  const { app, BrowserWindow } = require('electron');
-  const { createServer } = require('node:http');
-  const { writeFileSync } = require('node:fs');
-  app.whenReady().then(() => {
-    const server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (part) => (body += part));
-      request.on('end', () => {
-        try {
-          const { keyCode, modifiers } = JSON.parse(body);
-          const shell = BrowserWindow.getAllWindows()[0].webContents;
-          for (const type of ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode, modifiers });
-          response.end('pressed');
-        } catch (error) {
-          response.end(String(error));
-        }
-      });
-    });
-    server.listen(0, '127.0.0.1', () => writeFileSync(process.env.CADFLOW_SCENARIO_KEYBOARD, String(server.address().port)));
-  });
-});
-`,
-);
-
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const portFile = join(keyboardFolder, `${theme}.port`);
-  const app = await launchApp({ theme, env: { NODE_OPTIONS: `--require "${keyboard.replaceAll('\\', '/')}"`, CADFLOW_SCENARIO_KEYBOARD: portFile }, files: { 'settings.json': quietStart } });
+  const { env, press } = keyboard();
+  const app = await launchApp({ theme, env, files: { 'settings.json': quietStart } });
   const { client, userFolder } = app;
   const profile = join(app.run, 'profile');
   const opened: Page[] = [];
   let program: ControlClient | undefined;
   const runsFile = join(userFolder, 'data', 'acme.presets', 'runs.json');
   const runs = () => (existsSync(runsFile) ? (JSON.parse(readFileSync(runsFile, 'utf8')) as unknown[]) : []);
-  // Presses a letter with Ctrl, Alt or Shift on the shell's page.
-  const press = async (keys: { key: string; ctrl?: boolean; alt?: boolean; shift?: boolean }) => {
-    const port = await poll('the keyboard', async () => (existsSync(portFile) ? readFileSync(portFile, 'utf8') : null));
-    const modifiers = [...(keys.ctrl ? ['control'] : []), ...(keys.alt ? ['alt'] : []), ...(keys.shift ? ['shift'] : [])];
-    const answer = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body: JSON.stringify({ keyCode: keys.key.toUpperCase(), modifiers }) });
-    assert.equal(await answer.text(), 'pressed');
-  };
   const ran = (count: number) => poll(`run ${count} of the command`, async () => (runs().length >= count ? runs() : null));
   try {
     const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
@@ -149,7 +110,7 @@ for (const theme of ['light', 'dark'] as const) {
     await app.windowShot('keys-screen-preset');
     await client.call(shellShow, { screen: null });
     const long = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+L')!;
-    await client.call(keysRemove, { keys: 'Ctrl+Alt+L', command: 'acme.presets.say', source: 'you', row: { entry: long.entry!, inText: false, args: long.args! } });
+    await client.call(keysRemove, { keys: 'Ctrl+Alt+L', command: 'acme.presets.say', source: 'you', entry: long.entry! });
     saw(`${theme}: the Keys screen marks each preset and shows its values under its keys, a long one wrapped in full`);
 
     // cadflow's own commands, such as turning a package off, cannot have a preset.
@@ -170,16 +131,18 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await refusal(program.call(keysAdd, { keys: 'Ctrl+Alt+K', command: 'acme.presets.say', args: { under: '9 mm' } })), 'not-allowed');
     saw(`${theme}: a program at act access saw argsHidden and no values, and could not add a preset`);
 
-    // An edit to keys.json since the binding was listed is refused, not applied to the new values.
-    const row = { entry: listed[1]!.entry!, inText: false, args: listed[1]!.args! };
-    writeFileSync(join(userFolder, 'keys.json'), keysFile.replace('"0.5 mm"', '"0.8 mm"'));
-    await poll('the hand edit read', async () => (await client.call(keysList, {})).bindings.some((b) => b.args?.under === '0.8 mm'));
-    assert.equal(await refusal(client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', row, args: { under: '1 mm' } })), 'binding-not-found');
-    assert.equal(await refusal(client.call(keysRemove, { keys: 'Ctrl+Alt+J', command: 'acme.presets.say', source: 'you', row })), 'binding-not-found');
-    await client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', row: { ...row, args: { under: '0.8 mm', strict: true } }, args: { under: '1 mm' } });
+    // A binding picked by its place in keys.json is refused once a hand edit moved another line there,
+    // so the change never lands on the wrong line; picked again where it now is, it changes.
+    const entry = listed[1]!.entry!;
+    writeFileSync(join(userFolder, 'keys.json'), keysFile.replace('[', '[\n  { "keys": "Ctrl+Alt+Q", "command": "acme.presets.say" },'));
+    await poll('the hand edit read', async () => (await client.call(keysList, {})).bindings.some((b) => b.keys === 'Ctrl+Alt+Q'));
+    assert.equal(await refusal(client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', entry, args: { under: '1 mm' } })), 'binding-not-found');
+    assert.equal(await refusal(client.call(keysRemove, { keys: 'Ctrl+Alt+J', command: 'acme.presets.say', source: 'you', entry })), 'binding-not-found');
+    const moved = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+J')!.entry!;
+    await client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', entry: moved, args: { under: '1 mm' } });
     await press({ key: 'j', ctrl: true, alt: true });
     assert.deepEqual((await ran(3)).at(-1), { under: '1 mm' });
-    saw(`${theme}: a stale row was refused; the current one changed the preset, and the key ran with { under: "1 mm" }`);
+    saw(`${theme}: the place a hand edit moved was refused; picked where it now is, the preset changed, and the key ran with { under: "1 mm" }`);
 
     // Off, the key runs nothing and keys.list says why; on again, the preset works.
     await client.call(packagesTurnOff, { id: 'acme.presets' });
@@ -206,7 +169,7 @@ for (const theme of ['light', 'dark'] as const) {
     saw(`${theme}: off, keys.list said why and the key ran nothing; on again, the key ran with its preset`);
 
     await client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', args: null });
-    assert.match(readFileSync(join(userFolder, 'keys.json'), 'utf8'), /"command": "acme.presets.say"/);
+    assert.match(readFileSync(join(userFolder, 'keys.json'), 'utf8'), /"keys": "Ctrl\+Alt\+J",\s*"command": "acme.presets.say"/);
     saw(`${theme}: args null took the preset away, leaving a plain binding`);
   } finally {
     await program?.close();

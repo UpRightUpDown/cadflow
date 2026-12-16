@@ -13,12 +13,12 @@ const runs = (user: { keys: string; command: string; inText?: boolean }[]) =>
   resolveBindings([], user, 'win32', () => true).bindings.map((b) => [b.command, b.runs, b.runsInText]);
 
 describe('resolveBindings', () => {
-  it("lists cadflow's suggested bindings with their source and place", () => {
+  it("lists cadflow's suggested bindings with their source", () => {
     const { bindings } = resolveBindings(suggested, [], 'win32', known);
-    expect(bindings.map((b) => [b.keys, b.command, b.source, b.place, b.runs])).toEqual([
-      ['Ctrl+T', 'tabs.new', 'cadflow', 'app', true],
-      ['Ctrl+R', 'page.reload', 'cadflow', 'app', true],
-      ['F5', 'page.reload', 'cadflow', 'app', true],
+    expect(bindings.map((b) => [b.keys, b.command, b.source, b.runs])).toEqual([
+      ['Ctrl+T', 'tabs.new', 'cadflow', true],
+      ['Ctrl+R', 'page.reload', 'cadflow', true],
+      ['F5', 'page.reload', 'cadflow', true],
     ]);
   });
 
