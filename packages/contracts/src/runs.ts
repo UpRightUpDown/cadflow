@@ -17,7 +17,7 @@ const runStatus = z
   );
 
 const runError = z.object({
-  code: z.string(),
+  code: z.string().describe("One of commands.run's errors, or internal. not-allowed also when you lost the access before its code started"),
   message: z.string(),
   fields: z.array(z.object({ path: z.string(), message: z.string() })).optional().describe('The arguments the error is about, when it is about some'),
 });
@@ -46,7 +46,7 @@ const notFound = {
 
 export const runsStart = defineOperation({
   name: 'runs.start',
-  description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a request id, with the start of cadflow it is for, to ask again after losing the answer: the same id with the same command, arguments and tab answers the run it started, and after cadflow starts again it is refused. cadflow remembers your latest ${runLimits.requestIds} request ids; an older one is forgotten, and asking with it runs the command again. At most ${runLimits.running} of your runs can be starting or running at once.`,
+  description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a request id, with the start of cadflow it is for, to ask again after losing the answer: the same id with the same command, arguments and tab answers the run it started, and after cadflow starts again it is refused. cadflow remembers your latest ${runLimits.requestIds} request ids; an older one is forgotten, and asking with it runs the command again. Runs and request ids belong to this pairing: a program paired again starts with none. At most ${runLimits.running} of your runs can be starting or running at once.`,
   access: 'act',
   args: z.object({
     id: z.string().describe("The command's id"),
