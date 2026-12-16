@@ -40,6 +40,11 @@ export function readTestRun(env: NodeJS.ProcessEnv): TestRun {
   } catch {
     throw new Error(`${testRunVariable} is not JSON.`);
   }
+  return checkTestRun(value);
+}
+
+/** `value` as a test run, or an error that names the variable and says what does not fit. */
+export function checkTestRun(value: unknown): TestRun {
   const parsed = testRun.safeParse(value);
   if (!parsed.success) throw new Error(`${testRunVariable} does not fit: ${z.prettifyError(parsed.error)}`);
   return parsed.data;
