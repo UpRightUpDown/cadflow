@@ -66,7 +66,7 @@ export function readSources(): Sources {
 
 /** Every file the docs are made from, this code included, so a dev server can make them again when one changes. */
 export function inputs(): string[] {
-  const code = ['scripts/docs.ts', 'scripts/api-docs.ts', 'scripts/api-declarations.ts', 'apps/docs/src/plain-markdown.ts', 'apps/docs/src/site.ts'];
+  const code = ['scripts/docs.ts', 'scripts/api-docs.ts', 'scripts/api-declarations.ts', 'scripts/run.ts', 'apps/docs/src/plain-markdown.ts', 'apps/docs/src/site.ts'];
   return [
     ...code.map((file) => join(root, file)),
     join(root, 'packages/api/cadflow.d.ts'),
