@@ -10,9 +10,12 @@ interface Node {
   children: Node[];
   parent: Node | null;
   classes: string[];
+  /** What the page's computed style says of it, and what cadflow set on it. */
+  computed: Record<string, string>;
+  style: Record<string, string>;
 }
 function page() {
-  const node = (classes: string[] = [], attributes: Record<string, string> = {}): Node => ({ attributes, children: [], parent: null, classes });
+  const node = (classes: string[] = [], attributes: Record<string, string> = {}, computed: Record<string, string> = {}): Node => ({ attributes, children: [], parent: null, classes, computed, style: {} });
   const body = node();
   const head = node();
   const all = (from: Node): Node[] => from.children.flatMap((child) => [child, ...all(child)]);
@@ -46,6 +49,10 @@ function page() {
       return found ? wrap(found) : null;
     },
     querySelectorAll: (selector: string) => all(target).filter((n) => matches(n, selector)).map(wrap),
+    get parentElement() {
+      return target.parent ? wrap(target.parent) : null;
+    },
+    style: target.style,
     get nextElementSibling() {
       const siblings = target.parent?.children ?? [];
       const next = siblings[siblings.indexOf(target) + 1];
@@ -83,7 +90,9 @@ function page() {
   };
   let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters?: { getParameterId: () => string }[] } | null = null;
   const root = {
+    getComputedStyle: ({ node: target }: { node: Node }) => ({ position: 'static', zIndex: 'auto', padding: '0px', ...target.computed }),
     document: {
+      body: wrap(body),
       documentElement: wrap(body),
       head: wrap(head),
       querySelector: (selector: string) => (wrap(body) as { querySelector: (s: string) => unknown }).querySelector(selector) ?? (wrap(head) as { querySelector: (s: string) => unknown }).querySelector(selector),
@@ -102,15 +111,20 @@ function page() {
     btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) }) } } } } },
   };
   let dialog: Node | null = null;
+  // Where Onshape puts each dialog it makes: its z-index, and the padding of each row.
+  const holder = node([], {}, { position: 'fixed', zIndex: '1002' });
+  holder.parent = body;
+  body.children.push(holder);
+  let rowPadding = '4px 8px';
   return {
     root,
     changed,
     /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows, a title and labels, which `shape` can leave out. */
     open(type: string, id: string, parameters: string[] | null) {
       feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}) };
-      dialog = node([], { id: 'feature-dialog', 'feature-type': type });
-      dialog.parent = body;
-      body.children.push(dialog);
+      dialog = node([], { id: 'feature-dialog', 'feature-type': type }, { position: 'relative', zIndex: '1' });
+      dialog.parent = holder;
+      holder.children.push(dialog);
       change();
     },
     draw(parameters: string[], shape: { title?: boolean; labels?: boolean } = {}) {
@@ -119,7 +133,7 @@ function page() {
       dialog!.children.push(list);
       if (shape.title !== false) dialog!.children.push({ ...node(['title']), parent: dialog });
       for (const parameter of parameters) {
-        const row = node(['row'], { 'data-parameter-id': parameter });
+        const row = node(['row'], { 'data-parameter-id': parameter }, { padding: rowPadding });
         row.parent = list;
         if (shape.labels !== false) row.children.push({ ...node(['label']), parent: row });
         list.children.push(row);
@@ -135,6 +149,13 @@ function page() {
     parameters(parameters: string[]) {
       feature!.parameters = parameters.map((p) => ({ getParameterId: () => p }));
     },
+    /** Onshape restyles its dialogs, as a release might: where the next ones stack, and how their rows are spaced. */
+    restyle(zIndex: string, padding: string) {
+      holder.computed.zIndex = zIndex;
+      rowPadding = padding;
+    },
+    /** The padding cadflow gave one of its hosts. */
+    padding: (id: string) => all(body).find((n) => n.attributes['data-cadflow-screen'] === id)?.style.padding,
     /** Onshape's active feature becomes another, while the dialog in the page stays as it was. */
     switchTo(type: string, id: string) {
       feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, parameters: [] };
@@ -319,6 +340,33 @@ describe('dialogsKit', () => {
     shown.draw(['depth']);
     vi.advanceTimersByTime(3000);
     expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its feature's parameters were not found."]);
+  });
+
+  it("spaces cadflow's row as the row it follows, read from the page each time it is put", () => {
+    const shown = page();
+    const dialogs = dialogsKit(pageWorld(shown.root));
+    dialogs.watch(() => {});
+    shown.open('extrude', 'F9', ['depth']);
+    shown.draw(['depth']);
+    shown.host('a');
+    dialogs.place('dialog-1', 'a', 'depth');
+    expect(shown.padding('a')).toBe('4px 8px');
+    shown.restyle('1002', '6px 12px');
+    shown.rebuild(['depth']);
+    expect(shown.padding('a')).toBe('6px 12px');
+  });
+
+  it('reads the level Onshape stacks its dialogs at from each one that opens, and keeps it while none is', () => {
+    const shown = page();
+    const dialogs = dialogsKit(pageWorld(shown.root));
+    expect(dialogs.level()).toBe(1002);
+    shown.restyle('2000', '4px 8px');
+    // Until a dialog opens, nothing in the page says.
+    expect(dialogs.level()).toBe(1002);
+    shown.open('extrude', 'F9', ['depth']);
+    expect(dialogs.level()).toBe(2000);
+    shown.close();
+    expect(dialogs.level()).toBe(2000);
   });
 
   it("puts cadflow's rows after the row named, or the last row, below rows put there before, and not in a dialog that has gone", () => {

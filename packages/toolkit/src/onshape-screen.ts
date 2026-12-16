@@ -60,6 +60,8 @@ export interface OnshapeScreen {
   dialogPlace(dialog: string, id: string, after: string | null): boolean;
   /** The host `dialogPlace` moved is gone: it is not put back. */
   dialogForget(id: string): void;
+  /** The z-index for cadflow's layer over the page: just under Onshape's feature dialogs, so one is never covered. */
+  layer(): number;
 }
 
 export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
@@ -645,6 +647,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dialog: () => dialogs.current(),
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
     dialogForget: (id) => dialogs.forget(id),
+    layer: () => dialogs.level() - 1,
   };
 }
 
