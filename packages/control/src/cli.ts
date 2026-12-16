@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,7 +9,7 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
-import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, type Built } from './build.ts';
+import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, sourceState, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { launch, profileFor } from './launch.ts';
@@ -155,7 +155,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
   let timer: NodeJS.Timeout | undefined;
   let missing: NodeJS.Timeout | undefined;
   let building = Promise.resolve(true);
-  let started = 0;
+  let seen: string | undefined;
   const { promise: failed, resolve: ended } = Promise.withResolvers<void>();
   const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
   const end = (error: unknown) => {
@@ -167,7 +167,11 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
   const build = () =>
     (building = building
       .then(() => {
-        started = Date.now();
+        // Windows tells of a file being read as a change, as a build reads it, so build only when
+        // what a build reads differs from what the last one saw.
+        const state = sourceState(folder);
+        if (state === seen) return true;
+        seen = state;
         return built(buildPackage(folder), io, json);
       })
       .catch((error: unknown) => {
@@ -186,9 +190,6 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
       return;
     }
     if (name === null || notSource.test(name)) return;
-    // Windows also tells of a file being read, as the build reads it. One not written since the last
-    // build began is in that build.
-    if ((statSync(join(folder, name), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) <= started) return;
     clearTimeout(timer);
     timer = setTimeout(() => void build(), 100);
   });

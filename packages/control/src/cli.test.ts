@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -302,6 +302,31 @@ describe('the cadflow command line', () => {
       // A source saved after the build would ship old code under the same version, so pack refuses.
       writeFileSync(join(folder, 'src', 'limits.ts'), 'export const enum Limit { Under = 3 }\n');
       expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('src/limits.ts changed after the last build') });
+    });
+
+    it('builds again on a save while watching, also when the saved file keeps an older time', async () => {
+      const folder = await made();
+      let printed = '';
+      let heard: (() => void) | undefined;
+      const hear = (text: string) => {
+        printed += text;
+        heard?.();
+      };
+      const watching = main(['build', folder, '--watch'], { out: hear, err: hear });
+      const builds = async (count: number) => {
+        while ((printed.match(/^Built /gm)?.length ?? 0) < count) await new Promise<void>((resolve) => (heard = resolve));
+      };
+      await builds(1);
+      // A restored backup keeps its older time, and copying keeps it on Windows.
+      const index = join(folder, 'src', 'index.ts');
+      const backup = join(dirname(folder), 'index.ts');
+      writeFileSync(backup, readFileSync(index, 'utf8').replace(/title: '[^']*'/, "title: 'Restored'"));
+      utimesSync(backup, new Date(2020, 0, 1), new Date(2020, 0, 1));
+      copyFileSync(backup, index);
+      await builds(2);
+      expect(JSON.parse(readFileSync(join(folder, 'dist', 'manifest.json'), 'utf8'))).toMatchObject({ commands: [{ title: 'Restored' }] });
+      rmSync(dirname(folder), { recursive: true, force: true });
+      expect(await watching).toBe(1);
     });
 
     it('builds before dev loads it, and loads what it built', async () => {

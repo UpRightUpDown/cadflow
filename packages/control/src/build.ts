@@ -127,6 +127,16 @@ export function packProblem(folder: string): string | null {
 
 const builtMap = z.object({ sections: z.array(z.object({ map: z.object({ sources: z.array(z.string()) }) })) });
 
+/** What a build reads from a source project, as text that changes whenever any of it does. */
+export function sourceState(folder: string): string {
+  return ['package.json', ...typeScriptIn(folder)]
+    .map((file) => {
+      const stat = statSync(join(folder, file), { throwIfNoEntry: false });
+      return `${file} ${stat?.mtimeMs} ${stat?.size}`;
+    })
+    .join('\n');
+}
+
 /** Paths in a source project, from its folder, that are not the project's own: what builds, npm, git and pack write. */
 export const notSource = /^(dist|\.cadflow|\.git|release)([\\/]|$)|(^|[\\/])node_modules([\\/]|$)/;
 
