@@ -136,6 +136,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   // A refusal whose every problem shows beside its box is not said again in full, only where to look.
   const placed = shown.length > 0 && shown.every((problem) => problems.has(problem.path.split('.')[0]!));
   const titleId = `palette-page-${command.id}`;
+  const nameOf = (pkg: string) => state.packages.find((p) => p.id === pkg)?.name ?? pkg;
 
   const submit = () => {
     const given = args();
@@ -270,7 +271,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       )}
       <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-2">
         {outcome?.kind === 'answer' && outcome.stoppedBy !== undefined && (
-          <p className="text-xs text-muted-foreground">{outcome.value === undefined ? `${outcome.stoppedBy} stopped it, so it did not run.` : `${outcome.stoppedBy} answered for it.`}</p>
+          <p className="text-xs text-muted-foreground">{outcome.value === undefined ? `${nameOf(outcome.stoppedBy)} stopped it, so it did not run.` : `${nameOf(outcome.stoppedBy)} answered for it.`}</p>
         )}
         {outcome?.kind === 'answer' && (outcome.stoppedBy === undefined || outcome.value !== undefined) && <ResultView value={outcome.value} />}
         {outcome?.kind === 'error' && <Notice tone="error">{placed ? `Fix ${problems.size === 1 ? 'the value' : `the ${problems.size} values`} marked above.` : outcome.message}</Notice>}
@@ -285,7 +286,9 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
           )}
           {example ? (
             <>
-              <p>A program with {command.access} access runs it with:</p>
+              <p>
+                A program with {command.access} access runs it with{state.platform === 'win32' ? ', in PowerShell' : ''}:
+              </p>
               <pre className="overflow-x-auto rounded-md border border-border bg-surface p-2 font-mono text-xs whitespace-pre-wrap break-all text-foreground select-text">{example}</pre>
             </>
           ) : (
