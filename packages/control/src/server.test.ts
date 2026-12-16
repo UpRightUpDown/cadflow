@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -282,6 +282,40 @@ describe('the control server', () => {
       started.programs.revoke(program.id);
       await client.closed;
       expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(401);
+    });
+
+    it('closes a program out once programs.json lowers its access or swaps its token', async () => {
+      const started = await start();
+      const file = join(started.userFolder, 'programs.json');
+      const lowered = await paired(started, 'full');
+      const swapped = await paired(started, 'read');
+      const clients = await Promise.all([lowered, swapped].map(({ token }) => ControlClient.connectTo({ port: started.file.port, token })));
+      running.push(...clients);
+      const saved = JSON.parse(readFileSync(file, 'utf8')) as { programs: { access: string; digest: string }[] };
+      saved.programs[0]!.access = 'read';
+      saved.programs[1]!.digest = 'f'.repeat(64);
+      writeFileSync(file, JSON.stringify(saved));
+      started.programs.load();
+      await Promise.all(clients.map((client) => client.closed));
+      const again = await ControlClient.connectTo({ port: started.file.port, token: lowered.token });
+      running.push(again);
+      await expect(again.call(shout, { text: 'hi' })).rejects.toMatchObject({ code: 'not-allowed' });
+    });
+
+    it('runs nothing at the old access once noting the call reads a hand edit', async () => {
+      const started = await start();
+      const shouted: string[] = [];
+      const record = defineOperation({ ...shout, name: 'test.record' });
+      started.operations.handle(record, ({ text }) => (shouted.push(text), { text }));
+      const { token } = await paired(started, 'act');
+      const file = join(started.userFolder, 'programs.json');
+      const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/rpc`, { headers: { Authorization: `Bearer ${token}` } });
+      await new Promise((resolve) => socket.on('open', resolve));
+      writeFileSync(file, readFileSync(file, 'utf8').replace('"access": "act"', '"access": "read"'));
+      // No load(): noting the program's first call saves the file, which reads the edit.
+      socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'test.record', params: { text: 'after' } }));
+      await new Promise((resolve) => socket.on('close', resolve));
+      expect(shouted).toEqual([]);
     });
 
     it('runs nothing a revoked program sends while its connection is still closing', async () => {

@@ -82,7 +82,9 @@ cadflow writes this file while it runs and deletes it when it closes. It holds w
 
 ## `programs.json`
 
-The outside programs you paired, each with its access and what it may change in your models. cadflow keeps only a fingerprint of each program's token, which cannot be turned back into the token. The **Programs** screen writes this file. Edit it there, not by hand: if the file cannot be read, cadflow treats every program as unpaired, and says nothing about it. [Outside programs](/use/outside-programs/) says how pairing works.
+The outside programs you paired, each with its access and what it may change in your models. cadflow keeps only a fingerprint of each program's token, which cannot be turned back into the token. The **Programs** screen writes this file, so make your changes there rather than by hand. [Outside programs](/use/outside-programs/) says how pairing works.
+
+If the file has a mistake, the file and line show at the right end of the address bar and on the **Programs** screen. Broken JSON pairs no program. An entry cadflow cannot read pairs no one, and the other programs stay paired. Until you fix the mistake, cadflow does not write the file, so pairing, unpairing and choosing what a program may change fail and say why. Fix the line and save the file, and cadflow pairs the programs again within a second.
 
 The file travels with the user folder, so a program you paired is still paired after you copy the folder to another computer.
 

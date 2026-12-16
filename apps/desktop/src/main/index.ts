@@ -272,6 +272,7 @@ const problems = (): ShellProblem[] => [
   ...settings.problems.map((p) => ({ ...p, screen: 'settings' as const })),
   ...keymap.problems.map((p) => ({ ...p, screen: 'keys' as const })),
   ...packages.problems.map((p) => ({ ...p, screen: 'packages' as const })),
+  ...programs.problems.map((p) => ({ ...p, screen: 'programs' as const })),
 ];
 
 function state(window: ShellWindow): ShellState {
@@ -558,9 +559,10 @@ settings.load();
 keymap.load();
 packages.load();
 fileChanged();
-const watcher = watchFiles(folder, ['settings.json', 'keys.json', 'packages.json'], (name) => {
+const watcher = watchFiles(folder, ['settings.json', 'keys.json', 'packages.json', 'programs.json'], (name) => {
   if (name === 'settings.json') settings.load();
   else if (name === 'keys.json') keymap.load();
+  else if (name === 'programs.json') programs.load();
   else packages.load();
   fileChanged();
 });

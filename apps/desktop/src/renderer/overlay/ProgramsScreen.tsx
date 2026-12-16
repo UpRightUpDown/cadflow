@@ -189,7 +189,7 @@ export function ProgramsScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   const found = state.programs.filter((p) => matches(search, p.name, p.access));
   return (
-    <Screen title="Programs" search={search} onSearch={setSearch} problems={[]}>
+    <Screen title="Programs" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'programs')}>
       {state.approval && <Waiting approval={state.approval} />}
       {state.pairing && <Asking key={`${state.pairing.name}:${state.pairing.access}`} waiting={state.pairing} />}
       {state.programs.length === 0 && !state.pairing && (

@@ -69,7 +69,7 @@ export async function startControlServer(options: {
   // then one without a token cadflow gave. Tokens are compared in constant time and never logged.
   function admit(request: IncomingMessage): Caller | [number, string] {
     if (request.headers.origin !== undefined) return [403, 'Requests from web pages are refused.'];
-    const given = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+    const given = bearer(request);
     if (given !== undefined && timingSafeEqual(digest(given), tokenDigest)) return owner;
     const program = given === undefined ? null : programs.find(given);
     if (program) return { access: program.access, via: 'outside', program: program.id };
@@ -79,7 +79,7 @@ export async function startControlServer(options: {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const pairing = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   pairing.on('connection', (socket) => servePair(socket, programs, log));
-  const held = new Map<WebSocket, string>();
+  const held = new Map<WebSocket, { caller: Caller; token: string }>();
   // Each call counts from before it starts, as app.quit can begin closing cadflow at once.
   const answering = new Set<Promise<void>>();
   const track: Track = (work) => {
@@ -87,12 +87,12 @@ export async function startControlServer(options: {
     answering.add(done);
     void done.finally(() => answering.delete(done));
   };
-  sockets.on('connection', (socket: WebSocket, caller: Caller) => {
+  sockets.on('connection', (socket: WebSocket, caller: Caller, token: string) => {
     if (caller.program) {
-      held.set(socket, caller.program);
+      held.set(socket, { caller, token });
       socket.once('close', () => held.delete(socket));
     }
-    serveRpc(socket, operations, caller, programs, log, track);
+    serveRpc(socket, operations, caller, token, programs, log, track);
   });
 
   const http = createServer((request, response) => {
@@ -116,7 +116,7 @@ export async function startControlServer(options: {
       return;
     }
     if (caller === null) return pairing.handleUpgrade(request, socket, head, (ws) => pairing.emit('connection', ws));
-    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws, caller));
+    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws, caller, bearer(request)));
   });
 
   // One cadflow serves a user folder: a later one leaves the folder's control file to the first.
@@ -138,12 +138,11 @@ export async function startControlServer(options: {
     throw error;
   }
   log('info', `Outside control is listening on ${address}:${port}.`);
-  // A revoked program's open connections close at once.
+  // A revoked program's open connections close at once, as do those of one whose access or token
+  // changed in programs.json.
   const unsubscribe = programs.subscribe(() => {
-    if (held.size === 0) return;
-    const paired = new Set(programs.list().map((p) => p.id));
     // Cut, not closed: a program that never answers a close would otherwise hold the socket open.
-    for (const [socket, id] of held) if (!paired.has(id)) socket.terminate();
+    for (const [socket, { caller, token }] of held) if (!stillPaired(caller, token, programs)) socket.terminate();
   });
 
   return {
@@ -165,9 +164,16 @@ export async function startControlServer(options: {
   };
 }
 
-// A paired program runs nothing once the person unpairs it, whatever it was let in with.
-function stillPaired(caller: Caller, programs: Programs): boolean {
-  return caller.program === undefined || programs.list().some((p) => p.id === caller.program);
+// A paired program runs nothing once the person unpairs it, or once its token or access is no
+// longer what it was let in with.
+function stillPaired(caller: Caller, token: string | undefined, programs: Programs): boolean {
+  if (caller.program === undefined) return true;
+  const now = token === undefined ? null : programs.find(token);
+  return now?.id === caller.program && now.access === caller.access;
+}
+
+function bearer(request: IncomingMessage): string | undefined {
+  return /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
 }
 
 function digest(text: string): Buffer {
@@ -220,7 +226,7 @@ function servePair(socket: WebSocket, programs: Programs, log: Log): void {
   });
 }
 
-function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, programs: Programs, log: Log, track: Track): void {
+function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, token: string | undefined, programs: Programs, log: Log, track: Track): void {
   log('info', caller.program ? 'A paired program connected over JSON-RPC.' : 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
   socket.on('message', (data) => {
@@ -236,10 +242,11 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, pro
       return send({ jsonrpc: '2.0', id: null, error: { code: rpcCodes.invalidRequest, message } });
     }
     const { id, method, params } = request.data;
-    // A program unpaired since it connected runs nothing more, even before its socket is gone.
-    if (!stillPaired(caller, programs)) return socket.terminate();
-    logCall(operations, method, 'JSON-RPC', log);
+    // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
     if (caller.program) programs.acted(caller.program);
+    // A program unpaired since it connected runs nothing more, even before its socket is gone.
+    if (!stillPaired(caller, token, programs)) return socket.terminate();
+    logCall(operations, method, 'JSON-RPC', log);
     track(() => operations.call(method, params, caller).then(
       (result) => send({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
@@ -288,12 +295,13 @@ async function serveMcp(request: IncomingMessage, response: ServerResponse, oper
     tools: [...operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf), ...functionsFor(caller, operations, offered).map(functionTool)],
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
+    if (caller.program) programs.acted(caller.program);
     // The request was let in before its body arrived, and the program may be unpaired since.
-    if (!stillPaired(caller, programs)) return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
+    if (!stillPaired(caller, bearer(request), programs)) return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
     // A package function runs as functions.call does, with the same checks; its own error is the tool's.
     if (functionsFor(caller, operations, offered).some((f) => f.id === params.name)) {
       logCall(operations, functionsCall.name, 'MCP', log);
-      if (caller.program) programs.acted(caller.program);
       try {
         const answer = (await operations.call(functionsCall.name, { id: params.name, args: params.arguments ?? {} }, caller)) as { result?: unknown; error?: { code: string; message: string } };
         if (answer.error) return { isError: true, content: [{ type: 'text', text: `${answer.error.code}: ${answer.error.message}` }] };
@@ -304,7 +312,6 @@ async function serveMcp(request: IncomingMessage, response: ServerResponse, oper
       }
     }
     logCall(operations, params.name, 'MCP', log);
-    if (caller.program) programs.acted(caller.program);
     try {
       const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;
       return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };

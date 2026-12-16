@@ -51,7 +51,8 @@ export class JsoncFile {
     }
   }
 
-  parse(text: string | null): { root: Node | undefined; problems: Problem[]; lineOf: (offset: number) => number } {
+  /** Parses the file's text. `then` says, after each mistake, what cadflow does about it. */
+  parse(text: string | null, then = 'The rest of the file is in use.'): { root: Node | undefined; problems: Problem[]; lineOf: (offset: number) => number } {
     const lineOf = (offset: number) => (text ?? '').slice(0, offset).split(/\r\n|\r|\n/).length;
     if (text === null) return { root: undefined, problems: [], lineOf };
     const errors: ParseError[] = [];
@@ -59,7 +60,7 @@ export class JsoncFile {
     const problems = errors.map(({ error, offset }) => ({
       file: this.name,
       line: lineOf(offset),
-      message: `On this line ${mistakes[error] ?? 'the JSON cannot be read'}. The rest of the file is in use.`,
+      message: `On this line ${mistakes[error] ?? 'the JSON cannot be read'}. ${then}`,
     }));
     return { root, problems, lineOf };
   }

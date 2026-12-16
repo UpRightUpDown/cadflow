@@ -79,4 +79,4 @@ The person edits `settings.json`, `keys.json` and `packages.json` by hand while 
 - **Taking turns.** Copies of cadflow sharing the folder take turns through a lock file beside the file. A lock is never taken from its holder, since cadflow cannot know for sure the holder is gone. An editor's save takes no lock, so a save replaces the file only if it still holds the text cadflow read, and is worked out again on top of a newer one.
 - **Watched by folder.** cadflow watches the folder, not each file, because a whole write replaces the file, and applies a hand edit as soon as the system reports it.
 
-Other files cadflow keeps there, such as `programs.json`, are written only by cadflow itself. They are written whole, but take no lock, keep no hand-written comments and are not watched.
+Other files cadflow keeps there, such as `programs.json`, are written whole, but take no lock and keep no hand-written comments. cadflow watches `programs.json` too, so a hand edit applies at once, and never writes over a version of it that it did not read.

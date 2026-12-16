@@ -75,7 +75,7 @@ const screen = z.enum(['palette', 'keys', 'settings', 'packages', 'programs']);
 export type Screen = z.infer<typeof screen>;
 
 /** A mistake in a file the person edits, with the screen that lists it. */
-const shellProblem = problem.extend({ screen: screen.extract(['keys', 'settings', 'packages']).describe('The screen that lists it, which clicking it opens') });
+const shellProblem = problem.extend({ screen: screen.extract(['keys', 'settings', 'packages', 'programs']).describe('The screen that lists it, which clicking it opens') });
 export type ShellProblem = z.infer<typeof shellProblem>;
 
 /** The first-run tour's steps, in order: a welcome, four the person does, and a last one that says so. */

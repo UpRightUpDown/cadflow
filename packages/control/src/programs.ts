@@ -1,32 +1,30 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
 import type { Access } from '@cadflow/contracts/operation';
 import { allows } from '@cadflow/contracts/operation';
+import type { Problem } from '@cadflow/contracts/operations';
 import type { Changes, PairAnswer, PairAsk, PairingInfo, ProgramInfo } from '@cadflow/contracts/programs';
-import { writeWhole } from '@cadflow/runtime/jsonc-file';
+import { JsoncFile, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { OperationError } from '@cadflow/runtime/operations';
 
 const fileName = 'programs.json';
 
 // A token is 32 random bytes, so its SHA-256 alone keeps it: nobody can guess one from it.
 const saved = z.object({
-  programs: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      access: z.enum(['read', 'act', 'full']),
-      digest: z.string().regex(/^[0-9a-f]{64}$/),
-      paired: z.string(),
-      lastActed: z.string().nullable(),
-      // A program paired before it could be asked about asks, as a new one does.
-      changes: z.enum(['read', 'ask', 'allow']).default('ask'),
-      documents: z.array(z.object({ id: z.string(), name: z.string(), changes: z.enum(['read', 'ask', 'allow']) })).default([]),
-    }),
-  ),
+  id: z.string(),
+  name: z.string(),
+  access: z.enum(['read', 'act', 'full']),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  paired: z.string(),
+  lastActed: z.string().nullable(),
+  // A program paired before it could be asked about asks, as a new one does.
+  changes: z.enum(['read', 'ask', 'allow']).default('ask'),
+  documents: z.array(z.object({ id: z.string(), name: z.string(), changes: z.enum(['read', 'ask', 'allow']) })).default([]),
 });
-type Saved = z.infer<typeof saved>['programs'][number];
+type Saved = z.infer<typeof saved>;
 
 // After the person turns a program away it waits this long before it can ask again, so a program
 // cannot keep its request on screen.
@@ -39,12 +37,22 @@ const digest = (token: string) => createHash('sha256').update(token).digest();
 /**
  * The programs the person paired with cadflow, kept in the user folder's programs.json, and the one
  * waiting to pair. Only a digest of each token is kept.
+ *
+ * A mistake in the file fails closed: broken JSON pairs no one, and an entry that cannot be read
+ * pairs nobody while the rest stay paired. While the file has a mistake cadflow never writes it,
+ * so fixing it brings every pairing back.
  */
 export class Programs {
   readonly #path: string;
+  readonly #file: JsoncFile;
   readonly #now: () => Date;
   readonly #listeners = new Set<() => void>();
-  #programs: Saved[];
+  #programs: Saved[] = [];
+  #problems: Problem[] = [];
+  // The file's text as last read or written, so cadflow writes only over what it read.
+  #text: string | null | Error = null;
+  // Unpaired, but not yet taken out of the file: the token must stay stopped.
+  readonly #revoked = new Set<string>();
   #lastSaved = new Map<string, number>();
   #choices = 0;
   #waiting: { ask: PairAsk; answer: (answer: PairAnswer) => void } | null = null;
@@ -52,8 +60,40 @@ export class Programs {
 
   constructor(userFolder: string, options: { now?: () => Date } = {}) {
     this.#path = join(userFolder, fileName);
+    this.#file = new JsoncFile(this.#path, '');
     this.#now = options.now ?? (() => new Date());
-    this.#programs = read(this.#path);
+    this.#read(readText(this.#path));
+  }
+
+  /** Mistakes in programs.json, each with its line. */
+  get problems(): Problem[] {
+    return this.#problems;
+  }
+
+  /** Reads programs.json again if it changed, as after the person edits it. */
+  load(): void {
+    const text = readText(this.#path);
+    if (text !== this.#text && !(text instanceof Error && this.#text instanceof Error && text.message === this.#text.message)) {
+      this.#read(text);
+      // The person changed what programs may do, which must win over what they chose before.
+      this.#choices++;
+      this.#changed();
+    }
+    // An unpair that could not be saved is saved once the file can be written.
+    if (this.#revoked.size > 0 && this.#problems.length === 0) {
+      try {
+        this.#write(this.#programs);
+      } catch {
+        // It stays unpaired in memory, and the next load or write tries again.
+      }
+    }
+  }
+
+  #read(text: string | null | Error): void {
+    const { programs, problems } = parse(this.#file, text);
+    this.#text = text;
+    this.#programs = programs.filter((p) => !this.#revoked.has(p.id));
+    this.#problems = problems;
   }
 
   get waiting(): PairingInfo | null {
@@ -147,12 +187,11 @@ export class Programs {
   }
 
   approve(access?: Access): ProgramInfo {
-    const waiting = this.#take();
+    // It stays waiting until it is paired, so the person can try again after a failure.
+    const waiting = this.#waiting;
+    if (!waiting) throw new OperationError('nothing-waiting', 'No program is waiting to pair.');
     const given = access ?? waiting.ask.access;
-    if (!allows(waiting.ask.access, given)) {
-      this.#waiting = waiting;
-      throw new OperationError('too-much', `It asked for ${waiting.ask.access} access, so it cannot have ${given}.`);
-    }
+    if (!allows(waiting.ask.access, given)) throw new OperationError('too-much', `It asked for ${waiting.ask.access} access, so it cannot have ${given}.`);
     const token = randomBytes(32).toString('base64url');
     const program: Saved = {
       id: randomUUID(),
@@ -167,10 +206,9 @@ export class Programs {
     try {
       this.#save([...this.#programs, program]);
     } catch (error) {
-      // It stays waiting, so the person can try again.
-      this.#waiting = waiting;
       throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
+    this.#waiting = null;
     waiting.answer({ approved: true, token, access: given });
     this.#choices++;
     this.#changed();
@@ -186,11 +224,12 @@ export class Programs {
   revoke(id: string): void {
     const rest = this.#programs.filter((p) => p.id !== id);
     if (rest.length === this.#programs.length) throw new OperationError('program-not-found', 'No paired program has that id.');
+    this.#revoked.add(id);
     try {
       this.#save(rest);
     } catch (error) {
       // Unpaired in memory either way: the token must stop working now.
-      this.#programs = rest;
+      this.#programs = this.#programs.filter((p) => p.id !== id);
       this.#choices++;
       this.#changed();
       throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
@@ -223,9 +262,25 @@ export class Programs {
   }
 
   #save(programs: Saved[]): void {
+    const mistake = this.#problems[0];
+    if (mistake) throw new Error(`it has a mistake${mistake.line ? ` on line ${mistake.line}` : ''}. Fix it first.`);
+    if (!this.#write(programs)) {
+      this.load();
+      throw new Error('it changed while cadflow saved it. Try again.');
+    }
+  }
+
+  // Writes the file only if it still holds the text cadflow last read, so a change made since, such
+  // as the person's, is read instead of written over. Answers whether it wrote.
+  #write(programs: Saved[]): boolean {
     mkdirSync(join(this.#path, '..'), { recursive: true });
-    writeWhole(this.#path, JSON.stringify({ programs }, null, 2), { mode: 0o600 });
+    const text = JSON.stringify({ programs }, null, 2);
+    if (!writeWhole(this.#path, text, { mode: 0o600, still: () => readText(this.#path) === this.#text })) return false;
     this.#programs = programs;
+    this.#text = text;
+    // The file now holds every unpair, so a program the person puts back by hand is theirs to pair.
+    this.#revoked.clear();
+    return true;
   }
 
   #changed(): void {
@@ -246,11 +301,33 @@ function info({ digest: _, ...program }: Saved): ProgramInfo {
   return { ...program, changes: program.access === 'read' ? 'read' : 'allow', documents: [] };
 }
 
-// A missing or broken file pairs nothing: every paired token is refused until the person pairs again.
-function read(path: string): Saved[] {
+// The file's text, null when there is none, or what kept it from being read.
+function readText(path: string): string | null | Error {
   try {
-    return saved.parse(JSON.parse(readFileSync(path, 'utf8'))).programs;
-  } catch {
-    return [];
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    return error instanceof Error ? error : new Error(String(error));
   }
+}
+
+// What the file pairs, and its mistakes. A missing file pairs no one and is no mistake.
+function parse(file: JsoncFile, text: string | null | Error): { programs: Saved[]; problems: Problem[] } {
+  const none = 'No program is paired until you fix it.';
+  if (text === null) return { programs: [], problems: [] };
+  if (text instanceof Error) return { programs: [], problems: [{ file: fileName, message: `cadflow cannot open it: ${text.message}. ${none}` }] };
+  const { root, problems, lineOf } = file.parse(text, none);
+  if (problems.length > 0) return { programs: [], problems };
+  const list = root?.type === 'object' ? findNodeAtLocation(root, ['programs']) : undefined;
+  if (list?.type !== 'array') return { programs: [], problems: [{ file: fileName, line: 1, message: `The file must hold { "programs": [ ... ] }. ${none}` }] };
+  const programs: Saved[] = [];
+  for (const node of list.children ?? []) {
+    const entry = saved.safeParse(getNodeValue(node));
+    if (entry.success) programs.push(entry.data);
+    else {
+      const issue = entry.error.issues[0];
+      problems.push({ file: fileName, line: lineOf(node.offset), message: `${issue?.path.join('.') || 'The entry'}: ${issue?.message ?? 'it cannot be read'}. This program is not paired until you fix it.` });
+    }
+  }
+  return { programs, problems };
 }
