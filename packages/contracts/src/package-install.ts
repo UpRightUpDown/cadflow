@@ -4,18 +4,9 @@ import { packageInfo, packageNotFound } from './package.ts';
 
 // Getting, updating and removing packages.
 
-export const githubSignIn = z
-  .discriminatedUnion('cli', [
-    z.object({ cli: z.literal('missing') }),
-    z.object({ cli: z.literal('signed-out'), code: z.string().nullable().describe('The one-time code to enter on GitHub, while signing in') }),
-    z.object({ cli: z.literal('signed-in'), login: z.string().nullable().describe('The GitHub account, or null when GitHub could not be asked') }),
-  ])
-  .describe("The person's GitHub sign-in, borrowed from the GitHub CLI, which lets cadflow get and update packages from private repositories");
-export type GitHubSignIn = z.infer<typeof githubSignIn>;
-
 const fetchErrors = {
   'bad-address': 'The address names no GitHub repository and no folder on this computer.',
-  'no-release': "GitHub has no release of the repository, or the repository is private and the GitHub CLI is not signed in to an account that can read it.",
+  'no-release': 'GitHub has no release of the repository, or the repository is private. Get a private package as a folder and install that.',
   'no-archive': 'The latest release has no cadflow-package.json, or it does not name an archive attached to the release.',
   'hash-mismatch': "The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.",
   'too-large': 'The archive is larger than cadflow takes.',
@@ -85,7 +76,7 @@ export const packagesRemove = defineOperation({
 export const packagesSearch = defineOperation({
   name: 'packages.search',
   description:
-    "Search GitHub for repositories marked with the cadflow-package topic: public ones, and, for a caller with full access, the private ones the person's GitHub account can read when the GitHub CLI is signed in. Install one with packages.install.",
+    'Search GitHub for public repositories marked with the cadflow-package topic. Install one with packages.install.',
   access: 'read',
   args: z.object({ words: z.string().max(200).default('').describe('Words to search for. Empty lists every package repository') }),
   result: z.object({
