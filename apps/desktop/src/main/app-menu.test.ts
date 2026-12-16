@@ -1,7 +1,14 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
 import type { CommandInfo } from '@cadflow/contracts/shell';
-import type { Commands } from '@cadflow/runtime/commands';
+import { Commands } from '@cadflow/runtime/commands';
+import { Keymap } from '@cadflow/runtime/keymap';
+import { Packages } from '@cadflow/runtime/packages';
+import { memorySecrets } from '@cadflow/runtime/secrets-fake';
+import { Settings } from '@cadflow/runtime/settings';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, type Browser } from './browser-commands.ts';
 
@@ -75,13 +82,33 @@ describe('menuTemplate', () => {
     expect(find(menuTemplate([command('app.quit')], () => {}), 'Title of app.quit')).toBeDefined();
   });
 
-  it("has a place for every one of cadflow's commands that needs nothing given", () => {
+  it("has a place for every one of cadflow's own commands that needs nothing given", () => {
+    // Registered as the app does: the browser's commands, then the package runtime's own.
+    const commands = new Commands();
     const ids: string[] = [];
+    const register = commands.register.bind(commands);
     // A command that must be given a package's id has nothing to run from a menu, as in the palette.
-    registerBrowserCommands({ register: (spec: { id: string; takes?: string }) => spec.takes || ids.push(spec.id) } as unknown as Commands, {} as Browser);
+    commands.register = (spec: Parameters<Commands['register']>[0]) => (spec.takes || ids.push(spec.id), register(spec));
+    registerBrowserCommands(commands, {} as Browser);
+    const folder = mkdtempSync(join(tmpdir(), 'cadflow-menu-'));
+    try {
+      const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
+      const packages = new Packages({ userFolder: folder, commands, settings, keymap: new Keymap(commands, join(folder, 'keys.json'), 'darwin'), log: () => {}, onChange: () => {}, toolkitFail: [] });
+      packages.closeWatchers();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
     const ran: string[] = [];
     for (const item of items(menuTemplate(ids.map((id) => command(id)), (id) => ran.push(id)))) (item.click as ((...args: unknown[]) => void) | undefined)?.({}, undefined, {});
     expect(ran.toSorted()).toEqual(ids.toSorted());
+  });
+
+  it('offers Stop what is running only while something can be stopped', () => {
+    const stop = (available: boolean) => find(menuTemplate([command('app.stop', { title: 'Stop what is running', available })], () => {}), 'Stop what is running');
+    expect(stop(true)?.visible).toBe(true);
+    expect(stop(false)?.visible).toBe(false);
+    // As with every command that acts on a tab, the menu does not offer it with the window closed.
+    expect(withoutWindow([command('app.stop')])[0]?.available).toBe(false);
   });
 
   it("puts each package's commands under its own name", () => {
