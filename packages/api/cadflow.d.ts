@@ -1563,8 +1563,8 @@ export interface EventMap extends PackageEvents {
    * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
    * `data-parameter-id`, names Onshape may change without notice. cadflow checks each dialog that
    * opens and tells it only once it is as cadflow expects. If one never is, or stops being so, the
-   * event stops coming, a dialog already told closes, and the person is told once that part of
-   * cadflow is off.
+   * event stops coming and the person is told once that part of cadflow is off; Onshape's dialog
+   * stays open and works as before.
    */
   'dialog.opened': OpenDialog;
 }

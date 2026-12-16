@@ -173,8 +173,9 @@ try {
   assert.equal(await evaluate("return document.querySelectorAll('style[data-cadflow-style]').length;", 'globex.panel'), 0, "Acme's stylesheet outlived its package.");
   saw("turning Acme supplier off took its stylesheet away");
 
-  // Onshape changes its dialogs, as Globex panel makes it seem: each one opens without saying which
-  // feature it is. cadflow takes Globex's row and stylesheet out and says so once; the dialog works on.
+  // Onshape changes its dialogs, as Globex panel makes it seem: the open dialog, with Globex's row in
+  // it, stops saying which feature it is. cadflow takes Globex's row and stylesheet out and says so
+  // once; the dialog works on.
   await evaluate(
     `
     cadflow.screen.dialogRow({ feature: 'mate' }, () => 'Globex');
