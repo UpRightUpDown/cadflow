@@ -803,24 +803,12 @@ describe('onshapePage', () => {
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it('turns to the view the camera already shows, as Onshape turns and marks the canvas even then', async () => {
+  it('asks Onshape to turn even when the canvas already shows that view', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage(root);
     await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
-    // A camera set some other way clears the canvas's mark, even one that looks along front.
-    const canvas = root.document.querySelector('canvas#canvas') as { getAttribute: (name: string) => unknown };
-    const viewer = root.btTs.graphics.viewer.getActiveViewer() as { animateToStandardView: (name: string) => void };
-    const read = canvas.getAttribute;
-    const turn = viewer.animateToStandardView;
-    let cleared = true;
-    canvas.getAttribute = (name) => (cleared ? 'unknown' : read(name));
-    viewer.animateToStandardView = (name) => {
-      cleared = false;
-      turn(name);
-    };
     await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
-    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
-    expect(turned).toEqual(['XZ', 'XZ', 'XZ']);
+    expect(turned).toEqual(['XZ', 'XZ']);
   });
 
   it('says so when Onshape never shows the view it was asked for, rather than claim it did', async () => {

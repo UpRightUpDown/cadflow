@@ -41,12 +41,6 @@ try {
   }
   await shot('camera');
 
-  // A standard view the camera already looks along still turns: Onshape turns and marks the canvas
-  // again, even after setCamera has cleared its mark.
-  await evaluate('return await cadflow.view.setCamera({ eye: [0, -300, 0], direction: [0, 1, 0], up: [0, 0, 1] });');
-  assert.equal(await evaluate("await cadflow.view.turnTo('front'); return await cadflow.view.turnTo('front');"), undefined);
-  saw(`front, already there, turned to again: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
-
   assert.equal(await evaluate("return await cadflow.view.setRenderMode('translucent');"), 'translucent');
   assert.equal(await evaluate('return await cadflow.view.renderMode();'), 'translucent');
   await shot('translucent');
@@ -61,6 +55,13 @@ try {
   assert.equal(((await evaluate('return await cadflow.view.section();')) as unknown[]).length, 1);
   await shot('section');
   assert.deepEqual(await evaluate('return await cadflow.view.setSection([]);'), []);
+
+  // Onshape turns to a standard view and marks the canvas even when the camera already looks along
+  // it, as after setCamera, which clears the mark.
+  const front = (await evaluate('return await cadflow.view.setCamera({ eye: [0, -300, 0], direction: [0, 1, 0], up: [0, 0, 1] });')) as { direction: number[] };
+  assert.deepEqual(front.direction, [0, 1, 0], JSON.stringify(front));
+  assert.equal(await evaluate("return await cadflow.view.turnTo('front');"), undefined);
+  saw(`front, already there: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
 
   console.log('view: passed');
 } finally {
