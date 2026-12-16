@@ -376,9 +376,10 @@ export type Parameters = { [id: string]: ParameterValue };
 
 /**
  * A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's
- * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, one of those
- * `partStudio.featureTypes` lists. Parameters left out are what Onshape's own dialog fills in, which can depend on the model: an extrude over a part adds to it unless its
- * `operationType` is `'NEW'`. Give a `ref` to point at the feature from a later change in the same step.
+ * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`: a type
+ * `partStudio.featureTypes` lists. Parameters left out are what Onshape's own dialog fills in,
+ * which can depend on the model: an extrude over a part adds to it unless its `operationType` is
+ * `'NEW'`. Give a `ref` to point at the feature from a later change in the same step.
  */
 export interface NewFeature {
   /** Onshape's name for the kind of feature, such as `extrude`. */

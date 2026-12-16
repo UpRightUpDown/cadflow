@@ -3918,8 +3918,7 @@ export function changesKit(world: PageWorld): void {
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
     }
-    // What each id and ref of the step names. A configuration input or a folder is kept as its kind,
-    // apart from a feature's type.
+    // What each id and ref of the step names. `kind` marks a configuration input or a folder.
     const known = new Map<string, { featureId: string; type: string; kind?: 'input' | 'folder'; ref?: true }>();
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
