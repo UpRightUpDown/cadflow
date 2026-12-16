@@ -191,13 +191,13 @@ function theirsOf(c: MergeReview['changes'][number]): string {
 
 // A merge review: what the original changed, beside what the developer changed.
 function mergeReview(shown: MergeReview, copy: string): string {
-  if (shown.changes.length === 0) return `${shown.from} has no changes since you copied it or last merged.\n`;
   const { version, asks } = shown;
+  if (shown.changes.length === 0 && version.copied === version.now) return `${shown.from} has no changes since you copied it or last merged.\n`;
   const lines = [
     `Changes in the original at ${shown.from}${version.copied === version.now ? '' : `, ${version.copied} -> ${version.now}`}:`,
     ...(asks.added.length > 0 ? [`It asks for more: ${asks.added.join(' ')}`] : []),
     ...(asks.removed.length > 0 ? [`It asks for less: ${asks.removed.join(' ')}`] : []),
-    ...shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kindOf(c)}`),
+    ...(shown.changes.length === 0 ? ['  Only its version changed. Your version stays yours.'] : shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kindOf(c)}`)),
     ...(shown.yoursOnly.length > 0 ? [`Only you changed these, so they stay as they are: ${shown.yoursOnly.join(', ')}`] : []),
   ];
   for (const c of shown.changes) {
@@ -214,6 +214,7 @@ function merged(answer: MergeAnswer, copy: string): string {
   return [
     answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}.${answer.before ? ` As they were before: ${answer.before}` : ''}`,
     ...(answer.resolved.length > 0 ? [`Resolved, kept as yours: ${answer.resolved.join(', ')}`] : []),
+    ...(answer.version ? [`Recorded the original's version, ${answer.version}, in cadflow.copiedFrom.`] : []),
     ...(changed.length > 0 ? [`Kept as yours, because you both changed them: ${changed.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
     ...(answer.deleted.length > 0 ? [`Kept as yours, though the original deleted them: ${answer.deleted.join(', ')}.`] : []),
     ...(answer.conflicts.length > 0 ? ['Make each as you want it, then merge again with --resolved <file>.'] : []),
@@ -298,7 +299,7 @@ async function built(build: Promise<Built>, io: Output, json: boolean): Promise<
     return true;
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
-    io.err(json ? `${JSON.stringify({ error: { code: 'invalid', message: error.message, problems: error.problems } })}\n` : `${error.message}\nThe build stopped. dist keeps the last build that worked.\n`);
+    io.err(json ? `${JSON.stringify({ error: { code: 'invalid', message: error.message, problems: error.problems } })}\n` : `${printable(error.message)}\nThe build stopped. dist keeps the last build that worked.\n`);
     return false;
   }
 }
@@ -499,7 +500,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     const message = error instanceof Error ? error.message : String(error);
     if (code === 'closed' && argv.includes('--follow')) return 0;
     const fields = error instanceof ControlError ? error.fields : undefined;
-    io.err(json ? `${JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } })}\n` : `${message}\n`);
+    // A message can quote a source's package.json, so the terminal gets it escaped.
+    io.err(json ? `${JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } })}\n` : `${printable(message)}\n`);
     return 1;
   } finally {
     await (client as ControlClient | null)?.close();

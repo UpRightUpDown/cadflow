@@ -14,8 +14,9 @@ interface Hunk {
 
 // Each line keeps its ending, so a merge writes back exactly what each side wrote.
 const split = (text: string): string[] => (text === '' ? [] : text.split(/(?<=\n)/));
-// Lines are compared without their endings, so a checkout that turned LF into CRLF changes nothing.
-const keys = (lines: string[]): string[] => lines.map((l) => l.replace(/\r?\n$/, ''));
+// Lines are compared as if LF-ended, so a checkout that turned LF into CRLF changes nothing. A last
+// line with no ending stays unlike one with, or a merge could join it to a line added after it.
+const keys = (lines: string[]): string[] => lines.map((l) => l.replace(/\r\n$/, '\n'));
 
 // The most lines a longest-common-subsequence table may cover, about 16 MB.
 const largestTable = 4_000_000;
@@ -95,7 +96,7 @@ export function mergeText(base: string, mine: string, theirs: string): string | 
       return sides[side].slice(own[0]!.bStart - (own[0]!.aStart - start), own.at(-1)!.bEnd + (end - own.at(-1)!.aEnd));
     });
     const [m, t] = versions;
-    if (m && t && keys(m).join('\n') !== keys(t).join('\n')) return null;
+    if (m && t && keys(m).join('') !== keys(t).join('')) return null;
     out.push(...b.slice(at, start), ...(m ?? t)!);
     at = end;
   }

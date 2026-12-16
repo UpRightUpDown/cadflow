@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { applyEdits, modify, parse, parseTree, type Node } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
@@ -329,12 +330,20 @@ export function copySource(options: { from: string; to: string; id: string; name
   // The copy's developer is whoever changes it; copiedFrom keeps who wrote the original.
   text = edit(text, ['author'], undefined);
   text = edit(text, ['cadflow', 'copiedFrom'], { id: originalId, version, developer, ...(license ? { license } : {}) });
+  const renamed = new Map([['package.json', Buffer.from(text)]]);
+  // The lockfile names the package too; npm install would rename it, but the copy starts right.
+  const lock = files.get('package-lock.json');
+  if (lock) {
+    const named = edit(lock.toString('utf8'), ['name'], options.id);
+    const top = (parse(named) as { packages?: { ''?: object } } | undefined)?.packages?.[''];
+    renamed.set('package-lock.json', Buffer.from(top ? edit(named, ['packages', '', 'name'], options.id) : named));
+  }
 
   mkdirSync(dirname(target), { recursive: true });
   // Written beside the target and renamed into place last, so a failure leaves no half copy.
   const temp = mkdtempSync(join(dirname(target), `.${basename(target)}-copying-`));
   try {
-    for (const [path, data] of files) writeInside(temp, path, path === 'package.json' ? Buffer.from(text) : data);
+    for (const [path, data] of files) writeInside(temp, path, renamed.get(path) ?? data);
     const state = join(temp, stateFolder);
     // Git keeps the baseline, so a clone can still merge, but not the past and incoming versions.
     // A build reads only the source folder.
@@ -362,8 +371,11 @@ export function copySource(options: { from: string; to: string; id: string; name
 
 type ChangeKind = 'take' | 'merge' | 'same' | 'conflict';
 
-// What in package.json is the copy's own: a merge leaves it, whatever the original does to it.
-const ownKeys = [['name'], ['displayName'], ['version'], ['author'], ['cadflow', 'copiedFrom']];
+// What in each JSON file is the copy's own: a merge leaves it, whatever the original does to it.
+const ownKeys: Record<string, string[][]> = {
+  'package.json': [['name'], ['displayName'], ['version'], ['author'], ['cadflow', 'copiedFrom']],
+  'package-lock.json': [['name'], ['version'], ['packages', '', 'name'], ['packages', '', 'version']],
+};
 
 interface FileChange {
   path: string;
@@ -397,7 +409,32 @@ interface Plan extends MergeReview {
 const hash = (data: Buffer | undefined) => (data === undefined ? '-' : createHash('sha256').update(data).digest('hex'));
 const lf = (data: Buffer) => data.toString('utf8').replaceAll('\r\n', '\n');
 // Alike, or text that differs only in line endings, as a checkout that turns LF into CRLF leaves it.
+// So an original that only changes a file's line endings changes nothing a merge takes.
 const same = (a: Buffer | undefined, b: Buffer | undefined) => (a === undefined ? b === undefined : b !== undefined && (a.equals(b) || (isText(a) && isText(b) && lf(a) === lf(b))));
+
+// A JSON file's value without the keys that are the copy's own; undefined when it is not JSON.
+function apartFromOwn(own: string[][], data: Buffer): unknown {
+  try {
+    const value = JSON.parse(data.toString('utf8')) as unknown;
+    for (const path of own) {
+      let at: unknown = value;
+      for (const key of path.slice(0, -1)) at = at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined;
+      if (at && typeof at === 'object') delete (at as Record<string, unknown>)[path.at(-1)!];
+    }
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+// Alike, as above, or alike apart from the copy's own keys.
+function alike(path: string, a: Buffer | undefined, b: Buffer | undefined): boolean {
+  if (same(a, b)) return true;
+  const own = ownKeys[path];
+  if (!own || !a || !b) return false;
+  const [x, y] = [apartFromOwn(own, a), apartFromOwn(own, b)];
+  return x !== undefined && isDeepStrictEqual(x, y);
+}
 
 // A file taken whole is written in the line endings of yours.
 function inEndingsOf(mine: Buffer, data: Buffer): Buffer {
@@ -441,8 +478,8 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   for (const path of [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted()) {
     const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
     parts.push(`${path}:${hash(b)}:${hash(m)}:${hash(t)}`);
-    if (same(t, b)) {
-      if (!same(m, b)) yoursOnly.push(path);
+    if (alike(path, t, b)) {
+      if (!alike(path, m, b)) yoursOnly.push(path);
       continue;
     }
     const text = [b, m, t].every((x) => x === undefined || isText(x));
@@ -454,13 +491,14 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
     } else if (same(m, b)) {
       kind = 'take';
       results.set(path, t && m ? inEndingsOf(m, t) : (t ?? null));
-    } else if (same(m, t)) {
+    } else if (alike(path, m, t)) {
       kind = 'same';
     } else {
-      const merge = path === 'package.json' ? (...texts: [string, string, string]) => mergeJson(...texts, ownKeys) : mergeText;
+      const own = ownKeys[path];
+      const merge = own ? (...texts: [string, string, string]) => mergeJson(...texts, own) : mergeText;
       const merged = text && m && t ? merge(b?.toString('utf8') ?? '', m.toString('utf8'), t.toString('utf8')) : null;
       kind = merged === null ? 'conflict' : 'merge';
-      if (merged !== null) results.set(path, Buffer.from(merged));
+      if (merged !== null && !Buffer.from(merged).equals(m!)) results.set(path, Buffer.from(merged));
     }
     const original = b === undefined ? 'added' : t === undefined ? 'deleted' : 'changed';
     changes.push({ path, kind, original, yours: kind === 'take' ? '' : diff(m), theirs: diff(t) });
@@ -502,6 +540,8 @@ export interface MergeAnswer {
   /** The conflicts the original deleted, which have no version in incoming. */
   deleted: string[];
   resolved: string[];
+  /** The original's version, newly recorded in package.json's cadflow.copiedFrom; null when it was already. */
+  version: string | null;
   /** Where the files the merge changed are, as they were before it; null when it changed none that you had. */
   before: string | null;
   /** Where the original's version of each conflicting file is; null when there is none. */
@@ -520,7 +560,8 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   if (p.review !== review) throw new CopyError(`The copy or the original changed since review ${review}. Nothing was written. Review again with: cadflow merge "${p.root}"`);
   const conflicts = new Set(p.changes.filter((c) => c.kind === 'conflict').map((c) => c.path));
   const resolved = (options.resolved ?? []).map((path) => posix.normalize(path.replaceAll('\\', '/')));
-  for (const path of resolved) if (!conflicts.has(path)) throw new CopyError(`${path} is not a conflict in review ${review}. Nothing was written.`);
+  // A conflict you resolved by taking the original's file, or by undoing yours, is no conflict now.
+  for (const path of resolved) if (!p.changes.some((c) => c.path === path)) throw new CopyError(`${path} is not a change in review ${review}. Nothing was written.`);
   const open = [...conflicts].filter((path) => !resolved.includes(path));
 
   // Checked before anything is written, so a link out of the copy stops the whole merge.
@@ -543,16 +584,18 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
     if (open.includes(change.path)) continue;
     writeInside(join(state, 'baseline'), change.path, p.theirs.get(change.path) ?? null);
   }
-  if (!open.includes('package.json')) {
+  const recorded = !open.includes('package.json') && p.version.copied !== p.version.now;
+  if (recorded) {
     const text = readFileSync(join(p.root, 'package.json'), 'utf8');
-    writeInside(p.root, 'package.json', Buffer.from(edit(text, ['cadflow', 'copiedFrom', 'version'], p.source.origin.version)));
+    writeInside(p.root, 'package.json', Buffer.from(edit(text, ['cadflow', 'copiedFrom', 'version'], p.version.now)));
   }
   if (options.from !== undefined) writeInside(state, 'copy.json', Buffer.from(json({ from: posixPath(relative(p.root, p.source.root)) || '.' })));
   return {
     taken: [...p.results.keys()],
     conflicts: open,
     deleted: open.filter((path) => !p.theirs.has(path)),
-    resolved,
+    resolved: resolved.filter((path) => conflicts.has(path)),
+    version: recorded ? p.version.now : null,
     before: saved.length > 0 ? join(state, 'before') : null,
     incoming: incoming.length > 0 ? join(state, 'incoming') : null,
   };

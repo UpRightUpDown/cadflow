@@ -65,6 +65,10 @@ function original(): string {
   return folder;
 }
 
+// A package-lock.json as npm writes it, cut to what a merge has to keep apart.
+const lock = (name: string, version: string, dep: string) =>
+  `${JSON.stringify({ name, version, lockfileVersion: 3, packages: { '': { name, version, devDependencies: { typescript: dep } } } }, null, 2)}\n`;
+
 function setup() {
   const from = original();
   const userFolder = temp('user');
@@ -213,7 +217,32 @@ describe('merging the original into a copy', () => {
     write(to, { 'src/rules.ts': 'export const strict = false\n' });
     const review = reviewMerge(to, { userFolder });
     expect(review.changes).toEqual([]);
-    expect(review.yoursOnly).toEqual(['package.json', 'src/rules.ts']);
+    // What cadflow copy itself changed in package.json is not counted as yours.
+    expect(review.yoursOnly).toEqual(['src/rules.ts']);
+  });
+
+  it('takes a release that only bumps the version as recording it, leaving your version and files alone', () => {
+    const { from, userFolder, to } = copied();
+    write(from, { 'package.json': readFileSync(join(from, 'package.json'), 'utf8').replace('1.0.0', '1.0.1') });
+    const review = reviewMerge(to, { userFolder });
+    expect(review).toMatchObject({ changes: [], version: { copied: '1.0.0', now: '1.0.1' } });
+    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ taken: [], version: '1.0.1', before: null });
+    expect(JSON.parse(readFileSync(join(to, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0', cadflow: { copiedFrom: { version: '1.0.1' } } });
+    expect(reviewMerge(to, { userFolder })).toMatchObject({ changes: [], version: { copied: '1.0.1', now: '1.0.1' } });
+  });
+
+  it("renames the lockfile, and merges it by key so the original's releases do not conflict with yours", () => {
+    const { from, userFolder, to } = setup();
+    write(from, { 'package-lock.json': lock('acme.edges', '1.0.0', '^7.0.0') });
+    copySource({ from, to, id: 'mine.edges', userFolder });
+    expect(JSON.parse(readFileSync(join(to, 'package-lock.json'), 'utf8'))).toMatchObject({ name: 'mine.edges', packages: { '': { name: 'mine.edges' } } });
+    // As npm install writes it after you release 2.0.0, and the original releases 1.1.0 with a newer TypeScript.
+    write(to, { 'package-lock.json': lock('mine.edges', '2.0.0', '^7.0.0') });
+    write(from, { 'package-lock.json': lock('acme.edges', '1.1.0', '^7.1.0') });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['package-lock.json', 'merge']]);
+    applyMerge(to, review.review, { userFolder });
+    expect(JSON.parse(readFileSync(join(to, 'package-lock.json'), 'utf8'))).toEqual(JSON.parse(lock('mine.edges', '2.0.0', '^7.1.0')));
   });
 
   it('shows the original and your changes, takes the ones apart, and leaves a conflict for you with both kept', () => {
@@ -266,12 +295,24 @@ describe('merging the original into a copy', () => {
     // Until you resolve it, the conflict is all that is left; resolving keeps your file.
     const again = reviewMerge(to, { userFolder });
     expect(again.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'conflict']]);
-    expect(() => applyMerge(to, again.review, { userFolder, resolved: ['src/index.ts'] })).toThrow(/not a conflict/);
+    expect(() => applyMerge(to, again.review, { userFolder, resolved: ['src/index.ts'] })).toThrow(/not a change in review/);
     expect(applyMerge(to, again.review, { userFolder, resolved: ['src/rules.ts'] })).toMatchObject({ taken: [], before: null, incoming: null });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
     expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
     // Resolving changed none of your files, so the first merge's way back is still there.
     expect(readFileSync(join(to, '.cadflow-copy/before/src/index.ts'), 'utf8')).toBe(index.replace("'acme.edges.other'", "'mine.edges.other'"));
+  });
+
+  it("resolves a conflict you settled by taking the original's file", () => {
+    const { from, userFolder, to } = copied();
+    write(to, { 'src/rules.ts': 'export const strict = false\n' });
+    write(from, { 'src/rules.ts': 'export const strict = "yes"\n' });
+    applyMerge(to, reviewMerge(to, { userFolder }).review, { userFolder });
+    write(to, { 'src/rules.ts': readFileSync(join(to, '.cadflow-copy/incoming/src/rules.ts'), 'utf8') });
+    const again = reviewMerge(to, { userFolder });
+    expect(again.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'same']]);
+    expect(applyMerge(to, again.review, { userFolder, resolved: ['src/rules.ts'] })).toMatchObject({ conflicts: [], resolved: [] });
+    expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
   });
 
   it('keeps a file you changed that the original deleted, and takes a new empty one', () => {
