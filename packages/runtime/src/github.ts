@@ -124,7 +124,7 @@ export class GitHub {
    */
   async repositoryId(repo: string): Promise<number> {
     const response = await this.#get(`${this.#api}/repos/${repo}`, { api: true });
-    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private. To get a private package, unzip its release and add that folder.`);
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private. To get a private package, unzip the zip attached to its release and add that folder.`);
     await this.#ok(response);
     const parsed = repositoryAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo} could not be read.`);
