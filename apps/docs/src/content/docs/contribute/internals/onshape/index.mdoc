@@ -41,7 +41,7 @@ Each thing the toolkit finds in the page is a piece, with the shape it must have
 - The self-test looks for every piece the place on screen uses, once per kind of place. It runs only once Onshape has the tab of the document on screen: the document model exists a while before the tab does, and a test in that gap reports false misses.
 - A piece that is missing, or not in the shape the toolkit expects, stays off until the page loads again. Only the functions that need it answer `not-available`. The rest keep working.
 - A page where Onshape never gets ready still reports what it found once the wait runs out.
-- `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
+- The `toolkit-off` scenario changes Onshape's real page through DevTools before the toolkit looks, as a release might: it hides the 3D view from `btTs` and rewords the module that holds the message classes. Onshape's own code reaches neither through those names, so Onshape keeps working.
 
 The pieces come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape.
 
