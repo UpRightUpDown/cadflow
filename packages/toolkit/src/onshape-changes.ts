@@ -7,7 +7,7 @@
 // part-studio-changes.ts or assembly-changes.ts, which was checked before it got here.
 
 import type { PlannedAssemblyChange, PlannedConnector, PlannedSettings, StandardContent } from './assembly-changes.ts';
-import { call, fail, Failure, has, Missing, oneNamed, shapeless, tryAgain, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, oneNamed, sendToOnshape, shapeless, tryAgain, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
 export function changesKit(world: PageWorld): void {
@@ -472,7 +472,7 @@ export function changesKit(world: PageWorld): void {
         setTimeout(fn, 0);
       };
       try {
-        (call(use('connection'), 'callAndPromise', message) as PromiseLike<unknown>).then(
+        (sendToOnshape(use('connection'), 'callAndPromise', message) as PromiseLike<unknown>).then(
           (value) => {
             // Some answers come back as answers but carry Onshape's refusal, such as a move that
             // mates hold in place.
@@ -547,7 +547,7 @@ export function changesKit(world: PageWorld): void {
   function post(message: Msg): void {
     refuseClosed();
     sending.add(message);
-    call(use('connection'), 'send', message);
+    sendToOnshape(use('connection'), 'send', message);
   }
 
   // Every edit this tab sends that no step sent, such as the person's own or their Ctrl+Z, counted
@@ -3728,7 +3728,7 @@ export function changesKit(world: PageWorld): void {
     undo.editDescription = undo.constructEditMessage('Undo', `${made.length} steps`);
     // Not another edit: the count stays true to what the person sent.
     sending.add(undo);
-    call(use('documentController'), 'sendUndoRedo', undo, 'Undoing changes');
+    sendToOnshape(use('documentController'), 'sendUndoRedo', undo, 'Undoing changes');
     if (!(await until(() => sameList(lists.undoStrings, before) && lists.undoStrings.length === before.length, 10_000))) {
       throw new Error(`cadflow could not take back the ${what} the step made. ${where}`);
     }
@@ -3775,7 +3775,7 @@ export function changesKit(world: PageWorld): void {
     const [undoBefore, redoBefore] = [[...lists.undoStrings], [...lists.redoStrings]];
     const message = which === 'undo' ? make('ui.GBTUiUndo', { undoSteps: 1 }) : make('ui.GBTUiRedo', { redoSteps: 1 });
     message.editDescription = message.constructEditMessage(which === 'undo' ? 'Undo' : 'Redo', '1 step');
-    call(use('documentController'), 'sendUndoRedo', message, which === 'undo' ? 'Undoing change' : 'Redoing change');
+    sendToOnshape(use('documentController'), 'sendUndoRedo', message, which === 'undo' ? 'Undoing change' : 'Redoing change');
     // The widening, if any, ran inside the send.
     const steps = Number(which === 'undo' ? message.undoSteps : message.redoSteps);
     const entries = which === 'undo' ? undoBefore.slice(0, steps) : redoBefore.slice(0, steps).toReversed();

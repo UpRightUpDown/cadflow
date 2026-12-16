@@ -3,7 +3,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, sendToOnshape, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
 export function documentKit(world: PageWorld): void {
   type Units = { getAsGBTModelSettings(): { defaultUnits: { units: Record<number, string> } }; getWorkspaceUnitsDisplayPrecision(): unknown };
@@ -211,7 +211,7 @@ export function documentKit(world: PageWorld): void {
     const places = units.getWorkspaceUnitsDisplayPrecision();
     if (typeof places === 'object' && places !== null && Object.keys(places).length > 0) message.unitsDisplayDecimalPlaces = places;
     // Onshape answers nothing: the document comes back with the new units, and the model shows them.
-    call(use('documentConnection'), 'send', message);
+    sendToOnshape(use('documentConnection'), 'send', message);
     if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape did not show the new units in time. They may still change: read them again with document.units.');
     return wanted;
   }
@@ -290,14 +290,14 @@ export function documentKit(world: PageWorld): void {
         answer = Promise.resolve(start());
       } catch (error) {
         clearTimeout(timer);
-        return reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`));
+        return reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`));
       }
       answer.then(
         (value) => (clearTimeout(timer), resolve(value)),
         (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
       );
     });
-  const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> => bounded(() => call(connection, 'callAndPromise', message), what);
+  const ask = (connection: unknown, message: object, what: string): Promise<unknown> => bounded(() => sendToOnshape(connection, 'callAndPromise', message), what);
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
     if (!tab || tab.get('elementType') !== 1) throw fail('wrong-place', 'This works only in an Assembly, and the tab on screen is not one.');

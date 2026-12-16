@@ -79,7 +79,7 @@ Onshape's server works both out; the Measure and Mass properties tools ask it ov
 ## Traps
 
 {% aside type="danger" title="Messages that wedge an element" %}
-`assembly.GBTUniqueMatrixTransformOccurrences`, and `ui.assembly.drag.GBTUiAssemblyDragEnd` sent after a `ui.assembly.drag.GBTUiAssemblyTranslationStart` with `measureDuringDragCall: null`, are never answered. Every later call to that element then waits for minutes, and a reload does not help. Never send them. In code, the `no-wedging-messages` lint rule refuses the first, and refuses a drag start with `measureDuringDragCall: null`, which is what leaves the second unanswered. Put a timeout on every call.
+`assembly.GBTUniqueMatrixTransformOccurrences`, and `ui.assembly.drag.GBTUiAssemblyDragEnd` sent after a `ui.assembly.drag.GBTUiAssemblyTranslationStart` with `measureDuringDragCall: null`, are never answered. Every later call to that element then waits for minutes, and a reload does not help. The toolkit sends every message through `sendToOnshape`, which refuses the first, and refuses a drag start with no `measureDuringDragCall`, which is what leaves the second unanswered. Put a timeout on every call.
 {% /aside %}
 
 - **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.

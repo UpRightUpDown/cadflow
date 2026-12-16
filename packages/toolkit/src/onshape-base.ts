@@ -60,6 +60,22 @@ export const has = (value: unknown, ...names: string[]) =>
   (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
 export const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
 export const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
+
+/**
+ * Hands `message` to one of Onshape's connections, or to its undo, by `method`: the one way the
+ * toolkit sends Onshape a message. It refuses the messages Onshape never answers, after which every
+ * later call to that tab waits for minutes, even across a reload. A drag started with no measuring
+ * call is one: its end is never answered.
+ */
+export function sendToOnshape(target: unknown, method: 'callAndPromise' | 'send' | 'sendUndoRedo', message: object, ...rest: unknown[]): unknown {
+  const named = message as { getMessageName?: () => unknown; measureDuringDragCall?: unknown };
+  const name = typeof named.getMessageName === 'function' ? named.getMessageName() : undefined;
+  const drag = 'measureDuringDragCall' in named && named.measureDuringDragCall == null;
+  if (name === 'assembly.GBTUniqueMatrixTransformOccurrences' || drag) {
+    throw fail('failed', `cadflow did not send ${String(name)}${drag ? ' without a measureDuringDragCall' : ''}: Onshape never answers it, and every later change to this tab would wait for minutes.`);
+  }
+  return call(target, method, message, ...rest);
+}
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
 // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,

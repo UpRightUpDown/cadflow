@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fail, Missing, pageWorld, type CallFlags } from './onshape-base.ts';
+import { fail, Failure, Missing, pageWorld, sendToOnshape, type CallFlags } from './onshape-base.ts';
 
 // A page whose document shows a Part Studio, and nothing else of Onshape's.
 const partStudio = () => {
@@ -143,5 +143,40 @@ describe('the shared base of the toolkit', () => {
     world.endsEffects((owner) => void ended.push(`shapes ${owner}`));
     expect(await world.call('view.endEffects', { owner: 'acme' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(ended).toEqual(['shapes acme']);
+  });
+});
+
+describe('sending to Onshape', () => {
+  // A message as Onshape's classes make them, with its name on the prototype.
+  const message = (name: string, fields: Record<string, unknown> = {}) =>
+    Object.assign(Object.create({ getMessageName: () => name }) as object, fields);
+  const connection = () => {
+    const sent: unknown[][] = [];
+    return { sent, callAndPromise: (...args: unknown[]) => (sent.push(args), Promise.resolve({})) };
+  };
+
+  it('hands an ordinary message to the connection', async () => {
+    const to = connection();
+    const commit = message('ui.GBTUiCommit', { elementId: 'e1' });
+    await sendToOnshape(to, 'callAndPromise', commit);
+    expect(to.sent).toEqual([[commit]]);
+  });
+
+  it('refuses the messages Onshape never answers, and sends nothing', () => {
+    const to = connection();
+    const refuses = (sent: object) => {
+      try {
+        sendToOnshape(to, 'callAndPromise', sent);
+      } catch (error) {
+        return error instanceof Failure ? error.message : `not a failure: ${String(error)}`;
+      }
+      return 'sent';
+    };
+    expect(refuses(message('assembly.GBTUniqueMatrixTransformOccurrences'))).toMatch(/never answers/);
+    expect(refuses(message('ui.assembly.drag.GBTUiAssemblyTranslationStart', { measureDuringDragCall: null }))).toMatch(/never answers/);
+    // As a fresh message leaves the field.
+    expect(refuses(message('ui.assembly.drag.GBTUiAssemblyTranslationStart', { measureDuringDragCall: undefined }))).toMatch(/never answers/);
+    expect(to.sent).toEqual([]);
+    expect(refuses(message('ui.assembly.drag.GBTUiAssemblyTranslationStart', { measureDuringDragCall: message('ui.GBTUiMeasureCall') }))).toBe('sent');
   });
 });
