@@ -61,13 +61,6 @@ export const has = (value: unknown, ...names: string[]) =>
 export const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
 export const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/**
- * Asks a geometry read for what the 3D view draws now, without the wait for the model, as the
- * selection and the pointer are read. A symbol, so only the toolkit's own code can ask: Electron's
- * bridge drops it from what a package sends.
- */
-export const drawnNow = Symbol('drawn now');
-
 // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
 // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
 // and the message says what is there.
@@ -205,6 +198,24 @@ export function pageWorld(root: unknown = globalThis) {
       functions[name] = fn;
     }
   };
+  // What each kit shows in the 3D view for a caller ends through one call, `view.endEffects`: for
+  // the caller named as `owner`, or for every caller. A kit that queues its calls answers a promise.
+  const ends: ((owner: string) => unknown)[] = [];
+  /** Ends `end(owner)`'s effects with every other kit's when a caller stops or the tab changes. */
+  const endsEffects = (end: (owner: string) => unknown) => void ends.push(end);
+  add({
+    functions: {
+      'view.endEffects': {
+        own: true,
+        needs: [],
+        run: (args) => {
+          const owner = typeof args.owner === 'string' ? args.owner : '';
+          const pending = ends.map((end) => end(owner)).filter((done) => done instanceof Promise);
+          return pending.length > 0 ? Promise.all(pending).then(() => ({})) : {};
+        },
+      },
+    },
+  });
   add({
     pieces: {
       documentModel: {
@@ -324,6 +335,7 @@ export function pageWorld(root: unknown = globalThis) {
       losing.add(fn);
     },
     add,
+    endsEffects,
     use,
     found,
     btTs,

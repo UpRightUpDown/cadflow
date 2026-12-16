@@ -46,7 +46,7 @@ export function onshapeToolkit(root: unknown = globalThis): { toolkit: OnshapePa
   commandsKit(world);
   documentKit(world);
   viewKit(world);
-  const shapes = shapesKit(world);
+  shapesKit(world);
   exportKit(world);
   importKit(world);
   const screen = screenKit(world, dialogs);
@@ -59,14 +59,7 @@ export function onshapeToolkit(root: unknown = globalThis): { toolkit: OnshapePa
       workspace: world.workspace,
       watch,
       lost: world.lost,
-      call: (name, args) => {
-        // Ending effects ends shapes too: both are what a caller shows in the view.
-        if (name === 'view.endEffects') {
-          const owner = typeof args === 'object' && args !== null && typeof (args as { owner?: unknown }).owner === 'string' ? (args as { owner: string }).owner : '';
-          shapes.endEffects(owner);
-        }
-        return world.call(name, args);
-      },
+      call: world.call,
       calls: world.calls(),
     },
     screen,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnNow, Missing, pageWorld, type ToolkitFunction } from './onshape-base.ts';
+import { Missing, pageWorld, type ToolkitFunction } from './onshape-base.ts';
 import { dialogsKit } from './onshape-dialogs.ts';
 import { screenKit } from './onshape-screen.ts';
 
@@ -300,17 +300,17 @@ describe("the screen beside the page's reader", () => {
     const asked: unknown[] = [];
     const read = (id: string, path?: unknown) => ({ kind: 'face', id, surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID', ...(path ? { path } : {}) });
     const readers: Record<string, ToolkitFunction> = {
-      'partStudio.geometry': {
+      'partStudio.drawnGeometry': {
         needs: [],
         run: (args) => {
-          asked.push({ name: 'partStudio.geometry', args });
+          asked.push({ name: 'partStudio.drawnGeometry', args });
           return Promise.resolve((args.ids as string[]).map((id) => read(id)));
         },
       },
-      'assembly.geometry': {
+      'assembly.drawnGeometry': {
         needs: [],
         run: (args) => {
-          asked.push({ name: 'assembly.geometry', args });
+          asked.push({ name: 'assembly.drawnGeometry', args });
           return Promise.resolve((args.items as { id: string; path: string[] }[]).map(({ id, path }) => read(id, path)));
         },
       },
@@ -325,7 +325,7 @@ describe("the screen beside the page's reader", () => {
     expect(await screen.call('selection.items', {})).toEqual({
       value: [filled, { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' }, { kind: 'part', id: 'JID', name: 'Part 1' }],
     });
-    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], [drawnNow]: true } }]);
+    expect(asked).toEqual([{ name: 'partStudio.drawnGeometry', args: { ids: ['JHole'] } }]);
   });
 
   it('answers what is under the pointer, and what pick is over, as the selection does', async () => {
@@ -335,17 +335,10 @@ describe("the screen beside the page's reader", () => {
     expect(await screen.geometry('JOther')).toEqual({ value: null });
   });
 
-  it('reads as drawn now, without the wait for the model, only for its own reads: a package cannot ask for it', async () => {
-    const { screen, asked } = kit([]);
-    await screen.call('partStudio.geometry', { ids: ['JHole'], drawn: true });
-    expect(asked).toEqual([{ name: 'partStudio.geometry', args: { ids: ['JHole'], drawn: true } }]);
-    expect((asked[0] as { args: Record<symbol, unknown> }).args[drawnNow]).toBeUndefined();
-  });
-
   it('reads an item in an Assembly on its instance, by its path', async () => {
     const { screen, asked } = kit([{ ...hole, occurrence: { path: ['M1', 'M2'] } }], [], 1);
     expect(await screen.call('selection.items', {})).toEqual({ value: [{ ...filled, path: ['M1', 'M2'] }] });
-    expect(asked).toEqual([{ name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }], [drawnNow]: true } }]);
+    expect(asked).toEqual([{ name: 'assembly.drawnGeometry', args: { items: [{ id: 'JHole', path: ['M1', 'M2'] }] } }]);
   });
 
   // The selection and pick keep working when the page's reader is off or behind, or no longer has the item.
@@ -355,7 +348,7 @@ describe("the screen beside the page's reader", () => {
       throw new Missing('Not found.');
     };
     for (const run of [off, () => Promise.resolve([null])]) {
-      const { screen } = onshape(0, [hole], [hole], [], { 'partStudio.geometry': { needs: [], run } });
+      const { screen } = onshape(0, [hole], [hole], [], { 'partStudio.drawnGeometry': { needs: [], run } });
       expect(await screen.call('selection.items', {})).toEqual({ value: [thin] });
       expect(await screen.geometry('JHole')).toEqual({ value: thin });
     }

@@ -107,4 +107,18 @@ describe('the shared base of the toolkit', () => {
     const unbound: CallFlags = { inTurn: true };
     expect([shown, unbound]).toHaveLength(2);
   });
+
+  it("ends every kit's effects in one own call, for one caller or all, and answers once a queued end is done", async () => {
+    const world = pageWorld({});
+    const ended: string[] = [];
+    let finish = () => {};
+    world.endsEffects((owner) => void ended.push(`view ${owner}`));
+    world.endsEffects((owner) => new Promise<void>((resolve) => (finish = () => (ended.push(`shapes ${owner}`), resolve()))));
+    expect(world.calls()['view.endEffects']).toEqual({ own: true });
+    const answer = world.call('view.endEffects', { owner: 'acme' });
+    expect(ended).toEqual(['view acme']);
+    finish();
+    expect(await answer).toEqual({ value: {} });
+    expect(ended).toEqual(['view acme', 'shapes acme']);
+  });
 });

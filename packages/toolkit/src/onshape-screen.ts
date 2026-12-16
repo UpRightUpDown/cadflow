@@ -4,7 +4,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { call, drawnNow, has, Missing, shapeless, type Any, type PageWorld, type Piece, type Place, type ToolkitAnswer, type ToolkitFunction } from './onshape-base.ts';
+import { call, has, Missing, shapeless, type Any, type PageWorld, type Piece, type Place, type ToolkitAnswer, type ToolkitFunction } from './onshape-base.ts';
 import type { DialogEvent, Dialogs } from './onshape-dialogs.ts';
 
 export interface Rect {
@@ -334,8 +334,8 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     const mine = items.filter(onPart);
     if (mine.length === 0) return items;
     const read = await (mine[0]!.path
-      ? world.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })), [drawnNow]: true })
-      : world.call('partStudio.geometry', { ids: mine.map(({ id }) => id), [drawnNow]: true }));
+      ? world.call('assembly.drawnGeometry', { items: mine.map(({ id, path }) => ({ id, path })) })
+      : world.call('partStudio.drawnGeometry', { ids: mine.map(({ id }) => id) }));
     // When the page's reader is off or behind, or no longer has an item, as when the model changed a
     // moment ago, the item keeps what the screen read: the selection and pick keep working.
     const answers = 'error' in read ? [] : (read.value as unknown[]);

@@ -2,18 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { shapesKit } from './onshape-shapes.ts';
 
-// The shapes kit on a base of its own, ending shapes as the toolkit does with the view's effects.
+// The shapes kit on a base of its own.
 const onshapeShapes = (root: unknown, off: string[] = []) => {
   const world = pageWorld(root);
   for (const piece of off) world.off.set(piece, 'Not found.');
-  const { endEffects } = shapesKit(world);
+  shapesKit(world);
   return {
     selfTest: () => world.selfTest().filter((check) => check.piece === 'scene' || check.piece === 'copies'),
-    call: (name: string, args: { owner?: string } & Record<string, unknown>) => {
-      if (name !== 'view.endEffects') return world.call(name, args);
-      endEffects(args.owner ?? '');
-      return { value: {} };
-    },
+    call: (name: string, args: { owner?: string } & Record<string, unknown>) => world.call(name, args),
   };
 };
 

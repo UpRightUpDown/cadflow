@@ -2,7 +2,7 @@
 // watched. apps/docs/src/content/docs/contribute/internals/onshape/index.mdoc says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
-import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
+import { fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { Dialogs } from './onshape-dialogs.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
@@ -594,6 +594,43 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
   };
   const notDrawn = (where: string[]) =>
     fail('failed', `Onshape has not drawn ${where.join(', ')} yet, so cadflow cannot read ${where.length === 1 ? 'its' : 'their'} geometry. Try again once the 3D view has loaded ${where.length === 1 ? 'it' : 'them'}.`);
+  // `now`: as the view draws it now (see drawnStudio).
+  const studioGeometry = (now: boolean) => ({
+    places: ['partStudio'] as Place[],
+    needs: ['activeElement', 'viewer', 'partGeometry'],
+    run: (args: Record<string, unknown>) => {
+      const ids = args.ids;
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
+      const none = frameOf(undefined);
+      return drawnStudio(now).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
+    },
+  });
+  // An instance's part is its Part Studio's, drawn where the instance's transform puts it.
+  const assemblyGeometry = (now: boolean) => ({
+    places: ['assembly'] as Place[],
+    needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
+    run: (args: Record<string, unknown>) => {
+      if (!Array.isArray(args.items)) throw new RangeError('items must be a list of { instance, id } or { path, id }, such as an Item or assembly.tree gives.');
+      const items = (args.items as unknown[]).map((item) => {
+        const id = (item as { id?: unknown } | null)?.id;
+        if (typeof id !== 'string') throw new RangeError("Give each item Onshape's id of a face, edge or vertex, as { instance, id } or { path, id }.");
+        return { path: pathOf(item), id };
+      });
+      return drawnAssembly(now).then((drawn) => {
+        const unread = new Set<string>();
+        const answer = items.map(({ path, id }) => {
+          const { where, part } = drawnPart(drawn, path);
+          if (!part) return void unread.add(where);
+          const meta = Object.hasOwn(part.meta, id) ? part.meta[id] : undefined;
+          if (!meta || !part.bodies.has(String(meta.bodyId))) return null;
+          const item = itemOf(id, meta, part.frame);
+          return item && { ...item, path };
+        });
+        if (unread.size > 0) throw notDrawn([...unread]);
+        return answer;
+      });
+    },
+  });
 
   const functions: Record<string, ToolkitFunction> = {
     'document.info': {
@@ -831,43 +868,12 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         });
       },
     },
-    'partStudio.geometry': {
-      places: ['partStudio'],
-      needs: ['activeElement', 'viewer', 'partGeometry'],
-      run: (args) => {
-        const ids = args.ids;
-        if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
-        const none = frameOf(undefined);
-        // `drawn`: as the view draws it now, for the selection and the pointer (see drawnStudio).
-        return drawnStudio((args as Record<symbol, unknown>)[drawnNow] === true).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
-      },
-    },
-    // An instance's part is its Part Studio's, drawn where the instance's transform puts it.
-    'assembly.geometry': {
-      places: ['assembly'],
-      needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
-      run: (args) => {
-        if (!Array.isArray(args.items)) throw new RangeError('items must be a list of { instance, id } or { path, id }, such as an Item or assembly.tree gives.');
-        const items = (args.items as unknown[]).map((item) => {
-          const id = (item as { id?: unknown } | null)?.id;
-          if (typeof id !== 'string') throw new RangeError("Give each item Onshape's id of a face, edge or vertex, as { instance, id } or { path, id }.");
-          return { path: pathOf(item), id };
-        });
-        return drawnAssembly((args as Record<symbol, unknown>)[drawnNow] === true).then((drawn) => {
-          const unread = new Set<string>();
-          const answer = items.map(({ path, id }) => {
-            const { where, part } = drawnPart(drawn, path);
-            if (!part) return void unread.add(where);
-            const meta = Object.hasOwn(part.meta, id) ? part.meta[id] : undefined;
-            if (!meta || !part.bodies.has(String(meta.bodyId))) return null;
-            const item = itemOf(id, meta, part.frame);
-            return item && { ...item, path };
-          });
-          if (unread.size > 0) throw notDrawn([...unread]);
-          return answer;
-        });
-      },
-    },
+    'partStudio.geometry': studioGeometry(false),
+    // As the view draws it now, without the wait for the model, for the selection and the pointer
+    // (see drawnStudio). Only the toolkit's own screen code reads it.
+    'partStudio.drawnGeometry': { ...studioGeometry(true), own: true },
+    'assembly.geometry': assemblyGeometry(false),
+    'assembly.drawnGeometry': { ...assemblyGeometry(true), own: true },
     'partStudio.partGeometry': {
       places: ['partStudio'],
       needs: ['activeElement', 'viewer', 'partGeometry'],
