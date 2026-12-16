@@ -72,10 +72,10 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
   const line = commandLine({ launcher: join(folder, 'cadflow.cmd'), platform: 'win32', appImage: false, folders: [], path: '', key });
 
   function exported(): string {
-    const folder = mkdtempSync(join(tmpdir(), 'cadflow-reg-'));
-    execFileSync(reg, ['export', `HKCU\\${key}`, join(folder, 'key.reg'), '/y'], { stdio: 'ignore' });
-    const text = readFileSync(join(folder, 'key.reg'), 'utf16le');
-    rmSync(folder, { recursive: true });
+    const scratch = mkdtempSync(join(tmpdir(), 'cadflow-reg-'));
+    execFileSync(reg, ['export', `HKCU\\${key}`, join(scratch, 'key.reg'), '/y'], { stdio: 'ignore' });
+    const text = readFileSync(join(scratch, 'key.reg'), 'utf16le');
+    rmSync(scratch, { recursive: true });
     return text;
   }
 
