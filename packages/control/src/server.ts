@@ -234,8 +234,8 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
     // A program unpaired since it connected runs nothing more, even before its socket is gone.
     if (!stillPaired(caller, token, programs)) return socket.terminate();
     logCall(operations, method, 'JSON-RPC', log);
-    // The answer has gone out once it is queued: the socket sends it before it closes, and a
-    // program that stops reading does not hold cadflow's closing.
+    // The answer has gone out once it is queued: the socket sends it before it closes, so closing
+    // never waits for a program to read it. A socket left unread ends at its own close timeout.
     let sent = () => {};
     const answer = (message: RpcResponse) => (send(message), sent());
     void answering(new Promise<void>((resolve) => (sent = resolve)), () => operations.call(method, params, caller)).then(

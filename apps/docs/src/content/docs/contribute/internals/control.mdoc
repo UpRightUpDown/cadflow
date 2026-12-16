@@ -95,7 +95,7 @@ A key runs its command as the person, without asking, so binding or removing key
 
 When cadflow closes, it first answers the programs following the log or events, so a follower gets the last lines, and outside control lets those answers out. Then it closes: any other call still running loses its answer, and its caller sees the connection close. A call that closes cadflow itself, as `app.quit` and restarting to update do, starts closing with `afterAnswer`, once its answer has gone out, so its caller hears it.
 
-An answer over JSON-RPC has gone out once it is queued on the socket, so a program that stops reading cannot hold cadflow open. Over MCP an answer goes out with its response, which for a batch waits on every call in it, so closing gives such an answer only a moment.
+An answer over JSON-RPC has gone out once it is queued on the socket, so closing never waits for a program to read it; a socket left unread ends at its own close timeout. Over MCP an answer goes out with its response, which for a batch waits on every call in it, so closing gives such an answer only a moment.
 
 ## Launching
 
