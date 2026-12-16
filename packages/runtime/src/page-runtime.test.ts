@@ -86,7 +86,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   needs: [],
   commands: [],
   panels: [],
-  asks: { network: [], onshape: false },
+  asks: { network: [], onshape: false, workspaces: false },
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true });
@@ -1718,6 +1718,19 @@ describe('startPage', () => {
       ]);
     });
 
+    it('deletes a workspace only for a package whose manifest asks for workspaces, keeping those other tabs have open', async () => {
+      const sent: [string, unknown][] = [];
+      const page = tab({ element: () => 'e1', workspace: () => 'w1', call: (name: string, args: unknown) => (sent.push([name, args]), { value: undefined }) });
+      const code = "try { await cadflow.document.deleteWorkspace('Try'); return 'deleted'; } catch (e) { return e.code; }";
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`), pkg('acme.b', `globalThis.out = (async () => { ${code} })();`, 1, { asks: { network: [], onshape: false, workspaces: true } })]));
+      expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toBe('not-allowed');
+      // The main process answers which workspaces cadflow's other tabs have open.
+      await vi.waitFor(() => expect(page.of('workspacesOpen')).toHaveLength(1));
+      await page.send({ type: 'workspacesOpen', call: page.of('workspacesOpen')[0]!.call, workspaces: ['w2'] });
+      expect(await (page.worlds.find((w) => w.name === 'acme.b')?.context.out as Promise<unknown>)).toBe('deleted');
+      expect(sent.filter(([name]) => name === 'document.deleteWorkspace')).toEqual([['document.deleteWorkspace', { workspace: 'Try', workspaceId: 'w1', keep: ['w2'] }]]);
+    });
+
     it('pins a run or close to the tab and dialog on screen when it was asked, even when it waits its turn', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';
@@ -2056,6 +2069,18 @@ describe('changes for outside programs', () => {
     await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
     await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { added: ['F1'], refs: {} } }]));
     expect(names()).toEqual(['partStudio.change']);
+  });
+
+  it("asks the person before an outside program's delete of a workspace, and sends it once they allow it", async () => {
+    const { page, names } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Try' }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Delete the workspace Try'] })]));
+    expect(page.of('workspacesOpen')).toEqual([]);
+    await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
+    await vi.waitFor(() => expect(page.of('workspacesOpen')).toHaveLength(1));
+    await page.send({ type: 'workspacesOpen', call: page.of('workspacesOpen')[0]!.call, workspaces: [] });
+    await vi.waitFor(() => expect(names()).toEqual(['document.deleteWorkspace']));
   });
 
   it('sends nothing when the person refuses, and answers refused with their reason', async () => {

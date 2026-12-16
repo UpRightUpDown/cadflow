@@ -37,6 +37,8 @@ const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
 const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))].filter((id) => !declared.has(id));
 const manifest = {
   ...acmeManifest,
+  // An example deletes the workspace it branched.
+  asks: { ...acmeManifest.asks, workspaces: true },
   commands: [
     ...acmeManifest.commands,
     ...more.map((id) => ({ id, title: id, places: placesOf(examples.find((example) => handledBy(example.code).includes(id))!) })),

@@ -338,6 +338,16 @@ export function documentKit(world: PageWorld): void {
     if (moved()) throw fail('wrong-place', movedAway);
     const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
     if (workspace === asked.get('workspaceId')) throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
+    // Main holds the document's own history, so it is never deleted. Onshape's record of the
+    // document names it; one that does not leaves nothing deleted.
+    const record = call(use('documentProperties'), 'getCurrentDocument') as { id?: unknown; defaultWorkspace?: { id?: unknown } } | null;
+    const main = record?.id === documentId ? record?.defaultWorkspace?.id : undefined;
+    if (!isId(main)) throw fail('not-available', "Onshape's record of the document does not say which workspace is Main, so cadflow deletes none. Ask again in a moment.");
+    if (workspace === main) throw fail('not-allowed', `${args.workspace} is the document's Main workspace, which cadflow never deletes.`);
+    // The runtime gives the workspaces cadflow's other tabs have open.
+    const kept = Array.isArray(args.keep) ? (args.keep as unknown[]) : null;
+    if (!kept) throw fail('not-available', 'cadflow could not tell which workspaces its other tabs have open, so it deletes none.');
+    if (kept.includes(workspace)) throw fail('wrong-place', `${args.workspace} is open in another cadflow tab: close it there before you delete it.`);
     await served(() => call(use('branching'), 'delete', { documentId, workspaceId: workspace }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
     return undefined;
   }
@@ -957,7 +967,7 @@ export function documentKit(world: PageWorld): void {
     'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: () => workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces') },
     'document.switchWorkspace': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
     'document.branch': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'], run: makeBranch },
-    'document.deleteWorkspace': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'workspaceList', 'branching'], run: deleteWorkspace },
+    'document.deleteWorkspace': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'documentProperties', 'workspaceList', 'branching'], run: deleteWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
         const open = tabNames();
         return (await table(assemblyId())).table.tableRows.map((row) => rowOf(row, open));

@@ -7,7 +7,7 @@ import type { PagePackage } from '@cadflow/contracts/page';
  * carry the person's session. It does not govern frames, media, links, new tabs or inline handlers
  * set on the page, so it names none of them, and it binds only code that keeps to it.
  */
-export function worldPolicy(asks: PagePackage['asks']): string {
+export function worldPolicy(asks: Pick<PagePackage['asks'], 'network' | 'onshape'>): string {
   const any = asks.network.includes('*');
   const pictures = any ? ['https:'] : [...(asks.onshape ? ["'self'"] : []), ...asks.network.map((host) => `https://${host}`)];
   const sockets = any ? ['https:', 'wss:'] : [...(asks.onshape ? ["'self'"] : []), ...asks.network.flatMap((host) => [`https://${host}`, `wss://${host}`])];
@@ -21,7 +21,7 @@ export function worldPolicy(asks: PagePackage['asks']): string {
  * under the page's own policy, not its world's, so it is checked here against the same asks: it may
  * load what its world may load as a picture. `origin` is the page's, which a relative address names.
  */
-export function styleRefusal(asks: PagePackage['asks'], css: string, origin: string): string | null {
+export function styleRefusal(asks: Pick<PagePackage['asks'], 'network' | 'onshape'>, css: string, origin: string): string | null {
   for (const address of styleAddresses(css)) {
     const trimmed = address.trim();
     // An empty address or a #fragment names the page itself, and loads nothing.

@@ -832,6 +832,15 @@ export class PackagePages {
       case 'unask':
         this.#takeBack.get(`${id}:${message.ask}`)?.abort('The change ended before you answered, so nothing was sent.');
         return;
+      case 'workspacesOpen': {
+        // Read from each tab's address now, so a tab that moved since is counted where it is.
+        const workspaces = [...this.#pages].flatMap(([other, p]) => {
+          const open = other === id ? null : /^https:\/\/[^/]+\/documents\/[0-9a-f]{24}\/w\/([0-9a-f]{24})(?:[/?#]|$)/.exec(p.link.url());
+          return open ? [open[1]!] : [];
+        });
+        page.link.send({ type: 'workspacesOpen', call: message.call, workspaces: [...new Set(workspaces)] });
+        return;
+      }
       case 'step':
         page.step = message.step;
         this.#wake(id);

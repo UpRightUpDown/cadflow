@@ -33,7 +33,7 @@ export interface PagePackage {
   /** The panels its page code draws. */
   panels: Manifest['panels'];
   /** What its page code may reach, from its manifest, which its world's policy and the check of its styles are made from. */
-  asks: Pick<NonNullable<Manifest['asks']>, 'network' | 'onshape'>;
+  asks: Pick<NonNullable<Manifest['asks']>, 'network' | 'onshape' | 'workspaces'>;
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */
@@ -103,7 +103,9 @@ export type MainToPage =
   /** The person's answer to the page's `ask`, or cadflow's for them. */
   | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
   /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
-  | { type: 'panelPlaces'; panels: PlacedPanel[] };
+  | { type: 'panelPlaces'; panels: PlacedPanel[] }
+  /** The workspaces open in cadflow's other tabs, by id, as the page's `workspacesOpen` asked. */
+  | { type: 'workspacesOpen'; call: number; workspaces: string[] };
 
 /** A progress note of a package's host, as a page shows it: its text names the package. */
 export interface HostTaskNote {
@@ -248,6 +250,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
   // The document's name, when the tab can say it.
   z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
+  // The page asks which workspaces cadflow's other tabs have open, so a delete leaves them alone. The main process answers `workspacesOpen`.
+  z.object({ type: z.literal('workspacesOpen'), call: z.number().int() }),
   // A change asked about that can no longer happen, as when its step ended: the person is not asked.
   z.object({ type: z.literal('unask'), ask: z.number().int() }),
   // Whether the page waits for Onshape to open the document, holding the calls that need it.
