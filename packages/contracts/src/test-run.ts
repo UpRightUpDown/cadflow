@@ -10,7 +10,7 @@ const onThisComputer = z
  * the app as JSON in the `CADFLOW_TEST_RUN` environment variable and read once, as it starts.
  */
 export const testRun = z.strictObject({
-  /** The window works off screen, never takes the focus, and keeps drawing while covered. */
+  /** The window works off screen and never takes the focus. */
   hidden: z.boolean().optional(),
   /** Shows cadflow light or dark whatever the system's theme is, so pictures of both can be taken on one computer. */
   theme: z.enum(['light', 'dark']).optional(),

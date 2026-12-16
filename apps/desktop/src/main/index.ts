@@ -83,10 +83,8 @@ const testRun = (() => {
   }
 })();
 // A run a test or an agent started keeps its window off screen (see ShellWindow); a person's own
-// start never does. Windows stops drawing a window it thinks is covered, such as on a locked
-// screen, so such a run keeps drawing, and its pictures work unattended.
+// start never does.
 let unseen = testRun.hidden === true;
-if (unseen) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 

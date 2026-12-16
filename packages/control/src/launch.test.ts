@@ -27,13 +27,13 @@ describe('launch', () => {
     await launched.client.close();
   });
 
-  it('passes extra arguments to the app', async () => {
+  it('passes extra arguments to the app, and asks it to keep drawing while covered', async () => {
     const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-launch-'));
     // Stands in for the app: notes its arguments and exits before it answers.
     const app = join(userFolder, 'app.js');
     writeFileSync(app, `require('node:fs').writeFileSync(${JSON.stringify(join(userFolder, 'args.json'))}, JSON.stringify(process.argv.slice(2)))`);
     await expect(launch({ userFolder, detached: false, args: [app, '--remote-debugging-port=0'], env: { CADFLOW_APP: process.execPath } })).rejects.toThrow(/exited/);
-    expect(JSON.parse(readFileSync(join(userFolder, 'args.json'), 'utf8'))).toEqual(['--remote-debugging-port=0']);
+    expect(JSON.parse(readFileSync(join(userFolder, 'args.json'), 'utf8'))).toEqual(['--remote-debugging-port=0', '--disable-features=CalculateNativeWinOcclusion']);
   });
 
   it('gives a user folder named with a trailing dot its own profile, not the default one', () => {
