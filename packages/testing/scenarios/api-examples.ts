@@ -29,7 +29,8 @@ import { logLine, logMark } from '../src/logs.ts';
 // leaves one the run can find and delete, and no other run's.
 const runMark = randomUUID().slice(0, 8);
 const branchNamed = /(\.document\.branch\([^,]+, ')([^']+)'/g;
-const written = examplesOf(readSources()).filter((example) => example.lang === 'ts');
+// A ts block marked module is a package's source file, which `cadflow build` runs, not page code.
+const written = examplesOf(readSources()).filter((example) => example.lang === 'ts' && example.schema !== 'module');
 const named = written.flatMap((example) => [...example.code.matchAll(branchNamed)].map((m) => `${m[2]!} ${runMark}`));
 assert.equal(named.length, written.flatMap((example) => [...example.code.matchAll(/\.document\.branch\(/g)]).length, 'Every example that branches names its workspace in quotes, so the run can mark it.');
 const branches = [...new Set(named)];

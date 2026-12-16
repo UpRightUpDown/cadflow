@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventsRead } from '@cadflow/contracts/events';
 import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
@@ -270,6 +271,58 @@ describe('the cadflow command line', () => {
     const again = await cli('dev', working, '--follow', '--user-folder', userFolder);
     expect(asked).toEqual([working, working]);
     expect(again.out).toContain('10:00:00.123 command acme.count 2.5 ms failed: Cannot count 3 parts. at src/helper.ts:3:11 given {"parts":3}\n');
+  });
+
+  // Each build starts the project's TypeScript, which takes seconds on a busy machine.
+  describe('a package written in TypeScript', { timeout: 30_000 }, () => {
+    // A new project, with the repo's TypeScript where npm install would put the project's own.
+    async function made() {
+      const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-ts-')), 'shop');
+      expect(await cli('new', folder)).toMatchObject({ code: 0, err: '' });
+      mkdirSync(join(folder, 'node_modules'));
+      symlinkSync(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), join(folder, 'node_modules', 'typescript'), 'junction');
+      return folder;
+    }
+
+    it('makes a project, builds it, and packs only what it built', async () => {
+      const folder = await made();
+      expect(readdirSync(folder).toSorted()).toEqual(['.cadflow', '.gitignore', 'node_modules', 'package.json', 'src', 'tsconfig.json']);
+      expect(await cli('new', folder)).toMatchObject({ code: 1, err: expect.stringContaining('not empty') });
+      const out = mkdtempSync(join(tmpdir(), 'cadflow-ts-out-'));
+      // Packing never builds, so a project that was never built has nothing to pack.
+      expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('cadflow build') });
+      expect(await cli('build', folder)).toEqual({ code: 0, out: 'Built shop 0.1.0: shop.under\n', err: '' });
+      expect((await cli('pack', folder, '--out', out)).code).toBe(0);
+      const archive = readFileSync(join(out, 'shop-0.1.0.zip'));
+      expect(readZip(archive).map((f) => f.path).toSorted()).toEqual(['host.js', 'host.js.map', 'manifest.json']);
+    });
+
+    it('stops at a type error, names its place and keeps the last build that worked', async () => {
+      const folder = await made();
+      await cli('build', folder);
+      writeFileSync(join(folder, 'src', 'index.ts'), readFileSync(join(folder, 'src', 'index.ts'), 'utf8').replace('value < under', 'value < "under"'));
+      const failed = await cli('build', folder);
+      expect(failed.code).toBe(1);
+      expect(failed.err).toMatch(/^src\/index\.ts:15:\d+: TS2365: .*\nThe build stopped\. dist keeps the last build that worked\.\n$/);
+      expect(readFileSync(join(folder, 'dist', 'manifest.json'), 'utf8')).toContain('shop.under');
+    });
+
+    it('builds before dev loads it, and loads what it built', async () => {
+      const folder = await made();
+      const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+      const operations = new Operations();
+      const asked: string[] = [];
+      const shop: PackageInfo = { id: 'shop', name: 'Shop', version: '0.1.0', developer: 'Shop', description: '', folder, on: true, state: 'on', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: folder } };
+      operations.handle(packagesDev, ({ folder: loaded }) => {
+        asked.push(loaded);
+        return { package: shop, logAfter: -1 };
+      });
+      servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
+      const dev = await cli('dev', folder, '--user-folder', userFolder);
+      expect([dev.code, dev.err]).toEqual([0, '']);
+      expect(dev.out).toMatch(/^Built shop 0\.1\.0: shop\.under\nShop 0\.1\.0 runs from /);
+      expect(asked).toEqual([join(folder, 'dist')]);
+    });
   });
 
   describe('pairing', () => {
