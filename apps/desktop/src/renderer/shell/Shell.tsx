@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { currentSpace } from '@cadflow/contracts/layout';
 import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
@@ -7,7 +7,7 @@ import { Empty } from '@cadflow/ui/components/empty';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { pageLayout } from '@cadflow/ui/layout';
 import { pageTop, shellHeight, tabRowHeight } from '@cadflow/ui/window';
-import { run, useShellState } from '../bridge.ts';
+import { run, useShellEvent, useShellState } from '../bridge.ts';
 import { ApprovalBar } from './ApprovalBar.tsx';
 import { Seams } from './Seams.tsx';
 import { Sidebar } from './Sidebar.tsx';
@@ -25,6 +25,18 @@ export function Shell() {
   const arranged = state ? pageLayout(state.layout, { ...size, top, hidden: state.hidden }) : null;
   useTourAnchor(state?.tour ?? null, { x: arranged?.left ?? 0, y: top });
   useTourEscape(state);
+  // The space whose name is being typed, in the sidebar's header. Kept here, since Rename the space
+  // from the palette can bring the sidebar back in the same moment.
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const current = state?.layout.current;
+  useShellEvent(
+    useCallback(
+      (event) => {
+        if (event.type === 'rename-space' && current !== undefined) setRenaming(current);
+      },
+      [current, setRenaming],
+    ),
+  );
   if (!state || !arranged) return <div className="border-b border-border bg-toolbar" style={{ height: shellHeight }} />;
   const space = currentSpace(state.layout);
   const tab = state.tabs.find((each) => each.active);
@@ -44,9 +56,9 @@ export function Shell() {
       {arranged.panes.map(({ id, bounds }) => (
         <div key={id} aria-hidden className="absolute bg-background" style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }} />
       ))}
-      {arranged.left > 0 && <Sidebar state={state} space={space} arranged={arranged} top={top} />}
+      {arranged.left > 0 && <Sidebar state={state} space={space} arranged={arranged} top={top} renaming={renaming} setRenaming={setRenaming} />}
       <Seams seams={arranged.seams} />
-      {/* With more than one pane on screen, a line along its top marks the focused one, under the toolbar's controls for it, or along the window's top edge while the toolbar is hidden. */}
+      {/* With more than one pane on screen, a line along its top marks the focused one, under the toolbar's controls for it, or along the window's top edge while the toolbar is hidden. On macOS a hidden toolbar leaves no room above the pages, so it does not show there. */}
       {focused && arranged.panes.length > 1 && (
         <div aria-hidden className="pointer-events-none absolute h-0.5 bg-primary" style={{ left: focused.x, top: focused.y - 2, width: focused.width }} />
       )}

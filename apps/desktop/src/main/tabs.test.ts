@@ -55,6 +55,7 @@ class FakeView {
 function takeKeyboard(view: FakeView) {
   if (!view.visible || keyboard === view) return;
   keyboard = view;
+  shellKeyboard = false;
   tookKeyboard.push(view);
   view.webContents.emit('focus');
 }
@@ -114,6 +115,12 @@ function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
     isMinimized: () => minimized,
     isFocused: () => mainFocused,
     isDestroyed: () => false,
+    webContents: {
+      focus: () => {
+        keyboard = null;
+        shellKeyboard = true;
+      },
+    },
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
   return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
@@ -679,6 +686,14 @@ describe('Tabs in spaces and panes', () => {
     expect(keyboard).toBe(page(strip, 2));
   });
 
+  it('gives the keyboard to the window itself when the space comes to show no page', () => {
+    mainFocused = true;
+    const strip = restored();
+    page(strip, 1)!.webContents.focus();
+    strip.arrange({ type: 'create' });
+    expect([keyboard, shellKeyboard]).toEqual([null, true]);
+  });
+
   it('leaves the keyboard alone when it was not in a page, or the window is behind another', () => {
     const strip = restored();
     page(strip, 1)!.webContents.focus();
@@ -732,6 +747,13 @@ describe('Tabs in spaces and panes', () => {
       main.emit('focus');
       vi.runAllTimers();
       expect(keyboard).toBe(page(strip, 1));
+      // A space with no tab has no page to take it: the window's own page does.
+      strip.arrange({ type: 'create' });
+      shellKeyboard = false;
+      keyboard = null;
+      main.emit('focus');
+      vi.runAllTimers();
+      expect(shellKeyboard).toBe(true);
     } finally {
       vi.useRealTimers();
     }

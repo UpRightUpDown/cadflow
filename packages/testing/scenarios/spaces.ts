@@ -41,6 +41,13 @@ try {
       await assert.rejects(app.client.call(tabsScreenshot, { id: fits }), { code: 'not-on-screen' });
       const width = async () => (await app.client.call(tabsScreenshot, { id: notes })).width;
       const splitWidth = await width();
+      // The shell draws once its state arrives: wait for a row for each tab before the picture.
+      const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
+      try {
+        await waitFor('a sidebar row for each tab', () => shell.read<boolean>("document.querySelectorAll('[data-row]').length === 4"));
+      } finally {
+        shell.close();
+      }
       await app.windowShot('references');
       await app.runCommand('layout.zoom');
       await app.runCommand('layout.out');

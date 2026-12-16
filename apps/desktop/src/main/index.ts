@@ -312,13 +312,20 @@ function updateMenu(list: ShellState['commands'], installed: ShellState['package
 // What to reopen next run, written soon after it changes, so a crash loses little.
 let lastSaved = '';
 // A divider being dragged changes the layout many times a second, so the file is written once
-// changes rest, and at once as the window closes or cadflow quits.
+// changes rest, and at once as the window closes or cadflow quits. A page whose title never rests
+// still has its changes written within a few seconds.
 let saveTimer: NodeJS.Timeout | undefined;
+let saveBy = 0;
 function saveSoon(window: ShellWindow): void {
+  if (saveTimer === undefined) saveBy = Date.now() + 5000;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (shell === window) saveSession(window);
-  }, 500);
+  saveTimer = setTimeout(
+    () => {
+      saveTimer = undefined;
+      if (shell === window) saveSession(window);
+    },
+    Math.max(0, Math.min(500, saveBy - Date.now())),
+  );
 }
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
@@ -334,6 +341,7 @@ app.on('before-quit', () => {
 
 function saveSession(window: ShellWindow): void {
   clearTimeout(saveTimer);
+  saveTimer = undefined;
   if (quitting) return;
   const { tabs, active, layout, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };

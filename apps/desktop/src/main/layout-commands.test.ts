@@ -18,7 +18,7 @@ const twoPanes = (): Layout => ({
 
 // The tabs as the window keeps them, which record what the commands ask of them. Each new tab joins
 // the focused pane, as the window puts one opened in the background.
-function setUp(layout: Layout = twoPanes(), more: { hidden?: boolean } = {}) {
+function setUp(layout: Layout = twoPanes(), more: { hidden?: boolean; shellKeyboard?: boolean } = {}) {
   const commands = new Commands();
   const did: (LayoutAction | string)[] = [];
   let next = 4;
@@ -31,7 +31,12 @@ function setUp(layout: Layout = twoPanes(), more: { hidden?: boolean } = {}) {
       return tabs.layout.current === 1 ? 2 : null;
     },
     close: async (id: number) => void did.push(`close ${id}`),
-    arrange: (action: LayoutAction) => void did.push(action),
+    arrange: (action: LayoutAction) => {
+      did.push(action);
+      // A zoom is the one action whose result a command reads.
+      if (action.type === 'zoom') tabs.layout = { ...tabs.layout, spaces: tabs.layout.spaces.map((space) => (space.id === tabs.layout.current ? { ...space, zoom: space.focus } : space)) };
+    },
+    activeContents: () => ({ focus: () => void did.push('focus page') }),
     open: async (url: string, options: { background?: boolean }) => {
       did.push(`open ${url}${options.background ? ' in the background' : ''}`);
       return { id: next++ };
@@ -41,7 +46,7 @@ function setUp(layout: Layout = twoPanes(), more: { hidden?: boolean } = {}) {
     move: (id: number, index: number) => void did.push(`move ${id} to ${index}`),
     step: (by: number) => void did.push(`step ${by}`),
   };
-  const shell = { tabs, hidden: more.hidden ?? false, focusAddress: () => void did.push('focus address') };
+  const shell = { tabs, hidden: more.hidden ?? false, focusAddress: () => void did.push('focus address'), renameSpace: () => void did.push('name box'), window: { webContents: { isFocused: () => more.shellKeyboard ?? false } } };
   const settings = { get: (id: string) => (id === 'tabs.home' ? 'https://cad.onshape.com/documents' : undefined) };
   registerBrowserCommands(commands, { shell: () => shell, settings } as unknown as Browser);
   const run = async (id: string, args: Record<string, unknown> = {}, source: 'key' | 'outside' = 'key') => (await commands.run(id, { args: args as never, source })).value;
@@ -83,6 +88,15 @@ describe('layout commands', () => {
     expect(did).toEqual(['create', 'nextSpace', 'previousSpace', 'sidebar', 'merge', 'nextPane', 'previousPane', 'zoom', 'reset', 'balance'].map((type) => ({ type })));
   });
 
+  it("gives the keyboard to the zoomed pane's page when the shell had it, since the sidebar goes", async () => {
+    const fromShell = setUp(twoPanes(), { shellKeyboard: true });
+    await fromShell.run('layout.zoom');
+    expect(fromShell.did).toEqual([{ type: 'zoom' }, 'focus page']);
+    const fromPage = setUp();
+    await fromPage.run('layout.zoom');
+    expect(fromPage.did).toEqual([{ type: 'zoom' }]);
+  });
+
   it('takes what an outside program gives it, and refuses what does not fit rather than ignore it', async () => {
     const { did, run } = setUp();
     await run('layout.dock', { tab: 3, target: 10, edge: 'center' }, 'outside');
@@ -103,14 +117,14 @@ describe('layout commands', () => {
   it('offers the palette only the actions it can give everything to', () => {
     const { commands } = setUp();
     const offered = types.filter((type) => !commands.takes(`layout.${type}`));
-    expect(offered.toSorted()).toEqual(['balance', 'create', 'merge', 'nextPane', 'nextSpace', 'out', 'previousPane', 'previousSpace', 'remove', 'reset', 'sidebar', 'splitDown', 'splitRight', 'zoom']);
+    expect(offered.toSorted()).toEqual(['balance', 'create', 'merge', 'nextPane', 'nextSpace', 'out', 'previousPane', 'previousSpace', 'remove', 'rename', 'reset', 'send', 'sidebar', 'splitDown', 'splitRight', 'zoom']);
   });
 
   it('suggests keys for the sidebar and zooming that Onshape does not use', () => {
     const { commands } = setUp();
     const keys = commands.suggested().filter((binding) => binding.command.startsWith('layout.'));
     expect(keys).toEqual([
-      { command: 'layout.sidebar', keys: 'Mod+B' },
+      { command: 'layout.sidebar', keys: 'Mod+Shift+B' },
       { command: 'layout.zoom', keys: 'Mod+Shift+Enter' },
       { command: 'layout.out', keys: 'Mod+Shift+Backspace' },
     ]);
@@ -144,7 +158,7 @@ describe('layout commands', () => {
     const { commands, tabs } = setUp();
     tabs.layout.current = 2;
     const offered = types.filter((type) => commands.available(`layout.${type}`) && !commands.takes(`layout.${type}`));
-    expect(offered.toSorted()).toEqual(['create', 'nextSpace', 'previousSpace', 'remove', 'sidebar']);
+    expect(offered.toSorted()).toEqual(['create', 'nextSpace', 'previousSpace', 'remove', 'rename', 'sidebar']);
     for (const id of ['tabs.next', 'tabs.previous', 'tabs.moveLeft', 'tabs.moveRight']) expect(commands.available(id)).toBe(false);
   });
 
@@ -239,10 +253,31 @@ describe('layout commands', () => {
     });
   });
 
+  it('opens the name box to rename from the palette, bringing the sidebar back for it', async () => {
+    const { did, run, tabs } = setUp();
+    await run('layout.rename');
+    tabs.layout = { ...tabs.layout, sidebar: false };
+    await run('layout.rename');
+    expect(did).toEqual(['name box', { type: 'sidebar' }, 'name box']);
+  });
+
+  it('sends the tab to the next space, round to the first, when none is named', async () => {
+    const { did, run, tabs } = setUp();
+    await run('layout.send');
+    tabs.layout.current = 2;
+    tabs.layout.spaces[1]!.root = pane(20, [4]);
+    tabs.layout.spaces[1]!.focus = 20;
+    await run('layout.send');
+    expect(did).toEqual([
+      { type: 'send', space: 2, tab: 2 },
+      { type: 'send', space: 1, tab: 4 },
+    ]);
+  });
+
   it('says there is no tab to send from an empty space', async () => {
     const { run, tabs } = setUp();
     tabs.layout.current = 2;
-    await expect(run('layout.send', { space: 1 }, 'outside')).rejects.toMatchObject({ code: 'not-available', message: 'No tab is open in this space.' });
+    await expect(run('layout.send', { space: 1 }, 'outside')).rejects.toMatchObject({ code: 'not-available' });
   });
 });
 

@@ -133,6 +133,8 @@ export type ShellState = z.infer<typeof shellState>;
 /** One-off requests from the main process to the shell. */
 export const shellEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('focus-address') }),
+  // To the shell: open the box that names the space on screen.
+  z.object({ type: z.literal('rename-space') }),
   // To the overlay: it shows over a page only as a dragged tab's drop target.
   z.object({ type: z.literal('preview'), on: z.boolean() }),
 ]);

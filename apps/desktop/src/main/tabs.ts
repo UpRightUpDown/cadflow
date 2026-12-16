@@ -119,9 +119,10 @@ export class Tabs {
     window.on('focus', () => {
       if (!this.#options.screenForWindow()) this.#inWindow = false;
       // Chromium gives the keyboard back to the page that had it, once the window is in front. If
-      // that page left the screen meanwhile, the keyboard is nowhere: the focused pane's page takes it.
+      // that page left the screen meanwhile, the keyboard is nowhere: the focused pane's page takes it,
+      // or with none, the window's own page.
       setImmediate(() => {
-        if (!window.isDestroyed() && window.isFocused() && !webContents.getFocusedWebContents()) this.activeContents()?.focus();
+        if (!window.isDestroyed() && window.isFocused() && !webContents.getFocusedWebContents()) (this.activeContents() ?? window.webContents).focus();
       });
       this.#options.onChange();
     });
@@ -538,6 +539,9 @@ export class Tabs {
     this.#layout = layout;
     const now = focusedTab(layout);
     this.#sync(typing && now !== was ? now : null);
+    // A space with no tab leaves no page to type in: the window's own page takes the keyboard, so
+    // its keys still work.
+    if (typing && now === null) this.#window.webContents.focus();
     this.#options.onChange();
   }
 

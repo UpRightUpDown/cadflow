@@ -1,4 +1,4 @@
-import { AppWindow, ChevronDown, Ellipsis, Globe, Plus, X } from 'lucide-react';
+import { ChevronDown, Ellipsis, Globe, Plus, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -37,7 +37,11 @@ const switchTo = (id: number) =>
     () => false,
   );
 // A tab closed meanwhile some other way has nothing left to close.
-const closeTab = (id: number) => call(tabsClose, { id }).catch(() => {});
+const closeTab = (id: number) =>
+  call(tabsClose, { id }).then(
+    () => true,
+    () => false,
+  );
 const moveTab = (id: number, index: number) => void call(tabsMove, { id, index }).catch(() => {});
 
 /**
@@ -45,7 +49,15 @@ const moveTab = (id: number, index: number) => void call(tabsMove, { id, index }
  * that shows them, each group with a small map of where its pane sits. Its menus stay inside it,
  * since the pages cover the rest of the window.
  */
-export function Sidebar({ state, space, arranged, top }: { state: ShellState; space: Space; arranged: Arranged; top: number }) {
+export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: {
+  state: ShellState;
+  space: Space;
+  arranged: Arranged;
+  top: number;
+  // The space whose name is being typed, in the header while that space is in front.
+  renaming: number | null;
+  setRenaming: (space: number | null) => void;
+}) {
   const nav = useRef<HTMLElement>(null);
   // The same element, for the rows' tooltips, which must stay inside it.
   const [boundary, setBoundary] = useState<HTMLElement | null>(null);
@@ -62,15 +74,26 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   const [growing, setGrowing] = useState<number | null>(null);
   const opening = useRef(false);
   const known = useRef<Set<number> | null>(null);
-  // The space whose name is being typed, in the header while that space is in front.
-  const [renaming, setRenaming] = useState<number | null>(null);
   // The keyboard follows what it acted on when that leaves its place: a tab moved to another pane,
-  // or the space's name after the space changes.
-  const follow = useRef<{ tab: number; pane: number } | 'space' | null>(null);
+  // or the new space's name. It waits for that space, since the menu's own close renders first.
+  const follow = useRef<{ tab: number; pane: number } | { space: number } | null>(null);
+  // Anything else that takes away what had the keyboard, such as a merge taking its pane, leaves it
+  // on the tab in front, or the space's name in a space with no tab, rather than on nothing.
+  const had = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (had.current && !had.current.isConnected && document.activeElement === document.body && !follow.current) {
+      (nav.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]') ?? nav.current?.querySelector<HTMLElement>('h2 button'))?.focus({ preventScroll: true });
+    }
+  });
   useLayoutEffect(() => {
     const want = follow.current;
-    const element =
-      want === 'space' ? nav.current?.querySelector<HTMLElement>('h2 button') : want ? nav.current?.querySelector<HTMLElement>(`[data-pane="${want.pane}"] [data-row="${want.tab}"]`) : null;
+    const element = !want
+      ? null
+      : 'space' in want
+        ? want.space === space.id
+          ? nav.current?.querySelector<HTMLElement>('h2 button')
+          : null
+        : nav.current?.querySelector<HTMLElement>(`[data-pane="${want.pane}"] [data-row="${want.tab}"]`);
     if (!element) return;
     follow.current = null;
     element.focus({ preventScroll: true });
@@ -80,7 +103,6 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   const byId = new Map(state.tabs.map((tab) => [tab.id, tab]));
   const shown = new Set(arranged.panes.map((pane) => pane.id));
   const places = space.root ? placeNames(paneBoxes(space.root, { x: 0, y: 0, width: 1, height: 1 }, 0)) : new Map<number, string>();
-  const windowed = state.tabs.filter((tab) => tab.window);
   const focusedPane = stacks.find((pane) => pane.id === space.focus);
   const otherSpaces = state.layout.spaces.filter((each) => each.id !== space.id);
   const closeKeys = keysOf(state, 'tabs.close');
@@ -95,6 +117,13 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
     opening.current = false;
     setGrowing(added.id);
   }, [state.tabs]);
+  // A command that was refused leaves nothing for the keyboard to follow.
+  const following = (want: NonNullable<typeof follow.current>, act: () => Promise<boolean>) => {
+    follow.current = want;
+    void act().then((done) => {
+      if (!done && follow.current === want) follow.current = null;
+    });
+  };
   const open = (request: Omit<MenuRequest, 'within'>) => {
     follow.current = null;
     const within = nav.current?.getBoundingClientRect();
@@ -124,10 +153,7 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
     ...state.layout.spaces.map((each) => ({
       label: each.name,
       checked: each.id === space.id,
-      run: () => {
-        follow.current = 'space';
-        void run('layout.select', { space: each.id });
-      },
+      run: () => following({ space: each.id }, () => run('layout.select', { space: each.id })),
     })),
     null,
     { label: 'New space', run: newSpace },
@@ -136,8 +162,7 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   ];
 
   const paneMenu = (pane: Pane): MenuEntry[] => [
-    // The sidebar goes with the zoom, so the keyboard goes to the page, as a click on it would.
-    { label: 'Zoom this pane', run: () => void inFront(pane, pane.active).then((ok) => ok && run('layout.zoom').then((done) => done && switchTo(pane.active))) },
+    { label: 'Zoom this pane', run: then(pane, 'layout.zoom') },
     { label: 'Split right', run: then(pane, 'layout.splitRight') },
     { label: 'Split down', run: then(pane, 'layout.splitDown') },
     { label: 'Merge the pane into the one beside it', run: then(pane, 'layout.merge') },
@@ -146,14 +171,16 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
     { label: 'Stack every tab in one pane', run: () => void run('layout.reset') },
   ];
 
-  const tabMenu = (tab: Tab, pane: Pane | undefined, opener: HTMLElement): MenuEntry[] => {
-    // A choice that takes the row out of the sidebar leaves the keyboard on the row beside it.
-    const leaving = (act: () => void) => () => {
+  const tabMenu = (tab: Tab, pane: Pane, opener: HTMLElement): MenuEntry[] => {
+    // A choice that takes the row out of the sidebar leaves the keyboard on the row beside it,
+    // and gives it back to the row if the row stays after all.
+    const leaving = (act: () => Promise<boolean>) => () => {
       besideRow(opener)?.focus({ preventScroll: true });
-      act();
+      void act().then((done) => {
+        if (!done && opener.isConnected) opener.focus({ preventScroll: true });
+      });
     };
-    const close = leaving(() => void closeTab(tab.id));
-    if (!pane) return [{ label: 'Move tab back to the main window', run: () => void run('tabs.toStrip', { id: tab.id }) }, null, { label: 'Close tab', run: close }];
+    const close = leaving(() => closeTab(tab.id));
     const at = pane.tabs.indexOf(tab.id);
     const list = state.tabs.map((each) => each.id);
     const move = (slot: number) => () => {
@@ -168,12 +195,9 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
         .filter((each) => each.id !== pane.id)
         .map((each) => ({
           label: `Move to the ${(places.get(each.id) ?? 'other').toLowerCase()} pane`,
-          run: () => {
-            follow.current = { tab: tab.id, pane: each.id };
-            void run('layout.dock', { tab: tab.id, target: each.id, edge: 'center' });
-          },
+          run: () => following({ tab: tab.id, pane: each.id }, () => run('layout.dock', { tab: tab.id, target: each.id, edge: 'center' })),
         })),
-      ...otherSpaces.map((each) => ({ label: `Move to ${each.name}`, run: leaving(() => void run('layout.send', { tab: tab.id, space: each.id })) })),
+      ...otherSpaces.map((each) => ({ label: `Move to ${each.name}`, run: leaving(() => run('layout.send', { tab: tab.id, space: each.id })) })),
       ...(tab.url.startsWith(`${packageTabScheme}:`) ? [{ label: 'Move to its own window', run: then(pane, 'tabs.toWindow', tab.id) }] : []),
       null,
       { label: 'Close tab', run: close },
@@ -181,10 +205,10 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   };
 
   const target = drag.view?.target;
-  const row = (tab: Tab, pane: Pane | undefined, index: number, rows: number) => {
-    const focused = pane !== undefined && space.focus === pane.id && pane.active === tab.id;
-    const look = focused ? 'focused' : pane?.active === tab.id ? (shown.has(pane.id) ? 'visible' : 'selected') : 'stacked';
-    const slot = target?.kind === 'slot' && target.pane === pane?.id ? target.slot : -1;
+  const row = (tab: Tab, pane: Pane, index: number, rows: number) => {
+    const focused = space.focus === pane.id && pane.active === tab.id;
+    const look = focused ? 'focused' : pane.active === tab.id ? (shown.has(pane.id) ? 'visible' : 'selected') : 'stacked';
+    const slot = target?.kind === 'slot' && target.pane === pane.id ? target.slot : -1;
     return (
       <TabRow
         key={tab.id}
@@ -197,7 +221,7 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
         growing={growing === tab.id}
         closing={closing.has(tab.id)}
         closeKeys={focused ? closeKeys : undefined}
-        pointer={pane ? drag.handlers(tab.id, focused) : undefined}
+        pointer={drag.handlers(tab.id, focused)}
         within={boundary}
         onSelect={() => void switchTo(tab.id)}
         onClose={(now) => (now ? void closeTab(tab.id) : setClosing((all) => new Set(all).add(tab.id)))}
@@ -248,7 +272,7 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
   };
 
   return (
-    <nav ref={navRef} aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
+    <nav ref={navRef} onFocus={(event) => (had.current = event.target)} aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
       <SpaceHeader
         key={space.id}
         space={space}
@@ -275,14 +299,6 @@ export function Sidebar({ state, space, arranged, top }: { state: ShellState; sp
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {stacks.map(stack)}
-        {windowed.length > 0 && (
-          <section aria-label="Tabs in windows of their own" className="mt-3">
-            <p className="flex h-7 items-center px-2.5 text-2xs text-muted-foreground">In windows of their own</p>
-            <div role="tablist" aria-orientation="vertical" aria-label="Tabs in windows of their own">
-              {windowed.map((tab, index) => row(tab, undefined, index, windowed.length))}
-            </div>
-          </section>
-        )}
       </div>
       {menu && <Menu request={menu} onClose={closeMenu} />}
     </nav>
@@ -380,7 +396,7 @@ interface RowProps {
   growing: boolean;
   closing: boolean;
   closeKeys: string | undefined;
-  pointer: ReturnType<ReturnType<typeof useTabDrag>['handlers']> | undefined;
+  pointer: ReturnType<ReturnType<typeof useTabDrag>['handlers']>;
   within: HTMLElement | null;
   onSelect: () => void;
   onClose: (now: boolean) => void;
@@ -434,8 +450,6 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
         onPointerEnter={measure}
         onFocus={measure}
         {...pointer}
-        // A row in a window of its own brings that window forward on click; the others switch on press.
-        onClick={pointer ? undefined : onSelect}
         onAuxClick={(event) => event.button === 1 && onClose(true)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -458,8 +472,6 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
         {insert && <span aria-hidden className={cn('pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary', insert === 'before' ? '-top-px' : '-bottom-px')} />}
         {tab.favicon && brokenIcon !== tab.favicon ? (
           <img src={tab.favicon} alt="" draggable={false} onError={() => setBrokenIcon(tab.favicon!)} className={cn(icon, 'rounded-sm')} />
-        ) : tab.window ? (
-          <AppWindow aria-hidden className={icon} strokeWidth={1.75} />
         ) : (
           <Globe aria-hidden className={icon} strokeWidth={1.75} />
         )}

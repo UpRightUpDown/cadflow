@@ -318,6 +318,12 @@ export class ShellWindow {
     this.send({ type: 'focus-address' });
   }
 
+  renameSpace(): void {
+    this.setScreen(null);
+    this.window.webContents.focus();
+    this.send({ type: 'rename-space' });
+  }
+
   push(state: ShellState): void {
     // The tour takes the focus as it starts. A step the person does keeps the focus where they
     // put it, such as the address bar of a tab they opened; Esc reaches the tour from the shell too.

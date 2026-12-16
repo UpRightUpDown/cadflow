@@ -65,9 +65,11 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
     label: 'Layout',
     entries: [
       'layout.create',
+      'layout.rename',
       'layout.remove',
       'layout.nextSpace',
       'layout.previousSpace',
+      'layout.send',
       separator,
       'layout.splitRight',
       'layout.splitDown',

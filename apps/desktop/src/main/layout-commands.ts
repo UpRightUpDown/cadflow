@@ -13,11 +13,17 @@ export function focusedPane(layout: Layout): Pane | undefined {
 
 type Type = LayoutAction['type'];
 
+// The space after this one, round to the first.
+function nextSpace(layout: Layout, from: number): number {
+  const at = layout.spaces.findIndex((space) => space.id === from);
+  return layout.spaces[(at + 1) % layout.spaces.length]!.id;
+}
+
 interface Spec {
   title: string;
   keys?: string[];
   takes?: string;
-  available?: () => boolean;
+  available?: (asked: { args: JsonObject }) => boolean;
   // A command that acts on the space on screen or its focused pane refuses to run once that changed
   // while a package's chain held it: its action names no space or pane to act on instead.
   on?: 'space' | 'pane';
@@ -41,13 +47,15 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
   const id = 'from layout.get';
   const specs: Record<Type, Spec> = {
     create: { title: 'New space' },
-    rename: { title: 'Rename the space', takes: `the new name as name, and optionally another space's id ${id} as space` },
+    // Without a name, the palette and keys open the sidebar's box for it; the sidebar goes with a zoom.
+    rename: { title: 'Rename the space', available: ({ args }) => args.name !== undefined || (!browser.shell().hidden && space().zoom === null) },
     remove: { title: 'Remove the space and keep its tabs', available: spaces },
     select: { title: 'Go to a space', takes: `the space's id ${id} as space` },
     nextSpace: { title: 'Next space', available: spaces, on: 'space' },
     previousSpace: { title: 'Previous space', available: spaces, on: 'space' },
-    send: { title: 'Move the tab to another space', takes: `the space's id ${id} as space, and optionally another tab's id as tab`, available: spaces },
-    sidebar: { title: 'Show or hide the sidebar', keys: ['Mod+B'], available: () => !browser.shell().hidden && space().zoom === null },
+    // Without a space, to the next one, so the palette and keys can run it too.
+    send: { title: 'Move the tab to the next space', available: ({ args }) => spaces() && (args.tab !== undefined || pane() !== undefined) },
+    sidebar: { title: 'Show or hide the sidebar', keys: ['Mod+Shift+B'], available: () => !browser.shell().hidden && space().zoom === null },
     dock: { title: 'Dock a tab', takes: `the tab's id as tab, the id of the pane or split ${id} to put it by as target, and edge: left, top, right, bottom or center` },
     resize: { title: 'Resize a split', takes: `the split's id ${id} as split, and the share its first side gets, from 0.1 to 0.9, as ratio` },
     splitRight: { title: 'Split right', available: () => pane() !== undefined, on: 'pane' },
@@ -92,8 +100,13 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
           if ((type === 'splitRight' || type === 'splitDown') && now.pane === at.pane && now.tab !== at.tab) throw new OperationError('not-available', 'The tab to split changed before the command ran.');
           if (now.space !== at.space || (spec.on === 'pane' && now.pane !== at.pane)) throw new OperationError('not-available', `${spec.title} did nothing: the ${spec.on === 'pane' ? 'focused pane' : 'space on screen'} changed before it ran.`);
         }
+        if (type === 'rename' && args.name === undefined) {
+          if (!state().sidebar) tabs().arrange({ type: 'sidebar' });
+          browser.shell().renameSpace();
+          return state();
+        }
         // Without one named, the space or tab on screen when it was asked for.
-        const filled = type === 'rename' || type === 'remove' ? { space: at.space, ...args } : type === 'send' ? { ...(at.tab === null ? {} : { tab: at.tab }), ...args } : args;
+        const filled = type === 'rename' || type === 'remove' ? { space: at.space, ...args } : type === 'send' ? { space: nextSpace(state(), at.space), ...(at.tab === null ? {} : { tab: at.tab }), ...args } : args;
         const parsed = layoutAction.safeParse({ ...filled, type });
         if (!parsed.success) {
           const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`).join('; ');
@@ -101,7 +114,12 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
         }
         const action = parsed.data;
         if (action.type === 'send' && action.tab === undefined) throw new OperationError('not-available', 'No tab is open in this space.');
-        return action.type === 'splitRight' || action.type === 'splitDown' ? split(action.type) : arrange(action);
+        if (action.type === 'splitRight' || action.type === 'splitDown') return split(action.type);
+        const done = arrange(action);
+        // Zooming in is for working in that pane, and takes the sidebar away: a keyboard left in the
+        // shell goes to the pane's page.
+        if (action.type === 'zoom' && space().zoom !== null && browser.shell().window.webContents.isFocused()) tabs().activeContents()?.focus();
+        return done;
       },
     });
   }
