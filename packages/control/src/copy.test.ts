@@ -124,7 +124,7 @@ describe('copySource', () => {
       ['keys.json', '[{ "keys": "Alt+G", "command": "gone.run" }]'],
       ['packages.json', '{ "kept": { "gone": ["gone.color"] } }'],
       ['data/gone/notes.txt', 'kept'],
-    ]) {
+    ] as const) {
       const folder = temp('user');
       write(folder, { [file]: text });
       expect(() => copySource({ from, to, id: 'gone', userFolder: folder })).toThrow(/was a package's id in this user folder/);

@@ -48,7 +48,7 @@ type Project = z.infer<typeof project>;
 const copyState = z.object({ from: z.string().min(1) }).strict();
 
 /** Who made a package and under what license, as the copy records it. */
-export interface Origin {
+interface Origin {
   id: string;
   name: string;
   version: string;
@@ -355,9 +355,9 @@ export function copySource(options: { from: string; to: string; id: string; name
   };
 }
 
-export type ChangeKind = 'take' | 'merge' | 'same' | 'conflict';
+type ChangeKind = 'take' | 'merge' | 'same' | 'conflict';
 
-export interface FileChange {
+interface FileChange {
   path: string;
   /** take: only the original changed it. merge: both did, apart. same: both did, alike. conflict: both did, in the same lines. */
   kind: ChangeKind;
