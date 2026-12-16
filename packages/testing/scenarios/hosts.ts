@@ -14,6 +14,7 @@ import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList } from '@cadflow/contracts/package';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { quietStart } from '../src/onshape-session.ts';
@@ -58,12 +59,12 @@ try {
     'The internet',
     'The program whoami on your computer',
   ]);
-  for (const reach of review.reaches) console.log(`  asks for: ${reach}`);
+  for (const reach of review.reaches) saw(`asks for: ${reach}`);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('review');
   await client.call(packagesAgree, { id: 'acme.parts' });
   assert.deepEqual(await host(), { state: 'stopped' });
-  console.log('  installed: its host waits until something needs it');
+  saw('installed: its host waits until something needs it');
 
   // The person chooses the folder; its app command and an outside program read it in the host.
   await client.call(settingsSet, { id: 'acme.parts.folder', value: parts });
@@ -77,7 +78,7 @@ try {
   ]);
   const kept = JSON.parse(readFileSync(join(app.userFolder, 'data', 'acme.parts', 'last-count.json'), 'utf8')) as { total: number };
   assert.equal(kept.total, 14);
-  console.log('  the host read parts.csv from the chosen folder and kept the count in data/acme.parts');
+  saw('the host read parts.csv from the chosen folder and kept the count in data/acme.parts');
 
   // What it did not ask for is refused; what it asked for works.
   const reached = async (args: Record<string, string>) => (await call('acme.parts.reach', args)) as { ok: boolean; code?: string; message?: string };
@@ -88,11 +89,11 @@ try {
   ] as const) {
     const answer = await reached(args);
     assert.deepEqual([answer.ok, answer.code], [false, 'not-allowed'], JSON.stringify(answer));
-    console.log(`  refused ${what}: ${answer.message}`);
+    saw(`refused ${what}: ${answer.message}`);
   }
   assert.deepEqual(await reached({ file: join(parts, 'parts.csv') }), { ok: true, text: 'bolt,4\nnut,8\nwasher,2\n' });
   assert.equal((await reached({ program: 'whoami' })).ok, true);
-  console.log('  reached the chosen folder and whoami, as asked');
+  saw('reached the chosen folder and whoami, as asked');
 
   // The host is the app's own executable run as Node, under Node's permission model, given only
   // its code, its data folder, the chosen folder to read, and programs.
@@ -101,26 +102,26 @@ try {
   const line = commandLine(before!.pid!);
   for (const flag of ['--permission', `--allow-fs-write=${join(app.userFolder, 'data', 'acme.parts')}`, `--allow-fs-read=${parts}`, '--allow-child-process']) assert.ok(line.includes(flag), `${flag} is not in ${line}`);
   assert.ok(!line.includes(`--allow-fs-write=${parts}`) && !line.includes('--allow-addons') && !line.includes('--allow-worker'), line);
-  console.log(`  its process runs under Node's permission model: ${[...new Set(line.match(/--permission|--allow-[\w-]+/g))].join(' ')}`);
+  saw(`its process runs under Node's permission model: ${[...new Set(line.match(/--permission|--allow-[\w-]+/g))].join(' ')}`);
 
   // Killing its process: the call it was on fails, the app carries on, and the next call starts it.
   let mark = await logMark(client);
   process.kill(before!.pid!);
-  console.log(`  ${await logLine(client, 'Its host quit unexpectedly', mark)}`);
+  saw(`${await logLine(client, 'Its host quit unexpectedly', mark)}`);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('host-stopped');
   assert.ok((await client.call(tabsList, {})).tabs.length > 0);
   assert.equal(((await call('acme.parts.list')) as unknown[]).length, 3);
   assert.notEqual((await host())?.pid, before!.pid);
-  console.log('  the app carried on, and the next call started a new host');
+  saw('the app carried on, and the next call started a new host');
 
   // With nothing to do, it stops by itself, and starts again on the next call.
   mark = await logMark(client);
-  console.log(`  ${await logLine(client, 'Its host stopped: it had nothing to do', mark)}`);
+  saw(`${await logLine(client, 'Its host stopped: it had nothing to do', mark)}`);
   assert.deepEqual(await host(), { state: 'stopped' });
   assert.equal(((await call('acme.parts.list')) as unknown[]).length, 3);
   assert.equal((await host())?.state, 'running');
-  console.log(`  stopped after ${idleSeconds} s idle, and started again on the next call`);
+  saw(`stopped after ${idleSeconds} s idle, and started again on the next call`);
   assert.equal(existsSync(join(source, 'data')), false);
 } finally {
   await app.quit();

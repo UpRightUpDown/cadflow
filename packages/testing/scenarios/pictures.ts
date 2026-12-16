@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { deflateSync, crc32 } from 'node:zlib';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -70,7 +71,7 @@ try {
 
   // The host fetched the picture whole, and the page drew it at its own size.
   assert.deepEqual(await show(`http://localhost:${port}/bolt.png`), { shown: true, width: 32 });
-  console.log(`  the catalog's picture came through the host as ${picture.length} bytes and drew in the document`);
+  saw(`the catalog's picture came through the host as ${picture.length} bytes and drew in the document`);
   // Two frames of the page, so the panel is on screen for the picture.
   await app.drawn('acme.catalog');
   await app.windowShot('picture');
@@ -81,7 +82,7 @@ try {
     `return await cadflow.functions.call('acme.catalog.quote', { url: ${JSON.stringify(`http://localhost:${port}/quote`)}, picture: ${JSON.stringify(picture.toString('base64'))} });`,
   );
   assert.deepEqual(quote, { bytes: picture.length, part: 'M6 × 20' });
-  console.log(`  the host sent the picture back as ${picture.length} bytes and read the quote: ${JSON.stringify(quote)}`);
+  saw(`the host sent the picture back as ${picture.length} bytes and read the quote: ${JSON.stringify(quote)}`);
 
   // Page code reaches the sites its manifest names and no other. A no-cors request settles whatever
   // the site answers, so only the world's policy can refuse it.
@@ -89,19 +90,19 @@ try {
     app.evaluate(id, `try { await fetch(${JSON.stringify(url)}, { mode: 'no-cors' }); return true; } catch { return false; }`);
   assert.equal(await reaches('acme.catalog', 'https://example.com/'), true);
   assert.equal(await reaches('acme.catalog', 'https://example.org/'), false);
-  console.log('  page code reached example.com, which its manifest names, and not example.org');
+  saw('page code reached example.com, which its manifest names, and not example.org');
 
   // Only a world whose package asks for onshape may fetch Onshape's site.
   const sessionInfo = (id: string) =>
     app.evaluate(id, "try { return (await fetch('/api/users/sessioninfo')).status; } catch { return 'refused'; }");
   assert.equal(await sessionInfo('acme.account'), 200);
   assert.equal(await sessionInfo('acme.catalog'), 'refused');
-  console.log("  Acme account read Onshape's session info as the person; Acme catalog, which did not ask, was refused");
+  saw("Acme account read Onshape's session info as the person; Acme catalog, which did not ask, was refused");
 
   // The same picture at an address the manifest does not name.
   await assert.rejects(show(`http://127.0.0.1:${port}/bolt.png`), (error: { message: string }) => {
     assert.match(error.message, /did not name 127\.0\.0\.1/);
-    console.log(`  refused an address it did not name: ${error.message}`);
+    saw(`refused an address it did not name: ${error.message}`);
     return true;
   });
 } finally {

@@ -8,8 +8,11 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { drag, key, move, press, typeText } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.notes', 'acme.pairs'],
@@ -53,20 +56,6 @@ const notes = (host: DomNode | null) => host !== null && textOf(host).includes('
 const panelOf = (page: Page) => boxOf(page, 'The notes panel', (node, host) => node === host && notes(host));
 const center = (box: Box) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
 
-async function mouse(page: Page, type: string, at: { x: number; y: number }, held: boolean) {
-  await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: held || type !== 'mouseMoved' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: 1 });
-}
-async function click(page: Page, at: { x: number; y: number }) {
-  await mouse(page, 'mouseMoved', at, false);
-  await mouse(page, 'mousePressed', at, true);
-  await mouse(page, 'mouseReleased', at, false);
-}
-async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }) {
-  await mouse(page, 'mouseMoved', from, false);
-  await mouse(page, 'mousePressed', from, true);
-  for (let step = 1; step <= 10; step++) await mouse(page, 'mouseMoved', { x: from.x + (by.x * step) / 10, y: from.y + (by.y * step) / 10 }, true);
-  await mouse(page, 'mouseReleased', { x: from.x + by.x, y: from.y + by.y }, false);
-}
 const near = (a: number, b: number) => Math.abs(a - b) <= 2;
 
 try {
@@ -98,14 +87,11 @@ try {
   const eightRows = await boxOf(page, 'The eight-row box', (node, host) => host !== null && textOf(host).includes('Eight rows') && node.nodeName === 'TEXTAREA');
   await evaluate('globalThis.rows.close(); return null;');
   assert.ok(eightRows.height > threeRows.height * 2, `A box of eight rows is ${eightRows.height} px tall, and one of three ${threeRows.height} px.`);
-  await click(page, center(await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA')));
-  await page.send('Input.insertText', { text: 'Check the wall near the bore.' });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  await page.send('Input.insertText', { text: 'Ask about the fillet on the top edge.' });
+  await press(page, center(await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA')));
+  await typeText(page, 'Check the wall near the bore.\nAsk about the fillet on the top edge.');
   const copying = await logMark(client);
-  await click(page, center(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')));
-  console.log(`  ${await logLine(client, 'Copied', copying)}`);
+  await press(page, center(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')));
+  saw(`${await logLine(client, 'Copied', copying)}`);
   // The same copy, by its command, as the palette and a key run it.
   assert.deepEqual(await run('acme.notes.copy'), { copied: true });
   await boxOf(page, 'The Copied button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copied');
@@ -123,12 +109,9 @@ try {
   const dragged = await panelOf(page);
   assert.ok(near(dragged.width, moved.width + 80) && near(dragged.height, moved.height + 60), `The panel is ${dragged.width} by ${dragged.height}, from ${moved.width} by ${moved.height}.`);
   // Pressed, the title has the focus: an arrow key moves the panel, and with Shift sizes it.
-  const press = async (key: string, shift = false) => {
-    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowDown: 40 }[key] });
-  };
   const camera = await evaluate('return await cadflow.view.camera();');
-  await press('ArrowLeft');
-  await press('ArrowDown', true);
+  await key(page, 'ArrowLeft');
+  await key(page, 'ArrowDown', { shift: true });
   assert.deepEqual(await evaluate('return await cadflow.view.camera();'), camera, "The arrow keys on the panel's title turned Onshape's view.");
   const sized = await panelOf(page);
   assert.ok(near(sized.left, dragged.left - 16) && near(sized.height, dragged.height + 16), `The arrow keys left the panel at ${JSON.stringify(sized)}, from ${JSON.stringify(dragged)}.`);
@@ -173,7 +156,7 @@ try {
   const theme = await page.read<string>('document.body.dataset.osTheme');
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}`);
   // The pointer, left where a drag ended, would show a button hovered: it rests on an empty part of the view.
-  await mouse(page, 'mouseMoved', { x: 700, y: 130 }, false);
+  await move(page, { x: 700, y: 130 });
   // The panel takes the theme: wait until it stands fully shown and its button has faded to the
   // theme's surface, as DevTools reads them inside the closed shadow root.
   await page.send('CSS.enable');
@@ -184,12 +167,13 @@ try {
     const { computedStyle } = (await page.send('CSS.getComputedStyleForNode', { nodeId: node.nodeId })) as { computedStyle: { name: string; value: string }[] };
     return computedStyle.find((style) => style.name === name)?.value;
   };
-  for (const until = Date.now() + 10_000; ; await drawn()) {
+  let last = {};
+  await poll(() => `the panel to take the other theme; last read ${JSON.stringify(last)}`, async () => {
     const opacity = await styleOf((node, host) => notes(host) && node.nodeName === 'SECTION', 'opacity');
     const button = await styleOf((node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details', 'background-color');
-    if (opacity === '1' && button === surface) break;
-    assert.ok(Date.now() < until, `The panel did not take the other theme within 10 s: opacity ${opacity}, button ${button}.`);
-  }
+    last = { opacity, button };
+    return opacity === '1' && button === surface;
+  }, 10_000);
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
   await run('acme.notes.mark', { question: [], change: [] });

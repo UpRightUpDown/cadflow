@@ -7,6 +7,7 @@
 // with not-found and what is there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -67,7 +68,7 @@ try {
   assert.equal(named(await parts(), 'Names part').color, '#e63c3c');
   // Mass properties take the part by name too: the block is 20 by 20 by 15 mm.
   assert.equal(((await evaluate("return await cadflow.partStudio.massProperties(['Names part']);")) as { volume: number }).volume, 6000);
-  console.log(`  ${block} became Names part, and Names block became Names tall block, 15 mm deep`);
+  saw(`${block} became Names part, and Names block became Names tall block, 15 mm deep`);
 
   // Suppressed and back, and the part hidden, by name.
   assert.equal(await change('partStudio', [{ suppress: 'Names tall block' }]), 'done');
@@ -89,7 +90,7 @@ try {
   assert.equal(twice.code, 'not-found');
   assert.match(twice.message, /has 2 features and folders named Names tall block: give its id, one of/);
   assert.equal((await features()).filter((feature) => feature.state === 'suppressed').length, 0);
-  console.log(`  refused: ${nothing.message} / ${twice.message}`);
+  saw(`refused: ${nothing.message} / ${twice.message}`);
 
   await open(assembly);
   assert.deepEqual((await tree()).instances, [], 'The scratch Assembly must start empty.');
@@ -132,7 +133,7 @@ try {
   now = await tree();
   assert.notEqual(named(now.mates, 'Names hinge').state, 'suppressed');
   assert.notEqual(named(now.connectors, 'Names connector').state, 'suppressed');
-  console.log(`  ${base}, ${top}, Names hinge and Names connector changed by name`);
+  saw(`${base}, ${top}, Names hinge and Names connector changed by name`);
 
   // The view takes them by name too. A name it could not take would come back as the error.
   assert.equal(await evaluate(`return (await cadflow.view.highlight([${JSON.stringify(top)}])) ?? null;`), null);
@@ -164,7 +165,7 @@ try {
   // JSON leaves the configuration out, so a row reads as an instance's source.
   const listed = rows.map(({ source }) => JSON.stringify({ ...source, configuration: undefined })).toSorted();
   assert.deepEqual(listed, [JSON.stringify(here), JSON.stringify(old)].toSorted());
-  console.log(`  ${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`);
+  saw(`${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`);
 
   // A step for the Part Studio, by its tab's name, while the Assembly is on screen: refused, and
   // the Part Studio is as it was.
@@ -173,7 +174,7 @@ try {
   assert.match(away.message, /not on screen/);
   await open(document);
   named(await parts(), 'Names part');
-  console.log(`  a step for ${studio} from the Assembly: ${away.code}: ${away.message}`);
+  saw(`a step for ${studio} from the Assembly: ${away.code}: ${away.message}`);
 } finally {
   await app.quit();
 }

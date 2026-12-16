@@ -10,7 +10,10 @@ import { shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { button, press } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { launchApp } from '../src/launcher.ts';
 
 async function cli(...argv: string[]) {
@@ -34,8 +37,8 @@ for (const theme of ['light', 'dark'] as const) {
     const { port } = readControlFile(userFolder)!;
 
     const pairing = cli('pair', 'Bill of materials script', '--access', 'read', '--user-folder', userFolder);
-    await waitFor('the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('asks to pair')`));
-    await pressButton(overlay, 'Pair');
+    await poll('the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('asks to pair')`));
+    await press(overlay, button('Pair'));
     const token = (await pairing).out.trim();
     const program = await ControlClient.connectTo({ port, token });
     await program.call(tabsList, {});
@@ -46,20 +49,20 @@ for (const theme of ['light', 'dark'] as const) {
     const broken = good.replace('"Bill of materials script",', '"Bill of materials script"');
     const line = broken.split('\n').findIndex((l) => l.includes('"access"')) + 1;
     writeFileSync(file, broken);
-    const problem = await waitFor('the mistake', async () => (await client.call(programsList, {})).problems[0]);
+    const problem = await poll('the mistake', async () => (await client.call(programsList, {})).problems[0]);
     assert.deepEqual([problem?.file, problem?.line], ['programs.json', line]);
     await program.closed;
     assert.equal(await refusal(ControlClient.connectTo({ port, token })), 'refused');
     assert.deepEqual((await client.call(programsList, {})).programs, []);
-    await waitFor('the warning in the address bar', () => shell.read<boolean>(`document.body.innerText.includes('programs.json, line ${line}')`));
+    await poll('the warning in the address bar', () => shell.read<boolean>(`document.body.innerText.includes('programs.json, line ${line}')`));
     await app.windowShot('programs-mistake-in-shell');
-    console.log(`  ${theme}: programs.json, line ${line}: ${problem?.message}`);
+    saw(`${theme}: programs.json, line ${line}: ${problem?.message}`);
 
     // Pairing another is refused, the file stays as it is, and the screen says why.
     const second = cli('pair', 'Another script', '--access', 'read', '--user-folder', userFolder);
-    await waitFor('the second request', () => overlay.read<boolean>(`document.body.innerText.includes('asks to pair')`));
-    await pressButton(overlay, 'Pair');
-    await waitFor('the refusal', () => overlay.read<boolean>(`document.body.innerText.includes('Fix it first')`));
+    await poll('the second request', () => overlay.read<boolean>(`document.body.innerText.includes('asks to pair')`));
+    await press(overlay, button('Pair'));
+    await poll('the refusal', () => overlay.read<boolean>(`document.body.innerText.includes('Fix it first')`));
     assert.equal(readFileSync(file, 'utf8'), broken);
     await app.windowShot('programs-mistake-on-screen');
     await client.call(programsDecline, {});
@@ -67,12 +70,12 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Fixed, the program is paired again with the same token.
     writeFileSync(file, good);
-    await waitFor('the fix', async () => (await client.call(programsList, {})).problems.length === 0 || undefined);
+    await poll('the fix', async () => (await client.call(programsList, {})).problems.length === 0 || undefined);
     const again = await ControlClient.connectTo({ port, token });
     assert.ok((await again.call(tabsList, {})).tabs.some((tab) => tab.url === 'https://example.com/'));
     assert.equal((await client.call(programsList, {})).programs[0]?.name, 'Bill of materials script');
     await app.windowShot('programs-fixed');
-    console.log(`  ${theme}: shut out while broken, file kept, paired again once fixed`);
+    saw(`${theme}: shut out while broken, file kept, paired again once fixed`);
   } finally {
     overlay.close();
     shell.close();

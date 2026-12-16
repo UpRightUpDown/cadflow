@@ -1,0 +1,26 @@
+# The context budget on its own, so adding or removing the accepted-context-increase label re-runs
+# only this and not the whole check.
+name: budget
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-context-budget.ts
+        env:
+          CONTEXT_BUDGET_ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'accepted-context-increase') && '1' || '' }}

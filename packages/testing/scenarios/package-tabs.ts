@@ -14,6 +14,7 @@ import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -44,20 +45,20 @@ try {
   // Its command opens the tab, which reads the parts list through the host.
   const mark = await logMark(client);
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
-  console.log(`  ${await logLine(client, 'acme.parts browser: showed', mark)}`);
+  saw(`${await logLine(client, 'acme.parts browser: showed', mark)}`);
   const network = await logLine(client, 'acme.parts browser: the network', mark);
   assert.match(network, /refused/);
-  console.log(`  ${network}`);
+  saw(`${network}`);
   const inline = await logLine(client, 'acme.parts browser: the inline script', mark);
   assert.match(inline, /did not run/);
-  console.log(`  ${inline}`);
+  saw(`${inline}`);
   const [browser] = await browserTabs(client);
   assert.ok(browser, 'the parts browser has a tab');
   assert.equal(browser.url, address);
   assert.equal(browser.title, 'Parts browser (3 parts)');
   assert.equal(browser.active, true);
   await first.screenshot('parts-browser');
-  console.log(`  the tab "${browser.title}" opened at ${browser.url}`);
+  saw(`the tab "${browser.title}" opened at ${browser.url}`);
 
   // Run again from another tab, it brings the same tab back rather than open a second.
   await client.call(tabsSwitch, { id: page.id });
@@ -65,7 +66,7 @@ try {
   assert.equal((await browserTabs(client)).length, 1);
   assert.equal((await tabs(client)).find((tab) => tab.active)?.id, browser.id);
   await first.windowShot('parts-browser-in-the-strip');
-  console.log('  run again, it came back on screen instead of opening twice');
+  saw('run again, it came back on screen instead of opening twice');
 
   // Moved to a window of its own, it leaves the strip; its command brings that window forward.
   await client.call(commandsRun, { id: 'tabs.toWindow' });
@@ -77,7 +78,7 @@ try {
   await first.windowShot('strip-without-the-window');
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   assert.deepEqual((await browserTabs(client)).map((tab) => [tab.id, tab.window]), [[browser.id, true]]);
-  console.log('  moved to a window of its own, it left the strip, and its command brought the window forward');
+  saw('moved to a window of its own, it left the strip, and its command brought the window forward');
 } finally {
   await first.quit();
 }
@@ -90,17 +91,17 @@ try {
   const [back] = await browserTabs(client);
   assert.equal(back?.url, address);
   assert.equal(back.window, true);
-  console.log('  after a restart it came back in its window, showing its 3 parts');
+  saw('after a restart it came back in its window, showing its 3 parts');
   await client.call(commandsRun, { id: 'tabs.toStrip' });
   const [home] = await browserTabs(client);
   assert.ok(home);
   assert.equal(home.window, undefined);
   assert.equal(home.active, true);
   await second.windowShot('back-in-the-strip');
-  console.log('  moved back, it is the tab on screen in the strip');
+  saw('moved back, it is the tab on screen in the strip');
   await client.call(commandsRun, { id: 'acme.parts.browser.close' });
   assert.deepEqual(await browserTabs(client), []);
-  console.log('  its close command closed it');
+  saw('its close command closed it');
 
   // In a window again when cadflow closes, so the next start has a windowed tab to leave out.
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
@@ -117,13 +118,13 @@ try {
   const { client } = third;
   assert.deepEqual(await browserTabs(client), []);
   assert.ok((await tabs(client)).length > 0, 'the strip still has a tab');
-  console.log('  started with Acme parts off, its tab did not come back');
+  saw('started with Acme parts off, its tab did not come back');
   await client.call(packagesTurnOn, { id: 'acme.parts' });
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   assert.equal((await browserTabs(client))[0]?.window, true, 'it opens in the window it had');
   await client.call(packagesTurnOff, { id: 'acme.parts' });
   assert.deepEqual(await browserTabs(client), []);
-  console.log('  turned on, it opened in its window; turned off, the window closed');
+  saw('turned on, it opened in its window; turned off, the window closed');
 
   // In the strip, the tab closes with the package and the other tabs stay.
   await client.call(packagesTurnOn, { id: 'acme.parts' });
@@ -136,7 +137,7 @@ try {
   await client.call(packagesTurnOff, { id: 'acme.parts' });
   assert.deepEqual((await tabs(client)).map((tab) => tab.id), others);
   await third.windowShot('package-off');
-  console.log('  in the strip, its tab closed with the package and the other tabs stayed');
+  saw('in the strip, its tab closed with the package and the other tabs stayed');
 } finally {
   await third.quit();
 }

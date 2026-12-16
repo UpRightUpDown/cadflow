@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -123,7 +124,7 @@ try {
   const back = await find("the block's back", side(20), block.id);
   const top = await find("the block's top", (i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 0, 1]) && near([i.origin![2]], [25]), block.id);
   page.close();
-  console.log(`  geometry: rim ${topRim.id}, bore ${boreFace.id}, boss ${bossFace.id}, front ${front.id}, back ${back.id}`);
+  saw(`geometry: rim ${topRim.id}, bore ${boreFace.id}, boss ${bossFace.id}, front ${front.id}, back ${back.id}`);
 
   // A mate connector of the boss's own, at the center of its top.
   const own = (await call('cadflow.partStudio.change', { changes: [{ add: { type: 'mateConnector', ref: 'own', parameters: { originQuery: [{ id: bossTop.id }], entityInferenceType: 'CENTER' } } }] })) as { refs: Record<string, string> };
@@ -145,7 +146,7 @@ try {
   const boltAt = () => tree().then((t) => t.instances.find((i) => i.id === bolt)!.position);
   // The boss sits at 100, 0 in its Part Studio, so the bolt's origin is 100 mm back from the rim's center.
   assert.ok(near(await boltAt(), [-80, 10, 25]), `The bolt is at ${JSON.stringify(await boltAt())}.`);
-  console.log(`  bolt on the rim's center: ${JSON.stringify(await boltAt())}`);
+  saw(`bolt on the rim's center: ${JSON.stringify(await boltAt())}`);
   await picture('bolt-on-rim');
 
   // The block grows 10 mm taller in its Part Studio; the hole goes through it all, and the bolt follows its rim up.
@@ -158,7 +159,7 @@ try {
       (error: { code?: string; message: string }) => ({ error: { code: error.code ?? 'failed', message: error.message } }),
     );
     if (answer.error && answer.error.code !== 'not-available' && answer.error.code !== 'wrong-place') throw new Error(`${answer.error.code} ${answer.error.message}`);
-    if (answer.error && answer.error.message !== said) console.log(`  waiting: ${(said = answer.error.message)}`);
+    if (answer.error && answer.error.message !== said) saw(`waiting: ${(said = answer.error.message)}`);
     return answer.error ? undefined : true;
   }, 30_000);
   await client.call(tabsOpen, { url: app.assembly });
@@ -166,7 +167,7 @@ try {
     const at = await boltAt().catch(() => null);
     return at && near(at, [-80, 10, 35]) ? at : undefined;
   }, 30_000);
-  console.log(`  the block grew; the bolt followed to ${JSON.stringify(followed)}`);
+  saw(`the block grew; the bolt followed to ${JSON.stringify(followed)}`);
   await picture('bolt-followed');
 
   // A bearing seated in the side bore, by the middle of each axis, free to turn.
@@ -178,7 +179,7 @@ try {
   // An offset along the axis it turns on, which leaves Onshape's own turn type, about z, with no turn.
   await change([{ edit: seated.refs.inBore, settings: { offset: [0, 0, 5] } }]);
   assert.equal((await mate(seated.refs.inBore!)).state, 'ok');
-  console.log(`  bearing in the side bore: ${JSON.stringify(await mate(seated.refs.inBore!))}`);
+  saw(`bearing in the side bore: ${JSON.stringify(await mate(seated.refs.inBore!))}`);
   await picture('bearing-in-bore');
 
   // A motor on a connector at the hole's rim, turned 45 degrees to line up with a bolt circle,
@@ -200,7 +201,7 @@ try {
     align: null,
     between: null,
   });
-  console.log(`  motor turned onto the bolt circle: ${JSON.stringify(await mate(motor.refs.mount!))}`);
+  saw(`motor turned onto the bolt circle: ${JSON.stringify(await mate(motor.refs.mount!))}`);
   await picture('motor-on-bolt-circle');
 
   // Every other kind of mate, and limits, read back as they were set.
@@ -217,7 +218,7 @@ try {
     { mate: { type: 'width', tab: [{ instance: 'second', id: front.id, at: 'centroid' }, { instance: 'second', id: back.id, at: 'centroid' }], width: [{ instance: plate, id: front.id, at: 'centroid' }, { instance: plate, id: back.id, at: 'centroid' }], ref: 'centered' } },
   ]);
   const states = await Promise.all(['slot', 'joint', 'rail', 'touch', 'centered'].map(async (ref) => [ref, (await mate(kinds.refs[ref]!)).type, (await mate(kinds.refs[ref]!)).state]));
-  console.log(`  other kinds: ${JSON.stringify(states)}`);
+  saw(`other kinds: ${JSON.stringify(states)}`);
   assert.deepEqual(states, [['slot', 'pinSlot', 'ok'], ['joint', 'ball', 'ok'], ['rail', 'slider', 'ok'], ['touch', 'tangent', 'ok'], ['centered', 'width', 'ok']]);
   // Onshape makes a mate hidden. The eye on a tangent and a width mate's rows shows and hides each.
   const tangentAndWidth = [kinds.refs.touch!, kinds.refs.centered!];
@@ -229,7 +230,7 @@ try {
   assert.deepEqual(await hiddenNow(), [false, false]);
   await change(tangentAndWidth.map((id) => ({ hide: id })));
   assert.deepEqual(await hiddenNow(), [true, true]);
-  console.log('  tangent and width mates: made hidden, shown, hidden again');
+  saw('tangent and width mates: made hidden, shown, hidden again');
   assert.deepEqual(await call('cadflow.assembly.mate', { mate: kinds.refs.rail }), {
     id: kinds.refs.rail,
     name: (await mate(kinds.refs.rail!)).name,
@@ -252,12 +253,12 @@ try {
   await change([{ edit: kinds.refs.rail, settings: { limits: { z: { min: 2 } } } }]);
   assert.deepEqual(await railLimits(), { z: { min: 2, max: null } });
   assert.equal((await refused('cadflow.assembly.change', { changes: [{ edit: kinds.refs.rail, settings: { limits: { z: { max: 1 } } } }] })).code, 'invalid-args');
-  console.log(`  slider limits taken away, then a min alone: ${JSON.stringify(await railLimits())}`);
+  saw(`slider limits taken away, then a min alone: ${JSON.stringify(await railLimits())}`);
 
   // A turn about the axis a revolute turns freely about is refused before anything is sent.
   const turn = await refused('cadflow.assembly.change', { changes: [{ edit: seated.refs.inBore, settings: { rotation: { axis: 'z', angle: 30 } } }] });
   assert.equal(turn.code, 'invalid-args');
-  console.log(`  refused: ${turn.message}`);
+  saw(`refused: ${turn.message}`);
   await change([{ edit: seated.refs.inBore, settings: { rotation: { axis: 'x', angle: 30 }, limits: { angle: { min: -90, max: 90 } } } }]);
   assert.equal((await mate(seated.refs.inBore!)).state, 'ok');
   const hinge = (await call('cadflow.assembly.mate', { mate: seated.refs.inBore })) as { rotation: unknown; limits: unknown };
@@ -270,7 +271,7 @@ try {
   // In the mate list's order: the two it was made with as they were, then the one moved into it, last.
   assert.deepEqual(filedTree.mateFolders.map((f) => [f.name, f.holds]), [['Moving joints', [kinds.refs.slot, kinds.refs.joint, kinds.refs.rail]]]);
   assert.deepEqual(filedTree.mates.filter((m) => m.folder === folder).map((m) => m.state), ['ok', 'ok', 'ok']);
-  console.log(`  mate folder: ${JSON.stringify(filedTree.mateFolders)}`);
+  saw(`mate folder: ${JSON.stringify(filedTree.mateFolders)}`);
   await picture('mate-folder');
   // A mate Onshape takes but leaves failing, a second fastening of the bolt to the plate, made and
   // moved into the folder in one step: the step is refused and taken back whole.
@@ -278,7 +279,7 @@ try {
   assert.equal(clash.code, 'rejected', clash.message);
   const afterClash = await tree();
   assert.deepEqual([afterClash.mates.map((m) => [m.id, m.state, m.folder]), afterClash.mateFolders], [filedTree.mates.map((m) => [m.id, m.state, m.folder]), filedTree.mateFolders]);
-  console.log(`  a failing mate moved into the folder: ${clash.message}`);
+  saw(`a failing mate moved into the folder: ${clash.message}`);
   await change([{ move: kinds.refs.rail, after: seated.refs.inBore }, { unpack: folder }]);
   const unpacked = await tree();
   assert.deepEqual(unpacked.mateFolders, []);
@@ -314,7 +315,7 @@ try {
   assert.ok(near(ringedAt, [70, 35, 5]), `The part on the square hole's center is at ${JSON.stringify(ringedAt)}.`);
   const onCorner = (await call('cadflow.assembly.mate', { mate: placed.refs.onCorner })) as { between: unknown };
   assert.deepEqual(onCorner.between, [{ origin: placed.refs.pointer }, { instance: placed.refs.tab, at: 'virtualSharp' }]);
-  console.log(`  a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's center at ${JSON.stringify(ringedAt)}`);
+  saw(`a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's center at ${JSON.stringify(ringedAt)}`);
   await picture('connector-on-connector-and-inferred-points');
 } finally {
   await app.quit();

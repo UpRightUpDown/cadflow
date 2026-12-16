@@ -60,4 +60,7 @@ export default defineConfig({
     }),
     markdoc(),
   ],
+  // The built pages import Astro's cookie 2 from apps/docs/dist, where Node would find the older
+  // cookie hoisted to the root. Bundled, it is read from Astro's own folder.
+  vite: { resolve: { noExternal: ['cookie'] } },
 });

@@ -1,12 +1,10 @@
-# Lint, types, tests, the API docs, the prose, the docs site, the context budget and a build, for every PR and every push to main.
+# Lint, types, tests, the API docs, the prose, the docs site and a build, for every PR and every push to main.
 # Linux and Windows only: macOS minutes cost ten times as much on a private repo, and the release
 # workflow builds on macOS.
 name: check
 
 on:
   pull_request:
-    # labeled and unlabeled too, so adding or removing accepted-context-increase re-runs the budget check.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -35,8 +33,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # The same checks as npm run check, so a check added there runs here too.
+      # The same checks as npm run check, so a check added there runs here too. budget.yml weighs AGENTS.md.
       - run: npm run check
-        env:
-          CONTEXT_BUDGET_ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'accepted-context-increase') && '1' || '' }}
       - run: npm run build

@@ -3,6 +3,7 @@
 // every part back. A step whose second part is refused takes its first part back too.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -29,18 +30,18 @@ try {
       await step.change([{ mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'base' }], ref: 'joint' } }]);
     });
     return { answer, landed };`)) as { answer?: { added: string[]; refs: Record<string, string> }; landed?: number[]; code?: string; message?: string };
-  console.log(`  step in parts: ${JSON.stringify(made)}`);
+  saw(`step in parts: ${JSON.stringify(made)}`);
   assert.ok(made.answer, JSON.stringify(made));
   assert.deepEqual(Object.keys(made.answer.refs).toSorted(), ['base', 'joint', 'lid']);
   assert.equal(made.landed?.[2], 60, 'The read between the parts sees the lid where it was inserted, before the mate moves it.');
   const after = await counts();
-  console.log(`  ${before} before, ${after} after`);
+  saw(`${before} before, ${after} after`);
   await app.screenshot('step-in-parts');
 
   // One undo takes every part back.
   await evaluate('return await cadflow.onshape.undo();');
   await poll('one undo taking back every part', async () => ((await counts()) === before ? true : null), 15_000);
-  console.log(`  one undo: ${await counts()}`);
+  saw(`one undo: ${await counts()}`);
 
   // A refused second part takes the first part back too.
   const refused = (await evaluate(`
@@ -48,7 +49,7 @@ try {
       await step.change(${insertTwo});
       await step.change([{ mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'nowhere' }] } }]);
     });`)) as { code?: string; message?: string };
-  console.log(`  refused: ${JSON.stringify(refused)}`);
+  saw(`refused: ${JSON.stringify(refused)}`);
   assert.equal(refused.code, 'not-found', JSON.stringify(refused));
   await poll('the refused step taken back', async () => ((await counts()) === before ? true : null), 15_000);
   await app.screenshot('step-in-parts-refused');

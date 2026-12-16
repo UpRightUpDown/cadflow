@@ -10,28 +10,16 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
-import { findPage, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { press } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
 // Acme parts' count fails until a parts folder is chosen.
 const source = mkdtempSync(join(tmpdir(), 'cadflow-acme-parts-'));
 cpSync(join(examplePackages, 'acme.parts'), source, { recursive: true });
-
-// Clicks the first element that `find` returns, the way a person's mouse does.
-async function click(page: Page, what: string, find: string): Promise<void> {
-  const at = await waitFor(what, () =>
-    page.read<{ x: number; y: number } | null>(`(() => {
-      const element = ${find};
-      if (!element) return null;
-      const box = element.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    })()`),
-  );
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
-  }
-}
 
 for (const theme of ['light', 'dark'] as const) {
   // A mistake in keys.json puts a problem button in the toolbar.
@@ -58,28 +46,28 @@ for (const theme of ['light', 'dark'] as const) {
     opened.push(shell);
     await client.call(tabsOpen, { url: 'https://example.com/' });
 
-    await click(shell, 'the problem button', `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('keys.json'))`);
+    await press(shell, "//button[starts-with(normalize-space(), 'keys.json')]");
     assert.deepEqual(await finished(1), [{ command: 'keys.open', source: 'shell' }]);
-    await waitFor('the Keys screen', () => overlay.read<boolean>(`document.body.innerText.includes('keys.json')`));
+    await poll('the Keys screen', () => overlay.read<boolean>(`document.body.innerText.includes('keys.json')`));
     await app.windowShot('problem-opens-keys');
     await client.call(commandsRun, { id: 'screen.close' });
     await finished(1);
-    console.log(`  ${theme}: the problem button ran keys.open`);
+    saw(`${theme}: the problem button ran keys.open`);
 
     const review = (await client.call(packagesInstall, { from: source })).package;
     await client.call(packagesAgree, { id: review.id, review: review.review! });
     // Agreeing to a package is a command too, which the operation runs for the program.
     assert.deepEqual(await finished(1), [{ command: 'packages.agree', source: 'outside' }]);
     await client.call(shellShow, { screen: 'palette', search: 'Count the parts' });
-    await click(overlay, 'the Count the parts command', `document.querySelector('[cmdk-item][data-value="acme.parts.count"]')`);
+    await press(overlay, '[cmdk-item][data-value="acme.parts.count"]');
     assert.deepEqual(await finished(2), [
       { command: 'screen.close', source: 'shell' },
       // A host command's failure names its package, as the toolbar's notice does.
       { command: 'acme.parts.count', source: 'shell', error: { code: 'failed', message: 'Acme parts: Choose a parts folder in Settings first.' } },
     ]);
-    await waitFor('the failure in the toolbar', () => shell.read<boolean>(`document.body.innerText.includes('Acme parts: Choose a parts folder in Settings first.')`));
+    await poll('the failure in the toolbar', () => shell.read<boolean>(`document.body.innerText.includes('Acme parts: Choose a parts folder in Settings first.')`));
     await app.windowShot('palette-failure');
-    console.log(`  ${theme}: the palette closed through screen.close, and the failed command said why in the toolbar`);
+    saw(`${theme}: the palette closed through screen.close, and the failed command said why in the toolbar`);
   } finally {
     for (const page of opened) page.close();
     await app.quit();

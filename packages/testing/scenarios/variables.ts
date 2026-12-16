@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -51,23 +52,23 @@ try {
   partStudioChanged = true;
   const driven = (await run('acme.variables.width')) as { extrude: string; variables: Variable[] };
   assert.deepEqual(driven.variables.map((v) => [v.name, v.type, v.expression]), [['width', 'length', '60 mm']]);
-  console.log(`  driven: ${JSON.stringify(driven)}`);
+  saw(`driven: ${JSON.stringify(driven)}`);
   await app.screenshot('width-60');
 
   // One undo takes the whole step back; one redo puts it back.
   const undid = (await run('acme.variables.undo')) as { entries: string[] };
   await until(expressions, (now) => now.length === 0, 'one undo taking back the step');
-  console.log(`  one undo took back ${undid.entries.length} entries: ${JSON.stringify(await expressions())}`);
+  saw(`one undo took back ${undid.entries.length} entries: ${JSON.stringify(await expressions())}`);
   await app.screenshot('after-undo');
   await run('acme.variables.redo');
   await until(expressions, (now) => now.join() === '#width = 60 mm', 'one redo putting back the step');
-  console.log(`  one redo put it back: ${JSON.stringify(await expressions())}`);
+  saw(`one redo put it back: ${JSON.stringify(await expressions())}`);
 
   // An expression Onshape cannot read is refused with its own message, and nothing changes.
   const typo = (await run('acme.variables.typo')) as { code: string; message: string };
   assert.equal(typo.code, 'rejected', JSON.stringify(typo));
   assert.deepEqual(await expressions(), ['#width = 60 mm']);
-  console.log(`  refused: ${typo.message}`);
+  saw(`refused: ${typo.message}`);
   await app.screenshot('after-typo');
 
   // Globex limits keeps variables as they are through model.changing.
@@ -76,7 +77,7 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.variables', value: true });
   const kept = (await run('acme.variables.set', { expression: '50 mm' })) as { code: string; message: string };
   assert.deepEqual(kept, { code: 'canceled', message: 'globex.limits stopped this change.' });
-  console.log(`  kept: ${kept.message}`);
+  saw(`kept: ${kept.message}`);
   await client.call(settingsSet, { id: 'globex.limits.variables', value: false });
   assert.deepEqual(((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression), ['50 mm']);
 
@@ -85,11 +86,11 @@ try {
     await cadflow.partStudio.change([{ edit: width.feature, parameters: { description: 'Across the base' } }]);
     return (await cadflow.partStudio.variables()).find((v) => v.name === 'width').description;`;
   assert.equal(await app.evaluate('acme.variables', describe), 'Across the base');
-  console.log('  #width reads back its description: Across the base');
+  saw('#width reads back its description: Across the base');
 
   // The configuration inputs of the Part Studio; switching an instance needs a list among them.
   const { inputs, values } = await listed();
-  console.log(`  configuration: ${JSON.stringify({ inputs, values })}`);
+  saw(`configuration: ${JSON.stringify({ inputs, values })}`);
   assert.ok(inputs.some((input) => input.type === 'list'), 'The scratch Part Studio must have a list configuration input.');
   const assemblyMark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
@@ -98,18 +99,18 @@ try {
   assert.deepEqual(await run('acme.pairs.tree'), [], 'The scratch Assembly must start empty.');
   pair = (await run('acme.pairs.add')) as Record<string, string>;
   const before = (await run('acme.variables.instances')) as Record<string, string>[];
-  console.log(`  inserted from the configured Part Studio: ${JSON.stringify(before)}`);
+  saw(`inserted from the configured Part Studio: ${JSON.stringify(before)}`);
   const switched = (await run('acme.variables.next')) as Record<string, string>;
   const after = (await run('acme.variables.instances')) as Record<string, string>[];
   assert.notDeepEqual(after, before);
-  console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
+  saw(`switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
   await app.screenshot('configured');
   await run('acme.variables.undo');
   await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'one undo taking back the configuration');
-  console.log('  one undo took the configuration back');
+  saw('one undo took the configuration back');
 } finally {
   try {
-    if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
+    if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => saw(`could not delete the pair: ${String(error)}`));
     if (partStudioChanged && partStudio !== null) {
       await client.call(tabsSwitch, { id: partStudio });
       // Deleting #width is part of what this run checks.
@@ -118,7 +119,7 @@ try {
         (now) => now !== null && now.variables.length === 0,
         'Acme variables deleting #width',
       );
-      console.log(`  left: ${JSON.stringify(left?.variables)}`);
+      saw(`left: ${JSON.stringify(left?.variables)}`);
     }
   } finally {
     await app.quit();

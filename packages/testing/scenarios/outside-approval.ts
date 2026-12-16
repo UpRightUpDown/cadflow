@@ -12,7 +12,10 @@ import { commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { button, press } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -22,8 +25,8 @@ async function pair(userFolder: string, overlay: Page, client: ControlClient): P
   const out: string[] = [];
   const err: string[] = [];
   const pairing = main(['pair', 'Claude Code', '--access', 'act', '--user-folder', userFolder], { out: (t) => out.push(t), err: (t) => err.push(t) });
-  await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
-  await pressButton(overlay, 'Pair');
+  await poll('the request to pair', async () => (await client.call(programsList, {})).waiting);
+  await press(overlay, button('Pair'));
   assert.equal(await pairing, 0, err.join(''));
   return out.join('').trim();
 }
@@ -64,7 +67,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Asked first: the change waits under the address bar, and nobody but the person can answer.
     const refused = setUnits(other);
-    await waitFor('the approval bar', barShows);
+    await poll('the approval bar', barShows);
     await app.windowShot('approval-bar');
     assert.equal(await refusal(program.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
     assert.equal(await refusal(client.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
@@ -73,16 +76,16 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await refusal(client.call(keysAdd, { keys: 'Escape', command: 'outside.allow', inText: true })), 'not-allowed');
     // Nor does it take away a key the person has, such as one they bound to answer.
     assert.equal(await refusal(program.call(keysRemove, { keys: 'Ctrl+T', command: 'tabs.new' })), 'not-allowed');
-    await pressButton(shell, 'Refuse');
+    await press(shell, button('Refuse'));
     assert.equal((await refused).error?.code, 'refused', JSON.stringify(await refused));
     assert.deepEqual(await units(), start, 'A refused change sends nothing.');
-    await waitFor('the bar to go', async () => !(await barShows()));
+    await poll('the bar to go', async () => !(await barShows()));
 
     const allowed = setUnits(other);
-    await waitFor('the approval bar', barShows);
-    await pressButton(shell, 'Allow');
+    await poll('the approval bar', barShows);
+    await press(shell, button('Allow'));
     assert.deepEqual((await allowed).result, { ...start, length: other });
-    console.log(`  ${theme}: refused, then allowed, a change of length to ${other}; reading never asked`);
+    saw(`${theme}: refused, then allowed, a change of length to ${other}; reading never asked`);
 
     // Read only in this document, chosen from the palette, refuses at once.
     await palette('outside.readHere');
@@ -91,7 +94,7 @@ for (const theme of ['light', 'dark'] as const) {
     assert.match(readOnly.error?.message ?? '', /may only read this document/);
     assert.equal(await barShows(), false);
     await client.call(commandsRun, { id: 'programs.open' });
-    await waitFor('the choice on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('Changes to your models')`));
+    await poll('the choice on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('Changes to your models')`));
     // The choice names the document, not the Part Studio in its tab's title.
     assert.ok(!(await overlay.read<string>('document.body.innerText')).includes(' | '), 'The document is named by its tab title.');
     await app.windowShot('approval-programs');
@@ -100,13 +103,13 @@ for (const theme of ['light', 'dark'] as const) {
     // Always allow here lets this change and the next through.
     await palette('outside.askHere');
     const always = setUnits(start.length);
-    await waitFor('the approval bar', barShows);
-    await pressButton(shell, 'Always allow here');
+    await poll('the approval bar', barShows);
+    await press(shell, button('Always allow here'));
     assert.deepEqual((await always).result, start);
     assert.deepEqual((await setUnits(other)).result, { ...start, length: other });
     assert.deepEqual((await setUnits(start.length)).result, start);
     assert.equal(await barShows(), false);
-    console.log(`  ${theme}: read only refused at once; always allow here let the next changes through`);
+    saw(`${theme}: read only refused at once; always allow here let the next changes through`);
   } finally {
     await program?.close();
     for (const page of opened) page.close();

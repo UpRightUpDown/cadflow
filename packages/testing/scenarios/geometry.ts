@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -54,14 +56,14 @@ try {
   assert.deepEqual([hole.hole, hole.radius, hole.axis?.map(Math.abs)], [true, 5, [0, 0, 1]]);
   assert.deepEqual(hole.ends!.map((end) => end.slice(0, 2)), [[20, 10], [20, 10]]);
   assert.deepEqual(hole.ends!.map((end) => end[2]).toSorted((a, b) => a - b), [0, 25]);
-  console.log(`  the hole: ${JSON.stringify(hole)}`);
+  saw(`the hole: ${JSON.stringify(hole)}`);
   const rims = holeItems.filter((item) => item.curve === 'circle');
   assert.deepEqual(rims.map((rim) => [rim.center, rim.radius, rim.axis]).toSorted(), [[[20, 10, 0], 5, [0, 0, 1]], [[20, 10, 25], 5, [0, 0, 1]]]);
 
   const boss = bossItems.find((item) => item.surface === 'cylinder');
   assert.ok(boss, `The boss has a round face: ${JSON.stringify(bossItems)}`);
   assert.deepEqual([boss.hole, boss.radius, boss.ends!.map((end) => end[2]).toSorted((a, b) => a - b)], [false, 8, [0, 30]]);
-  console.log(`  the boss: ${JSON.stringify(boss)}`);
+  saw(`the boss: ${JSON.stringify(boss)}`);
   const bossTop = bossItems.find((item) => item.surface === 'plane' && item.origin?.[2] === 30);
   assert.deepEqual(bossTop?.normal, [0, 0, 1], 'The top of the boss faces up.');
 
@@ -76,19 +78,19 @@ try {
   const { faces } = (await call('cadflow.partStudio.partGeometry', { part: block.name })) as { faces: (Item & { loops: unknown[] })[] };
   const { loops, ...top } = faces.find((face) => face.surface === 'plane' && face.normal?.[2] === 1 && face.origin?.[2] === 25)!;
   assert.equal(loops.length, 2, 'The top has its outline and the hole.');
-  console.log(`  ${block.name}'s top, by its name: ${JSON.stringify(top)}`);
+  saw(`${block.name}'s top, by its name: ${JSON.stringify(top)}`);
   // Selected by its id, it reads the same.
   await call('cadflow.selection.set', { ids: [top.id] });
   assert.deepEqual(await call('cadflow.selection.items'), [top]);
   await call('cadflow.selection.set', { ids: [] });
-  console.log('  selected, the same');
+  saw('selected, the same');
   // With a feature's dialog open, the view shows its preview, never the model as it is: the selection
   // still reads what the view draws, at once: the hole's rim as a circle, with its center and radius.
   assert.equal(((await call('cadflow.onshape.run', { id: 'fillet' })) as { dialog: boolean }).dialog, true);
   await call('cadflow.selection.set', { ids: [rims[0]!.id] });
   assert.deepEqual(await call('cadflow.selection.items'), [rims[0]]);
   await call('cadflow.onshape.closeDialog');
-  console.log('  selected in an open dialog, the rim as it reads by id');
+  saw('selected in an open dialog, the rim as it reads by id');
 
   // Picked with the pointer, from above, at a point of the top beside the hole.
   await call('cadflow.view.turnTo', { view: 'top' });
@@ -99,9 +101,8 @@ try {
   // Acme views picks, as any package's page code would.
   const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block' });") as Promise<(Item & { at: Point | null }) | null>;
   picking.catch(() => {});
-  const mouse = (type: string, extra: Record<string, unknown> = {}) => tab.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
-  await mouse('mouseMoved', { x: x + 1 });
-  await mouse('mouseMoved');
+  await move(tab, { x: x + 1, y });
+  await move(tab, { x, y });
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
   await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
   // A click while pick still reads the face picks nothing, so it clicks until the pick answers.
@@ -115,15 +116,14 @@ try {
   const picked = await poll('the pick to take the top', async () => {
     if (refused) throw refused.error;
     if (chosen) return chosen;
-    await mouse('mousePressed', { button: 'left', clickCount: 1 });
-    await mouse('mouseReleased', { button: 'left', clickCount: 1 });
+    await press(tab, { x, y });
     return chosen;
   }, 20_000);
   tab.close();
   const { at, ...item } = picked;
   assert.deepEqual(item, top, 'Picked, the top reads as it did by name.');
   assert.ok(at && Math.abs(at[2] - 25) < 1e-6, `The pick is on the top: ${JSON.stringify(at)}`);
-  console.log(`  picked at ${JSON.stringify(at)}, the same`);
+  saw(`picked at ${JSON.stringify(at)}, the same`);
 
   // In an Assembly, the read says it works only in a Part Studio.
   await client.call(tabsOpen, { url: app.assembly });
@@ -136,7 +136,7 @@ try {
     return answered === 'wrong-place' ? answered : undefined;
   }, 20_000);
   assert.equal(code, 'wrong-place');
-  console.log('  in an Assembly: wrong-place');
+  saw('in an Assembly: wrong-place');
 } finally {
   await app.quit();
 }

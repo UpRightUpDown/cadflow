@@ -5,6 +5,7 @@
 // document for a moment; every run opens the scratch document by its branch's address, so none lands there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -27,13 +28,13 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const start = (await evaluate('return await cadflow.document.units();')) as Units;
-  console.log(`  units at the start: ${JSON.stringify(start)}`);
+  saw(`units at the start: ${JSON.stringify(start)}`);
   const other = start.length === 'millimeter' ? 'inch' : 'millimeter';
   assert.deepEqual(await evaluate(`return await cadflow.document.setUnits({ length: '${other}' });`), { ...start, length: other });
   assert.deepEqual(await evaluate('return await cadflow.document.units();'), { ...start, length: other }, 'The units read back as set.');
   assert.deepEqual(await evaluate(`return await cadflow.document.setUnits({ length: '${start.length}' });`), start);
   assert.equal(((await evaluate("return await cadflow.document.setUnits({ length: 'furlong' });")) as { code: string }).code, 'invalid-args');
-  console.log(`  length set to ${other} and back to ${start.length}; furlong refused`);
+  saw(`length set to ${other} and back to ${start.length}; furlong refused`);
 
   const { workspaceId } = (await evaluate('return await cadflow.document.info();')) as { workspaceId: string };
   const workspaces = (await evaluate('return await cadflow.document.workspaces();')) as { id: string; name: string }[];
@@ -43,7 +44,7 @@ try {
   assert.deepEqual(await evaluate("return await cadflow.document.switchWorkspace('Main');"), { workspaceId: main.id });
   assert.equal(((await evaluate('return await cadflow.document.info();')) as { workspaceId: string }).workspaceId, main.id);
   assert.deepEqual(await evaluate(`return await cadflow.document.switchWorkspace(${JSON.stringify(branch.name)});`), { workspaceId });
-  console.log(`  opened Main and ${branch.name} by name, among ${workspaces.length} workspaces`);
+  saw(`opened Main and ${branch.name} by name, among ${workspaces.length} workspaces`);
   const missing = (await evaluate("return await cadflow.document.switchWorkspace('aaaaaaaaaaaaaaaaaaaaaaaa');")) as { code: string; message: string };
   assert.equal(missing.code, 'not-found', JSON.stringify(missing));
   // The message lists at most 40 workspaces, and the scratch document may have more.

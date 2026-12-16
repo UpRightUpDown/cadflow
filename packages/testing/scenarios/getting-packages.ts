@@ -12,6 +12,7 @@ import { packagesList } from '@cadflow/contracts/package';
 import { packagesAgree, packagesCheckUpdates, packagesInstall, packagesRemove, packagesSearch } from '@cadflow/contracts/package-install';
 import { settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { quietStart } from '../src/onshape-session.ts';
@@ -78,7 +79,7 @@ try {
   await client.call(packagesAgree, { id: 'acme.notes' });
   assert.deepEqual([(await info('acme.notes'))?.state, (await info('acme.notes'))?.source], ['on', { type: 'github', repo: 'acme/notes', tag: 'v1.0.0' }]);
   await client.call(settingsSet, { id: 'acme.notes.side', value: 'right' });
-  console.log('  installed acme.notes 1.0.0 and set acme.notes.side to right');
+  saw('installed acme.notes 1.0.0 and set acme.notes.side to right');
 
   // By address, a package that asks for nothing: it adds a setting only.
   await client.call(packagesInstall, { from: 'https://github.com/acme/tidy' });
@@ -89,10 +90,10 @@ try {
   releases.set('acme/notes', { tag: 'v1.1.0', files: { 'manifest.json': notes('1.1.0', [side]), 'page.js': page } });
   assert.ok(Date.now() - started < 25_000, 'The install took so long that the check at start may have passed.');
   const mark = await logMark(client);
-  console.log(`  ${await logLine(client, 'Updated Acme notes to 1.1.0', mark)} (${Math.round((Date.now() - started) / 1000)} s after start)`);
+  saw(`${await logLine(client, 'Updated Acme notes to 1.1.0', mark)} (${Math.round((Date.now() - started) / 1000)} s after start)`);
   assert.equal((await info('acme.notes'))?.version, '1.1.0');
   assert.match(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /"acme\.notes\.side": "right"/);
-  console.log('  acme.notes.side is still right after the update');
+  saw('acme.notes.side is still right after the update');
 
   // A release that asks for more waits, and the Packages screen says so.
   releases.set('acme/tidy', { tag: 'v2.0.0', files: { 'manifest.json': tidy('2.0.0', { page: 'page.js' }), 'page.js': 'cadflow.log("tidy");\n' } });
@@ -102,7 +103,7 @@ try {
   await app.windowShot('update-waits');
   await client.call(packagesAgree, { id: 'acme.tidy' });
   assert.deepEqual([(await info('acme.tidy'))?.version, (await info('acme.tidy'))?.update], ['2.0.0', undefined]);
-  console.log('  acme.tidy 2.0.0 waited, then applied when agreed');
+  saw('acme.tidy 2.0.0 waited, then applied when agreed');
 
   // A broken release changes nothing, byte for byte; a broken first release installs nothing.
   for (const fault of ['hash', 'truncated', 'no-archive'] as const) {
@@ -111,7 +112,7 @@ try {
     const result = await client.call(packagesCheckUpdates, {});
     assert.deepEqual([result.updated, result.failed.map((f) => f.id)], [[], ['acme.notes']]);
     assert.deepEqual(snapshot(packagesFolder), before);
-    console.log(`  ${fault}: ${result.failed[0]?.message}`);
+    saw(`${fault}: ${result.failed[0]?.message}`);
   }
   await assert.rejects(client.call(packagesInstall, { from: 'acme/broken' }), /SHA-512/);
 
@@ -122,7 +123,7 @@ try {
   await client.call(packagesAgree, { id: 'globex.local' });
   assert.deepEqual((await info('globex.local'))?.source, { type: 'folder', path: mine });
   assert.equal(existsSync(join(packagesFolder, 'globex.local')), false);
-  console.log(`  globex.local loads in place from ${mine}`);
+  saw(`globex.local loads in place from ${mine}`);
 
   // Search answers from the server.
   const found = await client.call(packagesSearch, { words: 'notes' });
@@ -137,7 +138,7 @@ try {
   await client.call(settingsSet, { id: 'acme.tidy.prefix', value: 'Bracket' });
   await client.call(packagesRemove, { id: 'acme.tidy' });
   assert.doesNotMatch(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /acme\.tidy/);
-  console.log('  removed: acme.notes and acme.tidy took their settings, globex.local left its folder');
+  saw('removed: acme.notes and acme.tidy took their settings, globex.local left its folder');
   await app.windowShot('after-remove');
 } finally {
   await app.quit();

@@ -13,6 +13,7 @@ import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
 import { shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlError } from '@cadflow/control/client';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -37,7 +38,7 @@ try {
   const out: string[] = [];
   const code = await main(['dev', working, '--user-folder', app.userFolder], { out: (t) => out.push(t), err: (t) => out.push(t) });
   assert.equal(code, 0, out.join(''));
-  console.log(`  cadflow dev: ${out.join('').trim().replaceAll('\n', ' | ')}`);
+  saw(`cadflow dev: ${out.join('').trim().replaceAll('\n', ' | ')}`);
   const acme = (await app.client.call(packagesList, {})).packages.find((p) => p.id === 'acme');
   assert.equal(acme?.on, true);
   assert.deepEqual(acme?.source, { type: 'folder', path: working });
@@ -50,7 +51,7 @@ try {
   // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing is read, so there is nothing to wait for.
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.deepEqual([...quiet.lines, ...(await app.client.call(logsRead, { after: next, grep: 'Read again' })).lines], []);
-  console.log('  a change to src and node_modules read nothing in 600 ms');
+  saw('a change to src and node_modules read nothing in 600 ms');
 
   // A rebuild is read again, and every tab is sent the new code, within a second.
   next = await logMark(app.client);
@@ -59,18 +60,18 @@ try {
   const read = await logLine(app.client, 'acme: Read again', next);
   const took = Date.now() - saved;
   assert.ok(took < 1000, `took ${took} ms`);
-  console.log(`  logged ${took} ms after the rebuild started: ${read}`);
+  saw(`logged ${took} ms after the rebuild started: ${read}`);
 
   // The package's log answers, and running code needs a tab where the package runs.
   const log = await app.client.call(packagesLog, { id: 'acme' });
   assert.ok(Array.isArray(log.entries));
-  console.log(`  packages.log: ${log.entries.length} entries, next ${log.next} (no Onshape document is open)`);
+  saw(`packages.log: ${log.entries.length} entries, next ${log.next} (no Onshape document is open)`);
   const refused = await app.client.call(packagesEval, { id: 'acme', code: 'return 1;' }).catch((error: unknown) => error);
   assert.ok(refused instanceof ControlError && refused.code === 'not-available', String(refused));
-  console.log(`  packages.eval on example.com: ${refused.code}: ${refused.message}`);
+  saw(`packages.eval on example.com: ${refused.code}: ${refused.message}`);
   const bad = await app.client.call(packagesEval, { id: 'acme', code: 'return 1 +;' }).catch((error: unknown) => error);
   assert.ok(bad instanceof ControlError && bad.code === 'invalid-args', String(bad));
-  console.log(`  packages.eval with a mistake: ${bad.code}: ${bad.message}`);
+  saw(`packages.eval with a mistake: ${bad.code}: ${bad.message}`);
 
   // Running `cadflow dev` again starts it again, and the Packages screen shows where it runs from.
   out.length = 0;

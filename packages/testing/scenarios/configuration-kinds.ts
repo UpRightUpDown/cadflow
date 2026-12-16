@@ -4,6 +4,7 @@
 // sets the instance's configuration again. The branch the run works on is deleted at the end.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -48,7 +49,7 @@ try {
     { id: 'Chamfered', name: 'Chamfered', type: 'checkbox', default: false },
     { id: 'Label', name: 'Label', type: 'text', default: 'A' },
   ]);
-  console.log(`  added ${added.map((i) => `${i.name} (${i.type}${i.units ? `, ${i.units}` : ''})`).join(', ')}`);
+  saw(`added ${added.map((i) => `${i.name} (${i.type}${i.units ? `, ${i.units}` : ''})`).join(', ')}`);
 
   // The Part Studio shown in values of each, a length in other units and then as a plain number, by name and by id.
   done(await change([{ configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'B' } }]));
@@ -56,7 +57,7 @@ try {
   done(await change([{ configuration: { Shaft_length: 6 } }]));
   const shown = (await read()).values;
   assert.equal(shown.Shaft_length, '6 in');
-  console.log(`  shown in ${JSON.stringify(shown)}`);
+  saw(`shown in ${JSON.stringify(shown)}`);
   await app.screenshot('part-studio-configured');
 
   // A length out of range, and a checkbox given text, are refused before anything is sent.
@@ -65,7 +66,7 @@ try {
   const notBoolean = (await change([{ configuration: { Chamfered: 'yes' } }])) as { code: string; message: string };
   assert.equal(notBoolean.code, 'invalid-args', JSON.stringify(notBoolean));
   assert.deepEqual((await read()).values, shown);
-  console.log(`  refused: ${tooLong.message} ${notBoolean.message}`);
+  saw(`refused: ${tooLong.message} ${notBoolean.message}`);
 
   // Part 1 into Assembly 1 in values of each kind, by the inputs' names.
   const assemblyMark = await logMark(client);
@@ -79,13 +80,13 @@ try {
   // Onshape keeps an instance's length in meters, read back in the input's own units.
   const inserted = await configurationOf(shaft);
   assert.deepEqual(inserted, { List_cadflowSize: 'Large', Shaft_length: '5.90551181102 in', Count: '3', Chamfered: true, Label: 'C' });
-  console.log(`  inserted in ${JSON.stringify(inserted)}`);
+  saw(`inserted in ${JSON.stringify(inserted)}`);
 
   // The instance set to other values of each kind; the input left out keeps its value.
   done(await evaluate(tab, `return await cadflow.assembly.change([{ configure: ${JSON.stringify(shaft)}, values: { Shaft_length: 5, Count: '4', Chamfered: false, Label: 'D' } }]);`));
   const configured = await configurationOf(shaft);
   assert.deepEqual(configured, { List_cadflowSize: 'Large', Shaft_length: '5 in', Count: '4', Chamfered: false, Label: 'D' });
-  console.log(`  configured to ${JSON.stringify(configured)}`);
+  saw(`configured to ${JSON.stringify(configured)}`);
   await app.screenshot('instance-configured');
   console.log('configuration-kinds: passed');
 } finally {

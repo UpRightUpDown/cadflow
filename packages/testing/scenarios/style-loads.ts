@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -40,7 +41,7 @@ const tryStyle = (id: string, url: string, write: string) => app.evaluate(id, tr
 const refusedAt = (tried: Tried, what: string) => {
   assert.equal(tried.loaded, false, `${what} loaded from example.com`);
   assert.match(tried.refused ?? '', /^not-allowed: This style loads https:\/\/example\.com\/.*, and your manifest's asks\.network does not name example\.com\.$/);
-  console.log(`  ${what}: ${tried.refused}`);
+  saw(`${what}: ${tried.refused}`);
 };
 const styleElement = "const style = document.createElement('style'); style.textContent = `#cadflow-style-box { background-image: url(${address}) }`; document.head.append(style);";
 const htmlStyle = "const holder = document.createElement('div'); holder.innerHTML = `<style>#cadflow-style-box { background-image: url(${address}) }</style>`; document.body.append(holder);";
@@ -56,7 +57,7 @@ try {
 
   const inline = 'box.style.backgroundImage = `url(${address})`;';
   assert.deepEqual(await tryStyle('acme.catalog', address('allowed'), inline), { refused: null, loaded: true }, 'a package that asks for example.com loads a picture from there through a style');
-  console.log('  Acme catalog, which asks for example.com, loaded its picture through an inline style');
+  saw('Acme catalog, which asks for example.com, loaded its picture through an inline style');
 
   refusedAt(await tryStyle('acme.supplier', address('inline'), inline), 'an inline style');
   refusedAt(await tryStyle('acme.supplier', address('attribute'), "box.setAttribute('style', `width: 4px; height: 4px; background-image: url(${address})`);"), 'a style attribute');
@@ -73,7 +74,7 @@ try {
   assert.deepEqual(await tryStyle('acme.supplier', address('html-style'), htmlStyle), { refused: null, loaded: false }, "a <style> element set as HTML from the package's world loaded");
   assert.deepEqual(await inOnshape(address('link-control', 'css'), linkElement), { refused: null, loaded: true }, "a <link> stylesheet in Onshape's world loads");
   assert.deepEqual(await tryStyle('acme.supplier', address('link', 'css'), linkElement), { refused: null, loaded: false }, "a <link> stylesheet from the package's world loaded");
-  console.log("  a <style> element, added or set as HTML, and a <link> element load from Onshape's world, and nothing from the package's");
+  saw("a <style> element, added or set as HTML, and a <link> element load from Onshape's world, and nothing from the package's");
 
   // React draws after show answers, so the component's failure comes back as the interface turning off.
   const mark = await logMark(client);
@@ -83,7 +84,7 @@ try {
     "const { React } = cadflow.screen; cadflow.screen.show({ place: 'pointer' }, React.createElement('div', { style: { width: 4, height: 4, backgroundImage: `url(${address})` } }));",
   );
   assert.equal(component.loaded, false);
-  console.log(`  a React component's style: ${await logLine(client, 'This style loads https://example.com/', mark)}`);
+  saw(`a React component's style: ${await logLine(client, 'This style loads https://example.com/', mark)}`);
   assert.match(String(await app.evaluate('acme.supplier', "try { cadflow.screen.css(''); return null; } catch (error) { return error.code; }")), /screen-off/);
   page.close();
   console.log('style-loads: passed');

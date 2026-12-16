@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { logsRead, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesMove, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -46,26 +47,26 @@ try {
   // asked for that same view first, so the run first turns to two views, either of which may be it.
   for (const view of ['front', 'right']) await client.call(commandsRun, { id: 'acme.views.turn', args: { view } }).catch(() => {});
   // Globex hears the place change as Onshape opens the Part Studio, and the document open.
-  console.log(`  logged: ${await logLine(client, 'to partStudio.', mark)}`);
-  console.log(`  logged: ${await logLine(client, 'globex.watch: A document opened in this tab', mark)}`);
+  saw(`logged: ${await logLine(client, 'to partStudio.', mark)}`);
+  saw(`logged: ${await logLine(client, 'globex.watch: A document opened in this tab', mark)}`);
 
   // Globex runs before Acme's command, which does not know it is there.
   mark = await logMark(client);
   assert.deepEqual((await turn()).result, { view: 'isometric' });
-  console.log(`  logged: ${await logLine(client, 'globex.watch: acme.views.turn is about to run, asked for by outside', mark)}`);
-  console.log(`  logged: ${await logLine(client, 'globex.watch: acme.views.turn finished.', mark)}`);
+  saw(`logged: ${await logLine(client, 'globex.watch: acme.views.turn is about to run, asked for by outside', mark)}`);
+  saw(`logged: ${await logLine(client, 'globex.watch: acme.views.turn finished.', mark)}`);
 
   // It changes the command on the way: Acme turns to the view Globex chose.
   await client.call(settingsSet, { id: 'globex.watch.view', value: 'front' });
   assert.deepEqual((await turn()).result, { view: 'front' });
-  console.log('  Globex changed the view Acme turned to: front');
+  saw('Globex changed the view Acme turned to: front');
   await app.screenshot('turned-front-by-globex');
 
   // Two packages on the same command run in the person's order, which changes with no restart.
   mark = await logMark(client);
   await client.call(packagesTurnOn, { id: 'initech.audit' });
   await logLine(client, 'initech.audit: Started in a tab', mark);
-  console.log(`  logged: ${await logLine(client, 'globex.watch: initech.audit was turned on', mark)}`);
+  saw(`logged: ${await logLine(client, 'globex.watch: initech.audit was turned on', mark)}`);
   mark = await logMark(client);
   await turn();
   assert.ok((await seqOf('globex.watch: acme.views.turn is about to run', mark)) < (await seqOf('initech.audit: Saw acme.views.turn', mark)), 'Globex runs first');
@@ -76,7 +77,7 @@ try {
   await turn();
   assert.ok((await seqOf('initech.audit: Saw acme.views.turn', mark)) < (await seqOf('globex.watch: acme.views.turn is about to run', mark)), 'Initech runs first');
   assert.equal(await seqOf('Started in a tab', mark), -1, 'nothing restarted');
-  console.log(`  order ${order.join(', ')}: Initech audit now runs before Globex watch, with no restart`);
+  saw(`order ${order.join(', ')}: Initech audit now runs before Globex watch, with no restart`);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('packages-order');
   await client.call(shellShow, { screen: null });
@@ -89,9 +90,9 @@ try {
   await app.windowShot('held-turn');
   const reload = await client.call(commandsRun, { id: 'page.reload' });
   assert.equal(reload.stoppedBy, 'globex.watch');
-  console.log(`  logged: ${await logLine(client, 'globex.watch: page.reload finished, stopped by globex.watch', mark)}`);
+  saw(`logged: ${await logLine(client, 'globex.watch: page.reload finished, stopped by globex.watch', mark)}`);
   assert.equal(await seqOf('Started in a tab', mark), -1, 'the page did not reload');
-  console.log('  held: acme.views.turn and page.reload never ran');
+  saw('held: acme.views.turn and page.reload never ran');
   await client.call(settingsSet, { id: 'globex.watch.hold', value: false });
 
   // A package can keep a tab from closing.
@@ -100,8 +101,8 @@ try {
   assert.deepEqual(await client.call(tabsClose, { id: tab.id }), { stoppedBy: 'globex.watch' });
   assert.ok((await client.call(tabsList, {})).tabs.some((t) => t.id === tab.id));
   // tabs.close ran as the command it is, so its chain heard it as it hears the key.
-  console.log(`  logged: ${await logLine(client, 'globex.watch: tabs.close finished', mark)}`);
-  console.log('  Globex kept the document tab open');
+  saw(`logged: ${await logLine(client, 'globex.watch: tabs.close finished', mark)}`);
+  saw('Globex kept the document tab open');
   await client.call(settingsSet, { id: 'globex.watch.keepTabs', value: false });
 
   // A handler that throws, and one that never answers, are skipped; the command still runs.
@@ -113,14 +114,14 @@ try {
   const took = Date.now() - started;
   // The hung handler held the turn for its five seconds, then was skipped.
   assert.ok(took >= 5000, `took ${took} ms`);
-  console.log(`  acme.views.turn still ran, in ${took} ms`);
-  console.log(`  logged: ${await logLine(client, 'initech.flaky: Its handler for command.running was skipped: it failed: Initech flaky broke', mark)}`);
+  saw(`acme.views.turn still ran, in ${took} ms`);
+  saw(`logged: ${await logLine(client, 'initech.flaky: Its handler for command.running was skipped: it failed: Initech flaky broke', mark)}`);
   await app.windowShot('skipped-handler');
   // The person is told once about a package whose handlers for an event keep failing.
   await turn();
   const told = (await client.call(logsRead, { after: mark, grep: 'initech.flaky: Its handler' })).lines;
   assert.equal(told.length, 1);
-  console.log('  told once, though its handlers failed four times');
+  saw('told once, though its handlers failed four times');
 } finally {
   await app.quit();
 }

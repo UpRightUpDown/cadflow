@@ -13,6 +13,7 @@ import { functionsCall, toolkitChecks } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { settingsSet } from '@cadflow/contracts/shell';
 import { ControlError } from '@cadflow/control/client';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { html, serveSite } from '../src/site.ts';
 
@@ -43,7 +44,7 @@ try {
   try {
     const after = (await second.client.call(tabsList, {})).tabs.map((tab) => tab.url);
     assert.deepEqual(after, before);
-    console.log(`  tabs came back: ${after.join(', ')}`);
+    saw(`tabs came back: ${after.join(', ')}`);
     const unshown = (await second.client.call(tabsList, {})).tabs.find((t) => !t.active)!.id;
     const inPage = {
       'toolkit.checks': () => second.client.call(toolkitChecks, { id: unshown }),
@@ -53,14 +54,14 @@ try {
     for (const [name, call] of Object.entries(inPage)) {
       const refused = await call().then(() => null, (error: unknown) => error);
       assert.ok(refused instanceof ControlError && refused.code === 'not-available' && refused.message === 'That tab has no page yet: switch to it first.', `${name}: ${String(refused)}`);
-      console.log(`  ${name} in a tab not shown yet: ${refused.code}: ${refused.message}`);
+      saw(`${name} in a tab not shown yet: ${refused.code}: ${refused.message}`);
     }
     await second.client.call(tabsSwitch, { id: unshown });
     const checks = await second.client.call(toolkitChecks, { id: unshown });
-    console.log(`  switched to it, toolkit.checks answers: place ${checks.place}`);
+    saw(`switched to it, toolkit.checks answers: place ${checks.place}`);
     const { tab } = await second.client.call(tabsOpen, { url: `${site.origin}/read` });
     assert.equal(tab.title, 'Cookies: session=kept');
-    console.log(`  after the restart the site sees: ${tab.title}`);
+    saw(`after the restart the site sees: ${tab.title}`);
     await second.windowShot('after-restart');
     // A sign-in made while tabs are not reopened is kept too.
     await second.client.call(settingsSet, { id: 'tabs.restore', value: false });
@@ -69,7 +70,7 @@ try {
     await second.quit();
   }
   assert.deepEqual(savedWindow(first.run), windowBefore);
-  console.log(`  window came back at ${JSON.stringify(windowBefore)}`);
+  saw(`window came back at ${JSON.stringify(windowBefore)}`);
 
   const third = await launchApp({ run: first.run });
   try {
@@ -77,7 +78,7 @@ try {
     assert.ok(!tabs.some((tab) => tab.url.startsWith(site.origin)), 'tabs were not reopened');
     const { tab } = await third.client.call(tabsOpen, { url: `${site.origin}/read` });
     assert.equal(tab.title, 'Cookies: session=kept; later=kept');
-    console.log(`  with tabs not reopened, ${tabs.length} tab came up and the site still sees: ${tab.title}`);
+    saw(`with tabs not reopened, ${tabs.length} tab came up and the site still sees: ${tab.title}`);
   } finally {
     await third.quit();
   }

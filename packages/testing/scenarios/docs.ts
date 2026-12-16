@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { docsRead } from '@cadflow/contracts/operations';
 import { main } from '@cadflow/control/cli';
 import { readControlFile } from '@cadflow/control/control-file';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
@@ -29,7 +30,7 @@ try {
     assert.equal(answer.text, text, `${file} is served as made from the sources`);
   }
   assert.equal(files['cadflow.d.ts'], read('packages/api/cadflow.d.ts'));
-  console.log(`  docs.read: all ${Object.keys(files).length} files match the sources, version ${version}`);
+  saw(`docs.read: all ${Object.keys(files).length} files match the sources, version ${version}`);
   for (const file of new Set(links)) {
     const text = files[file];
     assert.ok(text !== undefined, `llms.txt links to ${file}, which the docs have`);
@@ -37,20 +38,20 @@ try {
     assert.match(text, /^# \S/, `${file} starts with its title`);
     assert.doesNotMatch(text.replaceAll(/```[\s\S]*?```/g, ''), /\{%/, `${file} has no Markdoc tags left`);
   }
-  console.log(`  docs.read: the ${new Set(links).size} files llms.txt links to are served, each page as plain Markdown`);
+  saw(`docs.read: the ${new Set(links).size} files llms.txt links to are served, each page as plain Markdown`);
   await assert.rejects(app.client.call(docsRead, { file: 'first-package.md' }), { code: 'no-file', message: /guides\// });
-  console.log('  docs.read first-package.md: refused with no-file, pointing to guides/');
+  saw('docs.read first-package.md: refused with no-file, pointing to guides/');
 
   // The command line prints llms.txt as it is, and any file it links to.
   let printed = '';
   const out = { out: (text: string) => (printed += text), err: (text: string) => process.stderr.write(text) };
   assert.equal(await main(['docs', '--user-folder', app.userFolder], out), 0);
   assert.equal(printed, (await app.client.call(docsRead, {})).text);
-  console.log(`  cadflow docs printed llms.txt, starting "${printed.split('\n')[0]}"`);
+  saw(`cadflow docs printed llms.txt, starting "${printed.split('\n')[0]}"`);
   printed = '';
   assert.equal(await main(['docs', 'guides/toolkit.md', '--user-folder', app.userFolder], out), 0);
   assert.equal(printed, (await app.client.call(docsRead, { file: 'guides/toolkit.md' })).text);
-  console.log(`  cadflow docs guides/toolkit.md printed "${printed.split('\n')[0]}"`);
+  saw(`cadflow docs guides/toolkit.md printed "${printed.split('\n')[0]}"`);
 
   // MCP: docs.read is a tool, and answers the same text.
   const control = readControlFile(app.userFolder)!;
@@ -61,7 +62,7 @@ try {
   });
   const body = (await response.json()) as { result: { structuredContent: { text: string; version: string } } };
   assert.equal(body.result.structuredContent.text, read('packages/api/cadflow.d.ts'));
-  console.log(`  MCP docs.read cadflow.d.ts: version ${body.result.structuredContent.version}, ${body.result.structuredContent.text.length} characters`);
+  saw(`MCP docs.read cadflow.d.ts: version ${body.result.structuredContent.version}, ${body.result.structuredContent.text.length} characters`);
 } finally {
   await app.quit();
 }

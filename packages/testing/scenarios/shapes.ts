@@ -9,6 +9,8 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesReload } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -36,11 +38,6 @@ try {
       // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists what a package drew, so the check reads the view
       `((viewer) => ({ elements: Object.keys(viewer.uiElements ?? {}).length, ours: Object.values(viewer.uiElements ?? {}).filter((e) => Object.keys(e.nameToMeshIncrement ?? {}).some((n) => /^shape\\d+-/.test(n))).length, copies: (viewer.getModelViewManagers().getManager().getSharedBodyNode().children ?? []).map((n) => String(n.id)).filter((id) => id.startsWith('cadflow-shapes-')) }))(${kept ? 'globalThis.scenarioViewer' : '(globalThis.scenarioViewer = btTs.graphics.viewer.getActiveViewer())'})`,
     );
-  const click = async (at: { x: number; y: number }) => {
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-      await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
-    }
-  };
   // Where a model point is on the page: where cadflow pins a point label to it. Point labels are the
   // first slot of the view's layer, and a label's host has no size until it has drawn inside its
   // closed shadow root. A point label stands centered above its point, its dot's foot 4 pixels below.
@@ -63,7 +60,7 @@ try {
   const [cx, cy, cz] = mass.centroid as [number, number, number];
   const size = Math.cbrt(mass.volume);
   const before = await scene();
-  console.log(`  ${part.name}: centroid ${mass.centroid.map((n) => n.toFixed(1)).join(', ')} mm, about ${size.toFixed(0)} mm across`);
+  saw(`${part.name}: centroid ${mass.centroid.map((n) => n.toFixed(1)).join(', ')} mm, about ${size.toFixed(0)} mm across`);
 
   // 1. A see-through bolt through the part, in the part's middle: a line for its shaft and a
   // triangle for its head.
@@ -106,16 +103,16 @@ try {
       const items = (await evaluate('acme.measure', 'return await cadflow.selection.items();')) as { feature?: string }[];
       return items.length > 0 ? items : undefined;
     }, 10_000);
-  await click(await onPage(beside));
+  await press(page, await onPage(beside));
   // The plane behind the copy is picked, so the click went through the copy.
   const throughCopy = await selected();
   assert.ok(throughCopy.every((item) => item.feature && planes.has(item.feature)), `A click on the copy picked the model: ${JSON.stringify(throughCopy)}`);
   await evaluate('acme.measure', 'await cadflow.selection.set([]); return null;');
-  await click(await onPage([cx, cy, cz]));
+  await press(page, await onPage([cx, cy, cz]));
   const onPart = await selected();
   assert.ok(onPart.some((item) => !item.feature || !planes.has(item.feature)), 'A click on the part itself picked nothing of it, so the click above proves nothing.');
   await evaluate('acme.measure', 'await cadflow.selection.set([]); return null;');
-  console.log(`  a click on the copy picked ${JSON.stringify(throughCopy.map((item) => item.feature))}; one on the part picked ${JSON.stringify(onPart.map((item) => item.feature))}`);
+  saw(`a click on the copy picked ${JSON.stringify(throughCopy.map((item) => item.feature))}; one on the part picked ${JSON.stringify(onPart.map((item) => item.feature))}`);
 
   // 4. Outside control draws the same way, under its own name.
   const outside = (await app.call('cadflow.view.addShapes', { shapes: [{ line: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] })) as { id: string };
@@ -137,7 +134,7 @@ try {
     const now = await scene().catch(() => undefined);
     return now && now.copies.length === 0 && now.ours === 0 ? now : undefined;
   }, 30_000);
-  console.log(`  after the package stopped: ${JSON.stringify(left)}`);
+  saw(`after the package stopped: ${JSON.stringify(left)}`);
   await app.screenshot('package-stopped');
 
   // 7. Shapes end when their tab moves to the Assembly: moving it then finds nothing.
@@ -162,11 +159,9 @@ try {
       })()`),
     30_000,
   );
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...tabAtFoot });
-  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...tabAtFoot, button: 'left', clickCount: 1 });
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...tabAtFoot, button: 'left', clickCount: 1 });
+  await press(page, tabAtFoot);
   // Off the tab again, so its hover card is not in the picture.
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabAtFoot.x, y: 300 });
+  await move(page, { x: tabAtFoot.x, y: 300 });
   await poll('the Assembly on screen', async () => (await page.read<string>('location.href')).includes(elementOf(assembly)), 30_000);
   // The page runtime takes it away by itself, before anything asks for it again.
   await poll('the shapes gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
@@ -174,7 +169,7 @@ try {
     const answer = (await evaluate('globex.panel', 'try { await cadflow.view.moveShapes(globalThis.mark, { origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
     return answer === 'not-found' ? answer : undefined;
   }, 30_000);
-  console.log(`  after the tab moved to the Assembly, moving the shapes: ${ended}`);
+  saw(`after the tab moved to the Assembly, moving the shapes: ${ended}`);
 
   // 8. In the Assembly, a copy of an instance draws beside it. Its edits say not-available until
   // the Assembly has loaded.

@@ -13,7 +13,10 @@ import { commandsRun, settingsList, settingsReset, settingsSet, shellShow } from
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { button, key, press, typeText } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { launchApp } from '../src/launcher.ts';
 
 const keys = {
@@ -59,36 +62,36 @@ for (const theme of ['light', 'dark'] as const) {
     await client.call(packagesTurnOn, { id: 'acme.keys' });
     await client.call(packagesTurnOn, { id: 'initech.peek' });
     await client.call(shellShow, { screen: 'settings', search: 'Acme token' });
-    await waitFor('the secret field', () => overlay.read<boolean>(`!!document.getElementById('acme.keys.token')`));
+    await poll('the secret field', () => overlay.read<boolean>(`!!document.getElementById('acme.keys.token')`));
     await app.windowShot('package-secrets-empty');
 
     // The person types the token and presses Enter, as on a keyboard.
-    await overlay.read(`document.getElementById('acme.keys.token').focus()`);
-    await overlay.send('Input.insertText', { text: typed });
-    for (const type of ['rawKeyDown', 'keyUp']) await overlay.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await waitFor('the secret to be kept', async () => (await token())?.changed);
-    await waitFor('the screen to say so', () => overlay.read<boolean>(`document.body.innerText.includes('Kept encrypted')`));
+    await press(overlay, '[id="acme.keys.token"]');
+    await typeText(overlay, typed);
+    await key(overlay, 'Enter');
+    await poll('the secret to be kept', async () => (await token())?.changed);
+    await poll('the screen to say so', () => overlay.read<boolean>(`document.body.innerText.includes('Kept encrypted')`));
     assert.equal(await overlay.read<string>(`document.getElementById('acme.keys.token').value`), '');
     assert.equal((await token())?.value, '');
     await app.windowShot('package-secrets-kept');
-    console.log(`  ${theme}: typed on the Settings screen; the field empties and says the secret is kept`);
+    saw(`${theme}: typed on the Settings screen; the field empties and says the secret is kept`);
 
     const settingsFile = join(userFolder, 'settings.json');
     assert.ok(!existsSync(settingsFile) || !readFileSync(settingsFile, 'utf8').includes(typed));
     const sealed = readFileSync(join(profile, 'secrets.json'), 'utf8');
     assert.ok(Object.hasOwn(JSON.parse(sealed) as object, 'acme.keys.token'));
     assert.ok(!sealed.includes(typed));
-    console.log('  settings.json does not hold it; the profile holds it encrypted');
+    saw('settings.json does not hold it; the profile holds it encrypted');
 
     assert.equal((await client.call(commandsRun, { id: 'acme.keys.use' })).result, typed);
     assert.equal((await client.call(commandsRun, { id: 'initech.peek.look' })).result, 'setting-not-found');
-    console.log("  Acme's host reads it back; Initech's host is told there is no such secret");
+    saw("Acme's host reads it back; Initech's host is told there is no such secret");
 
     // A program paired at act can see that a secret is kept, but neither read nor set it.
     const outText: string[] = [];
     const pairing = main(['pair', 'Token script', '--access', 'act', '--user-folder', userFolder], { out: (t) => outText.push(t), err: () => {} });
-    await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
-    await pressButton(overlay, 'Pair');
+    await poll('the request to pair', async () => (await client.call(programsList, {})).waiting);
+    await press(overlay, button('Pair'));
     assert.equal(await pairing, 0);
     const program = await ControlClient.connectTo({ port: readControlFile(userFolder)!.port, token: outText.join('').trim() });
     const seen = (await program.call(settingsList, {})).settings.find((s) => s.id === 'acme.keys.token');
@@ -97,32 +100,26 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await refusal(program.call(settingsReset, { id: 'acme.keys.token' })), 'not-allowed');
     assert.equal((await client.call(commandsRun, { id: 'acme.keys.use' })).result, typed);
     await program.close();
-    console.log('  a program paired at act sees only that it is kept, and is refused setting or clearing it');
+    saw('a program paired at act sees only that it is kept, and is refused setting or clearing it');
 
     await client.call(shellShow, { screen: 'settings', search: 'Acme token' });
-    await pressButton(overlay, 'Clear');
-    await waitFor('the secret to be cleared', async () => (await token())?.changed === false);
+    await press(overlay, button('Clear'));
+    await poll('the secret to be cleared', async () => (await token())?.changed === false);
     assert.equal((await client.call(commandsRun, { id: 'acme.keys.use' })).result, null);
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
-    console.log('  Clear takes it out of the profile, and the host reads null');
+    saw('Clear takes it out of the profile, and the host reads null');
 
     // Removing it takes every secret with it.
     await client.call(settingsSet, { id: 'acme.keys.token', value: typed });
     await client.call(settingsSet, { id: 'acme.keys.refresh', value: 'refresh-77' });
     await client.call(shellShow, { screen: 'packages' });
-    const bin = await waitFor('the bin beside Acme keys', () =>
-      overlay.read<{ x: number; y: number } | null>(`(() => {
-        const box = document.querySelector('[aria-label="Remove Acme keys"]')?.getBoundingClientRect();
-        return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
-      })()`),
-    );
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await overlay.send('Input.dispatchMouseEvent', { type, x: bin.x, y: bin.y, button: 'left', clickCount: 1 });
-    await waitFor('the question to remove', () => overlay.read<boolean>(`document.body.innerText.includes('Its settings and secrets are cleared.')`));
+    await press(overlay, '[aria-label="Remove Acme keys"]');
+    await poll('the question to remove', () => overlay.read<boolean>(`document.body.innerText.includes('Its settings and secrets are cleared.')`));
     await app.windowShot('package-secrets-remove');
-    await pressButton(overlay, 'Remove');
-    await waitFor('Acme keys to be removed', async () => !(await client.call(packagesList, {})).packages.some((p) => p.id === 'acme.keys'));
+    await press(overlay, button('Remove'));
+    await poll('Acme keys to be removed', async () => !(await client.call(packagesList, {})).packages.some((p) => p.id === 'acme.keys'));
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
-    console.log('  removing the package clears both its secrets');
+    saw('removing the package clears both its secrets');
   } finally {
     opened?.close();
     await app.quit();

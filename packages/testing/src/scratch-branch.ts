@@ -1,5 +1,6 @@
 import type { ControlClient } from '@cadflow/control/client';
-import { onOnshape, waitFor, type Page } from './devtools.ts';
+import { onOnshape, type Page } from './devtools.ts';
+import { poll } from './poll.ts';
 
 // A branch of the scratch document for each run, so runs that change it never meet.
 //
@@ -41,7 +42,7 @@ function withServices<T>(page: Page, body: string, given: Record<string, string>
 }
 
 async function ready(page: Page): Promise<void> {
-  await waitFor("Onshape's document services", () => page.read<boolean>(`!!${services}?.DocumentWorkspaceResource`));
+  await poll("Onshape's document services", () => page.read<boolean>(`!!${services}?.DocumentWorkspaceResource`));
 }
 
 /**

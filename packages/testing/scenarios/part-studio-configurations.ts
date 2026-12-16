@@ -3,6 +3,7 @@
 // shows it, as one step; renames and deletes it; and mirrors a block of its own by a feature list.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -32,7 +33,7 @@ try {
   assert.equal(kinds('mirror').instanceFunction, 'features');
   assert.equal(kinds('hole').ansiHoleTableEx, 'lookup');
   assert.equal(kinds('fillet').pointOnEdgeSettings, 'list');
-  console.log(`  ${types.length} kinds of feature, among them mirror's feature list, hole's lookup table and fillet's array`);
+  saw(`${types.length} kinds of feature, among them mirror's feature list, hole's lookup table and fillet's array`);
 
   const before = await inputs();
   const step = (await evaluate(
@@ -43,13 +44,13 @@ try {
   assert.deepEqual(size?.options?.map((o) => o.name), ['Small', 'Extra large', 'Huge']);
   const { values } = (await evaluate('return await cadflow.partStudio.configuration();')) as { values: Record<string, string> };
   assert.equal(values[input], 'Huge');
-  console.log(`  Size added with ${JSON.stringify(size?.options)}, showing Huge`);
+  saw(`Size added with ${JSON.stringify(size?.options)}, showing Huge`);
   await evaluate(`return await cadflow.partStudio.change([{ renameInput: '${input}', name: 'Length' }]);`);
   assert.equal((await inputs()).find((i) => i.id === input)?.name, 'Length');
   await evaluate(`return await cadflow.partStudio.change([{ deleteInput: '${input}' }]);`);
   assert.deepEqual(await inputs(), before);
   input = null;
-  console.log('  renamed to Length, then deleted');
+  saw('renamed to Length, then deleted');
 
   const mirrored = (await evaluate(
     "return await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [60, 60], to: [80, 75] }] } }, { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '10 mm' } } }, { add: { type: 'mirror', ref: 'mirror', parameters: { patternType: 'FEATURE', instanceFunction: [{ feature: 'block' }], mirrorPlane: [{ plane: 'right' }] } } }]);",
@@ -57,7 +58,7 @@ try {
   made = mirrored.added;
   const features = (await evaluate('return await cadflow.partStudio.features();')) as { id: string; state: string }[];
   assert.equal(features.find((f) => f.id === mirrored.refs.mirror)?.state, 'ok', 'The mirror builds from its feature list.');
-  console.log('  a block mirrored by a feature list builds');
+  saw('a block mirrored by a feature list builds');
   console.log('part-studio-configurations: passed');
 } finally {
   if (input) await evaluate(`return await cadflow.partStudio.change([{ deleteInput: '${input}' }]);`).catch(() => {});

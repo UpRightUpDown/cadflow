@@ -4,6 +4,7 @@
 // each instance reads where it is put.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -46,7 +47,7 @@ try {
   assert.ok(hole, 'The block has a hole.');
   const rim = block.edges.find((edge) => edge.id === top.loops[1]!.edges[0]);
   assert.deepEqual([rim?.curve, rim?.faces.toSorted()], ['circle', [top.id, hole.id].toSorted()]);
-  console.log(`  the top's loops: ${JSON.stringify(top.loops)}`);
+  saw(`the top's loops: ${JSON.stringify(top.loops)}`);
 
   // In the Assembly, the block twice, one 60 mm above the other.
   await client.call(tabsOpen, { url: app.assembly });

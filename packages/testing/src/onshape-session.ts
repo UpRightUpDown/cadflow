@@ -5,7 +5,8 @@ import { appQuit, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
-import { startWithDevtools, waitFor } from './devtools.ts';
+import { startWithDevtools } from './devtools.ts';
+import { poll } from './poll.ts';
 
 // One Onshape session, shared by every test run at once.
 //
@@ -60,7 +61,7 @@ export function documentId(url: string): string | undefined {
 // page, where Onshape sends a document opened on an ended session.
 async function shows(client: ControlClient, tab: number, address: string): Promise<void> {
   let last: string | undefined;
-  const seen = await waitFor('the Onshape document to open, or Onshape to ask for a sign-in', async () => {
+  const seen = await poll('the Onshape document to open, or Onshape to ask for a sign-in', async () => {
     last = (await client.call(tabsList, {})).tabs.find((each) => each.id === tab)?.url ?? last;
     if (last && new URL(last).pathname.startsWith('/signin')) return 'ended';
     return (await client.call(toolkitChecks, { id: tab })).place !== 'none' && 'shown';
@@ -91,7 +92,7 @@ if (import.meta.main) {
   );
   console.log('Sign in to the Onshape test account in the cadflow window. It closes once Onshape lets you in, or after half an hour.');
   // Onshape sends a person it let in from its sign-in page to their documents.
-  const inside = waitFor('a sign-in', async () => (await client.call(tabsList, {})).tabs.some(({ url }) => url.startsWith('https://cad.onshape.com/documents')), 30 * 60_000);
+  const inside = poll('a sign-in', async () => (await client.call(tabsList, {})).tabs.some(({ url }) => url.startsWith('https://cad.onshape.com/documents')), 30 * 60_000);
   const signedIn = await Promise.race([inside.then(() => true, () => false), exited.then(() => false)]);
   // Quit by cadflow itself, so Chromium writes its cookie store whole.
   if (!closed) {

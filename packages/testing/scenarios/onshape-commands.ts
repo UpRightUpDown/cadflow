@@ -4,6 +4,7 @@
 // Assembly, and closes it.
 import assert from 'node:assert/strict';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -33,17 +34,17 @@ try {
   await client.call(tabsNavigate, { to: document });
   await opened(mark);
   assert.deepEqual(await run('acme.dialogs.list'), listed);
-  console.log(`  ${listed.length} commands, the same after a reload, starting ${listed.slice(0, 6).join(', ')}`);
+  saw(`${listed.length} commands, the same after a reload, starting ${listed.slice(0, 6).join(', ')}`);
   // Read once listing has waited for Onshape to load the Part Studio.
   const before = await names();
-  console.log(`  the Part Studio holds: ${before.join(', ')}`);
+  saw(`the Part Studio holds: ${before.join(', ')}`);
 
   // Fillet's own dialog, closed again without a change.
   assert.deepEqual(await run('acme.dialogs.run', { id: 'fillet' }), { dialog: true });
   await app.screenshot('fillet-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
-  console.log('  opened Fillet and closed it, and the model is as it was');
+  saw('opened Fillet and closed it, and the model is as it was');
 
   // A new sketch, whose own tools then take the list's place, and one of them run inside it.
   assert.deepEqual(await run('acme.dialogs.run', { id: 'newSketch' }), { dialog: true });
@@ -54,19 +55,19 @@ try {
   assert.equal(finishing.code, 'busy');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
-  console.log(`  opened a sketch, ran Line in it, was refused Extrude there, and closed it: ${inSketch.length} commands in a sketch`);
+  saw(`opened a sketch, ran Line in it, was refused Extrude there, and closed it: ${inSketch.length} commands in a sketch`);
 
   // Extrude's own dialog.
   assert.deepEqual(await run('acme.dialogs.run', { id: 'extrude' }), { dialog: true });
   await app.screenshot('extrude-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
-  console.log('  opened Extrude and closed it');
+  saw('opened Extrude and closed it');
 
   // An id Onshape does not offer.
   const unknown = (await run('acme.dialogs.run', { id: 'nope' })) as { code: string; message: string };
   assert.equal(unknown.code, 'not-found');
-  console.log(`  unknown id: ${unknown.code}: ${unknown.message}`);
+  saw(`unknown id: ${unknown.code}: ${unknown.message}`);
 
   // The Assembly's tools, and a fastened mate, closed again.
   mark = await logMark(client);
@@ -77,7 +78,7 @@ try {
   assert.deepEqual(await run('acme.dialogs.run', { id: 'mate:FASTENED' }), { dialog: true });
   await app.screenshot('mate-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
-  console.log(`  the Assembly offers ${tools.length} commands; opened a fastened mate and closed it`);
+  saw(`the Assembly offers ${tools.length} commands; opened a fastened mate and closed it`);
 } finally {
   await app.quit();
 }

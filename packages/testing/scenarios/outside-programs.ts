@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { eventsRead } from '@cadflow/contracts/events';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, onOnshape, waitFor } from '../src/devtools.ts';
+import { findPage, onOnshape } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -40,12 +42,12 @@ try {
       const called = (await mcp('tools/call', { name: 'functions.call', arguments: { id: 'acme.views.view', args: {} } })) as { structuredContent?: unknown; isError?: boolean };
       assert.equal(called.isError, undefined);
       assert.deepEqual(called.structuredContent, { result: { view: 'isometric' } });
-      console.log(`  MCP functions.call acme.views.view: ${JSON.stringify(called.structuredContent)}`);
+      saw(`MCP functions.call acme.views.view: ${JSON.stringify(called.structuredContent)}`);
 
       // Reading Acme's events has the tab send them; a turn sends the before-event and the after-event.
       let { next } = await client.call(eventsRead, { names: ['acme.views.turning', 'acme.views.turned'] });
       for (const view of ['front', 'top']) await client.call(commandsRun, { id: 'acme.views.turn', args: { view } });
-      const heard = await waitFor('Acme views\' events', async () => {
+      const heard = await poll('Acme views\' events', async () => {
         const answer = await client.call(eventsRead, { after: next, names: ['acme.views.turning', 'acme.views.turned'], wait: true });
         next = answer.next;
         return answer.events.length >= 4 ? answer.events : undefined;
@@ -54,11 +56,11 @@ try {
         ['acme.views.turning', { view: 'top' }],
         ['acme.views.turned', { view: 'top' }],
       ]);
-      for (const event of heard) console.log(`  heard ${event.name} tab ${event.tab} ${JSON.stringify(event.data)}`);
+      for (const event of heard) saw(`heard ${event.name} tab ${event.tab} ${JSON.stringify(event.data)}`);
 
       // The Packages screen's switch says allowing Acme lets programs call its functions and hear its events.
       await client.call(shellShow, { screen: 'packages' });
-      await waitFor('the Packages screen', () => overlay.read<boolean>(`document.body.innerText.includes('Outside programs can call its 2 functions and hear its 2 events')`));
+      await poll('the Packages screen', () => overlay.read<boolean>(`document.body.innerText.includes('Outside programs can call its 2 functions and hear its 2 events')`));
       await app.windowShot('packages-outside-switch');
       await client.call(shellShow, { screen: null });
     },

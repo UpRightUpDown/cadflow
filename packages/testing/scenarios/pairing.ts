@@ -9,7 +9,10 @@ import { programsApprove, programsDecline, programsList, programsRevoke } from '
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { button, press } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { launchApp } from '../src/launcher.ts';
 
 async function cli(...argv: string[]) {
@@ -31,14 +34,14 @@ for (const theme of ['light', 'dark'] as const) {
 
     // The request waits on the Programs screen, which opens for it.
     const pairing = cli('pair', 'Bill of materials script', '--access', 'read', '--user-folder', userFolder);
-    const waiting = await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
+    const waiting = await poll('the request to pair', async () => (await client.call(programsList, {})).waiting);
     assert.deepEqual(waiting, { name: 'Bill of materials script', access: 'read' });
     // A program cannot approve it, not even one holding the control file's token.
     assert.equal(await refusal(client.call(programsApprove, {})), 'not-allowed');
-    await waitFor('the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('asks to pair')`));
+    await poll('the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('asks to pair')`));
     await app.windowShot('pairing-asks');
 
-    await pressButton(overlay, 'Pair');
+    await press(overlay, button('Pair'));
     const paired = await pairing;
     assert.equal(paired.code, 0, paired.err);
     const token = paired.out.trim();
@@ -51,7 +54,7 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(listed?.name, 'Bill of materials script');
     assert.equal(listed?.access, 'read');
     assert.notEqual(listed?.lastActed, null);
-    await waitFor('the paired program on screen', () => overlay.read<boolean>(`document.body.innerText.includes('last acted')`));
+    await poll('the paired program on screen', () => overlay.read<boolean>(`document.body.innerText.includes('last acted')`));
     await app.windowShot('pairing-paired');
 
     // Unpairing closes its connection and its token stops working.
@@ -62,12 +65,12 @@ for (const theme of ['light', 'dark'] as const) {
 
     // A program turned away is told so.
     const turnedAway = cli('pair', 'Unknown helper', '--access', 'full', '--user-folder', userFolder);
-    await waitFor('the second request', async () => (await client.call(programsList, {})).waiting);
+    await poll('the second request', async () => (await client.call(programsList, {})).waiting);
     await client.call(programsDecline, {});
     const declined = await turnedAway;
     assert.equal(declined.code, 1);
     assert.match(declined.err, /turned it away/);
-    console.log(`  ${theme}: paired at read, refused an act, unpaired, turned one away`);
+    saw(`${theme}: paired at read, refused an act, unpaired, turned one away`);
   } finally {
     overlay.close();
     await app.quit();

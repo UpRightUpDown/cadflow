@@ -66,7 +66,7 @@ A live run needs the Onshape test account and its scratch document, which a main
 
 `npm run live -- --user-folder <empty folder> --url <scratch document>` starts the built app signed in on the shared session and opens the document, to look at something by hand or with `npx cadflow`. It works in the scratch document's main workspace, which everyone's runs share, so a live check only looks. A check that changes the document is a scenario, which gets a branch of its own.
 
-Outside control cannot send the pointer or keys. To check hover, keys or focus, a separate Electron script loads the built shell off screen and sends input through the DevTools protocol. The `test-cadflow` skill in `.agents/skills/` holds the recipe.
+Outside control sends no pointer or keys. A scenario that checks hover, clicks, keys or focus sends them to the app's own pages as real input through DevTools, with `packages/testing/src/input.ts`.
 
 ### Signing in
 
@@ -86,9 +86,7 @@ To gather what a run shows as proof, run:
 npm run scenario -- --prove [names]
 ```
 
-Prove mode puts what the run shows in a folder of its own under `~/cadflow-evidence`, never the repo: every picture, a GIF of each step a scenario wraps in `app.record`, and every check, meaning each `assert.<method>` call with its line and each log line waited for. Its `evidence.md` pastes into a PR's Verification.
-
-`--gist` also puts the folder in a new secret gist with `gh` and points `evidence.md` at it, since a PR can show a gist's pictures by address but has no way to upload them.
+Prove mode puts what the run shows in a folder of its own under `~/cadflow-evidence`, never the repo: every picture, a GIF of each step a scenario wraps in `app.record`, and each line a scenario prints with `saw`, which it uses for what proves its point. Its `evidence.md` names the pictures by file, so it shows them from wherever the folder is uploaded.
 
 A recording is window pictures as fast as outside control gives them, a few a second, so it shows that something moved and where it ended, not how smoothly.
 

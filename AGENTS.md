@@ -40,7 +40,7 @@ Before you call a change done, check:
 - `npm run dev` starts the app with hot reload. `npm run build` builds it.
 - To try the app, `npx cadflow launch --user-folder <empty folder>` runs it on its own user folder and profile; `npx cadflow --help` drives it. See the `test-cadflow` skill.
 - `npm run scenario [-- <name>]` builds the app and runs the scenarios.
-- `npm run check:changed` runs lint, types and tests for what your branch changed. Run it before every commit.
+- `npm run check:changed` runs the checks, but only the tests your changes reach. Run it before every commit.
 - `npm run check` runs everything, as CI does.
 
 ## Pull requests
