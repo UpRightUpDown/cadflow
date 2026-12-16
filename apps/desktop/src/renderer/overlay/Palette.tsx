@@ -128,6 +128,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   const shown = outcome?.kind === 'error' && outcome.fields.length > 0 ? outcome.fields : saveProblems;
   const problems = problemsByField(fields ?? [], shown);
   const args = () => (fields ? argsOf(fields, entries) : {});
+  // A refusal whose every problem shows beside its box is not said again in full, only where to look.
+  const placed = outcome?.kind === 'error' && outcome.fields.length > 0 && outcome.fields.every((problem) => problems.has(problem.path.split('.')[0]!));
 
   const settle = (answer: Outcome) => {
     setOutcome(answer);
@@ -244,7 +246,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       )}
       <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-2">
         {outcome?.kind === 'answer' && <ResultView value={outcome.value} />}
-        {outcome?.kind === 'error' && <Notice tone="error">{outcome.message}</Notice>}
+        {outcome?.kind === 'error' && <Notice tone="error">{placed ? `Fix ${problems.size === 1 ? 'the value' : `the ${problems.size} values`} marked above, then run it again.` : outcome.message}</Notice>}
       </section>
       <details className="group text-xs text-muted-foreground">
         <summary className="w-fit cursor-default rounded-sm py-1 font-medium text-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">For outside programs</summary>

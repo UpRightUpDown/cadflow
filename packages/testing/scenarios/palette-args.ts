@@ -55,7 +55,7 @@ for (const theme of ['light', 'dark'] as const) {
     // Run with nothing given: cadflow names the field it is missing, beside that field.
     await key(overlay, 'Enter');
     assert.equal(await waitFor('the missing lengths', () => textOf(overlay, lengthsError)), 'Give a value for it');
-    assert.equal(await overlay.read<string>(`document.querySelector('section[aria-label="Answer"]').textContent`), 'Find short edges needs lengths.');
+    assert.equal(await overlay.read<string>(`document.querySelector('section[aria-label="Answer"]').textContent`), 'Fix the value marked above, then run it again.');
     // Saved as a key with nothing given, the same refusal shows: a key would run it without lengths.
     await pressButton(overlay, 'Save as a key');
     await key(overlay, 'r', { ctrl: true, alt: true });
