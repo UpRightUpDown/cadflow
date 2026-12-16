@@ -204,7 +204,8 @@ const approvals = new Approvals({
     // The tab may have gone to another document, before or while it answered: a name is saved only with its own document.
     const shows = () => packages.pages.documentOf(page) === document;
     if (!shows()) return 'this document';
-    const named = await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined }));
+    // A document Onshape has not opened yet would hold the person's choice until it opens, so its title names it.
+    const named = packages.pages.opened(page) ? await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined })) : { result: undefined };
     if (!shows()) return 'this document';
     return typeof named.result === 'string' ? named.result : webContents.fromId(page)?.getTitle() || 'this document';
   },

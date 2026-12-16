@@ -110,12 +110,12 @@ export type CallFlags =
    * `inTurn`: it waits for the changes before it in the tab, and the next one waits for it.
    */
   | (Omit<NoFlags, 'bound' | 'inTurn'> & { bound: 'workspace' | 'tab' | 'from' | 'pin'; inTurn?: true });
+/** How the page runtime sends a call: its flags, and `document` for one it holds until Onshape opens the document. */
+export type SentFlags = CallFlags & { document?: true };
 /**
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
  */
-/** How the page runtime sends a call: its flags, and `document` for one it holds until Onshape opens the document. */
-export type SentFlags = CallFlags & { document?: true };
 export type ToolkitFunction = CallFlags & {
   places?: Place[];
   /** It needs the document open with its tab on screen, though its `places` and `needs` do not say so. */

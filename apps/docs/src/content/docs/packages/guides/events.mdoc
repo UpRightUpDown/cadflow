@@ -57,28 +57,20 @@ A few things to know:
 
 ## Wait for the document
 
-Until Onshape has opened the document in a tab, the toolkit there answers `not-available`. So code that reads the model as it starts waits for `place.changed`. Code that starts after the document opened, as when the person turns your package on, hears no such change, so it also asks `cadflow.document.info()`, which throws `not-available` until the document is open:
+A call that reads the document or the tab on screen, made before Onshape has opened the document, waits until it has, however long that takes. So code that reads the model as it starts just makes the call, whether it starts as the tab loads or after the document opened:
 
 ```ts
-const count = () =>
-  cadflow.partStudio.features().then(
-    (features) => cadflow.log(`This Part Studio has ${features.length} features.`),
-    (error) => cadflow.log(`Could not count the features: ${error.message}`),
-  );
-
-cadflow.events.on('place.changed', (event) => {
-  if (event.place === 'partStudio') count();
-});
-
 cadflow.document.info().then(
-  (info) => {
-    if (info.place === 'partStudio') count();
+  async (info) => {
+    if (info.place !== 'partStudio') return;
+    const features = await cadflow.partStudio.features();
+    cadflow.log(`This Part Studio has ${features.length} features.`);
   },
-  (error) => {
-    if (error.code !== 'not-available') cadflow.log(`Could not read the document: ${error.message}`);
-  },
+  (error) => cadflow.log(`Could not count the features: ${error.message}`),
 );
 ```
+
+The call fails with `failed` if the tab closes, loads again or leaves the documents first. To count again as the person moves to another tab, listen for `place.changed` as well.
 
 A command needs none of this: cadflow runs it only in its places, once the document is open.
 

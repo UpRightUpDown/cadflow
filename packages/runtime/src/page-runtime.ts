@@ -702,7 +702,8 @@ export function startPage(host: PageHost): void {
   let watching: ReturnType<typeof setTimeout> | undefined;
   // Onshape opening the document, however long it takes, as the self-test and the calls of the
   // document wait for it. It has its own timer: Onshape changes the address soon after it loads, and
-  // watching the place then must not end the wait. Leaving the documents ends it with why.
+  // watching the place then must not end the wait. Leaving the documents ends it with why. The main
+  // process hears of it, so a call into the page does not run out its time while it waits.
   let opening: { done: Promise<void>; leave: (why: string) => void } | null = null;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];
@@ -900,19 +901,28 @@ export function startPage(host: PageHost): void {
     retest = setTimeout(check, readyEvery);
   }
 
+  // The document is open once its tab is on screen and the self-test has looked at that kind of
+  // tab, which waits for the pieces Onshape mounts after it, such as the 3D view.
+  const isOpen = () => toolkit !== null && toolkit.ready() && tested.has(toolkit.place());
   function opened(): Promise<void> {
-    if (toolkit?.ready()) return Promise.resolve();
+    if (isOpen()) return Promise.resolve();
     if (opening) return opening.done;
     let open = () => {};
     let leave: (why: string) => void = () => {};
     const done = new Promise<void>((resolve, reject) => ((open = resolve), (leave = (why) => reject(new Error(why)))));
     // Nothing waits on the self-test's own wait to hear that the tab left.
     done.catch(() => {});
-    const now = (opening = { done, leave: (why) => ((opening = null), leave(why)) });
+    const end = () => {
+      opening = null;
+      host.send({ type: 'opening', waits: false });
+    };
+    const now = (opening = { done, leave: (why) => (end(), leave(why)) });
+    host.send({ type: 'opening', waits: true });
     const tick = () => {
       if (opening !== now) return;
-      if (!toolkit?.ready()) return void setTimeout(tick, readyEvery);
-      opening = null;
+      check();
+      if (!isOpen()) return void setTimeout(tick, readyEvery);
+      end();
       open();
     };
     tick();
@@ -1052,9 +1062,9 @@ export function startPage(host: PageHost): void {
     if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call of the document waits for Onshape to open it, however long that takes, and only then
     // binds to what is open, so it never finds the wrong place for being early.
-    if (flags.document && !toolkit.ready()) {
+    if (flags.document && !isOpen()) {
       return opened().then(
-        () => toolkitCall(pkg, name, args, asking),
+        () => (alive(pkg) ? toolkitCall(pkg, name, args, asking) : off(pkg.name)),
         (error: Error) => ({ error: { code: 'failed', message: `${name} did nothing: ${error.message}.` } }),
       );
     }
@@ -1655,9 +1665,10 @@ export function startPage(host: PageHost): void {
           // A piece that fails as Onshape changes under it is said once, as the self-test says one.
           toolkit.lost((check) => host.send({ type: 'checks', checks: [check] }));
           screen.toolkitReady();
-          // The self-test runs once Onshape has opened the document, however long that takes.
-          opened().then(check, () => {});
         }
+        // The self-test runs once Onshape has opened the document, however long that takes, and
+        // again on coming back to the documents.
+        if (document) void opened();
         break;
       }
       case 'settings': {

@@ -1857,7 +1857,7 @@ export interface Functions {
    * your own tab's page, a function in page code runs in the Onshape document on screen in
    * cadflow's main window, and a function of `cadflow` is not available. A function in page code
    * that host code or your own tab calls fails with `failed` if it has not answered within 60
-   * seconds.
+   * seconds, not counting the time its tab waits for Onshape to open the document.
    * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in the tab on screen.
    * @throws not-needed The calling package's manifest does not list the package in `needs`.
@@ -2018,8 +2018,8 @@ export interface DocumentTools {
    * Answers which document, workspace and tab are open, and whether the person can change the
    * document.
    * @places onshape
-   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read it.
-   * @throws failed Onshape refused the call. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot read it.
+   * @throws failed Onshape refused the call, or the tab left the documents before Onshape opened it. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const info = await cadflow.document.info();
@@ -2029,8 +2029,8 @@ export interface DocumentTools {
   /**
    * Answers the open document's name, as Onshape's top bar shows it.
    * @places onshape
-   * @throws not-available Onshape has not finished opening the document, or its page has changed and cadflow cannot read the name.
-   * @throws failed Onshape refused the call. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the name.
+   * @throws failed Onshape refused the call, or the tab left the documents before Onshape opened it. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const name = await cadflow.document.name();
@@ -2040,7 +2040,8 @@ export interface DocumentTools {
   /**
    * Answers the tabs of the open workspace, in the order of the tab bar.
    * @places onshape
-   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read its tabs.
+   * @throws failed The tab left the documents before Onshape opened it.
+   * @throws not-available Onshape's page has changed and cadflow cannot read its tabs.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const studios = (await cadflow.document.tabs()).filter((tab) => tab.type === 'partStudio');
@@ -2053,8 +2054,8 @@ export interface DocumentTools {
    * @throws not-allowed The person cannot read this document's workspaces.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
-   * @throws failed Onshape did not answer in time.
-   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
+   * @throws failed Onshape did not answer in time, or the tab left the documents before Onshape opened it.
+   * @throws not-available Onshape's page has changed and cadflow cannot read workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const workspaces = await cadflow.document.workspaces();
@@ -2065,8 +2066,8 @@ export interface DocumentTools {
    * Answers the units of the open workspace: the ones its parts and features show, and an
    * expression without a unit takes.
    * @places onshape
-   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
-   * @throws failed Onshape refused the call. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its units.
+   * @throws failed Onshape refused the call, or the tab left the documents before Onshape opened it. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const units = await cadflow.document.units();
@@ -2082,8 +2083,8 @@ export interface DocumentTools {
    * @throws invalid-args A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the units were sent. Nothing was changed.
-   * @throws failed Onshape did not show the new units in time, another workspace opened in the tab before they were shown, or Onshape refused the call. The message says why.
-   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+   * @throws failed Onshape did not show the new units in time, another workspace opened in the tab before they were shown, Onshape refused the call, or the tab left the documents before Onshape opened it. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its units.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const before = await cadflow.document.units();
@@ -2101,9 +2102,9 @@ export interface DocumentTools {
    * @throws not-allowed The person cannot read this document's workspaces.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused to list the workspaces. The message says why.
-   * @throws failed Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
+   * @throws failed Onshape opened another workspace, which the message names, or did not list or open the workspaces in time, or the tab left the documents before Onshape opened it.
    * @throws wrong-place Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is opened.
-   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
+   * @throws not-available Onshape's page has changed and cadflow cannot open workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { workspaceId } = await cadflow.document.info();
