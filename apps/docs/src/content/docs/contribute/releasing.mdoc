@@ -32,7 +32,7 @@ The workflow fails in any of these cases:
 
 - The tag and the version differ.
 - `apps/docs/src/content/docs/packages/changes.mdoc` has no section for the version.
-- An installer would keep cookies unencrypted, or could not run as Node, which package hosts and the `cadflow` command line need. [Releases and updates](/contribute/internals/release/) says why.
+- An installer has an Electron fuse that is not as `electron-builder.yml` states it, such as cookies kept unencrypted or `--inspect` turned on. [Releases and updates](/contribute/internals/release/) says why each is set.
 
 ## Try packaging on your computer
 
