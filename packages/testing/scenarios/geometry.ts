@@ -105,6 +105,7 @@ try {
   // listening, and one click takes the top. The pointer leaves straight after: the pick keeps the
   // face and the point the click was on.
   const held = await logMark(client);
+  // oxlint-disable-next-line cadflow/no-wait-in-tests -- the slow filter is what this step checks, not a wait for Onshape
   const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block', filter: () => new Promise((yes) => setTimeout(() => yes(true), 500)) });") as Promise<(Item & { at: Point | null }) | null>;
   let answered: { picked: (Item & { at: Point | null }) | null } | undefined;
   let failed: unknown;
