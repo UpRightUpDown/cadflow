@@ -3673,7 +3673,7 @@ export interface ElementPointerEvent {
 }
 
 /** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
-export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; role?: string; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every

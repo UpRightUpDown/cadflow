@@ -29,7 +29,8 @@ const config: KnipConfig = {
     },
     'packages/testing': {
       entry: ['src/scenario.ts', 'src/live.ts', 'src/onshape-session.ts', 'scenarios/*.ts'],
-      ignore: ['packages/**'],
+      // Example packages, each a project of its own: cadflow build reads examples/*, not this workspace.
+      ignore: ['packages/**', 'examples/**'],
     },
     // oxlint loads the plugin's default export by path.
     'lint/oxlint-plugin-cadflow': {

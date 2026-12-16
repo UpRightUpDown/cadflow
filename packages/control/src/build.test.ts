@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createContext, Script } from 'node:vm';
@@ -301,6 +301,23 @@ export default command({
       shown.draw();
       shown.onClose();
       expect(lives).toEqual([{ started: 2, stopped: 1, state: { status: 'stopped' } }]);
+    });
+
+    it("builds the shop example as it is in the repo, and its command and panel share one rule", async () => {
+      const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-build-test-')), 'shop');
+      cpSync(join(import.meta.dirname, '../../testing/examples/shop'), folder, { recursive: true, filter: (from) => !/[\\/](dist|\.cadflow|node_modules)$/.test(from) });
+      const built = await buildPackage(folder, { tsc });
+      expect(built.manifest.commands.map((c) => [c.id, c.places, c.picks]).toSorted()).toEqual([
+        ['shop.round-edges', ['partStudio'], { edges: 'edges' }],
+        ['shop.short-edges', ['partStudio', 'assembly'], { edges: 'edges' }],
+      ]);
+      expect(built.manifest).toMatchObject({ name: 'Shop', proposes: ['fillet'], panels: [{ id: 'shop.short-edges', title: 'Short edges', place: 'side' }] });
+      const reads: (() => Promise<unknown>)[] = [];
+      const { cadflow } = page();
+      const code = readFileSync(join(folder, 'dist', 'page.js'), 'utf8');
+      const run = handed(code, 'page.js', { ...cadflow, live: (reader: () => Promise<unknown>) => (reads.push(reader), {}), screen: { panel: () => ({}) } }).get('shop.short-edges')!;
+      const report = plain(await run({ under: '2 mm' }));
+      expect(plain(await reads[0]!())).toMatchObject({ short: report, under: { value: 2, unit: 'mm' }, observation });
     });
 
     it('refuses a pick in the app place and an input named observation beside a pick, at the declaration', async () => {

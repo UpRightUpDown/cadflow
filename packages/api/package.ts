@@ -5,6 +5,9 @@
 // writes.
 import type { EdgeRef, Length as LengthData, LengthUnit, LiveState, Observation, Place, Proposal, ScreenNode, SelectedEdgeLengths } from './cadflow.d.ts';
 
+// oxlint-disable-next-line cadflow/no-barrel-files -- a package's code imports only "cadflow", so the types its declarations name come from it too
+export type { EdgeRef, LiveState, Observation, Proposal } from './cadflow.d.ts';
+
 /** What kind of value a field holds, as the manifest writes it: a small part of JSON Schema. */
 export interface ValueType {
   type: 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'array' | 'object';
