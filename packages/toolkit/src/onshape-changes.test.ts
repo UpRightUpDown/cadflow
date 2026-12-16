@@ -154,8 +154,16 @@ const names = [
   'ui.document.GBTUiInsertableAssembly',
   ...Object.keys(defaults),
 ];
-// Onshape's spline fit, here one whose end slopes come to 0.03 across and -0.03 up.
-const fit = (points: [number, number][]) => ({ degree: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], cpts: [points[0]!, [points[0]![0] + 0.01, 0], [0, points.at(-1)![1] + 0.01], points.at(-1)!] });
+// Onshape's spline library's general fit, here one whose end slopes come to 0.03 across and -0.03
+// up. It solves through its matrix, with the vector methods it is given, which it keeps for a test.
+type Vectors = { create(): Float32Array; clone(a: number[]): Float32Array; dist(a: number[], b: number[]): number; scale(out: Float32Array, a: number[], by: number): Float32Array; subtract(out: Float32Array, a: number[], b: number[]): Float32Array };
+const fitted: { vectors?: Vectors; closed?: boolean } = {};
+const matrix = { solveGeneric: (_rows: unknown[], vectors: Vectors) => void (fitted.vectors = vectors) };
+function generalFit(points: [number, number][], vectors: Vectors, options: { closed: boolean }) {
+  matrix.solveGeneric([], vectors);
+  fitted.closed = options.closed;
+  return { degree: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], cpts: [points[0]!, [points[0]![0] + 0.01, 0], [0, points.at(-1)![1] + 0.01], points.at(-1)!] };
+}
 function classOf(name: string) {
   const made = class {
     constructor() {
@@ -755,13 +763,13 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return { material };
     },
   };
-  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '11' ? { BO: fit } : {}), {
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '10' ? { BO: (points: [number, number][]) => points, aG: generalFit, eq: class {} } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
     m: {
       '3': () => 'nothing here',
       '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'),
       '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }'),
-      '10': new Function('e', 't', 'n', 'var Mn=n(11); return class { commit(){ const e={}; e.editDescription=e.constructEditMessage("Insert","spline"); return (0,Mn.BO)(n,{closed:e.isClosed}) } }'),
+      '10': new Function('e', 't', 'n', 'function m(e,t,n){ return v.solveGeneric(I,t) }'),
     },
   });
   const chunks: unknown[] = [];
@@ -971,6 +979,19 @@ describe('onshapeChanges', () => {
     expect(unknown).toEqual({ error: { code: 'invalid-args', message: 'Change 1: Onshape has no font Nope-Regular.ttf. Its fonts are OpenSans-Regular.ttf, Orbitron-Bold.ttf.' } });
     expect(page.sent.slice(-3)).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiGetSketchFontsCall', 'ui.GBTUiCancel']);
     expect(page.features()).toEqual([]);
+  });
+
+  it("fits a spline with Onshape's general fit and 2D vectors in single precision, as its spline tool does", async () => {
+    const page = studio();
+    const sketch = { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [10, 10], [20, 0]], closed: false }] };
+    expect(await onshapeChanges(page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch }]) })).toHaveProperty('value');
+    const vectors = fitted.vectors!;
+    expect(fitted.closed).toBe(false);
+    expect(vectors.clone([0.1, 0.2])).toEqual(Float32Array.of(0.1, 0.2));
+    expect(vectors.create()).toEqual(new Float32Array(2));
+    expect(vectors.dist([1, 1], [4, 5])).toBe(5);
+    expect(vectors.scale(vectors.create(), [0.1, 3], 3)).toEqual(Float32Array.of(Math.fround(0.3), 9));
+    expect(vectors.subtract(vectors.create(), [0.3, 1], [0.1, 2])).toEqual(Float32Array.of(Math.fround(0.3 - 0.1), -1));
   });
 
   it('turns off only splines when Onshape\'s spline fit cannot be found', async () => {

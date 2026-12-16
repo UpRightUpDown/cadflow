@@ -216,18 +216,17 @@ export function changesKit(world: PageWorld): void {
     sketchSlots: () => classesFor('sketchSlots'),
     sketchText: () => classesFor('sketchText'),
     // Onshape's spline tool sends the slopes at a spline's ends that its own fit through the points
-    // gives, and refuses a spline without them. cadflow takes the fit the tool calls, by the call.
+    // gives, and refuses a spline without them. The tool's fit is its spline library's general fit
+    // given 2D vectors, and only the general fit solves through `.solveGeneric(`.
     splineFit: () => {
       if (splineFit) return splineFit;
       if (!allClasses().has('ui.sketch.GBTUiSketchAddSplineCall')) throw shapeless();
-      const tool = modulesWith('constructEditMessage("Insert","spline")');
-      if (tool.length !== 1) throw new Missing("Onshape's spline tool was not found.");
-      const source = Function.prototype.toString.call(findRequire().m[tool[0]!]);
-      const [, from, name] = /\(0,([\w$]+)\.([\w$]+)\)\([\w$]+,\{closed:[\w$]+\.isClosed\}\)/.exec(source) ?? [];
-      const module = from ? new RegExp(`[,;\\s]${from.replaceAll('$', '\\$')}=[\\w$]+\\(([\\w"']+)\\)`).exec(source)?.[1]?.replace(/["']/g, '') : undefined;
-      const fit = module ? findRequire()(module)[name!] : undefined;
-      if (typeof fit !== 'function') throw shapeless();
-      return (splineFit = fit as SplineFit);
+      const found = modulesWith('.solveGeneric(');
+      if (found.length !== 1) throw new Missing("Onshape's spline fit was not found.");
+      const fits = Object.values(findRequire()(found[0]!)).filter((value) => typeof value === 'function' && Function.prototype.toString.call(value).includes('.solveGeneric('));
+      if (fits.length !== 1) throw shapeless();
+      const fit = fits[0] as (points: [number, number][], vectors: typeof vec2, options: { closed: boolean }) => ReturnType<SplineFit>;
+      return (splineFit = (points, options) => fit(points, vec2, options));
     },
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
@@ -360,8 +359,17 @@ export function changesKit(world: PageWorld): void {
     },
   };
   let materialBuilder: unknown;
-  type SplineFit = (points: [number, number][], options: { closed: boolean }) => { degree: number; knots: number[]; cpts: number[][] };
+  type SplineFit = (points: [number, number][], options: { closed: boolean }) => { degree: number; knots: number[]; cpts: ArrayLike<number>[] };
   let splineFit: SplineFit | undefined;
+  // 2D vectors as the spline tool gives them to the fit: gl-matrix's vec2, which Onshape leaves at
+  // its default of single precision, so the slopes come out as the tool's do.
+  const vec2 = {
+    create: () => new Float32Array(2),
+    clone: (a: ArrayLike<number>) => Float32Array.of(a[0]!, a[1]!),
+    dist: (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!),
+    scale: (out: Float32Array, a: ArrayLike<number>, by: number) => ((out[0] = a[0]! * by), (out[1] = a[1]! * by), out),
+    subtract: (out: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) => ((out[0] = a[0]! - b[0]!), (out[1] = a[1]! - b[1]!), out),
+  };
   let standardContent: { service: unknown; Reader: new (bytes: Uint8Array) => { readMessage(): unknown }; parser: unknown } | undefined;
   type MateData = { createFromComputedData(node: unknown, nodes: unknown, computedData: unknown, a?: undefined, b?: undefined, owner?: string): { isValidData(): boolean; getMateType(): string; getFirstTransform(): ArrayLike<number>; getSecondTransform(): ArrayLike<number> } };
   let mateData: MateData | undefined;
