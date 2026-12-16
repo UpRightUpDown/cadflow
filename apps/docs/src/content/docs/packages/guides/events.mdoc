@@ -60,14 +60,14 @@ A few things to know:
 A call that reads the document or the tab on screen, made before Onshape has opened the document, waits until it has, however long that takes. So code that reads the model as it starts just makes the call, whether it starts as the tab loads or after the document opened:
 
 ```ts
-cadflow.document.info().then(
-  async (info) => {
+cadflow.document
+  .info()
+  .then(async (info) => {
     if (info.place !== 'partStudio') return;
     const features = await cadflow.partStudio.features();
     cadflow.log(`This Part Studio has ${features.length} features.`);
-  },
-  (error) => cadflow.log(`Could not count the features: ${error.message}`),
-);
+  })
+  .catch((error) => cadflow.log(`Could not count the features: ${error.message}`));
 ```
 
 The call fails with `failed` if the tab closes, loads again or leaves the documents first. To count again as the person moves to another tab, listen for `place.changed` as well.

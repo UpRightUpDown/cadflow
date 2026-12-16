@@ -2029,7 +2029,7 @@ export interface DocumentTools {
   /**
    * Answers the open document's name, as Onshape's top bar shows it.
    * @places onshape
-   * @throws not-available Onshape's page has changed and cadflow cannot read the name.
+   * @throws not-available Onshape has not finished loading the document's details, or its page has changed and cadflow cannot read the name.
    * @throws failed Onshape refused the call, or the tab left the documents before Onshape opened it. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

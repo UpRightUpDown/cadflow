@@ -673,6 +673,47 @@ describe('startPage', () => {
     }
   });
 
+  it('gives a test cut short all its time again on coming back to that kind of tab', async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'partStudio' | 'assembly' = 'partStudio';
+      let mounted = false;
+      const missing = () => page.of('checks').flatMap((m) => m.checks).filter((c) => !c.ok);
+      const page = tab({ place: () => place, selfTest: () => (place === 'partStudio' ? [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] : []) });
+      await step(page.send(packages([])), 1000);
+      place = 'assembly';
+      await step(page.send({ type: 'navigated' }), 1000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      place = 'partStudio';
+      await step(page.send({ type: 'navigated' }), 1000);
+      expect(missing()).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(missing()).toEqual([]);
+      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'viewer', ok: true }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a test cut short all its time again on coming back to the documents', async () => {
+    vi.useFakeTimers();
+    try {
+      let mounted = false;
+      const page = tab({ selfTest: () => [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])), 1000);
+      await step(page.send({ ...packages([]), onshape: false } as MainToPage));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await step(page.send(packages([])), 1000);
+      expect(page.of('checks')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Onshape may take minutes to open the document: nothing is tested or turned off on a clock, and once
   // the tab is on screen the self-test runs as on any page.
   it('waits for a document that opens late, however late, then tests it', async () => {

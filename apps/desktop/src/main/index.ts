@@ -408,6 +408,7 @@ function openWindow(): ShellWindow {
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);
       });
+      contents.on('render-process-gone', () => packages.pages.gone(id));
       contents.once('destroyed', () => packages.pages.detach(id));
     },
     onChange: () => {

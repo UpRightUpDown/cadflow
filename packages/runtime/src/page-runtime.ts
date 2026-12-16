@@ -873,6 +873,8 @@ export function startPage(host: PageHost): void {
       // An effect names items of the tab it was shown in. Coming from no place, an effect is one
       // made in this tab already, before the place was looked at again.
       if (previous !== 'none') endEffects();
+      // A test cut short starts afresh on coming back, with all its time to find what mounts late.
+      testUntil.delete(previous);
     } else if (shown !== element) {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;
@@ -884,10 +886,7 @@ export function startPage(host: PageHost): void {
     const pending = testUntil.get(place);
     // Not ready: wait, but a test already under way still ends on time.
     if (!toolkit.ready() && (pending === undefined || Date.now() < pending)) {
-      if (pending !== undefined) {
-        clearTimeout(retest);
-        retest = setTimeout(check, readyEvery);
-      }
+      if (pending !== undefined) again();
       return;
     }
     const until = pending ?? Date.now() + settleFor;
@@ -897,8 +896,12 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'checks', checks: toolkit.selfTest(true) });
       return;
     }
+    again();
+  }
+  // While calls wait for the document to open, their wait looks again instead.
+  function again(): void {
     clearTimeout(retest);
-    retest = setTimeout(check, readyEvery);
+    if (!opening) retest = setTimeout(check, readyEvery);
   }
 
   // The document is open once its tab is on screen and the self-test has looked at that kind of
@@ -920,10 +923,15 @@ export function startPage(host: PageHost): void {
     host.send({ type: 'opening', waits: true });
     const tick = () => {
       if (opening !== now) return;
-      check();
-      if (!isOpen()) return void setTimeout(tick, readyEvery);
-      end();
-      open();
+      // Before Onshape has a tab on screen there is no place to read, unless a test is under way.
+      try {
+        if (toolkit?.ready() || testUntil.has(place)) check();
+      } finally {
+        if (isOpen()) {
+          end();
+          open();
+        } else setTimeout(tick, readyEvery);
+      }
     };
     tick();
     return done;
@@ -1652,7 +1660,12 @@ export function startPage(host: PageHost): void {
     switch (message.type) {
       case 'packages': {
         document = message.onshape;
-        if (!document) opening?.leave('the tab left the document before Onshape opened it');
+        if (!document) {
+          opening?.leave('the tab left the document before Onshape opened it');
+          // A test cut short starts afresh on coming back.
+          testUntil.clear();
+          clearTimeout(retest);
+        }
         // The packages start first, so code that runs at once hears the first place.
         order = message.packages.map((p) => p.id);
         hosts = message.hosts;

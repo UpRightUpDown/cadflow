@@ -240,8 +240,19 @@ export class PackagePages {
   detach(id: number): void {
     const page = this.#pages.get(id);
     this.#pages.delete(id);
+    this.#end(id, page, 'the tab closed before the command finished.');
+  }
+
+  /** The page's process went, as when it crashed: what it was doing ends, until it loads again. */
+  gone(id: number): void {
+    const page = this.#pages.get(id);
+    if (page) page.ready = false;
+    this.#end(id, page, 'the tab stopped working before the command finished.');
+  }
+
+  #end(id: number, page: PageState | undefined, why: string): void {
     this.#endAsks(id);
-    this.#endCalls(id, 'the tab closed before the command finished.');
+    this.#endCalls(id, why);
     this.#endChains(id);
     if (page) this.#closeDocument(page);
     this.#onChange();
