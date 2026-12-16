@@ -2577,6 +2577,45 @@ describe('reads of the model', () => {
     expect(watching.filter((w) => w.startsWith('stop'))).toHaveLength(4);
   });
 
+  it('holds a stale read until the change it saw is told, keeping the last answer, and tells it only if none comes', async () => {
+    const told = new Map<string, (data: unknown) => void>();
+    const page = tab({ watch: (kind, fn) => (told.set(kind, fn), () => {}) });
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `globalThis.reads = [];
+           globalThis.states = [];
+           globalThis.live = cadflow.live(() => new Promise((resolve, reject) => reads.push({ resolve, reject })), (state) => states.push(state), { events: ['model.changed'] });
+           live.start();`,
+        ),
+      ]),
+    );
+    type Read = { resolve(value: string): void; reject(error: unknown): void };
+    const world = page.worlds[0]!.context as { reads: Read[]; states: unknown[]; live: { refresh(): void; state: unknown } };
+    const stale = () => Object.assign(new Error('The model changed before the read finished. Read again.'), { code: 'stale' });
+    await vi.waitFor(() => expect(world.reads).toHaveLength(1));
+    world.reads[0]!.resolve('first');
+    await vi.waitFor(() => expect(world.live.state).toEqual({ status: 'ready', value: 'first' }));
+    // The read sees the edit before the toolkit tells model.changed, which it gathers for a moment.
+    world.live.refresh();
+    await vi.waitFor(() => expect(world.reads).toHaveLength(2));
+    world.reads[1]!.reject(stale());
+    await page.settle();
+    expect(world.live.state).toEqual({ status: 'reading', value: 'first' });
+    told.get('model')?.({ elementId: 'p1' });
+    await vi.waitFor(() => expect(world.reads).toHaveLength(3));
+    expect(world.live.state).toEqual({ status: 'reading', value: 'first' });
+    world.reads[2]!.resolve('second');
+    await vi.waitFor(() => expect(world.live.state).toEqual({ status: 'ready', value: 'second' }));
+    expect(world.states).toEqual([{ status: 'reading' }, { status: 'ready', value: 'first' }, { status: 'reading', value: 'first' }, { status: 'ready', value: 'second' }]);
+    // With no change told after it, the failure is told.
+    world.live.refresh();
+    await vi.waitFor(() => expect(world.reads).toHaveLength(4));
+    world.reads[3]!.reject(stale());
+    await vi.waitFor(() => expect(world.live.state).toMatchObject({ status: 'failed', error: { code: 'stale' } }));
+  });
+
   it('tells a failed read with its code, and refuses what is not a function', async () => {
     const page = tab();
     await page.send(

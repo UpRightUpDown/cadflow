@@ -381,6 +381,7 @@ const bootstrap = `(() => {
     let version = 0;
     let reading = false;
     let state = Object.freeze({ status: 'stopped' });
+    let holding = null;
     // A failing onState is the package's own error, reported as any it leaves uncaught.
     const tell = (next) => { state = Object.freeze(next); const told = state; void Promise.resolve().then(() => onState(told)); };
     const run = () => {
@@ -396,6 +397,12 @@ const bootstrap = `(() => {
         reading = false;
         if (!stops) return;
         if (asked !== version) return run();
+        // A read sees the model or tab move before its event is told, as the toolkit gathers a
+        // change's events for 50 ms first. That event reads again; only if none comes is it told.
+        if (outcome.status === 'failed' && (outcome.error.code === 'stale' || outcome.error.code === 'wrong-target')) {
+          holding = setTimeout(() => { holding = null; if (stops && asked === version) tell(outcome); }, 150);
+          return;
+        }
         tell(outcome);
       });
     };
@@ -405,6 +412,8 @@ const bootstrap = `(() => {
       const ending = stops;
       stops = null;
       version++;
+      clearTimeout(holding);
+      holding = null;
       for (const end of ending) { try { end(); } catch {} }
       state = Object.freeze({ status: 'stopped' });
     };
@@ -414,6 +423,8 @@ const bootstrap = `(() => {
         stops = [];
         stops.push(track(stop));
         try { for (const name of events) stops.push(on(name, changed)); } catch (error) { stop(); throw error; }
+        // A read from before a quick stop still runs; this one follows it.
+        if (reading) tell({ status: 'reading' });
         changed();
       },
       stop,

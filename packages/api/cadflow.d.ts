@@ -4231,7 +4231,9 @@ export interface Cadflow {
    * calls `read`, then again after each of the `events`: by default a change of the selection, the
    * model, the place or one of your settings. It tells `onState` each state: reading, with the
    * last answer while there is one, so what shows need not blank, then the answer or the error. One read runs at a time: events during a read make one more read after
-   * it, and the answer they made out of date is dropped, never told. Stopped, it listens to
+   * it, and the answer they made out of date is dropped, never told. A read that fails `stale` or
+   * `wrong-target` waits a moment for the change it saw to be told, and reads again then; only if
+   * none comes is the failure told. Stopped, it listens to
    * nothing and tells nothing, and it stops when your package does. Each tab's code reads its own
    * tab, so a slow read in one tab never shows in another. Start it when your panel shows and stop
    * it when it closes; a read that should go on with no panel is yours to start and stop.

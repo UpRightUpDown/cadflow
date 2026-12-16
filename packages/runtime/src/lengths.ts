@@ -26,7 +26,8 @@ export const lengthsCode = `(() => {
       throw wrong('Give a length as text, such as "2 mm", or as { value, unit }.');
     }
     if (typeof unit !== 'string' || !Object.hasOwn(per, unit)) throw wrong('A length is in one of ' + units + ', not ' + String(unit) + '.');
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw wrong('A length is a finite number.');
+    // Compared and converted in millimeters, so it must be finite there too: 1e308 m is not.
+    if (typeof value !== 'number' || !Number.isFinite(value * per[unit])) throw wrong('A length is a finite number, in millimeters too.');
     if (options !== undefined && (options === null || typeof options !== 'object')) throw wrong('Give parse its options as { positive }.');
     if (options && options.positive === true && !(value > 0)) throw wrong('This length must be more than zero.');
     return Object.freeze({ value, unit });
