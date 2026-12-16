@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { observation as observationShape, type FilletAsked, type Observation, type Proposal } from '@cadflow/contracts/proposals';
+import { observation as observationShape, type Observation } from '@cadflow/contracts/geometry';
+import type { FilletAsked, Proposal } from '@cadflow/contracts/proposals';
 import { OperationError } from './operations.ts';
 
 /** What the proposals need of the rest of the main process. */

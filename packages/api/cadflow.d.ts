@@ -4227,11 +4227,8 @@ export interface ProposeTools {
    *   cadflow.notify(`${proposal.title}. Apply it with Onshape's Fillet.`);
    * });
    */
-  fillet(fillet: { edges: string[]; radius: { value: number; unit: LengthUnit } }): Promise<Proposal>;
+  fillet(fillet: { edges: string[]; radius: Length }): Promise<Proposal>;
 }
-
-/** A unit of length a proposal takes. */
-export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft' | 'yd';
 
 /** A change to the model a package proposed, as cadflow keeps it. It says what the change would do, never that it was made. */
 export interface Proposal {
@@ -4243,10 +4240,10 @@ export interface Proposal {
   title: string;
   /** The package that proposed it, as it was then. */
   package: { id: string; name: string; version: string };
-  /** The model it was made against: the document, workspace and tab of the document, the configuration shown as canonical JSON (empty for none), the model's version, and cadflow's tab it was proposed in. */
-  target: { documentId: string; workspaceId: string; elementId: string; place: 'partStudio' | 'assembly'; configuration: string; microversion: string; tab: number };
+  /** The model it was made against, as `model.observation` reads it, and cadflow's tab it was proposed in. */
+  target: Observation & { tab: number };
   /** The edges to round, by Onshape's ids, and the radius. */
-  fillet: { edges: string[]; radius: { value: number; unit: LengthUnit } };
+  fillet: { edges: string[]; radius: Length };
   /** `proposed` while it matched the model when cadflow last checked; `stale` once the model changed, its tab closed, or its package went off or changed; `discarded` once someone discarded it. */
   state: 'proposed' | 'stale' | 'discarded';
   /** Why it is stale or discarded. */

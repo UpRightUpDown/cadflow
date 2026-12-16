@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { millimetersPer, observation } from './geometry.ts';
 import { defineOperation } from './operation.ts';
 import { tabId } from './operations.ts';
 
@@ -6,25 +7,15 @@ import { tabId } from './operations.ts';
 // look at, check and apply in Onshape themselves. A proposal changes nothing, and cadflow does not
 // apply one: apps/docs/src/content/docs/contribute/internals/proposals.mdoc says why.
 
-// shortcut: stand-ins with the exact shape of geometry.ts's observation and length, which the edge
-// reads add; import those instead once they are on this branch.
-const lengthUnit = z.enum(['mm', 'cm', 'm', 'in', 'ft', 'yd']);
-const length = z.object({ value: z.number(), unit: lengthUnit });
-export const observation = z.object({
-  documentId: z.string(),
-  workspaceId: z.string(),
-  elementId: z.string(),
-  place: z.enum(['partStudio', 'assembly']),
-  configuration: z.string(),
-  microversion: z.string(),
-});
-export type Observation = z.infer<typeof observation>;
+type LengthUnit = keyof typeof millimetersPer;
+/** A length as plain data: a finite number and one of the units a length can be given in. */
+const length = z.object({ value: z.number().finite(), unit: z.enum(Object.keys(millimetersPer) as [LengthUnit, ...LengthUnit[]]) }).strict();
 
 /** The kinds of change a package can propose, which its manifest's `proposes` names. */
 export const proposalKind = z.enum(['fillet']);
 export type ProposalKind = z.infer<typeof proposalKind>;
 
-const radius = length.refine((l) => Number.isFinite(l.value) && l.value > 0, 'Give a radius above zero, such as { value: 2, unit: "mm" }');
+const radius = length.refine((l) => l.value > 0, 'Give a radius above zero, such as { value: 2, unit: "mm" }');
 
 /** What a package's page code gives `propose.fillet`, checked again in the main process. */
 export const filletAsked = z.strictObject({
