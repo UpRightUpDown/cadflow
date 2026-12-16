@@ -171,7 +171,9 @@ function FieldRow({ field, entry, problems, onChange }: { field: Field; entry: s
 }
 
 const said: Record<RunView['status'], string> = {
-  starting: 'Starting',
+  // cadflow says starting until a package's command.running handlers let it go, which can take its
+  // code's whole run, so the person sees one word for both.
+  starting: 'Running',
   running: 'Running',
   done: 'Done',
   stopped: 'Stopped',
@@ -190,7 +192,9 @@ export function RunStatus({ run }: { run: RunView }) {
         {run.cancelRequested && run.status === 'running' ? '. Asked to cancel' : ''}
       </p>
       {run.status === 'unknown' && (
-        <Notice tone="warning">Contact with cadflow ended while it ran, so the station cannot say what it did. Check the model in cadflow before you run it again.</Notice>
+        <Notice tone="warning">
+          {run.error ? 'The station lost track of this run' : 'Contact with cadflow ended while it ran'}, so it cannot say what the run did. Check the model in cadflow before you run it again.
+        </Notice>
       )}
       {run.error && (
         <Notice tone="error">

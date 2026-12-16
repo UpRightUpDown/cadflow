@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeFakes, fakeCadflow, type Answer } from '@cadflow/client/fake-cadflow';
 import type { CommandDescription } from '@cadflow/contracts/shell';
 import { Station } from './station.ts';
@@ -24,16 +24,18 @@ afterEach(async () => {
   await closeFakes();
 });
 
-async function until(what: string, check: () => boolean) {
-  for (let tries = 0; !check(); tries++) {
-    if (tries > 300) throw new Error(`Gave up waiting for ${what}. ${JSON.stringify(stations.at(-1)?.state)}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+// Waits for the station to reach a state, and says which and what it saw instead when it does not.
+const until = (what: string, check: () => boolean) =>
+  vi.waitFor(
+    () => {
+      if (!check()) throw new Error(`Waiting for ${what}. ${JSON.stringify(stations.at(-1)?.state)}`);
+    },
+    { timeout: 10_000 },
+  );
 
 // A cadflow with one app-place tool, where a run starts and then never finishes, or never answers
 // runs.start at all, so contact can end while it is going.
-async function withRunGoing(start: 'running' | 'never') {
+async function withRunGoing(start: 'running' | 'never' | ReturnType<Answer>, get: ReturnType<Answer> = 'never') {
   const starts: unknown[] = [];
   const answer: Answer = (method, params) => {
     switch (method) {
@@ -49,7 +51,10 @@ async function withRunGoing(start: 'running' | 'never') {
         return { result: { command: short } };
       case 'runs.start':
         starts.push(params);
-        return start === 'never' ? 'never' : { result: { run: { id: 'run-1', command: short.id, status: 'running', started: '2026-12-16T00:00:00Z' }, joined: false } };
+        if (start === 'running') return { result: { run: { id: 'run-1', command: short.id, status: 'running', started: '2026-12-16T00:00:00Z' }, joined: false } };
+        return start;
+      case 'runs.get':
+        return get;
       default:
         return 'never';
     }
@@ -85,6 +90,27 @@ describe('Station', () => {
     await ready();
     expect(starts).toHaveLength(1);
     expect(station.state.run?.status).toBe('unknown');
+  });
+
+  it('says it does not know how a run ended when following it fails, never that it did not run', async () => {
+    const { station, starts } = await withRunGoing('running', { error: 'internal' });
+    await station.request({ type: 'run', tool: short.id, target: 'cadflow', args: { lengths: [1] } });
+    await until('the run to be lost', () => station.state.run?.status === 'unknown');
+    expect(starts).toHaveLength(1);
+    expect(station.state.run?.error?.code).toBe('internal');
+  });
+
+  // Only a refusal says it did not run: a fault inside cadflow, or an answer the station cannot
+  // read, may come after the run began.
+  it.each([
+    [{ error: 'too-many-runs' }, 'not-run'],
+    [{ error: 'internal' }, 'unknown'],
+    [{ result: { run: { id: 'run-1' } } }, 'unknown'],
+  ] as const)('shows runs.start answering %j as %s', async (answer, status) => {
+    const { station, starts } = await withRunGoing(answer);
+    await station.request({ type: 'run', tool: short.id, target: 'cadflow', args: {} });
+    await until(`the run to be ${status}`, () => station.state.run?.status === status);
+    expect(starts).toHaveLength(1);
   });
 
   it('runs nothing when the tool or target asked for is no longer the chosen one', async () => {

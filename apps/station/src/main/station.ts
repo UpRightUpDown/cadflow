@@ -10,7 +10,7 @@ import { commandsDescribe, commandsList, type CommandDescription } from '@cadflo
 import type { Json, RunView, StationRequest, StationState, Target, Tool } from '../shared/state.ts';
 
 // The events after which the tabs, or the chosen target's tools, may be different.
-const watched: OutsideEventName[] = ['tab.opened', 'tab.closed', 'tab.navigated', 'package.changed', 'place.changed', 'document.opened', 'document.closed'];
+const watched: OutsideEventName[] = ['tab.opened', 'tab.closed', 'tab.switched', 'tab.navigated', 'package.changed', 'place.changed', 'document.opened', 'document.closed'];
 
 const going = (status: RunView['status']) => status === 'starting' || status === 'running';
 
@@ -134,8 +134,9 @@ export class Station {
       targetNote: null,
       tools: null,
       tool: null,
-      // Nothing says how it ended, so the station says it does not know, and never runs it again.
-      ...(run && going(run.status) ? { run: { ...run, status: 'unknown' as const } } : {}),
+      // Nothing says how a run that was going ended, so the station says it does not know, and never
+      // runs it again. A finished one is let go: its tab id may name another page next time.
+      run: run && going(run.status) ? { ...run, status: 'unknown' } : null,
     });
   }
 
@@ -238,21 +239,29 @@ export class Station {
     this.#current = view;
     this.#runId = null;
     this.#set({ run: { command: id, title, target, status: 'starting' } });
+    let run: RunInfo;
     try {
-      const { run } = await connection.call(runsStart, {
+      ({ run } = await connection.call(runsStart, {
         id,
         args,
         ...(target === 'cadflow' ? {} : { tab: target }),
         requestId: randomUUID(),
         ...(this.#start ? { start: this.#start } : {}),
-      });
-      this.#runId = run.id;
-      await this.#followRun(connection, view, run);
+      }));
     } catch (error) {
       if (closed(error)) return;
-      // cadflow refused it before it began, such as for arguments that do not fit.
-      const failure = error instanceof CadflowError ? error : new CadflowError('failed', message(error));
-      this.#show(view, { status: 'not-run', error: { code: failure.code, message: failure.message, fields: failure.fields } });
+      // Only a refusal runs.start declares, or one any operation gives before it starts, says it did
+      // not run. Anything else, such as internal or an answer the station cannot read, may follow a
+      // run that started, so that one is unknown.
+      const refused = error instanceof CadflowError && (Object.hasOwn(runsStart.errors, error.code) || refusals.has(error.code));
+      return this.#show(view, { status: refused ? 'not-run' : 'unknown', error: problem(error) });
+    }
+    this.#runId = run.id;
+    try {
+      await this.#followRun(connection, view, run);
+    } catch (error) {
+      // The run began, so a failure to follow it leaves its outcome unknown, never "did not run".
+      if (!closed(error)) this.#show(view, { status: 'unknown', error: problem(error) });
     }
   }
 
@@ -297,6 +306,14 @@ function seen(run: RunInfo): Partial<RunView> {
     cancelRequested: run.cancelRequested,
     error: run.error ? { code: run.error.code, message: run.error.message, fields: run.error.fields ?? [] } : undefined,
   };
+}
+
+// Errors any operation answers before its own code starts.
+const refusals = new Set(['unknown-operation', 'invalid-args', 'not-allowed']);
+
+function problem(error: unknown): NonNullable<RunView['error']> {
+  const failure = error instanceof CadflowError ? error : new CadflowError('failed', message(error));
+  return { code: failure.code, message: failure.message, fields: failure.fields };
 }
 
 // A call that failed because contact ended, which the connection's close already tells.

@@ -53,12 +53,20 @@ function Body({ state }: { state: StationState }) {
       {note}
     </Notice>
   );
-  // A run whose outcome was lost with contact stays in view, apart from any tab (a tab id may name
-  // another page after cadflow restarts), until the person runs something else.
-  const lostRun = state.run?.status === 'unknown' && (
+  // A run the tool panel cannot show stays in view apart from any tab, until the person runs
+  // something else: one whose outcome was lost, and one whose tab closed while it ran.
+  const run = state.run;
+  const apart = run !== null && (run.status === 'unknown' || (typeof run.target === 'number' && state.tabs !== null && !state.tabs.some((tab) => tab.id === run.target)));
+  const lostRun = apart && (
     <div className="mt-4 w-full max-w-md text-left">
-      <p className="text-sm font-medium text-foreground">{state.run.title}</p>
-      <RunStatus run={state.run} />
+      <p className="text-sm font-medium text-foreground">{run.title}</p>
+      <RunStatus run={run} />
+      {/* A run whose tab closed may still be going, and here is the only place to cancel it. */}
+      {run.status === 'running' && run.id !== undefined && (
+        <Button variant="outline" className="mt-2" onClick={() => void ask({ type: 'cancel' })}>
+          Cancel run
+        </Button>
+      )}
     </div>
   );
   if (contact.kind === 'not-running') {

@@ -102,6 +102,8 @@ for (const theme of ['light', 'dark'] as const) {
     await shows(page, 'Paired with cadflow, act access');
     const [paired] = (await app.client.call(programsList, {})).programs;
     assert.equal(paired?.lasts, 'connection');
+    await waitFor('the paired row on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('until it disconnects')`));
+    await app.windowShot('station-paired-row');
 
     // A tab is on screen, but the station waits for the person to choose a target.
     await shows(page, 'Choose what to inspect');
