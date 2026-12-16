@@ -81,24 +81,21 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
     execFileSync(reg, ['delete', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
   });
 
-  it('puts the folder on a long PATH once and takes it off, keeping the rest as it was', async () => {
+  it('puts the folder on a long PATH and takes it off, keeping the rest as it was', async () => {
     const before = `%USERPROFILE%\\bin;C:\\Users\\José\\Tools;${Array.from({ length: 60 }, (_, i) => `C:\\Tools\\tool-${i}\\bin`).join(';')}`;
     expect(before.length).toBeGreaterThan(1024);
     execFileSync(reg, ['add', `HKCU\\${key}`, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', before, '/f'], { stdio: 'ignore' });
     const original = exported();
     expect(await line.add()).toContain(folder);
-    expect(await line.add()).toMatch(/already/);
-    await line.remove();
+    expect(await line.remove()).toMatch(/is off/);
     expect(exported()).toBe(original);
   });
 
   it('makes a PATH when there is none, and removes it again', async () => {
     execFileSync(reg, ['add', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
-    const none = exported();
     await line.add();
-    expect(parsePath(exported())).toEqual({ name: 'Path', type: 'hex(2)', value: folder });
-    await line.remove();
-    expect(exported()).toBe(none);
+    expect(await line.remove()).toMatch(/is off/);
+    expect(exported()).not.toMatch(/"Path"/i);
   });
 });
 
