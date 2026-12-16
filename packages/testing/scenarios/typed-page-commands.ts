@@ -2,7 +2,8 @@
 // Acme edges' page command is available and its answer passes its manifest. Its page code's
 // command.running handler can pass on a limit that is not a number, or answer text for Find short
 // edges once it ran: cadflow refuses both after the chain, naming the field, and with the handler
-// letting it through the command answers as its manifest says.
+// letting it through the command answers as its manifest says. In the Assembly, the Part Studio
+// command says where it works, in the words the Keys screen uses.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { commandsDescribe, commandsRun, settingsSet } from '@cadflow/contracts/shell';
@@ -49,6 +50,20 @@ try {
       console.log('  with the handler letting it through, it answered [0.31, 0.5, 1.9]');
     },
     app.document,
+  );
+  await onOnshape(
+    client,
+    join(app.run, 'profile'),
+    async () => {
+      const elsewhere = await waitFor('Count the selected edges to say it is in the wrong place', async () => {
+        const { command } = await client.call(commandsDescribe, { id: 'acme.edges.selected' });
+        return command.unavailable?.code === 'wrong-place' ? command.unavailable : undefined;
+      });
+      assert.deepEqual(elsewhere, { code: 'wrong-place', message: 'Count the selected edges works in Part Studios, not in the tab on screen.' });
+      assert.deepEqual(await refusal(client.call(commandsRun, { id: 'acme.edges.selected' })), elsewhere);
+      console.log(`  in the Assembly, running it answered ${JSON.stringify(elsewhere)}`);
+    },
+    app.assembly,
   );
 } finally {
   await app.quit();
