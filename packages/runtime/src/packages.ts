@@ -21,6 +21,7 @@ import { reachesOf, readPackage, readPackages, type PackageEntry } from './packa
 import { PackageLog, type Located } from './package-log.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { PackagePages, type Asker, type PageTarget } from './package-pages.ts';
+import { Proposals } from './proposals.ts';
 import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
@@ -101,6 +102,8 @@ export interface Desktop {
   tabs(): number[];
   /** The id of a tab's page, as packages know it, or null for a tab with none yet. */
   pageOf(tab: number): number | null;
+  /** The tab a page is in, by the page's id, or undefined once the page is gone. */
+  tabOf(page: number): number | undefined;
 }
 
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
@@ -123,6 +126,8 @@ export class Packages {
   readonly pages: PackagePages;
   /** The hosts of the packages that have host code. */
   readonly hosts: Hosts;
+  /** The changes packages proposed, which outside control lists and checks. */
+  readonly proposals: Proposals;
   readonly #guarded: Guarded;
   // Outside programs' calls running in each package's host. Host code is another process, so what
   // it asks of a tab meanwhile is counted as theirs, as a tab counts its packages' changes.
@@ -231,7 +236,7 @@ export class Packages {
       runFor: (caller, command, args, page) => this.#runFor(caller, command, args, { page }),
       ...(options.ask ? { ask: options.ask } : {}),
       notify: (pkg, text) => this.#notify(pkg, text),
-      serve: (pkg, request) => this.#serve(pkg, request, 'page'),
+      serve: (pkg, request, page) => this.#serve(pkg, request, 'page', page),
       // Run for the programs whose call runs in its tab, it is theirs, as its package's code clicked it.
       // No caller waits for the answer, so a failure also goes in the package's log, even one run as outside.
       runCommand: (pkg, command) =>
@@ -239,6 +244,14 @@ export class Packages {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
         }),
       cancelHostTask: (id) => this.hosts.cancel(id),
+    });
+    this.proposals = new Proposals({
+      running: (id) => {
+        const m = this.#active.has(id) ? this.#find(id)?.entry.manifest : undefined;
+        return m ? { name: m.name, version: m.version } : null;
+      },
+      tabOf: (page) => this.#desktop?.tabOf(page),
+      observe: (page) => this.pages.callToolkit(page, 'cadflow.model.observation', {}),
     });
     this.hosts = new Hosts({
       spawn:
@@ -870,7 +883,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false, workspaces: m.asks?.workspaces ?? false } }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, ...(m.proposes.length > 0 ? { proposes: m.proposes } : {}), asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false, workspaces: m.asks?.workspaces ?? false } }];
     });
   }
 
@@ -1227,7 +1240,7 @@ ${code}
   }
 
   /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */
-  async #serve(id: string, request: PackageRequest, from: 'page' | 'host'): Promise<FunctionAnswer> {
+  async #serve(id: string, request: PackageRequest, from: 'page' | 'host', page?: number): Promise<FunctionAnswer> {
     const declared = (setting: string) => this.#find(id)?.entry.manifest?.settings.find((s) => s.id === setting);
     try {
       switch (request.name) {
@@ -1251,6 +1264,13 @@ ${code}
           // Page code runs beside Onshape's code and every other package's, and has no network to use a secret on.
           if (from === 'page') return failure('not-available', 'cadflow.secrets.get works in host code, not in page code.');
           return { value: this.#settings.secret(request.id) };
+        }
+        case 'proposals.fillet': {
+          // The page runtime reads the model and checks the edges in the tab it was asked in.
+          if (from === 'host' || page === undefined) return failure('not-available', 'cadflow.propose works in page code, in a Part Studio tab, not in the host.');
+          if (!this.#find(id)?.entry.manifest?.proposes.includes('fillet')) return failure('not-allowed', `${id}'s manifest does not list fillet in proposes.`);
+          const { edges, radius, observation } = request;
+          return { value: await this.proposals.fillet({ package: id, page, programs: programsNow(), asked: { edges, radius, observation } }) };
         }
         case 'tabs.open': {
           let url: URL;
@@ -1492,6 +1512,7 @@ ${code}
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
       needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),
+      ...(m && m.proposes.length > 0 ? { proposes: m.proposes } : {}),
       outside: this.#outside.includes(p.id),
       reaches: m ? reachesOf(m).map((reach) => reach.text) : [],
       ...(this.hosts.state(p.id) ? { host: this.hosts.state(p.id) } : {}),

@@ -16,6 +16,7 @@ export const acmeManifest = {
     { id: 'acme.count', title: 'Count the features', places: ['partStudio'], keys: ['Alt+Shift+C'] },
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
+    { id: 'acme.round', title: 'Round the selected edges', places: ['partStudio'] },
   ],
   panels: [
     { id: 'acme.panel', title: 'Acme', place: 'side' },
@@ -61,4 +62,5 @@ export const acmeManifest = {
     { id: 'acme.turning', kind: 'before', description: 'Acme is about to turn the view. Pass on another view, or stop the turn.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
     { id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
   ],
+  proposes: ['fillet'],
 };

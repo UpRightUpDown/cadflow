@@ -47,7 +47,8 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   const levels: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
-  const desktop = { opened: [] as string[], closed: [] as number[] };
+  // A page's tab is its id plus 100, until the page is gone.
+  const desktop = { opened: [] as string[], closed: [] as number[], gone: [] as number[] };
   const packages = new Packages({
     userFolder: folder,
     commands,
@@ -64,6 +65,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
       tabs: () => [...desktop.opened.map((_, index) => index + 11), 101, 102, 103].filter((tab) => !desktop.closed.includes(tab)),
       // A tab's page has another id, as in the app: tab 101 shows page 1. Tabs up to 100 have none yet.
       pageOf: (tab) => (tab > 100 ? tab - 100 : null),
+      tabOf: (page) => (desktop.gone.includes(page) ? undefined : page + 100),
     },
   });
   packages.load();
@@ -76,18 +78,25 @@ function page(packages: Packages, id: number, url = doc) {
   let at = url;
   // Each time the page was kept awake, or let go.
   const awake: boolean[] = [];
+  // What the page's toolkit answers a call to one of its functions, when a test sets it.
+  const toolkit: { answer?: (name: string, args: unknown) => unknown } = {};
   packages.pages.attach({
     id,
     url: () => at,
     send: (message) => {
       sent.push(message);
       if (message.type === 'answer') answering.get(message.call)?.(message);
+      if (message.type === 'call' && message.function.startsWith('cadflow.') && toolkit.answer) {
+        const value = toolkit.answer(message.function, message.args);
+        queueMicrotask(() => packages.pages.receive(id, { type: 'result', call: message.call, value: value as never }));
+      }
     },
     awake: (on) => awake.push(on),
   });
   return {
     sent,
     awake,
+    toolkit,
     /** The answer to a call, once the page is sent it. */
     answer: (call: number) => new Promise<MainToPage>((resolve) => {
       const found = sent.find((m) => m.type === 'answer' && m.call === call);
@@ -2727,7 +2736,7 @@ describe("a package running another package's command", () => {
       log: () => {},
       onChange: () => {},
       hosts: { spawn: () => new FakeHostProcess() },
-      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100 },
+      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100, tabOf: (page) => page + 100 },
     });
     packages.load();
     return { commands, packages };
@@ -2769,5 +2778,106 @@ describe("a package running another package's command", () => {
     // Once that call is over, what the tab runs is the person's.
     await packages.tabCall('scout', { type: 'command', id: 'shop.tally', args: { n: 2 } });
     expect(sources).toEqual(['outside', 'shell']);
+  });
+});
+
+describe('proposals', () => {
+  const rounds = { id: 'acme.rounds', name: 'Acme rounds', version: '1.0.0', developer: 'Acme', page: 'page.js', proposes: ['fillet'] };
+  const model = { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio' as const, configuration: '', microversion: 'm1' };
+  const fillet = { edges: ['JHK', 'JHO'], radius: { value: 2, unit: 'mm' as const } };
+  function running() {
+    const set = setUp({ packagesJson: '{ "on": ["acme.rounds", "acme.views"] }', more: { rounds } });
+    const tab = page(set.packages, 1);
+    set.packages.pages.receive(1, { type: 'hello' });
+    // The model the page shows now, which cadflow reads again before it keeps a proposal.
+    const shown = { ...model };
+    tab.toolkit.answer = (name) => (name === 'cadflow.model.observation' ? { ...shown } : undefined);
+    let call = 0;
+    // The package asks as its page code does, once it read `seen` and checked the edges there.
+    const propose = async (from = 'acme.rounds', seen = model, outside?: string[]) => {
+      call++;
+      const revision = tab.last('packages')!.packages.find((p) => p.id === from)!.revision;
+      set.packages.pages.receive(1, { type: 'service', call, package: from, revision, request: { name: 'proposals.fillet', ...fillet, observation: seen }, ...(outside ? { outside } : {}) });
+      return tab.answer(call);
+    };
+    return { ...set, tab, shown, propose };
+  }
+  const idOf = (answer: MainToPage) => ((answer as { value: { id: string } }).value).id;
+
+  it('keeps a fillet a package proposes, with the model and tab it names, and sends nothing that changes the model', async () => {
+    const { packages, tab, propose } = running();
+    const answer = await propose();
+    expect(answer).toMatchObject({
+      value: {
+        kind: 'fillet',
+        title: 'Fillet 2 edges at 2 mm',
+        package: { id: 'acme.rounds', name: 'Acme rounds', version: '1.0.0' },
+        target: { ...model, tab: 101 },
+        fillet,
+        state: 'proposed',
+      },
+    });
+    expect(packages.proposals.list(undefined).map((p) => p.id)).toEqual([idOf(answer)]);
+    // The only call into the page is the read of its model.
+    expect(tab.sent.filter((m) => m.type === 'call').map((m) => (m as { function: string }).function)).toEqual(['cadflow.model.observation']);
+  });
+
+  it("refuses a package whose manifest does not list fillet, and a proposal whose model moved before cadflow read it", async () => {
+    const { packages, shown, propose } = running();
+    expect(await propose('acme.views')).toMatchObject({ error: { code: 'not-allowed', message: expect.stringContaining('proposes') } });
+    shown.microversion = 'm2';
+    expect(await propose()).toMatchObject({ error: { code: 'stale', message: expect.stringContaining('changed') } });
+    expect(packages.proposals.list(undefined)).toEqual([]);
+  });
+
+  it('shows a program only the proposals made while its own calls ran, and the person all of them', async () => {
+    const { packages, propose } = running();
+    const mine = idOf(await propose('acme.rounds', model, ['p1']));
+    const persons = idOf(await propose());
+    expect(packages.proposals.list('p1').map((p) => p.id)).toEqual([mine]);
+    expect(packages.proposals.list('p2')).toEqual([]);
+    expect(() => packages.proposals.get(mine, 'p2')).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
+    expect(() => packages.proposals.get(persons, 'p1')).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
+    expect(packages.proposals.list(undefined).map((p) => p.id)).toEqual([persons, mine]);
+  });
+
+  it('goes stale for good once the model, its configuration or tab, or the package changes', async () => {
+    const { packages, shown, desktop, propose } = running();
+    const id = idOf(await propose());
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'proposed' });
+    shown.configuration = '{"size":"large"}';
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'The Part Studio shows another configuration now.' });
+    shown.configuration = '';
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale' });
+
+    const moved = idOf(await propose());
+    shown.microversion = 'm2';
+    expect(await packages.proposals.check(moved, undefined)).toMatchObject({ state: 'stale', reason: 'The model changed since it was proposed.' });
+
+    shown.microversion = 'm1';
+    const closed = idOf(await propose());
+    const off = idOf(await propose());
+    desktop.gone.push(1);
+    expect(await packages.proposals.check(closed, undefined)).toMatchObject({ state: 'stale', reason: 'Its tab closed.' });
+    desktop.gone.length = 0;
+    packages.turnOff('acme.rounds');
+    expect(await packages.proposals.check(off, undefined)).toMatchObject({ state: 'stale', reason: 'Acme rounds is off or broken now.' });
+  });
+
+  it('refuses to apply a proposal, saying why, and sends nothing to Onshape', async () => {
+    const { packages, tab, propose } = running();
+    const id = idOf(await propose());
+    await expect(packages.proposals.apply(id, undefined)).rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('nothing was sent') });
+    expect(packages.proposals.discard(id, undefined)).toMatchObject({ state: 'discarded' });
+    await expect(packages.proposals.apply(id, undefined)).rejects.toMatchObject({ code: 'stale' });
+    expect(tab.sent.filter((m) => m.type === 'call').every((m) => (m as { function: string }).function === 'cadflow.model.observation')).toBe(true);
+  });
+
+  it('keeps the latest hundred proposals', async () => {
+    const { packages, propose } = running();
+    const first = idOf(await propose());
+    for (let n = 0; n < 100; n++) await propose();
+    expect(packages.proposals.list(undefined)).toHaveLength(100);
+    expect(() => packages.proposals.get(first, undefined)).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
   });
 });

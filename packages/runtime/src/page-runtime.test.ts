@@ -2179,6 +2179,56 @@ describe('startPage', () => {
     });
   });
 
+  describe('proposing a fillet', () => {
+    const model = { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio', configuration: '', microversion: 'm1' };
+    // A Part Studio whose ids starting with E are edges and the rest faces, and the toolkit calls it was asked.
+    function partStudio(place = 'partStudio') {
+      const asked: string[] = [];
+      const page = tab({
+        call: (name: string, args: unknown) => {
+          asked.push(name);
+          if (name === 'model.observation') return { value: { ...model, place } };
+          if (name === 'partStudio.geometry') return { value: (args as { ids: string[] }).ids.map((id) => ({ kind: id.startsWith('E') ? 'edge' : 'face', id })) };
+          return { error: { code: 'unknown-function', message: name } };
+        },
+      });
+      const run = async (code: string, proposes: PagePackage['proposes'] = ['fillet']) => {
+        await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`, 1, { proposes })]));
+        return () => page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>;
+      };
+      return { page, asked, run };
+    }
+
+    it('reads the model and checks the edges in the tab, then asks the main process to keep it', async () => {
+      const { page, asked, run } = partStudio();
+      // A length with toJSON, as cadflow.length makes, goes as its plain form.
+      const out = await run("return await cadflow.propose.fillet({ edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm', toJSON() { return { value: this.value, unit: this.unit }; } } });");
+      const service = await vi.waitUntil(() => page.of('service')[0]);
+      expect(service.request).toEqual({ name: 'proposals.fillet', edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm' }, observation: model });
+      await page.send({ type: 'answer', call: service.call, value: { id: 'p1', state: 'proposed' } });
+      expect(await out()).toEqual({ id: 'p1', state: 'proposed' });
+      expect(asked).toEqual(['model.observation', 'partStudio.geometry']);
+    });
+
+    it('refuses before asking the main process: a package that does not propose fillets, bad arguments, a face, an Assembly', async () => {
+      const tries = async (place: string, code: string, proposes?: PagePackage['proposes']) => {
+        const { page, run } = partStudio(place);
+        const out = await run(codeOf(code), proposes);
+        const answer = (await out()) as { code: string; message: string };
+        expect(page.of('service')).toEqual([]);
+        return answer;
+      };
+      const fillet = (edges: string, radius = "{ value: 2, unit: 'mm' }") => `cadflow.propose.fillet({ edges: ${edges}, radius: ${radius} })`;
+      expect(await tries('partStudio', fillet("['E1']"), [])).toMatchObject({ code: 'not-allowed', message: expect.stringContaining('proposes') });
+      expect(await tries('partStudio', fillet("['E1']", "{ value: 0, unit: 'mm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius') });
+      expect(await tries('partStudio', fillet("['E1']", "{ value: 2, unit: 'furlong' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius.unit') });
+      expect(await tries('partStudio', fillet('[]'))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('at least one edge') });
+      expect(await tries('partStudio', fillet("['E1', 'E1']"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('each edge once') });
+      expect(await tries('partStudio', fillet("['E1', 'F2']"))).toMatchObject({ code: 'invalid-args', message: 'propose.fillet: edges.1: F2 is not an edge of a part in this Part Studio.' });
+      expect(await tries('assembly', fillet("['E1']"))).toMatchObject({ code: 'wrong-place' });
+    });
+  });
+
   describe("asking cadflow for its services", () => {
     // Runs `code` in package acme.a and answers the promise it set as globalThis.out.
     async function asking(code: string) {

@@ -9,6 +9,7 @@ import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { planVariableStudioChanges, variableStudioKinds } from '@cadflow/toolkit/variable-studio-changes';
+import { filletAsked, observation, type ProposalKind } from '@cadflow/contracts/proposals';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
 import { codeUrl, framesOf, guardCode } from './package-code.ts';
@@ -70,6 +71,8 @@ interface RawApi {
   notify(text: string): ToolkitAnswer;
   /** Asks cadflow itself for something, such as to change one of the package's settings, through the main process. */
   service(request: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+  /** Proposes a change of that kind to the model on screen, which cadflow keeps as data. */
+  propose(kind: string, asked: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** Puts text on the system's clipboard. */
   copy(text: string): ToolkitAnswer;
   /** Why the package may not write this style in the page, or null: see styleRefusal. */
@@ -548,6 +551,9 @@ const bootstrap = `(() => {
     programs: Object.freeze({
       run: hostOnly('programs.run'),
     }),
+    propose: Object.freeze({
+      fillet: (fillet) => Promise.resolve().then(() => raw.propose('fillet', fillet)).then(unwrap),
+    }),
     screen,
     secrets: Object.freeze({
       get: hostOnly('secrets.get'),
@@ -845,8 +851,32 @@ export function startPage(host: PageHost): void {
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
       hostCalls.set(call, { pkg, resolve });
-      host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request });
+      // Asked while programs' work runs in this tab, it is theirs too, as a host call is.
+      const programs = atWork();
+      host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request, ...(programs.length > 0 ? { outside: programs } : {}) });
     });
+  // A proposal is data. The model is read and the edges checked here, in the tab it was asked in,
+  // and the main process keeps it once its own read of the model there matches. Nothing goes to Onshape.
+  const propose = async (pkg: PagePackage, kind: string, asked: unknown): Promise<ToolkitAnswer> => {
+    if (!(pkg.proposes ?? []).includes(kind as ProposalKind)) return { error: { code: 'not-allowed', message: `${pkg.id}'s manifest does not list ${kind} in proposes.` } };
+    const given = filletAsked.safeParse(jsonCopy(asked));
+    if (!given.success) {
+      const issue = given.error.issues[0];
+      return { error: { code: 'invalid-args', message: `propose.fillet: ${issue?.path.join('.') || 'its argument'}: ${issue?.message ?? 'it does not fit'}. Give { edges, radius }.` } };
+    }
+    const seen = await toolkitCall(pkg, 'model.observation', {});
+    if ('error' in seen) return seen;
+    const model = observation.safeParse(seen.value);
+    if (!model.success) return { error: { code: 'not-available', message: 'cadflow could not read the model on screen.' } };
+    if (model.data.place !== 'partStudio') return { error: { code: 'wrong-place', message: 'A fillet is proposed in a Part Studio, and the tab on screen is an Assembly.' } };
+    const { edges } = given.data;
+    const read = await toolkitCall(pkg, 'partStudio.geometry', { ids: edges });
+    if ('error' in read) return read;
+    const items = Array.isArray(read.value) ? (read.value as ({ kind?: unknown } | null)[]) : [];
+    const at = edges.findIndex((_, index) => items[index]?.kind !== 'edge');
+    if (at !== -1) return { error: { code: 'invalid-args', message: `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.` } };
+    return askMain(pkg, { name: 'proposals.fillet', ...given.data, observation: model.data });
+  };
   const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
@@ -1599,6 +1629,10 @@ export function startPage(host: PageHost): void {
         const asked = packageRequest.safeParse(jsonCopy(request));
         if (!asked.success) return { error: { code: 'invalid-args', message: `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.` } };
         return called('call', `cadflow.${asked.data.name}`, () => askMain(pkg, asked.data));
+      },
+      propose(kind, asked) {
+        if (!run.alive) return off(pkg.name);
+        return called('call', `cadflow.propose.${kind}`, () => propose(pkg, kind, asked));
       },
       copy(text) {
         if (!run.alive) return off(pkg.name);

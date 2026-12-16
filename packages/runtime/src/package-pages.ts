@@ -122,7 +122,7 @@ export class PackagePages {
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #runFor: (caller: string, command: string, args: JsonObject, page: number) => Promise<FunctionAnswer>;
   readonly #notify: (pkg: string, text: string) => void;
-  readonly #serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
+  readonly #serve: (pkg: string, request: PackageRequest, page: number) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
   readonly #cancelHostTask: (id: string) => void;
   #hostTasks: HostTaskNote[] = [];
@@ -178,7 +178,7 @@ export class PackagePages {
     /** A package's notice. */
     notify: (pkg: string, text: string) => void;
     /** What a package's page code asks of cadflow itself. */
-    serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
+    serve: (pkg: string, request: PackageRequest, page: number) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
     runCommand: (pkg: string, command: string) => void;
     /** Cancels a progress note of a package's host, as the person pressed its Cancel. */
@@ -799,7 +799,7 @@ export class PackagePages {
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         if (current(message.package) !== message.revision) return page.link.send({ type: 'answer', call: message.call, error: { code: 'off', message: `${message.package} was stopped while its code still ran.` } });
         const generation = page.generation;
-        void this.#serve(message.package, message.request).then((answer) => {
+        void onBehalfOf(this.#programsAt(id, message.outside), () => this.#serve(message.package, message.request, id)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
           page.link.send({ type: 'answer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
         });
@@ -1030,6 +1030,11 @@ export class PackagePages {
    */
   callFunction(id: string, args: JsonObject, caller?: string): Promise<unknown> {
     return this.#ask(this.activeId(), id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
+  }
+
+  /** Calls one of the toolkit's functions, as `cadflow.<name>`, in that page, whether or not it is on screen. */
+  callToolkit(pageId: number, id: `cadflow.${string}`, args: JsonObject): Promise<unknown> {
+    return this.#ask(pageId, id, id, true, (call) => ({ type: 'call', call, function: id, args }));
   }
 
   /**

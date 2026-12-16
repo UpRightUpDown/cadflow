@@ -1,0 +1,124 @@
+import { z } from 'zod';
+import { defineOperation } from './operation.ts';
+import { tabId } from './operations.ts';
+
+// Proposals: a change to the model that a package describes as data, for the person or a program to
+// look at, check and apply in Onshape themselves. A proposal changes nothing, and cadflow does not
+// apply one: apps/docs/src/content/docs/contribute/internals/proposals.mdoc says why.
+
+// shortcut: stand-ins with the exact shape of geometry.ts's observation and length, which the edge
+// reads add; import those instead once they are on this branch.
+const lengthUnit = z.enum(['mm', 'cm', 'm', 'in', 'ft', 'yd']);
+const length = z.object({ value: z.number(), unit: lengthUnit });
+export const observation = z.object({
+  documentId: z.string(),
+  workspaceId: z.string(),
+  elementId: z.string(),
+  place: z.enum(['partStudio', 'assembly']),
+  configuration: z.string(),
+  microversion: z.string(),
+});
+export type Observation = z.infer<typeof observation>;
+
+/** The kinds of change a package can propose, which its manifest's `proposes` names. */
+export const proposalKind = z.enum(['fillet']);
+export type ProposalKind = z.infer<typeof proposalKind>;
+
+const radius = length.refine((l) => Number.isFinite(l.value) && l.value > 0, 'Give a radius above zero, such as { value: 2, unit: "mm" }');
+
+/** What a package's page code gives `propose.fillet`, checked again in the main process. */
+export const filletAsked = z.strictObject({
+  edges: z
+    .array(z.string().min(1).max(200))
+    .min(1, 'Give at least one edge')
+    .max(500)
+    .refine((edges) => new Set(edges).size === edges.length, 'Give each edge once'),
+  radius,
+});
+export type FilletAsked = z.infer<typeof filletAsked>;
+
+/** Where a proposal was made: the model the package read when it proposed, and the tab it read it in. */
+const target = observation.extend({ tab: tabId.describe('The tab it was proposed in, from tabs.list') });
+export type ProposalTarget = z.infer<typeof target>;
+
+/**
+ * Where a proposal stands. `proposed`: it matched the model when cadflow last checked. `stale`: the
+ * model, the tab or the package changed since, so it no longer says what it would do. `discarded`:
+ * someone discarded it. No state says a proposal was applied, because cadflow does not apply one.
+ */
+export const proposalState = z.enum(['proposed', 'stale', 'discarded']);
+
+export const proposal = z.object({
+  id: z.string().describe("The proposal's id, which cadflow gave it"),
+  kind: proposalKind,
+  title: z.string().describe('What it would do, in words, such as Fillet 3 edges at 2 mm'),
+  package: z.object({ id: z.string(), name: z.string(), version: z.string() }).describe('The package that proposed it, as it was then'),
+  target,
+  fillet: z.object({ edges: z.array(z.string()), radius: length }).describe('The edges to round and the radius, for a fillet'),
+  state: proposalState,
+  reason: z.string().optional().describe('Why it is stale or discarded'),
+  made: z.string().describe('When it was proposed, as an ISO time'),
+  checked: z.string().describe('When cadflow last checked it against the model, as an ISO time'),
+});
+export type Proposal = z.infer<typeof proposal>;
+
+const notFound = { 'proposal-not-found': 'No proposal you can see has that id. cadflow keeps the latest proposals only, and a program sees only the ones made for its own calls.' };
+const unread = {
+  'not-available': "cadflow could not read the model in the proposal's tab, as while it loads. The proposal is left as it was.",
+  failed: "The proposal's tab did not answer in time. The proposal is left as it was.",
+};
+
+export const proposalsList = defineOperation({
+  name: 'proposals.list',
+  description:
+    'List the proposals you can see, newest first, as cadflow last checked them. A program sees the ones made while its own calls ran; the person sees all. cadflow keeps the latest proposals only.',
+  access: 'read',
+  args: z.object({}),
+  result: z.object({ proposals: z.array(proposal) }),
+  errors: {},
+});
+
+export const proposalsGet = defineOperation({
+  name: 'proposals.get',
+  description: 'Answer one proposal, as cadflow last checked it. proposals.check reads the model again.',
+  access: 'read',
+  args: z.object({ id: z.string().max(100) }),
+  result: z.object({ proposal }),
+  errors: notFound,
+});
+
+export const proposalsCheck = defineOperation({
+  name: 'proposals.check',
+  description:
+    "Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once its package changed or went off, its tab closed or shows another document or tab, or the model or its configuration changed. It only reads.",
+  access: 'read',
+  args: z.object({ id: z.string().max(100) }),
+  result: z.object({ proposal }),
+  errors: { ...notFound, ...unread },
+});
+
+export const proposalsDiscard = defineOperation({
+  name: 'proposals.discard',
+  description: 'Discard a proposal, so no one acts on it. A stale one stays stale.',
+  access: 'act',
+  args: z.object({ id: z.string().max(100) }),
+  result: z.object({ proposal }),
+  errors: notFound,
+});
+
+export const proposalsApply = defineOperation({
+  name: 'proposals.apply',
+  description:
+    'Ask cadflow to apply a proposal. It checks the proposal as proposals.check does, then refuses: stale when it no longer matches, and unsupported when it does, since cadflow does not change the model for a proposal. Nothing is sent to Onshape. Apply it in Onshape yourself.',
+  access: 'act',
+  args: z.object({ id: z.string().max(100) }),
+  // It refuses every proposal for now, so it never answers.
+  result: z.object({}),
+  errors: {
+    ...notFound,
+    ...unread,
+    stale: 'The proposal no longer matches the model, its tab or its package, or was discarded. Propose it again.',
+    unsupported:
+      'cadflow cannot yet apply a proposal: it cannot prove that Onshape would refuse it after another change to the model, which feature it made, or what one undo takes back. Nothing was sent.',
+  },
+});

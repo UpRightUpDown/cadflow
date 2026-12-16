@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { pagePlace } from './operations.ts';
 import { eventKinds, settingLimits, toolkitCheck, type Manifest } from './package.ts';
 import type { WatchedOutside } from './events.ts';
+import { filletAsked, observation, type ProposalKind } from './proposals.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and the page runtime in each tab (channels.page). The page
@@ -32,6 +33,8 @@ export interface PagePackage {
   commands: { id: string; title: string }[];
   /** The panels its page code draws. */
   panels: Manifest['panels'];
+  /** The kinds of change its page code may propose, when it proposes any. */
+  proposes?: ProposalKind[];
   /** What its page code may reach, from its manifest, which its world's policy and the check of its styles are made from. */
   asks: Pick<NonNullable<Manifest['asks']>, 'network' | 'onshape' | 'workspaces'>;
 }
@@ -148,6 +151,8 @@ export const packageRequest = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
   z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
   z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(settingLimits.secret).nullable() }),
+  // The model the page read as it checked the edges, which the main process compares with its own read.
+  z.strictObject({ name: z.literal('proposals.fillet'), ...filletAsked.shape, observation }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
 const pixels = z.number().int().min(0).max(100_000);
@@ -256,7 +261,8 @@ export const pageMessage = z.discriminatedUnion('type', [
     outside: programIds.optional(),
   }),
   // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
-  z.object({ type: z.literal('service'), call: z.number().int(), package: packageField, revision: z.number().int(), request: packageRequest }),
+  // `outside` as for `hostCall`.
+  z.object({ type: z.literal('service'), call: z.number().int(), package: packageField, revision: z.number().int(), request: packageRequest, outside: programIds.optional() }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
   z.object({ type: z.literal('screenFailed'), package: packageField, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.
