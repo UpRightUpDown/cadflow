@@ -48,7 +48,13 @@ export async function startSignedIn(options: Parameters<typeof startWithDevtools
   }
 }
 
-const documentId = (url: string) => /\/documents\/(\w+)/.exec(url)?.[1];
+// The id of the Onshape document an address opens, or undefined when it opens none. `npm run live`
+// refuses an address without one.
+export function documentId(url: string): string | undefined {
+  const address = URL.parse(url);
+  if (address?.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(address.hostname)) return undefined;
+  return /^\/documents\/([0-9a-f]{24})(\/|$)/.exec(address.pathname)?.[1];
+}
 
 // Waits until the tab shows its Onshape document, or throws once Onshape has sent it to its sign-in
 // page, where Onshape sends a document opened on an ended session.
@@ -59,8 +65,9 @@ async function shows(client: ControlClient, tab: number, address: string): Promi
     if (last && new URL(last).pathname.startsWith('/signin')) return 'ended';
     return (await client.call(toolkitChecks, { id: tab })).place !== 'none' && 'shown';
   }).catch((error: unknown) => {
-    // On the document's own address, signing in again cannot help: the toolkit does not know the page.
-    const why = last && documentId(last) === documentId(address) ? "the toolkit does not recognize Onshape's page." : `the shared Onshape test session may have ended. ${ask}`;
+    // On the document's own address, signing in again is unlikely to help: the page did not finish
+    // loading, or the toolkit does not recognize it.
+    const why = last && documentId(last) === documentId(address) ? "the page did not finish loading, or the toolkit does not recognize Onshape's page." : `the shared Onshape test session may have ended. ${ask}`;
     throw new Error(`The tab did not show the Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}, so ${why}`, { cause: error });
   });
   if (seen === 'ended') throw new Error(`The shared Onshape test session has ended. ${ask}`);
