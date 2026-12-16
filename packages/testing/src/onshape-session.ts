@@ -69,17 +69,24 @@ if (import.meta.main) {
   const { CADFLOW_APP: _installed, ...env } = process.env;
   const { client, child } = await launch({ userFolder, profile: keptProfile, detached: false, show: true, env });
   // The user folder is new, so no other cadflow runs on it and this one has a process.
-  const exited = new Promise((closed) => child!.once('exit', closed));
-  console.log('Sign in to the Onshape test account in the cadflow window. It closes once Onshape lets you in.');
+  let closed = false;
+  const exited = new Promise<void>((done) =>
+    child!.once('exit', () => {
+      closed = true;
+      done();
+    }),
+  );
+  console.log('Sign in to the Onshape test account in the cadflow window. It closes once Onshape lets you in, or after half an hour.');
   // Onshape sends a person it let in from its sign-in page to their documents.
-  const inside = waitFor('a sign-in', async () => (await client.call(tabsList, {})).tabs.some(({ url }) => url.startsWith('https://cad.onshape.com/') && !new URL(url).pathname.startsWith('/signin')), 30 * 60_000);
-  const signedIn = await Promise.race([inside.then(() => true), exited.then(() => false)]);
-  if (signedIn) {
+  const inside = waitFor('a sign-in', async () => (await client.call(tabsList, {})).tabs.some(({ url }) => url.startsWith('https://cad.onshape.com/documents')), 30 * 60_000);
+  const signedIn = await Promise.race([inside.then(() => true, () => false), exited.then(() => false)]);
+  // Quit by cadflow itself, so Chromium writes its cookie store whole.
+  if (!closed) {
     await client.call(appQuit, {});
     await exited;
   }
   await client.close();
   rmSync(userFolder, { recursive: true, force: true });
-  console.log(signedIn ? `Signed in. Test runs now start from the session kept in ${keptProfile}.` : 'cadflow closed before Onshape let you in. Run `npm run sign-in` again.');
+  console.log(signedIn ? `Signed in. Test runs now start from the session kept in ${keptProfile}.` : 'Onshape did not let you in before cadflow closed. Run `npm run sign-in` again.');
   process.exit(signedIn ? 0 : 1);
 }
