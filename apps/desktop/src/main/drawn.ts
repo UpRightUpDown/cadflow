@@ -1,6 +1,8 @@
 import type { NativeImage, WebContents } from 'electron';
 import { OperationError } from '@cadflow/runtime/operations';
 
+export const windowNotDrawn = 'The window is not drawn: it is covered, minimized or on a locked screen.';
+
 // A page draws its next frame within a screen refresh, or as soon as it is shown. One that draws
 // none in this long is not drawn: its window is covered, minimized or on a locked screen, or the
 // page is stuck.
@@ -22,17 +24,22 @@ const frameScript = (motion: boolean) => `(async () => {
 export async function picture(contents: WebContents, notDrawn: string, { motion = false } = {}): Promise<NativeImage> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new OperationError('not-on-screen', notDrawn)), frameWait);
+    timer = setTimeout(reject, frameWait);
   });
+  // The main frame runs the script at once. The page's own executeJavaScript first waits for loading
+  // to end, and a page still loading is drawn all the same.
+  const take = async () => {
+    await contents.mainFrame.executeJavaScript(frameScript(motion));
+    return contents.capturePage();
+  };
+  let image: NativeImage;
   try {
-    await Promise.race([contents.executeJavaScript(frameScript(motion)), late]);
-  } catch (error) {
-    if (error instanceof OperationError) throw error;
+    image = await Promise.race([take(), late]);
+  } catch {
     throw new OperationError('not-on-screen', notDrawn);
   } finally {
     clearTimeout(timer);
   }
-  const image = await contents.capturePage().catch(() => null);
-  if (!image || image.isEmpty()) throw new OperationError('not-on-screen', notDrawn);
+  if (image.isEmpty()) throw new OperationError('not-on-screen', notDrawn);
   return image;
 }

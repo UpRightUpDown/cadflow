@@ -8,6 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let frame: Promise<void> = Promise.resolve();
 let emptyPicture = false;
 let pictures = 0;
+// Whether pages are still loading: then, as in Electron, the page's own executeJavaScript waits for
+// loading to end and its main frame's does not.
+let loading = false;
 let nextPage = 1;
 const image = (empty: boolean) => ({ isEmpty: () => empty, getSize: () => ({ width: 10, height: 10 }), toPNG: () => Buffer.from('') });
 const made: FakeView[] = [];
@@ -37,13 +40,14 @@ class FakeView {
     isDestroyed: () => false,
     getURL: () => this.url,
     getTitle: () => '',
-    isLoading: () => false,
+    isLoading: () => loading,
     navigationHistory: { canGoBack: () => false, canGoForward: () => false },
     // As in Chromium, a page that takes the keyboard says so at once.
     focus: () => takeKeyboard(this),
     isFocused: () => keyboard === this,
     close: () => {},
-    executeJavaScript: async (_code: string): Promise<unknown> => frame,
+    executeJavaScript: async (_code: string): Promise<unknown> => (loading ? new Promise(() => {}) : frame),
+    mainFrame: { executeJavaScript: async (_code: string): Promise<unknown> => frame },
     capturePage: async () => {
       pictures++;
       return image(emptyPicture);
@@ -141,6 +145,7 @@ beforeEach(() => {
   frame = Promise.resolve();
   emptyPicture = false;
   pictures = 0;
+  loading = false;
 });
 
 describe('Tabs.captureImage', () => {
@@ -161,6 +166,13 @@ describe('Tabs.captureImage', () => {
     draw();
     expect((await picture).isEmpty()).toBe(false);
     expect(pictures).toBe(1);
+  });
+
+  it('pictures a page still loading once it has drawn', async () => {
+    const strip = tabs();
+    await strip.open('https://example.com/');
+    loading = true;
+    expect((await strip.captureImage()).isEmpty()).toBe(false);
   });
 
   it('fails as not drawn when the page draws no frame, without a picture', async () => {

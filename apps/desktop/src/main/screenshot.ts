@@ -1,5 +1,6 @@
 import { nativeImage, type NativeImage } from 'electron';
 import { OperationError } from '@cadflow/runtime/operations';
+import { windowNotDrawn } from './drawn.ts';
 import type { ShellWindow } from './shell-window.ts';
 
 // Draws `top` over `bottom` at a point, blending by the top picture's alpha. Both bitmaps hold four
@@ -32,7 +33,7 @@ export async function windowPicture(shell: ShellWindow): Promise<{ png: string; 
   if (shell.window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
   const parts = await shell.capture().catch((error: unknown) => {
     if (error instanceof OperationError) throw error;
-    throw new OperationError('not-on-screen', 'The window is not drawn: it is covered, minimized or on a locked screen.');
+    throw new OperationError('not-on-screen', windowNotDrawn);
   });
   const { width, height } = parts.shell.getSize();
   const scale = height / shell.window.getContentBounds().height;

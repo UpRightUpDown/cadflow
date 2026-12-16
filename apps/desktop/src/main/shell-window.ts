@@ -5,7 +5,7 @@ import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contract
 import { sidebarWidth } from '@cadflow/ui/layout';
 import { pageTop, shellHeight, tabRowHeight, toolbarBackground, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
-import { picture } from './drawn.ts';
+import { picture, windowNotDrawn } from './drawn.ts';
 import { isOwnPage, shellPageUrl, shellPartition } from './own-page.ts';
 import { tabOf, Tabs } from './tabs.ts';
 
@@ -25,7 +25,6 @@ interface ShellWindowOptions {
 const preloads = join(import.meta.dirname, '../preload');
 // The dev server only for a run from source: the page it names gets the bridge with full access.
 const ownPage = shellPageUrl(app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL);
-const windowNotDrawn = 'The window is not drawn: it is covered, minimized or on a locked screen.';
 
 /**
  * The window: the shell's toolbar and sidebar drawn by the window's own page, native pages, and an
@@ -338,7 +337,13 @@ export class ShellWindow {
     const overlayShown = this.#overlayShowing() || this.#previewing;
     const [shell, overlayImage] = await Promise.all([
       picture(this.window.webContents, windowNotDrawn, { motion: true }),
-      overlayShown ? picture(this.#overlay.webContents, windowNotDrawn, { motion: true }) : null,
+      // An overlay that closes while its picture waits draws no more: the window is pictured without it.
+      overlayShown
+        ? picture(this.#overlay.webContents, windowNotDrawn, { motion: true }).catch((error: unknown) => {
+            if (this.#overlayShowing() || this.#previewing) throw error;
+            return null;
+          })
+        : null,
     ]);
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
     // would look like Onshape had drawn nothing.
