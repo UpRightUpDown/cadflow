@@ -200,6 +200,28 @@ describe('the control server', () => {
     await closing;
   });
 
+  it('closes even when a woken read is batched over MCP with a call that never answers', async () => {
+    const { server, file, operations } = await start();
+    const waiters = new Set<() => void>();
+    let last = '';
+    operations.handle(slow, async () => {
+      await waitForMore(waiters, () => last !== '');
+      return { text: last };
+    });
+    operations.handle({ ...slow, name: 'test.hang' }, () => new Promise<never>(() => {}));
+    const call = (id: number, name: string) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: { text: 'x' } } });
+    const batch = fetch(`http://127.0.0.1:${file.port}/mcp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${file.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify([call(1, 'test.slow'), call(2, 'test.hang')]),
+    }).catch(() => 'cut');
+    await vi.waitFor(() => expect(waiters.size).toBe(1));
+    last = 'cadflow is closing.';
+    for (const wake of waiters) wake();
+    await server.close();
+    expect(await batch).toBe('cut');
+  });
+
   it('starts closing for a call, as app.quit does, only once its answer has gone out', async () => {
     const { server, userFolder, operations } = await start();
     let closeStarted = false;

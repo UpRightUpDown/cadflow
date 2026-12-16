@@ -23,6 +23,10 @@ export interface ControlServer {
 
 type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
 
+// How long closing lets an MCP answer already on its way reach a program. Only a program that
+// stops taking it, or a batch with another call still running, is ever cut off by it.
+const takeWait = 1000;
+
 /** Who is calling: the holder of the control file's token, or a paired program at its own access. */
 interface Caller {
   access: Access;
@@ -137,7 +141,9 @@ export async function startControlServer(options: {
       // A read woken as cadflow closes, such as a follower given the last log line, answers first.
       // Any other call still running loses its answer, and its caller sees the connection close.
       // One that closes cadflow, as app.quit does, starts closing only once its answer has gone out.
-      await answersComing();
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([answersComing(), new Promise((resolve) => (timer = setTimeout(resolve, takeWait)))]);
+      clearTimeout(timer);
       for (const socket of [...sockets.clients, ...pairing.clients]) socket.close(1001, 'cadflow is closing');
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));
@@ -228,9 +234,10 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
     // A program unpaired since it connected runs nothing more, even before its socket is gone.
     if (!stillPaired(caller, token, programs)) return socket.terminate();
     logCall(operations, method, 'JSON-RPC', log);
-    // The answer has gone out once it is written, or once writing it failed on a closed socket.
+    // The answer has gone out once it is queued: the socket sends it before it closes, and a
+    // program that stops reading does not hold cadflow's closing.
     let sent = () => {};
-    const answer = (message: RpcResponse) => socket.send(JSON.stringify(message), () => sent());
+    const answer = (message: RpcResponse) => (send(message), sent());
     void answering(new Promise<void>((resolve) => (sent = resolve)), () => operations.call(method, params, caller)).then(
       (result) => answer({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
