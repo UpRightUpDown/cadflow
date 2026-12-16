@@ -901,9 +901,9 @@ const untilUndoShows = async (page: { lists: { undoStrings: string[] } }, top: s
 };
 // Well past the 1.5 s a step waits for Onshape to show it, so a slow machine cannot blur the two.
 const tooSlow = 2500;
-// Onshape's Variable feature, added as any feature is: its type picks the parameter that holds its expression.
-const variable = (name: string, expression: string, ref?: string, type = 'length') => ({
-  add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: type.toUpperCase(), name, [`${type}Value`]: expression } },
+// Onshape's Variable feature for a length, added as any feature is.
+const variable = (name: string, expression: string, ref?: string) => ({
+  add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: 'LENGTH', name, lengthValue: expression } },
 });
 const block = [
   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }] } },
@@ -1934,6 +1934,8 @@ describe('onshapeChanges', () => {
       expect(await run([variable('width', '40 mm +')])).toMatchObject({ error: { code: 'rejected' } });
       const made = (await run([variable('width', '40 mm', 'w')])) as { value: { refs: Record<string, string> } };
       expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '60 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
+      // A Variable feature the step adds is one too, so an edit of it later in the step is strict.
+      expect(await run([variable('depth', '5 mm', 'd'), { edit: 'd', parameters: { lengthValue: '6 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
       expect(page.now().map((f) => f.parameters.find((p) => p.parameterId === 'lengthValue')!.expression)).toEqual(['40 mm']);
     }
   });

@@ -52,7 +52,8 @@ cadflow.commands.handle('acme.variables.unwidth', async (args) => {
 cadflow.commands.handle('acme.variables.set', async (args) => {
   const expression = typeof args.expression === 'string' ? args.expression : '50 mm';
   try {
-    await cadflow.partStudio.change([{ edit: (await width()).feature, parameters: { lengthValue: expression } }]);
+    const found = await width();
+    await cadflow.partStudio.change([{ edit: found.feature, parameters: { [`${found.type}Value`]: expression } }]);
   } catch (error) {
     return failure(error);
   }
@@ -62,7 +63,8 @@ cadflow.commands.handle('acme.variables.set', async (args) => {
 // Onshape cannot read this expression, so it refuses the step and cadflow answers with its message.
 cadflow.commands.handle('acme.variables.typo', async () => {
   try {
-    await cadflow.partStudio.change([{ edit: (await width()).feature, parameters: { lengthValue: '60 mm +' } }]);
+    const found = await width();
+    await cadflow.partStudio.change([{ edit: found.feature, parameters: { [`${found.type}Value`]: '60 mm +' } }]);
     return { code: 'none', message: 'Onshape took it.' };
   } catch (error) {
     return failure(error);
