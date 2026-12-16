@@ -175,6 +175,7 @@ try {
   // A configuration switch reaches the open panel: the 0.5 mm edge grows past the limit and back.
   await configure('2.5 mm');
   await panelSays('2 of 4 edges are shorter than 2 mm.');
+  await app.screenshot('short-edges-panel-configured');
   await configure('0.5 mm');
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   // A limit in inches, inclusive: the 2 mm edge is as long as 0.0787401574803 in to 12 figures.
