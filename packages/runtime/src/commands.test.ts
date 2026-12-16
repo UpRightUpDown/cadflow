@@ -406,7 +406,7 @@ describe('a command that picks edges', () => {
 
   it('refuses an outside program that leaves the edges out, since nothing picks for it, and edges from anyone without their observation', async () => {
     const commands = new Commands();
-    const run = vi.fn();
+    const run = vi.fn<(args: Record<string, unknown>) => unknown>();
     commands.register({ ...spec, run });
     await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({
       code: 'missing-args',
@@ -426,7 +426,7 @@ describe('a command that picks edges', () => {
 
   it("checks again after the chain, as the person who asked, so a handler cannot take an outside program's edges away", async () => {
     const commands = new Commands();
-    const run = vi.fn();
+    const run = vi.fn<(args: Record<string, unknown>) => unknown>();
     commands.register({ ...spec, run });
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: '1 mm' } }) }));
     await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'edges' }] });
