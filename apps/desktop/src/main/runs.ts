@@ -1,4 +1,3 @@
-import { allows } from '@cadflow/contracts/operation';
 import { runsCancel, runsGet, runsList, runsStart } from '@cadflow/contracts/runs';
 import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
@@ -14,11 +13,7 @@ export function registerRuns(operations: Operations, options: { commands: Comman
     tabOpen: options.tabOpen,
     log: (message) => log.write('error', 'control', message),
     // The person always may; a program only while it is paired at that access.
-    allowed: (owner, access) => {
-      if (owner === '') return true;
-      const program = programs.list().find((p) => p.id === owner);
-      return program !== undefined && allows(program.access, access);
-    },
+    allowed: (owner, access) => owner === '' || programs.allows(owner, access),
   });
   operations.handle(runsStart, (args, caller) => runs.start(args, caller));
   operations.handle(runsGet, async ({ id, wait }, caller) => ({ run: await runs.get(id, caller, wait) }));

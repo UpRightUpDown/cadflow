@@ -153,6 +153,12 @@ export class Programs {
     this.#changed();
   }
 
+  /** Whether a program is still paired with at least this access. */
+  allows(id: string, access: Access): boolean {
+    const program = this.#programs.find((p) => p.id === id);
+    return program !== undefined && allows(program.access, access);
+  }
+
   /** The paired program that holds this token, or null. */
   find(token: string): { id: string; name: string; access: Access } | null {
     const given = digest(token);
