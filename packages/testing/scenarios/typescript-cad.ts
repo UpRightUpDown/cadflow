@@ -187,12 +187,14 @@ try {
   // With the Assembly on screen, the Part Studio's observation is the wrong target: nothing is read in its place.
   await client.call(tabsOpen, { url: app.assembly });
   await logLine(client, 'shop: Started in a tab', mark);
-  const elsewhere = await poll('the Assembly to answer', async () => {
-    const code = (await shortEdges({ edges, observation: now.observation }))?.code;
-    return code === 'not-available' ? undefined : code;
+  // Until cadflow has the Assembly's place, the command answers that it cannot run here yet.
+  let last: Awaited<ReturnType<typeof shortEdges>> = null;
+  const elsewhere = await poll(() => `the Assembly to answer, which last said ${last?.code}: ${last?.message}`, async () => {
+    last = await shortEdges({ edges, observation: now.observation });
+    return last?.code === 'not-available' || last?.code === 'wrong-place' ? undefined : last;
   }, 30_000);
-  assert.equal(elsewhere, 'wrong-target');
-  console.log(`  in the Assembly tab: ${elsewhere}`);
+  assert.equal(elsewhere?.code, 'wrong-target', elsewhere?.message);
+  console.log(`  in the Assembly tab: ${elsewhere.code}: ${elsewhere.message}`);
   await client.call(tabsSwitch, { id: partStudio.id });
 
   // Opened and closed again and again it is one panel; turned off, the package's panel and commands go.
