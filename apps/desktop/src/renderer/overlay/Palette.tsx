@@ -124,6 +124,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   const [saved, setSaved] = useState<string | null>(null);
   const [saveProblems, setSaveProblems] = useState<readonly FieldProblem[]>([]);
   const first = useRef<HTMLDivElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const shown = outcome?.kind === 'error' && outcome.fields.length > 0 ? outcome.fields : saveProblems;
   const problems = problemsByField(fields ?? [], shown);
   const args = () => (fields ? argsOf(fields, entries) : {});
@@ -146,6 +147,18 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   }, [opened.running]);
 
   useEffect(() => {
+    // Esc goes back to the list wherever the focus is, even on nothing after a click on the page.
+    // The key recorder takes its own Esc before this hears it.
+    const back = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onBack();
+    };
+    window.addEventListener('keydown', back);
+    return () => window.removeEventListener('keydown', back);
+  }, [onBack]);
+
+  useEffect(() => {
     // Focus starts in the first box to fill, or on Run when there is none.
     first.current?.querySelector<HTMLElement>('input, select, textarea, button[role="switch"], button[type="submit"]')?.focus();
   }, []);
@@ -155,17 +168,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   // Where it works, when that is not everywhere.
   const where = command.places && command.places.some((place) => place !== 'app') ? ` · ${command.places.map((place) => placeNames[place]).join(', ')}` : '';
   return (
-    <div
-      ref={first}
-      className="flex max-h-[min(560px,calc(100vh-120px))] flex-col gap-3 overflow-y-auto p-4"
-      onKeyDown={(event) => {
-        // Esc goes back to the list; the recorder takes its own Esc.
-        if (event.key === 'Escape' && !recording) {
-          event.preventDefault();
-          onBack();
-        }
-      }}
-    >
+    <div ref={first} className="flex max-h-[min(560px,calc(100vh-120px))] flex-col gap-3 overflow-y-auto p-4">
       <div>
         <h2 className="text-md font-semibold text-foreground">{command.title}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
@@ -203,7 +206,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
           </Button>
           {/* A key gives a package's command the values filled in here, its preset. */}
           {command.package && fields && fields.length > 0 && !recording && (
-            <Button variant="outline" onClick={() => (setRecording(true), setSaved(null))}>
+            <Button ref={saveButton} variant="outline" onClick={() => (setRecording(true), setSaved(null))}>
               Save as a key
             </Button>
           )}
@@ -216,7 +219,9 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
         <KeyRecorder
           platform={state.platform}
           layout={state.keyboardLayout}
-          onDone={() => setRecording(false)}
+          // The Save button goes while keys are recorded, taking the focus with it; it takes the focus
+          // back after, so Esc still reaches the page.
+          onDone={() => (setRecording(false), requestAnimationFrame(() => saveButton.current?.focus()))}
           keep={async (keys) => {
             const given = args();
             try {
