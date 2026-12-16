@@ -39,7 +39,7 @@ const spot = (text: string, within: string, not: string) =>
     return null;`,
   ) as Promise<{ x: number; y: number }>;
 // The dialogs heard since `listen`, once there are more than `before`. A dialog is told only once it
-// has passed the shape check, so the check can no longer turn the dialogs off for it.
+// has the shape the check looks for.
 const heardAfter = (what: string, before: number) =>
   until(what, `return globalThis.heard.length > ${before} ? globalThis.heard : null;`) as Promise<{ feature: string; parameters: string[] }[]>;
 const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflow-screen]").length;';
@@ -138,7 +138,7 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   tab.close();
 
-  // A sketch's dialog passes the shape check, so cadflow tells it.
+  // A sketch's dialog has the shape the check looks for, so cadflow tells it.
   const sketching = ((await evaluate('return globalThis.heard.length;')) as number);
   await evaluate("return await cadflow.onshape.run('newSketch');");
   saw(`a sketch's dialog was told: ${(await heardAfter("the sketch's dialog", sketching)).at(-1)!.feature}`);
@@ -179,13 +179,22 @@ try {
     `
     cadflow.screen.dialogRow({ feature: 'mate' }, () => 'Globex');
     cadflow.screen.css(':--dialog :--label { color: #d97706 !important; }');
-    new MutationObserver(() => document.querySelector('#feature-dialog[feature-type]')?.removeAttribute('feature-type')).observe(document.documentElement, { childList: true, subtree: true });
     return null;`,
     'globex.panel',
   );
   assert.equal(await evaluate(styles('globex.panel'), 'globex.panel'), 1, "Globex's stylesheet is not in the page.");
-  const changed = await logMark(client);
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');", 'globex.panel');
+  assert.equal(await until("Globex's row in the mate dialog", rowShows), 1, "Globex's row showed more than once in the mate dialog.");
+  const changed = await logMark(client);
+  await evaluate(
+    `
+    const strip = () => document.querySelector('#feature-dialog[feature-type]')?.removeAttribute('feature-type');
+    new MutationObserver(strip).observe(document.documentElement, { childList: true, subtree: true });
+    strip();
+    document.querySelector('#feature-dialog').append(document.createElement('div'));
+    return null;`,
+    'globex.panel',
+  );
   await logLine(client, "these are off: dialogShape", changed);
   const broken = await evaluate(
     `return [document.querySelectorAll('[data-cadflow-screen]').length, document.querySelectorAll('style[data-cadflow-style="globex.panel"]').length, !!document.querySelector('#feature-dialog')];`,

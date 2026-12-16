@@ -169,12 +169,15 @@ try {
 
   // 8. In the Assembly, a copy of an instance draws beside it. Its edits say not-available until
   // the Assembly has loaded.
-  // A try that throws is tried again; one that cannot help is thrown as Stop.
+  // A try refused with one of `waitOn` is tried again. Any other failure, or one of outside control,
+  // ends it, so a change is never sent twice.
   const until = (what: string, code: string, waitOn: string[]) =>
     poll(what, async () => {
-      const answer = (await evaluate('globex.panel', `try { return { value: await (async () => { ${code} })() }; } catch (error) { return { code: error.code, message: error.message }; }`)) as { value?: unknown; code?: string; message?: string };
-      if (answer.code === undefined) return answer;
-      if (waitOn.includes(answer.code)) return null;
+      const answer = (await evaluate('globex.panel', `try { return { ok: true, value: await (async () => { ${code} })() }; } catch (error) { return { ok: false, code: error.code, message: error.message }; }`).catch((error: unknown) => {
+        throw new Stop(String(error));
+      })) as { ok: boolean; value?: unknown; code?: string; message?: string };
+      if (answer.ok) return answer;
+      if (answer.code !== undefined && waitOn.includes(answer.code)) return null;
       throw new Stop(`${answer.code}: ${answer.message}`);
     }, 30_000);
   const inserted = (await until('the Assembly to take the instance', `return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a;`, ['wrong-place', 'not-available'])).value as string;

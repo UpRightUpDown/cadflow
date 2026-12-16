@@ -13,7 +13,7 @@ interface OpenDialog {
   /** Its rows' parameter ids, in order. */
   parameters: string[];
 }
-/** A dialog's rows showed, or it went. `dialog` names it for `place`. */
+/** A dialog took the shape cadflow relies on, or it went. `dialog` names it for `place`. */
 export type DialogEvent = { type: 'opened'; dialog: string; open: OpenDialog } | { type: 'closed'; dialog: string };
 
 export interface Dialogs {
@@ -171,6 +171,9 @@ export function dialogsKit(world: PageWorld): Dialogs {
           try {
             const wrong = feature() === model ? misshapen(model) : null;
             if (wrong) lose('dialogShape', `The ${String(model.getFeatureType())} feature opened, but ${wrong}.`);
+            // What it lacked can come without a change to the page's elements, such as its kind
+            // or its feature's parameters: it is told now.
+            else changed();
           } catch {
             // The feature went as it was looked at: the next one is checked.
           }

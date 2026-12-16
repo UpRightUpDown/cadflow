@@ -53,12 +53,14 @@ try {
   await logLine(client, 'globex.panel: Started in a tab', off);
   // The page loaded again, and the call waits for it to open the document.
   assert.equal(await evaluate('globex.panel', `await cadflow.view.isolate(${items}, { opacity: 0.6 }); return 'isolated';`), 'isolated');
+  await poll("Onshape's Isolate panel for Globex panel's isolate", () => panelOpen('globex.panel'), 5000);
   await drawn('globex.panel');
   await app.screenshot('globex-isolate');
   // The self-test runs once the page runtime has looked at the tab's place, and that look leaves an
   // isolate made in the tab before it as it is.
   await logLine(client, 'toolkit: The self-test found everything', off);
-  await poll("Globex panel's isolate to hold in Onshape's Isolate panel", () => panelOpen('globex.panel'), 5000);
+  await drawn('globex.panel');
+  assert.ok(await panelOpen('globex.panel'), "Globex panel's isolate did not hold.");
   saw("once Acme measure is off, Globex panel's isolate goes through and holds after the tab's place is looked at again");
   await evaluate('globex.panel', 'await cadflow.view.isolate([]); return null;');
   await poll("Onshape's Isolate panel to close", async () => !(await panelOpen('globex.panel')), 5000);

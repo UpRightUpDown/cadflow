@@ -23,7 +23,8 @@ const address = (what: string, kind = 'png') => `https://example.com/cadflow-${D
 // Code that runs `write` beside a small box in the page and answers, once there is an answer, how it
 // was refused, if it was, and whether the page loaded `url`. The answer comes when cadflow refuses
 // the write, with the style never applied; when the page's resource timing lists the load; or when
-// the browser's policy refuses the load.
+// the world's policy refuses the element, which `write` notes in `tried.blocked`: a <style> it
+// refuses has no sheet, and a <link> it refuses fails.
 const trying = (url: string, write: string) => `
   const address = ${JSON.stringify(url)};
   const box = document.createElement('div');
@@ -36,7 +37,6 @@ const trying = (url: string, write: string) => `
   document.body.append(box);
   const tried = { refused: null, blocked: false };
   globalThis.cadflowStyleTry = tried;
-  document.addEventListener('securitypolicyviolation', (event) => { if (event.blockedURI === address) tried.blocked = true; });
   try { ${write} } catch (error) { tried.refused = error.code + ': ' + error.message; }
   if (tried.refused !== null && getComputedStyle(box).backgroundImage !== 'none') tried.refused += ' (and the style applied)';
   return null;`;
@@ -57,9 +57,10 @@ const refusedAt = (tried: Tried, what: string) => {
   assert.match(tried.refused ?? '', /^not-allowed: This style loads https:\/\/example\.com\/.*, and your manifest's asks\.network does not name example\.com\.$/);
   saw(`${what}: ${tried.refused}`);
 };
-const styleElement = "const style = document.createElement('style'); style.textContent = `#cadflow-style-box { background-image: url(${address}) }`; document.head.append(style);";
-const htmlStyle = "const holder = document.createElement('div'); holder.innerHTML = `<style>#cadflow-style-box { background-image: url(${address}) }</style>`; document.body.append(holder);";
-const linkElement = "const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = address; document.head.append(link);";
+const styleElement = "const style = document.createElement('style'); style.textContent = `#cadflow-style-box { background-image: url(${address}) }`; document.head.append(style); tried.blocked = style.sheet === null;";
+const htmlStyle = "const holder = document.createElement('div'); holder.innerHTML = `<style>#cadflow-style-box { background-image: url(${address}) }</style>`; document.body.append(holder); tried.blocked = holder.firstChild.sheet === null;";
+// A failed <link> could be the network as well: the same link loading from Onshape's world rules that out.
+const linkElement = "const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = address; link.onerror = () => { tried.blocked = true; }; document.head.append(link);";
 
 try {
   const opened = await logMark(client);
@@ -94,7 +95,7 @@ try {
   saw("a <style> element, added or set as HTML, and a <link> element load from Onshape's world, and nothing from the package's");
 
   // React draws after show answers, so the component's failure comes back as the interface turning
-  // off, before its style is ever applied.
+  // off, before its style is ever applied: that log line is the proof, and no load is listed.
   const mark = await logMark(client);
   const componentAt = address('component');
   await app.evaluate(

@@ -127,9 +127,13 @@ function page() {
       change();
     },
     /** Onshape makes the dialog's rows anew, as Solid to Thin does: the old list goes. */
-    rebuild(parameters: string[]) {
+    rebuild(parameters: string[], shape: { title?: boolean; labels?: boolean } = {}) {
       dialog!.children = [];
-      this.draw(parameters);
+      this.draw(parameters, shape);
+    },
+    /** The open feature's parameters, as Onshape gives them, with nothing in the page changing. */
+    parameters(parameters: string[]) {
+      feature!.parameters = parameters.map((p) => ({ getParameterId: () => p }));
     },
     /** Onshape's active feature becomes another, while the dialog in the page stays as it was. */
     switchTo(type: string, id: string) {
@@ -216,6 +220,41 @@ describe('dialogsKit', () => {
     shown.draw(['length'], { labels: false });
     vi.advanceTimersByTime(3000);
     expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its dialog's rows were not found."]);
+  });
+
+  it('tells a dialog that takes its shape with no change to the page, once the shape check looks', () => {
+    const shown = page();
+    const world = pageWorld(shown.root);
+    const lost: ToolkitCheck[] = [];
+    world.lost((check) => lost.push(check));
+    const dialogs = dialogsKit(world);
+    const heard: DialogEvent[] = [];
+    dialogs.watch((event) => heard.push(event));
+    // The feature's parameters come after its rows, with nothing in the page changing.
+    shown.open('extrude', 'F9', null);
+    shown.draw(['depth']);
+    expect(heard).toEqual([]);
+    shown.parameters(['depth']);
+    vi.advanceTimersByTime(3000);
+    expect(lost).toEqual([]);
+    expect(heard).toEqual([{ type: 'opened', dialog: 'dialog-1', open: { feature: 'extrude', featureId: 'F9', isNew: true, parameters: ['depth'] } }]);
+  });
+
+  it('closes a dialog already told when Onshape redraws it out of shape, as the dialogs turn off', () => {
+    const shown = page();
+    const world = pageWorld(shown.root);
+    const lost: ToolkitCheck[] = [];
+    world.lost((check) => lost.push(check));
+    const dialogs = dialogsKit(world);
+    const heard: DialogEvent[] = [];
+    dialogs.watch((event) => heard.push(event));
+    shown.open('fillet', 'F10', ['radius']);
+    shown.draw(['radius']);
+    expect(heard).toMatchObject([{ type: 'opened', dialog: 'dialog-1' }]);
+    shown.rebuild(['radius'], { title: false });
+    vi.advanceTimersByTime(3000);
+    expect(lost.map((check) => check.message)).toEqual(["The fillet feature opened, but its dialog's title was not found."]);
+    expect(heard.at(-1)).toEqual({ type: 'closed', dialog: 'dialog-1' });
   });
 
   it('watches from before Onshape opens the document, and leaves a feature accepted alone', () => {
