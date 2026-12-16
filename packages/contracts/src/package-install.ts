@@ -6,7 +6,7 @@ import { packageInfo, packageNotFound } from './package.ts';
 
 const fetchErrors = {
   'bad-address': 'The address names no GitHub repository and no folder on this computer.',
-  'no-release': 'GitHub has no release of the repository, or the repository is private. Get a private package as a folder and install that.',
+  'no-release': 'GitHub has no release of the repository, or the repository is private. To get a private package, unzip its release and add that folder.',
   'no-archive': 'The latest release has no cadflow-package.json, or it does not name an archive attached to the release.',
   'hash-mismatch': "The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.",
   'too-large': 'The archive is larger than cadflow takes.',

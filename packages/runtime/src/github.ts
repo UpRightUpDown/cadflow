@@ -77,7 +77,7 @@ export class GitHub {
   readonly #api: string;
   readonly #test: boolean;
 
-  constructor(options: { testServer?: string }) {
+  constructor(options: { testServer?: string } = {}) {
     const test = options.testServer ? URL.parse(options.testServer) : null;
     if (options.testServer && (!test || !loopback.test(test.hostname))) throw new Error(`${options.testServer} is not on this computer; a test server must be.`);
     this.#api = test ? test.origin : 'https://api.github.com';
@@ -94,7 +94,7 @@ export class GitHub {
     const base = `${this.#api}/repositories/${repositoryId}/releases`;
     const response = await this.#get(`${base}/latest`, { api: true, etag });
     if (response.status === 304) return null;
-    if (response.status === 404) throw new OperationError('no-release', `GitHub has no release of ${repo}. The repository may have none yet, or be private. A private package installs from a folder.`);
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no release of ${repo}. The repository may have none yet, or be private.`);
     await this.#ok(response);
     const parsed = latestAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo}'s latest release could not be read.`);
@@ -124,7 +124,7 @@ export class GitHub {
    */
   async repositoryId(repo: string): Promise<number> {
     const response = await this.#get(`${this.#api}/repos/${repo}`, { api: true });
-    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private. A private package installs from a folder.`);
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private. To get a private package, unzip its release and add that folder.`);
     await this.#ok(response);
     const parsed = repositoryAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo} could not be read.`);

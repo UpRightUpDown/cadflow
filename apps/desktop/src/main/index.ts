@@ -206,7 +206,7 @@ function github(): GitHub {
     return new GitHub(test ? { testServer: test } : {});
   } catch (error) {
     log.write('warn', 'packages', `CADFLOW_GITHUB is ignored: ${error instanceof Error ? error.message : String(error)}`);
-    return new GitHub({});
+    return new GitHub();
   }
 }
 const tour = new Tour(() => push());
