@@ -395,7 +395,16 @@ interface Plan extends MergeReview {
 }
 
 const hash = (data: Buffer | undefined) => (data === undefined ? '-' : createHash('sha256').update(data).digest('hex'));
-const same = (a: Buffer | undefined, b: Buffer | undefined) => (a === undefined ? b === undefined : b !== undefined && a.equals(b));
+const lf = (data: Buffer) => data.toString('utf8').replaceAll('\r\n', '\n');
+// Alike, or text that differs only in line endings, as a checkout that turns LF into CRLF leaves it.
+const same = (a: Buffer | undefined, b: Buffer | undefined) => (a === undefined ? b === undefined : b !== undefined && (a.equals(b) || (isText(a) && isText(b) && lf(a) === lf(b))));
+
+// A file taken whole is written in the line endings of yours.
+function inEndingsOf(mine: Buffer, data: Buffer): Buffer {
+  if (!isText(mine) || !isText(data)) return data;
+  const text = data.toString('utf8');
+  return Buffer.from(mine.includes('\r\n') ? text.replaceAll(/\r?\n/g, '\r\n') : text.replaceAll('\r\n', '\n'));
+}
 
 function plan(copy: string, options: { from?: string; userFolder: string }): Plan {
   const root = real(copy);
@@ -444,7 +453,7 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
       kind = 'conflict';
     } else if (same(m, b)) {
       kind = 'take';
-      results.set(path, t ?? null);
+      results.set(path, t && m ? inEndingsOf(m, t) : (t ?? null));
     } else if (same(m, t)) {
       kind = 'same';
     } else {

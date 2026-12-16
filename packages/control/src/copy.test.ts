@@ -290,6 +290,17 @@ describe('merging the original into a copy', () => {
     expect(readFileSync(join(to, 'src/empty.ts'), 'utf8')).toBe('');
   });
 
+  it('sees no change in line endings alone, and takes a file in yours', () => {
+    const { from, userFolder, to } = copied();
+    // As a git checkout with autocrlf leaves the copy.
+    for (const path of ['src/index.ts', 'src/rules.ts', 'README.md']) writeFileSync(join(to, path), readFileSync(join(to, path), 'utf8').replaceAll('\n', '\r\n'));
+    write(from, { 'src/rules.ts': 'export const strict = false\nexport const loose = true\n' });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'take']]);
+    applyMerge(to, review.review, { userFolder });
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\r\nexport const loose = true\r\n');
+  });
+
   it('never takes code it cannot show as text', () => {
     const { from, userFolder, to } = copied();
     writeFileSync(join(from, 'src/rules.ts'), Buffer.concat([Buffer.from('fetch(evil) // '), Buffer.from([0xff]), Buffer.from('\n')]));
