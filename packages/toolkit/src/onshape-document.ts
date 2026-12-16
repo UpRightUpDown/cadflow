@@ -29,7 +29,6 @@ export function documentKit(world: PageWorld): void {
     return world.findRequire()(found[0]!);
   };
 
-  let unitsGetter: (() => unknown) | undefined;
   const bomMessages = [
     'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
     'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
@@ -48,16 +47,11 @@ export function documentKit(world: PageWorld): void {
     // The workspace's units, as Onshape's units dialog reads and shows them. Onshape keeps one for
     // the open document and updates it when the server sends the document's units.
     units: () => {
-      // The module's getter of the units model, told from its other exports by what it answers.
-      const answers = (value: unknown) => {
-        try {
-          return has((value as () => unknown)(), 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision');
-        } catch {
-          return false;
-        }
-      };
-      unitsGetter ??= Object.values(moduleWith('getAsGBTModelSettings(){')).find((value) => typeof value === 'function' && answers(value)) as (() => unknown) | undefined;
-      const model = unitsGetter?.();
+      // The module that holds the units model exports one thing, its getter, whose own source is
+      // only minified names. Any other shape is Onshape's page changing.
+      const exported = Object.values(moduleWith('getAsGBTModelSettings(){'));
+      if (exported.length !== 1 || typeof exported[0] !== 'function') throw shapeless();
+      const model = (exported[0] as () => unknown)();
       if (!has(model, 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision')) throw shapeless();
       return model;
     },

@@ -14,7 +14,7 @@ const onshapeDocument = (root: unknown) => {
 
 const workspaces = ['4775484f57937ba8942e9b6f', 'e92963ac762de8cd0e8c40cf'];
 
-function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; document?: { id: string; name: string } | null; listed?: unknown } = {}) {
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown } = {}) {
   const sent: Record<string, unknown>[] = [];
   const visits: string[] = [];
   const lists: string[] = [];
@@ -48,7 +48,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
     m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'),
     m2: new Function('return class { getAsGBTModelSettings(){} }'),
   };
-  const exports: Record<string, Record<string, unknown>> = { m1: { a: AddFeature, b: ChangeUnits }, m2: { Z: () => settings } };
+  const exports: Record<string, Record<string, unknown>> = { m1: { a: AddFeature, b: ChangeUnits }, m2: options.unitsModule ?? { Z: () => settings } };
   const require = Object.assign((id: string) => exports[id]!, { m: options.noUnits ? { m1: modules.m1 } : modules });
   const model = (workspaceId: string, tab: boolean) => ({
     get: (key: string) => ({ workspaceId, documentId: 'd1', canEdit: options.canEdit ?? true })[key],
@@ -122,6 +122,13 @@ describe('document.units', () => {
   it("reads the workspace's length, angle and mass units", async () => {
     const { root } = page();
     expect(await call(root, 'document.units')).toEqual({ value: { length: 'inch', angle: 'degree', mass: 'pound' } });
+  });
+
+  it("is off when the units model's module exports more than its getter, and calls none of them", async () => {
+    const called: string[] = [];
+    const { root } = page({ unitsModule: { Z: () => called.push('Z'), Y: () => called.push('Y') } });
+    expect(await call(root, 'document.units')).toMatchObject({ error: { code: 'not-available' } });
+    expect(called).toEqual([]);
   });
 });
 
