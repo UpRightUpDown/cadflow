@@ -249,7 +249,7 @@ export class Packages {
       // A note names its package, since it is not tied to the tab it shows in.
       onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancelable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancelable }))),
       callOut: (from, id, args) => this.#callOut(from, id, args),
-      runFor: (from, command, args, tab) => onBehalfOf(this.#hostPrograms(from), () => this.#runFor(from, command, args, tab === undefined ? {} : { tab })),
+      runFor: (from, command, args, tab) => onBehalfOf(this.#hostPrograms(from), () => this.#runFor(from, command, args, { from: 'host', ...(tab === undefined ? {} : { tab }) })),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
       notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
@@ -758,7 +758,7 @@ export class Packages {
       case 'call':
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
-        return this.#runFor(id, call.id, call.args as JsonObject, call.tab === undefined ? {} : { tab: call.tab });
+        return this.#runFor(id, call.id, call.args as JsonObject, { from: 'own tab', ...(call.tab === undefined ? {} : { tab: call.tab }) });
       case 'notify':
         this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
         return {};
@@ -1114,7 +1114,7 @@ ${code}
    * through its chain, for whoever the caller's work is for, and answers its result and the package
    * that stopped it, if one did.
    */
-  async #runFor(caller: string, id: string, args: JsonObject, at: { page: number } | { tab?: number }): Promise<FunctionAnswer> {
+  async #runFor(caller: string, id: string, args: JsonObject, at: { page: number } | { from: 'host' | 'own tab'; tab?: number }): Promise<FunctionAnswer> {
     const p = this.#find(caller);
     const m = p?.entry.manifest;
     if (!p || !m || !this.#active.has(caller)) return failure('revoked', `${m?.name ?? caller} is not running, so it cannot run ${id}.`);
@@ -1140,11 +1140,12 @@ ${code}
     // loop, which asks again from the same place, stops: needs never loop, so the keys are finite.
     // shortcut: the same package asking twice at once from one place is refused too; a page's
     // calls cannot be traced back to the handler that made them, so it cannot tell the two apart.
-    const running = `${id} ${caller} ${'page' in at ? `page ${at.page}` : 'host'}`;
-    if (this.#packageRuns.has(running)) {
-      return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each tab and from its host, so commands that run each other cannot loop.`);
+    // A package's own tab handles no command, so a loop never passes through it: it has no key.
+    const running = 'page' in at ? `${id} ${caller} page ${at.page}` : at.from === 'host' ? `${id} ${caller} host ${at.tab ?? 'on screen'}` : undefined;
+    if (running !== undefined && this.#packageRuns.has(running)) {
+      return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`);
     }
-    this.#packageRuns.add(running);
+    if (running !== undefined) this.#packageRuns.add(running);
     try {
       const { value, stoppedBy } = await this.#commands.run(id, {
         args,
@@ -1163,7 +1164,7 @@ ${code}
       if (error instanceof OperationError && error.code === 'command-not-found') return failure('package-off', `${callee.title} cannot run: its package went off while it waited.`);
       return { error: failureOf(error, id) };
     } finally {
-      this.#packageRuns.delete(running);
+      if (running !== undefined) this.#packageRuns.delete(running);
     }
   }
 

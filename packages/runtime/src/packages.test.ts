@@ -1734,6 +1734,9 @@ describe('Packages with tabs of their own', () => {
     packages.turnOn('acme.tabs');
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {} })).toEqual({ value: { result: 'opened' } });
     expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
+    // A tab of its own handles no command, so it is never part of a loop: two calls at once both run.
+    const both = [packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {} }), packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {} })];
+    expect(await Promise.all(both)).toEqual([{ value: { result: 'opened' } }, { value: { result: 'opened' } }]);
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'tabs.new', args: {} })).toMatchObject({ error: { code: 'protected' } });
     // The tab it names reaches the command, which runs anywhere, so it says it takes none.
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {}, tab: 101 })).toMatchObject({ error: { code: 'not-in-tab' } });

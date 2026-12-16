@@ -124,7 +124,7 @@ cadflow.commands.handle('acme.turn', async (args, info) => {
 });
 ```
 
-Your own commands need no listing: `commands.run` runs them the same way. cadflow refuses a command no package may run, such as one of cadflow's own, with `protected`, and one your package asked for again from the same tab, or from its host, while its first call still runs, with `cycle`, so commands that run each other cannot loop. The reference lists every code under [`cadflow.commands.run`](/packages/reference/cadflow/#cadflowcommandsrun).
+Your own commands need no listing: `commands.run` runs them the same way. cadflow refuses a command no package may run, such as one of cadflow's own, with `protected`, and one your package asked for again from the same Onshape tab, or from its host for the same tab, while its first call still runs, with `cycle`, so commands that run each other cannot loop. Your own tab handles no commands, so its calls are never refused this way. The reference lists every code under [`cadflow.commands.run`](/packages/reference/cadflow/#cadflowcommandsrun).
 
 When a paired program's call runs your code, the command runs for that program too, so the person's choices about what programs may change apply to it.
 

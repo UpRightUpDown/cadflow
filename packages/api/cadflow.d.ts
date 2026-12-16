@@ -1431,7 +1431,7 @@ export interface Commands {
    * @throws not-needed The command is another package's, and your manifest's `needs` does not list it.
    * @throws protected The command is one no package may run: cadflow's own, or one only the person runs.
    * @throws package-off The package the command belongs to is off, or went off before it ran.
-   * @throws cycle Your package's earlier call of the command from the same tab, or from your host, is still running, as when commands run each other in a loop.
+   * @throws cycle Your package's earlier call of the command from the same Onshape tab, or from your host for the same tab, is still running, as when commands run each other in a loop. Calls from your own tab are never refused this way.
    * @throws revoked Your package was turned off or reloaded before the command ran.
    * @throws invalid-args The arguments do not fit the command, or `tab` is not a tab's id or was given from page code. The message names each that is wrong.
    * @throws missing-args The command needs arguments you did not give. The message names each.
