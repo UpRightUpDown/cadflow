@@ -108,7 +108,7 @@ export function packProblem(folder: string): string | null {
   // own, as a const enum or a type shapes the code without a map naming its file, and the sources
   // the maps name, so one that is gone counts as changed.
   const dist = join(folder, 'dist');
-  const read = ['package.json', ...typeScriptIn(folder)];
+  const read = ['package.json', ...ownFiles(folder).filter((file) => /(\.ts|(^|\/)tsconfig[^/]*\.json)$/.test(file))];
   for (const name of ['page.js.map', 'host.js.map']) {
     let json: unknown = null;
     try {
@@ -127,9 +127,12 @@ export function packProblem(folder: string): string | null {
 
 const builtMap = z.object({ sections: z.array(z.object({ map: z.object({ sources: z.array(z.string()) }) })) });
 
-/** What a build reads from a source project, as text that changes whenever any of it does. */
+/**
+ * Every file of a source project's own, with its time and size, as text that changes whenever one
+ * is saved, added or removed, but not when one is only read.
+ */
 export function sourceState(folder: string): string {
-  return ['package.json', ...typeScriptIn(folder)]
+  return ownFiles(folder)
     .map((file) => {
       const stat = statSync(join(folder, file), { throwIfNoEntry: false });
       return `${file} ${stat?.mtimeMs} ${stat?.size}`;
@@ -140,13 +143,12 @@ export function sourceState(folder: string): string {
 /** Paths in a source project, from its folder, that are not the project's own: what builds, npm, git and pack write. */
 export const notSource = /^(dist|\.cadflow|\.git|release)([\\/]|$)|(^|[\\/])node_modules([\\/]|$)/;
 
-// The project's own .ts files and tsconfigs, by their paths from its folder.
-function typeScriptIn(folder: string, under = ''): string[] {
+// The project's own files, by their paths from its folder.
+function ownFiles(folder: string, under = ''): string[] {
   return readdirSync(join(folder, under), { withFileTypes: true }).flatMap((entry) => {
     const path = posix.join(under, entry.name);
     if (notSource.test(path)) return [];
-    if (entry.isDirectory()) return typeScriptIn(folder, path);
-    return /(\.ts|(^|\/)tsconfig[^/]*\.json)$/.test(path) ? [path] : [];
+    return entry.isDirectory() ? ownFiles(folder, path) : [path];
   });
 }
 

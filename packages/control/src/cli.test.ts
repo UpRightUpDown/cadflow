@@ -304,8 +304,9 @@ describe('the cadflow command line', () => {
       expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('src/limits.ts changed after the last build') });
     });
 
-    it('builds again on a save while watching, also when the saved file keeps an older time', async () => {
-      const folder = await made();
+    it('builds again while watching after npm install, and on a save that keeps an older time', async () => {
+      const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-ts-')), 'shop');
+      expect((await cli('new', folder)).code).toBe(0);
       let printed = '';
       let heard: (() => void) | undefined;
       const hear = (text: string) => {
@@ -313,17 +314,22 @@ describe('the cadflow command line', () => {
         heard?.();
       };
       const watching = main(['build', folder, '--watch'], { out: hear, err: hear });
-      const builds = async (count: number) => {
-        while ((printed.match(/^Built /gm)?.length ?? 0) < count) await new Promise<void>((resolve) => (heard = resolve));
+      const until = async (pattern: RegExp, count: number) => {
+        while ((printed.match(pattern)?.length ?? 0) < count) await new Promise<void>((resolve) => (heard = resolve));
       };
-      await builds(1);
+      await until(/TypeScript is not installed/g, 1);
+      // What npm install does: TypeScript in node_modules, which is not watched, and a new lock file.
+      mkdirSync(join(folder, 'node_modules'));
+      symlinkSync(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), join(folder, 'node_modules', 'typescript'), 'junction');
+      writeFileSync(join(folder, 'package-lock.json'), '{}\n');
+      await until(/^Built /gm, 1);
       // A restored backup keeps its older time, and copying keeps it on Windows.
       const index = join(folder, 'src', 'index.ts');
       const backup = join(dirname(folder), 'index.ts');
       writeFileSync(backup, readFileSync(index, 'utf8').replace(/title: '[^']*'/, "title: 'Restored'"));
       utimesSync(backup, new Date(2020, 0, 1), new Date(2020, 0, 1));
       copyFileSync(backup, index);
-      await builds(2);
+      await until(/^Built /gm, 2);
       expect(JSON.parse(readFileSync(join(folder, 'dist', 'manifest.json'), 'utf8'))).toMatchObject({ commands: [{ title: 'Restored' }] });
       rmSync(dirname(folder), { recursive: true, force: true });
       expect(await watching).toBe(1);
