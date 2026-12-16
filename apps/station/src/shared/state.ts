@@ -54,6 +54,8 @@ export interface StationState {
   /** What the person chose to inspect. The station never picks for them. */
   target: Target | null;
   targetNote: string | null;
+  /** Counts the main process's answers to the person's choices of target, so the window can tell each one apart. */
+  choice: number;
   /** The packages' commands for the chosen target, or null until they are read. */
   tools: Tool[] | null;
   tool: string | null;

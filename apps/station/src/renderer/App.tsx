@@ -131,12 +131,11 @@ function TargetPicker({ state }: { state: StationState }) {
   // through each earlier pick as its answer came. The main process sets a target only when the person
   // picks one, and clears it when the tab closes or contact ends, so a clear is all the list follows.
   const [picked, setPicked] = useState(String(state.target ?? ''));
-  // An answer is the target with its note, so a pick of a tab that just closed, which leaves no target
-  // as before but says why, clears the list too.
-  const answer = `${state.target}:${state.targetNote}`;
-  const [answered, setAnswered] = useState(answer);
-  if (answer !== answered) {
-    setAnswered(answer);
+  // Each answer counts, so a pick the main process undid clears the list even when the target was
+  // already none.
+  const [answered, setAnswered] = useState(state.choice);
+  if (state.choice !== answered) {
+    setAnswered(state.choice);
     if (state.target === null) setPicked('');
   }
   return (

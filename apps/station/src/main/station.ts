@@ -34,13 +34,15 @@ export class Station {
   // What commands.describe said of each package command; read again when packages change.
   #described = new Map<string, CommandDescription>();
   #runId: string | null = null;
+  // Why the station let go of its connection itself, to say when the close comes.
+  #why: string | null = null;
   // The run on show, so answers about one the person has since replaced are dropped.
   #current: object | null = null;
 
   constructor(folder: string, options: { name?: string } = {}) {
     this.#folder = folder;
     this.#name = options.name ?? 'Inspection station';
-    this.#state = { folder, contact: { kind: this.#ready() }, note: null, tabs: null, target: null, targetNote: null, tools: null, tool: null, run: null };
+    this.#state = { folder, contact: { kind: this.#ready() }, note: null, tabs: null, target: null, targetNote: null, choice: 0, tools: null, tool: null, run: null };
     // cadflow writes port.json once it listens and removes it when it closes, so the station knows
     // whether to offer pairing without asking anything of a port.
     this.#watcher = watch(folder, (_event, name) => {
@@ -78,7 +80,7 @@ export class Station {
   }
 
   #set(change: Partial<StationState>): void {
-    this.#state = { ...this.#state, ...change };
+    this.#state = { ...this.#state, ...change, choice: this.#chosen };
     for (const listener of this.#listeners) listener(this.#state);
   }
 
@@ -120,11 +122,13 @@ export class Station {
     if (this.#connection !== connection) return;
     this.#connection = null;
     this.#start = null;
+    const why = this.#why;
+    this.#why = null;
     this.#chosen++;
     const run = this.#state.run;
     this.#set({
       contact: { kind: this.#ready() },
-      note: how === 'cadflow-closed' ? 'cadflow closed. Pair again once it is running.' : 'Lost contact with cadflow. Pair again to go on.',
+      note: how === 'cadflow-closed' ? 'cadflow closed. Pair again once it is running.' : (why ?? 'Lost contact with cadflow. Pair again to go on.'),
       tabs: null,
       target: null,
       targetNote: null,
@@ -149,8 +153,11 @@ export class Station {
         if (answer.events.length > 0) await this.#refresh(connection);
       }
     } catch (error) {
-      // A closed connection is told by its own close; anything else is worth saying.
-      if (!closed(error)) this.#set({ note: `The station stopped following cadflow: ${message(error)}` });
+      // A closed connection is told by its own close. Otherwise the station can no longer keep up with
+      // cadflow, so it lets go of the connection rather than show what may be stale, and says why.
+      if (closed(error) || this.#connection !== connection) return;
+      this.#why = `The station stopped following cadflow: ${message(error)} Pair again to go on.`;
+      void connection.close();
     }
   }
 
