@@ -1295,6 +1295,26 @@ describe('startPage', () => {
       }
     });
 
+    // Where it goes is looked at only once the document is open: a step that never gets there is
+    // told to no package and asked of no one.
+    it('holds a step asked for before the document opens, and fails it when the tab leaves, with no package told and nothing asked', async () => {
+      vi.useFakeTimers();
+      try {
+        const aims: unknown[] = [];
+        const sent: string[] = [];
+        const heard = [pkg('globex.b', "cadflow.events.on('model.changing', (event, next) => { cadflow.log('heard of it'); return next(); });")];
+        const page = tab({ ready: () => false, element: () => null, aim: (args) => (aims.push(args), { value: null }), call: (name: string) => (sent.push(name), { value: { added: ['F1'], refs: {} } }) });
+        await step(page.send(packages(heard)));
+        await step(page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude, tab: 'e1' }, outside: ['p1'] }), 2000);
+        expect(page.of('error')).toEqual([]);
+        await step(page.send({ ...packages(heard), onshape: false } as MainToPage));
+        expect(page.of('error')).toEqual([expect.objectContaining({ call: 1, code: 'failed', message: 'partStudio.change did nothing: the tab left the document before Onshape opened it.' })]);
+        expect([aims, sent, page.of('ask'), page.of('log')]).toEqual([[], [], [], []]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('refuses a step that cannot go where it is sent before any package hears of it or anyone is asked', async () => {
       const aims: unknown[] = [];
       const sent: string[] = [];
