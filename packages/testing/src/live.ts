@@ -13,6 +13,11 @@ if (!values['user-folder'] || !values.url) {
   console.error('Say which empty folder to run on with --user-folder <folder>, and which Onshape document to open with --url <address>.');
   process.exit(2);
 }
+const address = URL.parse(values.url);
+if (address?.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(address.hostname) || !address.pathname.startsWith('/documents/')) {
+  console.error(`${values.url} is not an Onshape document. Give --url the address of one, as https://cad.onshape.com/documents/… is.`);
+  process.exit(2);
+}
 const userFolder = resolve(values['user-folder']);
 const profile = join(mkdtempSync(join(tmpdir(), 'cadflow-live-')), 'profile');
 const { client, tab } = await startSignedIn({ userFolder, profile, detached: true }, values.url);

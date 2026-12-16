@@ -16,8 +16,9 @@ import { startWithDevtools, waitFor } from './devtools.ts';
 // ends it after four idle hours, and then a run stops at once: only a person signs in.
 
 const keptProfile = join(homedir(), '.cadflow-test-session', 'profile');
-// Chromium's cookie store in a profile.
-const cookieStore = join('Network', 'Cookies');
+// Chromium's cookie store in a profile. Only on Windows does Chromium keep it in Network, where its
+// network sandbox may write.
+const cookieStore = process.platform === 'win32' ? join('Network', 'Cookies') : 'Cookies';
 const ask = 'Ask the person to run `npm run sign-in`.';
 
 /** Settings for a run's user folder: no first-run tour, and a first tab outside Onshape, so a run opens only the Onshape pages it asks for. */
@@ -86,7 +87,7 @@ if (import.meta.main) {
     await exited;
   }
   await client.close();
-  rmSync(userFolder, { recursive: true, force: true });
   console.log(signedIn ? `Signed in. Test runs now start from the session kept in ${keptProfile}.` : 'Onshape did not let you in before cadflow closed. Run `npm run sign-in` again.');
+  rmSync(userFolder, { recursive: true, force: true });
   process.exit(signedIn ? 0 : 1);
 }
