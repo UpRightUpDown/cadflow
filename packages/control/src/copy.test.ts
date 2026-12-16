@@ -361,6 +361,19 @@ describe('merging the original into a copy', () => {
     expect(readFileSync(join(to, '.cadflow-copy/incoming/src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
   });
 
+  it('counts a file as deleted only when the original no longer has it, and as yours deleted only when it is gone', () => {
+    const { from, userFolder, to } = setup();
+    write(from, { 'tsconfig.json': '{ "extends": "./configs/base.json" }\n', 'configs/base.json': '{ "compilerOptions": { "strict": true } }\n' });
+    copySource({ from, to, id: 'mine.edges', userFolder });
+    // The original stops extending configs/base.json but keeps it; your tsconfig still extends it.
+    write(from, { 'tsconfig.json': '{ "compilerOptions": { "strict": true } }\n' });
+    expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind])).toEqual([['tsconfig.json', 'take']]);
+    // You stop extending it but keep it; the original changes it.
+    write(to, { 'tsconfig.json': '{ "compilerOptions": { "strict": false } }\n' });
+    write(from, { 'configs/base.json': '{ "compilerOptions": { "strict": false } }\n' });
+    expect(reviewMerge(to, { userFolder }).changes.find((c) => c.path === 'configs/base.json')).toMatchObject({ kind: 'conflict', why: 'in-the-way' });
+  });
+
   it('never writes over a file that is not your source, as when the original moves its source folder', () => {
     const { from, userFolder, to } = copied();
     write(to, { 'lib/notes.md': 'mine\n' });
@@ -495,7 +508,8 @@ describe('merging the original into a copy', () => {
   });
 });
 
-describe('building a copy', () => {
+// Two real TypeScript builds, which take seconds on a busy computer.
+describe('building a copy', { timeout: 30_000 }, () => {
   // The repo's own TypeScript stands in for the one a project installs.
   const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc');
 

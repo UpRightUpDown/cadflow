@@ -546,6 +546,11 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   const results = new Map<string, Buffer | null>();
   const parts: string[] = [source.root];
   const paths = [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted();
+  // A file the original still has, though no longer as its source, is not one it deleted.
+  for (const path of paths) {
+    const at = join(source.root, path);
+    if (!theirs.has(path) && lstatSync(at, { throwIfNoEntry: false })?.isFile()) theirs.set(path, readFileSync(at));
+  }
   for (const path of paths) {
     const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
     if (alike(path, t, b)) {
@@ -577,7 +582,7 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
       const merge = own ? (...texts: [string, string, string]) => mergeJson(...texts, own) : mergeText;
       const merged = text && m && t ? merge(b?.toString('utf8') ?? '', m.toString('utf8'), t.toString('utf8')) : null;
       kind = merged === null ? 'conflict' : 'merge';
-      if (merged === null && m === undefined) why = 'you-deleted';
+      if (merged === null && m === undefined) why = occupied(join(root, path)) ? 'in-the-way' : 'you-deleted';
       if (merged !== null && !Buffer.from(merged).equals(m!)) results.set(path, Buffer.from(merged));
     }
     // The kind counts too: what is in the way of a take can change without any file changing.
