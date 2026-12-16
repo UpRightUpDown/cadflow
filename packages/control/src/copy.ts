@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { applyEdits, modify, parse, parseTree, type Node } from 'jsonc-parser';
@@ -175,6 +175,21 @@ function sourceFiles(root: string, entry: string): { files: Map<string, Buffer>;
   };
   walk(root, '', false);
   return { files, skipped };
+}
+
+// A copy kept in git may be cloned from anyone's, so its merge state may hold no link at all,
+// not even one to nothing: a merge reads and writes there.
+function checkState(root: string): void {
+  const state = join(root, stateFolder);
+  const refuse = (path: string) => new CopyError(`${path} is a link. ${stateFolder} holds only real files and folders; remove the link, then merge again.`);
+  if (lstatSync(state, { throwIfNoEntry: false })?.isSymbolicLink()) throw refuse(state);
+  const walk = (dir: string) => {
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      if (item.isSymbolicLink()) throw refuse(join(dir, item.name));
+      if (item.isDirectory()) walk(join(dir, item.name));
+    }
+  };
+  if (existsSync(state)) walk(state);
 }
 
 /** Every file under a folder, links left out, by path from it. */
@@ -447,6 +462,7 @@ function inEndingsOf(mine: Buffer, data: Buffer): Buffer {
 
 function plan(copy: string, options: { from?: string; userFolder: string }): Plan {
   const root = real(copy);
+  checkState(root);
   const read = readProject(root);
   const stateText = (() => {
     try {
@@ -470,10 +486,6 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   if (inside(source.root, root) || inside(root, source.root)) throw new CopyError(`${source.root} is the copy itself, or holds it. Name the original with --from.`);
   if (source.origin.id !== recorded.id) throw new CopyError(`${source.root} is ${source.origin.id}, but this is a copy of ${recorded.id}. Name the original with --from.`);
 
-  // A copy kept in git may be cloned from anyone's, so its state must not lead out of it.
-  for (const folder of ['', 'baseline', 'before', 'incoming']) {
-    if (!inside(root, real(join(root, stateFolder, folder)))) throw new CopyError(`${join(root, stateFolder, folder)} leads outside ${root}, through a link. Remove the link.`);
-  }
   const base = allFiles(join(root, stateFolder, 'baseline'));
   const mine = sourceFiles(root, read.project.source).files;
   const theirs = sourceFiles(source.root, source.project.source).files;
@@ -570,7 +582,7 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   const p = plan(copy, options);
   if (p.review !== review) throw new CopyError(`The copy or the original changed since review ${review}. Nothing was written. Review again with: cadflow merge "${p.root}"${options.from === undefined ? '' : ` --from "${options.from}"`}`);
   const conflicts = new Set(p.changes.filter((c) => c.kind === 'conflict').map((c) => c.path));
-  const resolved = (options.resolved ?? []).map((path) => posix.normalize(path.replaceAll('\\', '/')));
+  const resolved = [...new Set((options.resolved ?? []).map((path) => posix.normalize(path.replaceAll('\\', '/'))))];
   // A conflict you resolved by taking the original's file, or by undoing yours, is no conflict now.
   for (const path of resolved) if (!p.changes.some((c) => c.path === path)) throw new CopyError(`${path} is not a change in review ${review}. Nothing was written.`);
   const open = [...conflicts].filter((path) => !resolved.includes(path));

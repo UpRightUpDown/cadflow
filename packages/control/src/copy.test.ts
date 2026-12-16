@@ -329,7 +329,7 @@ describe('merging the original into a copy', () => {
     write(from, { 'src/rules.ts': 'export const strict = "yes"\n' });
     const review = reviewMerge(to, { userFolder });
     expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'take']]);
-    expect(applyMerge(to, review.review, { userFolder, resolved: ['src/rules.ts'] })).toMatchObject({ taken: [], resolved: ['src/rules.ts'] });
+    expect(applyMerge(to, review.review, { userFolder, resolved: ['./src/rules.ts', 'src\\rules.ts'] })).toMatchObject({ taken: [], resolved: ['src/rules.ts'] });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
     expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
   });
@@ -413,7 +413,22 @@ describe('merging the original into a copy', () => {
     rmSync(join(to, '.cadflow-copy/baseline'), { recursive: true });
     symlinkSync(outside, join(to, '.cadflow-copy/baseline'), 'junction');
     write(from, { 'src/rules.ts': 'export const strict = false\n' });
-    expect(() => reviewMerge(to, { userFolder })).toThrow(/leads outside .* through a link/);
+    expect(() => reviewMerge(to, { userFolder })).toThrow(/baseline is a link/);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it('refuses a link anywhere in the merge state, even deep in it or to nothing', () => {
+    const { from, userFolder, to } = copied();
+    write(from, { 'src/rules.ts': 'export const strict = false\n' });
+    const outside = temp('outside');
+    rmSync(join(to, '.cadflow-copy/baseline/src'), { recursive: true });
+    symlinkSync(outside, join(to, '.cadflow-copy/baseline/src'), 'junction');
+    expect(() => reviewMerge(to, { userFolder })).toThrow(/src is a link/);
+    rmSync(join(to, '.cadflow-copy/baseline/src'));
+    const gone = temp('gone');
+    symlinkSync(gone, join(to, '.cadflow-copy/before'), 'junction');
+    rmSync(gone, { recursive: true });
+    expect(() => reviewMerge(to, { userFolder })).toThrow(/before is a link/);
     expect(readdirSync(outside)).toEqual([]);
   });
 
