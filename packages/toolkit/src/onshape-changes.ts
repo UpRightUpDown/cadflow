@@ -504,11 +504,11 @@ export function changesKit(world: PageWorld): void {
       try {
         subscription = call(observable, 'subscribe', {
           next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
-          error: (error: { status?: unknown; error?: { message?: unknown }; headers?: { get?(name: string): unknown } } | null) =>
+          error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
             settle(() =>
               reject(
                 error?.status === 429
-                  ? fail('busy', `Onshape is limiting how often this account reads ${what}. Try again ${tryAgain(error.headers?.get?.('Retry-After'))}.`)
+                  ? fail('busy', `Onshape is limiting how often this account reads ${what}. Try again ${tryAgain(error)}.`)
                   : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
               ),
             ),

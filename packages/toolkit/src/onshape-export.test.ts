@@ -21,7 +21,7 @@ const disposition = (name: string) => `attachment; filename*=UTF-8''${encodeURIC
 
 type Listener = (event: unknown) => void;
 
-function page(options: { elementType?: number; secure?: boolean; refuse?: string; translation?: 'done' | 'failed' | 'never'; size?: number; noExport?: boolean; fetchAfter?: number } = {}) {
+function page(options: { elementType?: number; secure?: boolean; refuse?: string; limited?: boolean; translation?: 'done' | 'failed' | 'never'; size?: number; noExport?: boolean; fetchAfter?: number } = {}) {
   const posted: { url: string; body: Record<string, unknown>; config: unknown }[] = [];
   const fetched: string[] = [];
   const translated: Record<string, unknown>[] = [];
@@ -48,6 +48,8 @@ function page(options: { elementType?: number; secure?: boolean; refuse?: string
     $http: {
       post: (url: string, body: Record<string, unknown>, config: unknown) => {
         posted.push({ url, body, config });
+        // $http gives a response's headers as a function of the name.
+        if (options.limited) return Promise.reject({ status: 429, data: new Blob([]), headers: (key: string) => (key === 'Retry-After' ? '30' : null) });
         return options.refuse ? Promise.reject({ status: 400, data: new Blob([JSON.stringify({ message: options.refuse })]) }) : Promise.resolve(answer(stl, 'Part Studio 1.stl'));
       },
       get: (url: string) => {
@@ -185,6 +187,12 @@ describe('onshapeExport', () => {
     });
     expect(await onshapeExport(page({ refuse: 'No visible parts to export' }).root).call('partStudio.export', { format: 'stl', parts: ['ZZZ'] })).toEqual({
       error: { code: 'rejected', message: 'Onshape refused the export: No visible parts to export' },
+    });
+  });
+
+  it('answers busy with Onshape’s wait when it limits the account', async () => {
+    expect(await onshapeExport(page({ limited: true }).root).call('partStudio.export', { format: 'stl' })).toEqual({
+      error: { code: 'busy', message: 'Onshape is limiting how often this account exports. Try again in 30 seconds, as Onshape asks.' },
     });
   });
 

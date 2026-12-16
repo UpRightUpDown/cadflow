@@ -39,8 +39,14 @@ export class Failure extends Error {
   }
 }
 export const fail = (code: string, message: string) => new Failure(code, message);
-/** When to ask Onshape again after a 429, as its Retry-After names the wait: a number of seconds or a date. */
-export function tryAgain(retryAfter: unknown): string {
+/**
+ * When to ask Onshape again after its 429 `error`, as its Retry-After names the wait: a number of
+ * seconds or a date. Onshape's services give headers as an object with `get`, and its `$http` as a
+ * function of the name.
+ */
+export function tryAgain(error: unknown): string {
+  const headers = (error as { headers?: unknown } | null)?.headers;
+  const retryAfter = typeof headers === 'function' ? headers('Retry-After') : has(headers, 'get') ? call(headers, 'get', 'Retry-After') : undefined;
   const seconds = Number(retryAfter);
   const date = typeof retryAfter === 'string' ? Date.parse(retryAfter) : Number.NaN;
   const wait = retryAfter == null || retryAfter === '' ? Number.NaN : Number.isFinite(seconds) ? seconds : (date - Date.now()) / 1000;
