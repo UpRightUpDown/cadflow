@@ -406,33 +406,17 @@ function openWindow(): ShellWindow {
           if (!contents.isDestroyed() && contents.isFocused()) shell?.focusTour();
         });
       });
-      // A reload that stops a package's code must happen: a page asking to stay is not asked.
-      let reloading = false;
       packages.pages.attach({
         id,
         url: () => (contents.isDestroyed() ? '' : contents.getURL()),
         send: (message) => {
           if (!contents.isDestroyed()) contents.send(channels.page, message);
         },
-        reload: () => {
-          if (contents.isDestroyed()) return;
-          reloading = true;
-          contents.reload();
-        },
         // Out of sight a tab is throttled: its page reads Onshape's socket seconds late and its timers
         // stretch. So it stays awake while cadflow waits on work in it.
         awake: (on) => {
           if (!contents.isDestroyed()) contents.setBackgroundThrottling(!on);
         },
-      });
-      contents.on('will-prevent-unload', (event) => {
-        if (reloading) event.preventDefault();
-      });
-      contents.on('did-navigate', () => {
-        reloading = false;
-      });
-      contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
-        if (isMainFrame) reloading = false;
       });
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);

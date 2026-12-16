@@ -94,9 +94,10 @@ type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
 // `code` (a copied error keeps only its message on the way between worlds). It also keeps track of
 // the timers, animation frames, event listeners and mutation observers the package's code starts,
-// so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
-// its own copies of these functions, so this changes nothing for the page or another package. Code
-// that means harm can get round it; turning a package off reloads the tab instead.
+// so that stopping the package, as it is turned off or rebuilt or after a failed start, ends them
+// too. Each world has its own copies of these functions, so this changes nothing for the page or
+// another package. Code that means harm can get round it, but a stopped package's bridge to
+// cadflow is cut, so it keeps only what any script in the page can do.
 // cadflow's own world in a tab runs the screen library and this, and nothing of a package's. It
 // shows the progress notes of packages' hosts, and says when the person cancels one.
 const cadflowBootstrap = `(() => {

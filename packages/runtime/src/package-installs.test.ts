@@ -875,10 +875,9 @@ describe('council round 5', () => {
 describe('council round 6', () => {
   const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   type Sent = { type: string; packages?: { id: string; revision: number }[] };
-  const tab = (packages: Packages, sent: Sent[], reloads = { count: 0 }) => {
-    packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), reload: () => reloads.count++, awake: () => {} });
+  const tab = (packages: Packages, sent: Sent[]) => {
+    packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), awake: () => {} });
     packages.pages.receive(1, { type: 'hello' });
-    return reloads;
   };
 
   it('starts a package that needs the one being installed only once that one is there', async () => {
@@ -908,10 +907,11 @@ describe('council round 6', () => {
     const set = await setUp(new Map([['acme/notes', v2]]));
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
-    const reloads = tab(set.packages, []);
+    const sent: Sent[] = [];
+    tab(set.packages, sent);
     set.options.failRename = (_from, to) => to.endsWith('.previous');
     await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved' });
-    expect(reloads.count).toBe(0);
+    expect(sent.filter((m) => m.type === 'packages').at(-1)?.packages?.map((p) => p.id)).toContain('acme.notes');
   });
 
   it('keeps a waiting update when a removal cannot finish', async () => {
@@ -939,7 +939,6 @@ describe('council round 7', () => {
         if (m.type === 'event') record.push(`event ${m.event?.package} ${m.event?.on}`);
         if (m.type === 'packages') record.push(`packages ${m.packages!.map((p) => `${p.id}@${p.revision}`).join(',')}`);
       },
-      reload: () => record.push('reload'),
       awake: () => {},
     });
     packages.pages.receive(1, { type: 'hello' });
@@ -952,7 +951,7 @@ describe('council round 7', () => {
     return dir;
   };
 
-  it('tells a page that reloads to stop a removed package once it starts again', async () => {
+  it('stops a removed package in place in a page before telling it the package went', async () => {
     const set = await setUp(new Map([['acme/notes', v2]]));
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -962,8 +961,9 @@ describe('council round 7', () => {
     tab(set.packages, record);
     record.length = 0;
     await set.installs.remove('acme.notes');
-    expect(record.indexOf('reload')).toBeGreaterThanOrEqual(0);
-    expect(record.slice(0, record.indexOf('reload'))).not.toContain('event acme.notes false');
+    const stopped = record.findIndex((line) => line.startsWith('packages') && !line.includes('acme.notes'));
+    expect(stopped).toBeGreaterThanOrEqual(0);
+    expect(record.indexOf('event acme.notes false')).toBeGreaterThan(stopped);
   });
 
   it('changes nothing in a tab when a removal ends restored', async () => {

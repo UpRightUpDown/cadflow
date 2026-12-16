@@ -1545,7 +1545,7 @@ export interface EventMap extends PackageEvents {
   'document.closed': { documentId: string; inThisTab: boolean };
   /** After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. */
   'setting.changed': { id: string; value: SettingValue };
-  /** After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. */
+  /** After: a package was turned on or off. A package turned off has stopped in every tab first, so it does not hear this itself. */
   'package.changed': { package: string; on: boolean };
   /** After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. */
   'selection.changed': { ids: string[] };
