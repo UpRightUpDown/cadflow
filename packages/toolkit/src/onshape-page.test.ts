@@ -58,7 +58,17 @@ function page(elementType = 0, dataType = '') {
   };
   const selected = selectionList();
   const hovered = selectionList();
-  const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element, getElements: () => [element] };
+  const documentChanges = new Map<string, Set<() => void>>();
+  const model = {
+    ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }),
+    getActiveElement: () => element,
+    getElements: () => [element],
+    on: (name: string, fn: () => void) => documentChanges.set(name, (documentChanges.get(name) ?? new Set()).add(fn)),
+    off: (name: string, fn: () => void) => documentChanges.get(name)?.delete(fn),
+    edited: () => {
+      for (const fn of documentChanges.get('change:microversionId') ?? []) fn();
+    },
+  };
   let shown = 'Trimetric';
   const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
   // Onshape drops a turn or fit while another runs, and shows the view's name a while before it ends.
@@ -115,7 +125,7 @@ function page(elementType = 0, dataType = '') {
       getElementConfigurationPlainObject: (id: string) => (id === 'e1' ? configuration.values : null),
     },
   };
-  return { root, turned, element, model, selected, hovered, changes, configuration, partList };
+  return { root, turned, element, model, selected, hovered, changes, documentChanges, configuration, partList };
 }
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
@@ -940,17 +950,19 @@ describe('onshapePage', () => {
       expect(seen).toEqual([{ over: 'JDC' }, { over: null }]);
     });
 
-    it('tells of each change to the model, by its version', async () => {
-      const { root, element, changes } = page();
+    it('tells of each change to the model: an edit, a configuration switch, and a change elsewhere in the document', async () => {
+      const { root, element, model, changes, documentChanges } = page();
       const seen: unknown[] = [];
       const stop = onshapePage(root).watch('model', (data) => seen.push(data));
       element.edited();
       await later();
-      element.edited();
+      for (const fn of changes.get('change:bulkModelUpdate') ?? []) fn();
+      await later();
+      model.edited();
       await later();
       stop?.();
-      expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }]);
-      expect(changes.get('change:microversionId')?.size).toBe(0);
+      expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }, { elementId: 'e1' }]);
+      expect([...changes.values(), ...documentChanges.values()].every((heard) => heard.size === 0)).toBe(true);
     });
 
     it('tells of each feature dialog once it shows whole, with its parameters, even when the same feature opens again', async () => {

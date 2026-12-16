@@ -2384,6 +2384,7 @@ describe('changes for outside programs', () => {
       'document.switchWorkspace',
       'documents.find',
       'documents.versions',
+      'model.edgeLengths',
       'model.observation',
       'documents.contents',
       'variableStudio.variables',
@@ -2507,29 +2508,18 @@ describe('reads of the model', () => {
   const observation = { documentId: 'd1', workspaceId: 'w1', elementId: 'p1', place: 'partStudio', configuration: '', microversion: 'mv1' };
   const measured = { observation, edges: [{ edge: { id: 'E1' }, length: { value: 0.31, unit: 'mm' } }], complete: true };
 
-  it('checks what a package asks before the toolkit sees it, and keeps only the id and path of each edge', async () => {
+  it('hands the toolkit the edges, and the observation only when one is given', async () => {
     const asked: unknown[] = [];
     const page = tab({ call: (name: string, args: unknown) => (asked.push([name, args]), { value: measured }) });
     await page.send(packages([pkg('acme.a', '')]));
-    await page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths('E1')") });
-    await page.send({ type: 'eval', call: 2, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths([{ id: 'E1' }], { observation: { ...{ documentId: 'd1' } } })") });
-    await page.send({ type: 'eval', call: 3, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths([{ id: 'E1', kind: 'edge', length: 99 }])") });
+    await page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf("cadflow.model.edgeLengths([{ id: 'E1' }])") });
+    await page.send({ type: 'eval', call: 2, package: 'acme.a', code: codeOf(`cadflow.model.edgeLengths([{ id: 'E1' }], { observation: ${JSON.stringify(observation)} })`) });
     await page.settle();
-    const answers = page.of('result').map((m) => (m.value as { result?: unknown }).result);
-    expect(answers.slice(0, 2)).toEqual([
-      { code: 'invalid-args', message: expect.stringContaining('model.edgeLengths cannot take this') },
-      { code: 'invalid-args', message: expect.stringContaining('model.edgeLengths cannot take this') },
+    expect(page.of('result').map((m) => (m.value as { result?: unknown }).result)).toEqual([measured, measured]);
+    expect(asked).toEqual([
+      ['model.edgeLengths', { edges: [{ id: 'E1' }] }],
+      ['model.edgeLengths', { edges: [{ id: 'E1' }], observation }],
     ]);
-    expect(answers[2]).toEqual(measured);
-    expect(asked).toEqual([['model.edgeLengths', { edges: [{ id: 'E1' }] }]]);
-  });
-
-  it('refuses an answer from the toolkit that is not in the shape of its read', async () => {
-    const page = tab({ call: () => ({ value: { ...measured, complete: false } }) });
-    await page.send(packages([pkg('acme.a', '')]));
-    await page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf('cadflow.selection.edgeLengths()') });
-    await page.settle();
-    expect(page.of('result').map((m) => (m.value as { result?: unknown }).result)).toEqual([{ code: 'failed', message: 'selection.edgeLengths answered in a shape cadflow does not expect.' }]);
   });
 
   it('keeps a live read up to date: one read at a time, a stale answer dropped, and nothing once stopped', async () => {

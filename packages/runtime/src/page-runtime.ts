@@ -1,6 +1,4 @@
-import { z } from 'zod';
 import type { WatchedOutside } from '@cadflow/contracts/events';
-import { edgeLengths, edgeLengthsArgs, observation } from '@cadflow/contracts/geometry';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { listenerFilter, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
@@ -389,7 +387,8 @@ const bootstrap = `(() => {
       if (!stops || reading) return;
       reading = true;
       const asked = version;
-      if (state.status !== 'reading') tell({ status: 'reading' });
+      // The last answer stays while the next is read, so what shows it need not blank.
+      if (state.status !== 'reading') tell(state.status === 'ready' ? { status: 'reading', value: state.value } : { status: 'reading' });
       Promise.resolve().then(() => read()).then(
         (value) => ({ status: 'ready', value }),
         (error) => ({ status: 'failed', error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
@@ -673,12 +672,6 @@ const leavesModel = new Set([
   'model.edgeLengths',
   'onshape.commands',
 ]);
-// The reads of the model that are checked both ways, by name.
-const checkedReads: Record<string, { takes: z.ZodType; answers: z.ZodType }> = {
-  'model.observation': { takes: z.object({}).strict(), answers: observation },
-  'model.edgeLengths': { takes: edgeLengthsArgs, answers: edgeLengths },
-  'selection.edgeLengths': { takes: z.object({}).strict(), answers: edgeLengths },
-};
 // The view and the selection are the person's to look at, never the model.
 const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.') || name.startsWith('selection.');
 
@@ -1142,17 +1135,6 @@ export function startPage(host: PageHost): void {
     // Outside control is the person's own, or a paired program the person is asked about.
     if (name === 'document.deleteWorkspace' && pkg.id !== outside.id && pkg.asks?.workspaces !== true) {
       return { error: { code: 'not-allowed', message: `${pkg.name} cannot delete workspaces: its manifest does not ask for workspaces.` } };
-    }
-    // A read of the model is checked both ways here, where package code and outside programs meet
-    // it: what they ask before the toolkit sees it, and what the toolkit answers before they do.
-    if (Object.hasOwn(checkedReads, name)) {
-      const { takes, answers } = checkedReads[name]!;
-      const asked = takes.safeParse(args ?? {});
-      if (!asked.success) return { error: { code: 'invalid-args', message: `${name} cannot take this: ${asked.error.issues[0]?.message ?? 'it does not fit'}.` } };
-      const check = (answer: ToolkitAnswer): ToolkitAnswer =>
-        'error' in answer || answers.safeParse(answer.value).success ? answer : { error: { code: 'failed', message: `${name} answered in a shape cadflow does not expect.` } };
-      const answer = toolkit.call(name, asked.data);
-      return answer instanceof Promise ? answer.then(check) : check(answer);
     }
     // How the call is sent is the toolkit's to say, on each of its functions.
     const flags = Object.hasOwn(toolkit.calls, name) ? toolkit.calls[name]! : {};

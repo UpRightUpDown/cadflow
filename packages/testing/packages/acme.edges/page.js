@@ -5,8 +5,7 @@ const h = React.createElement;
 
 // The rule: a measured edge is short when it is shorter than the limit, or, with `inclusive`, when
 // it is at most as long. An edge Onshape could not measure is never counted, and never left out unsaid.
-function shortEdges(read, under, inclusive) {
-  const limit = cadflow.lengths.parse(under, { positive: true });
+function shortEdges(read, limit, inclusive) {
   const short = read.edges.filter((e) => 'length' in e && (inclusive ? cadflow.lengths.compare(e.length, limit) <= 0 : cadflow.lengths.compare(e.length, limit) < 0));
   const unmeasured = read.edges.filter((e) => 'error' in e);
   return { observation: read.observation, limit, inclusive, short, edges: read.edges.length, unmeasured, skipped: read.skipped ?? [], complete: read.complete };
@@ -15,10 +14,19 @@ const limits = (args = {}) => ({
   under: args.under ?? cadflow.settings.get('acme.edges.under'),
   inclusive: args.inclusive ?? cadflow.settings.get('acme.edges.inclusive'),
 });
+const refuse = (code, message) => Object.assign(new Error(message), { code });
 async function find(args = {}) {
   const { under, inclusive } = limits(args);
+  let limit;
+  try {
+    limit = cadflow.lengths.parse(under, { positive: true });
+  } catch (error) {
+    throw refuse('bad-limit', error.message);
+  }
+  // An observation names the model some edges were read in; the selection is read in the model now.
+  if (args.edges === undefined && args.observation !== undefined) throw refuse('edges-needed', 'Give the edges the observation was read with, or neither.');
   const read = args.edges === undefined ? await cadflow.selection.edgeLengths() : await cadflow.model.edgeLengths(args.edges, { observation: args.observation });
-  return shortEdges(read, under, inclusive);
+  return shortEdges(read, limit, inclusive);
 }
 
 // An edge's length in the limit's unit, so a limit in inches shows lengths in inches.
@@ -47,14 +55,16 @@ function Found({ found }) {
   );
 }
 
+// While the next read runs, the last answer stays, so the panel does not blank at each change.
 function Panel({ state }) {
   if (state.status === 'failed') return h('p', { className: 'text-destructive', role: 'alert' }, state.error.message);
-  if (state.status !== 'ready') return h('p', { className: 'text-muted-foreground', role: 'status' }, 'Measuring the selected edges…');
+  const found = state.value;
+  if (found === undefined) return h('p', { className: 'text-muted-foreground', role: 'status' }, 'Measuring the selected edges…');
   return h(
     'div',
     { className: 'flex flex-col gap-3' },
-    h(Found, { found: state.value }),
-    state.value.short.length > 0 && state.value.observation.place === 'partStudio' && h(ui.Button, { variant: 'outline', onClick: () => void selectShort() }, 'Select only these'),
+    h(Found, { found }),
+    found.short.length > 0 && found.observation.place === 'partStudio' && h(ui.Button, { variant: 'outline', onClick: () => void selectShort() }, 'Select only these'),
   );
 }
 

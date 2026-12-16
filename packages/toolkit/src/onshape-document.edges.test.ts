@@ -1,18 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { documentKit } from './onshape-document.ts';
 
-// A stand-in for Onshape's page as reads of edges use it: the tab on screen with its microversion
-// and configuration, and Measure's call over the tab's connection, answering one edge at a time
+// A stand-in for Onshape's page as reads of edges use it: the tab on screen, the document's
+// microversion, the tab's configuration as partStudio.configuration reads it, and Measure's call over the tab's connection, answering one edge at a time
 // as Onshape answers one edge: its length, a face's area, or nothing for an id it cannot find. It
 // tests the toolkit's own rules. Whether Onshape answers so is checked by the edge-lengths scenario.
 
 type Answer = { error: number; measurements: { measurementType: number; value: number }[] };
 const edge = (meters: number): Answer => ({ error: 0, measurements: [{ measurementType: 10, value: meters }] });
-type State = { microversion: string; element: string; elementType: number; configuration: Record<string, string>; sent: { ids: unknown; path: unknown; elementId: unknown }[] };
+type State = { microversion: string; element: string; elementType: number; configuration: Record<string, string>; broken: boolean; sent: { ids: unknown; path: unknown; elementId: unknown }[] };
 
-function edgePage(options: { elementType?: number; answers?: Record<string, Answer>; configured?: boolean; workspaceId?: string | null; during?: (page: State) => void; silent?: boolean } = {}) {
-  const state: State = { microversion: 'mv1', element: options.elementType === 1 ? 'a1' : 'p1', elementType: options.elementType ?? 0, configuration: {}, sent: [] };
+function edgePage(options: { elementType?: number; answers?: Record<string, Answer>; configured?: boolean; workspaceId?: string | null; during?: (page: State) => void; silent?: boolean; fail?: string[] } = {}) {
+  const state: State = { microversion: 'mv1', element: options.elementType === 1 ? 'a1' : 'p1', elementType: options.elementType ?? 0, configuration: {}, broken: false, sent: [] };
   const answers: Record<string, Answer> = options.answers ?? { E1: edge(0.00031), E2: edge(0.0005), F1: { error: 0, measurements: [{ measurementType: 19, value: 1e-6 }] }, P1: { error: 17, measurements: [] } };
   const message = (name: string) =>
     class {
@@ -35,8 +35,12 @@ function edgePage(options: { elementType?: number; answers?: Record<string, Answ
       return answers[query!.deterministicIds[0]!] ?? { error: 0, measurements: [] };
     },
   };
-  const tab = { get: (key: string) => ({ elementId: state.element, elementType: state.elementType, microversionId: { theId: state.microversion } })[key] };
-  const model = { get: (key: string) => ({ workspaceId: options.workspaceId === undefined ? 'w1' : options.workspaceId, documentId: 'd1' })[key], getActiveElement: () => tab };
+  // The tab's own microversion never moves here: a read goes by the document's.
+  const tab = { get: (key: string) => ({ elementId: state.element, elementType: state.elementType, microversionId: { theId: 'tab' } })[key] };
+  const model = {
+    get: (key: string) => ({ workspaceId: options.workspaceId === undefined ? 'w1' : options.workspaceId, documentId: state.broken ? undefined : 'd1', microversionId: { theId: state.microversion } })[key],
+    getActiveElement: () => tab,
+  };
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
     btTs: {
@@ -52,29 +56,30 @@ function edgePage(options: { elementType?: number; answers?: Record<string, Answ
       },
     },
   };
-  const world = pageWorld({ fail: [] }, root);
+  const world = pageWorld({ fail: options.fail ?? [] }, root);
   documentKit(world);
+  world.add({ functions: { 'partStudio.configuration': { places: ['partStudio'], needs: [], run: () => ({ inputs: [], values: { ...state.configuration } }) } } });
   return { world, state };
 }
 
 const seen = { documentId: 'd1', workspaceId: 'w1', elementId: 'p1', place: 'partStudio', configuration: '', microversion: 'mv1' };
 
 describe('model.observation', () => {
-  it('answers the tab, workspace, configuration and microversion on screen', () => {
+  it("answers the tab, workspace, configuration and the document's microversion on screen", async () => {
     const { world, state } = edgePage();
-    expect(world.call('model.observation', {})).toEqual({ value: seen });
+    expect(await world.call('model.observation', {})).toEqual({ value: seen });
     state.configuration = { size: 'Huge', angle: '30 deg' };
-    expect(world.call('model.observation', {})).toEqual({ value: { ...seen, configuration: '{"angle":"30 deg","size":"Huge"}' } });
+    expect(await world.call('model.observation', {})).toEqual({ value: { ...seen, configuration: '{"angle":"30 deg","size":"Huge"}' } });
   });
 
-  it('observes an Assembly with no configuration, and refuses a configured one it cannot tell apart', () => {
-    expect(edgePage({ elementType: 1 }).world.call('model.observation', {})).toEqual({ value: { ...seen, elementId: 'a1', place: 'assembly' } });
-    expect(edgePage({ elementType: 1, configured: true }).world.call('model.observation', {})).toMatchObject({ error: { code: 'not-available' } });
+  it('observes an Assembly with no configuration, and refuses a configured one it cannot tell apart', async () => {
+    expect(await edgePage({ elementType: 1 }).world.call('model.observation', {})).toEqual({ value: { ...seen, elementId: 'a1', place: 'assembly' } });
+    expect(await edgePage({ elementType: 1, configured: true }).world.call('model.observation', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it('refuses a version, which has no workspace, and a place that is no Part Studio or Assembly', () => {
-    expect(edgePage({ workspaceId: null }).world.call('model.observation', {})).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(edgePage({ elementType: 8 }).world.call('model.observation', {})).toMatchObject({ error: { code: 'wrong-place' } });
+  it('refuses a version, which has no workspace, and a place that is no Part Studio or Assembly', async () => {
+    expect(await edgePage({ workspaceId: null }).world.call('model.observation', {})).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await edgePage({ elementType: 8 }).world.call('model.observation', {})).toMatchObject({ error: { code: 'wrong-place' } });
   });
 });
 
@@ -156,12 +161,39 @@ describe('model.edgeLengths', () => {
     expect(await edits.world.call('model.edgeLengths', { edges: [{ id: 'E1' }] })).toMatchObject({ error: { code: 'wrong-target' } });
   });
 
+  it('checks the tab before Measure, so an observation is wrong-target in a Drawing or where Measure is missing', async () => {
+    const drawing = edgePage({ elementType: 2 });
+    expect(await drawing.world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: seen })).toMatchObject({ error: { code: 'wrong-target' } });
+    const loading = edgePage({ elementType: 1, fail: ['measure'] });
+    expect(await loading.world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: seen })).toMatchObject({ error: { code: 'wrong-target' } });
+    expect(await loading.world.call('model.edgeLengths', { edges: [{ id: 'E1', path: ['I1'] }] })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it("tells a page it can no longer read apart from another tab", async () => {
+    const { world } = edgePage({ during: (page) => (page.broken = true) });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }, { id: 'E2' }] })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('ends within its time, a slow edge failed and the rest limit, never past it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { world, state } = edgePage({ silent: true });
+      const reading = world.call('model.edgeLengths', { edges: [{ id: 'E1' }, { id: 'E2' }, { id: 'E3' }] }) as Promise<{ value: { edges: { error?: { code: string } }[] } }>;
+      await vi.advanceTimersByTimeAsync(30_000);
+      const read = await reading;
+      expect(read.value.edges.map((e) => e.error?.code)).toEqual(['failed', 'failed', 'limit']);
+      expect(state.sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses edges that are not a list of refs, and an observation not as model.observation answers it', async () => {
     const { world } = edgePage();
-    expect(world.call('model.edgeLengths', { edges: 'E1' })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(world.call('model.edgeLengths', { edges: [{ id: '' }] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(world.call('model.edgeLengths', { edges: [{ id: 'E1', path: [] }] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(world.call('model.edgeLengths', { edges: [], observation: { ...seen, place: 'drawing' } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: 'E1' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: '' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: [] }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, place: 'drawing' } })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 });
 

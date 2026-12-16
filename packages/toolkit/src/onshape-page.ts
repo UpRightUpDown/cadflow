@@ -1169,16 +1169,22 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       };
       try {
         if (kind === 'model') {
-          const element = use('modelVersion') as { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+          type Emitter = { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+          const element = use('modelVersion') as Emitter;
+          const document = use('documentModel') as Emitter;
           const elementId = String(get(element, 'elementId'));
           const changed = () => {
             last = undefined;
             tell({ elementId });
           };
-          element.on('change:microversionId', changed);
+          // The tab's own edits and undos, a configuration switch, which Onshape loads as a new model
+          // without a new microversion, and a change to another tab, which this one may use, as an
+          // Assembly uses its Part Studios: what moves the observation a read of the model names.
+          const heard: [Emitter, string][] = [[element, 'change:microversionId'], [element, 'change:bulkModelUpdate'], [document, 'change:microversionId']];
+          for (const [emitter, event] of heard) emitter.on(event, changed);
           return () => {
             watching = false;
-            element.off('change:microversionId', changed);
+            for (const [emitter, event] of heard) emitter.off(event, changed);
           };
         }
         if (kind === 'dialog') {

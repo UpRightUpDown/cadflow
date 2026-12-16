@@ -3,8 +3,10 @@
 // 0.31, 0.5, 1.9 and 2 mm. Selected with a face, outside control reads their lengths as Onshape
 // measures them and the face apart, and Acme's function counts the short ones by a strict and an
 // inclusive limit, in millimeters and in inches. An observation goes stale with an edit, an undo
-// and another configuration, and is the wrong target in another tab, where the same edges read
-// through their instance's path. The panel, the command and the outside report agree.
+// and another configuration, and holds again when the configuration switches back. It is the wrong
+// target in another tab, where the same edges read through their instance's path, and the
+// Assembly's goes stale when its Part Studio changes. The panel follows a configuration switch, and
+// the panel, the command and the outside report agree.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -23,6 +25,7 @@ type Ref = { id: string; path?: string[] };
 type Observation = { documentId: string; workspaceId: string; elementId: string; place: string; configuration: string; microversion: string };
 type Read = { observation: Observation; edges: ({ edge: Ref; length: { value: number; unit: string } } | { edge: Ref; error: { code: string } })[]; complete: boolean; skipped?: { id: string; kind: string }[] };
 type Found = { short: { edge: Ref; length: { value: number } }[]; edges: number; complete: boolean; observation: Observation };
+type Changed = { added: string[]; refs: Record<string, string> };
 const evaluate = (code: string, tab?: number) => app.evaluate('acme.edges', code, tab);
 // The code a call failed with, or what it answered.
 const codeOf = (asked: Promise<unknown>) => asked.then(() => 'answered', (error: { code?: string }) => error.code);
@@ -43,7 +46,10 @@ try {
     const { nodeIds } = (await page.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-cadflow-screen]' })) as { nodeIds: number[] };
     return Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node));
   };
-  const panelSays = (text: string) => waitFor(`the panel to say "${text}"`, async () => (await screens()).some((host) => textOf(host).includes(text)), 20_000);
+  const panelSays = (text: string) =>
+    waitFor(`the panel to say "${text}"`, async () => (await screens()).some((host) => textOf(host).includes(text)), 20_000).catch(async (error: Error) => {
+      throw new Error(`${error.message} It says: ${(await screens()).map(textOf).join(' | ')}`);
+    });
   // Presses the button with this text with real input, where a person's pointer would.
   const press = async (text: string) => {
     const buttonOf = (node: DomNode): DomNode | undefined =>
@@ -56,14 +62,14 @@ try {
   const before = new Set(((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).map((p) => p.id));
 
   // A 0.31 x 1.9 mm block 0.5 mm high, a 2 x 5 mm block 3 mm high, and a round boss, away from the box.
-  await evaluate(`return await cadflow.partStudio.change([
+  const built = (await evaluate(`return await cadflow.partStudio.change([
     { sketch: { ref: 'small', on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [200, 0], to: [200.31, 1.9] }] } },
-    { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'small' }], depth: '0.5 mm' } } },
+    { add: { type: 'extrude', ref: 'smallBlock', parameters: { entities: [{ sketchRegions: 'small' }], depth: '0.5 mm' } } },
     { sketch: { ref: 'wide', on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [203, 0], to: [205, 5] }] } },
     { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'wide' }], depth: '3 mm' } } },
     { sketch: { ref: 'round', on: { plane: 'top' }, entities: [{ circle: 'c', center: [240, 0], radius: 1 }] } },
     { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'round' }], depth: '1 mm' } } },
-  ]);`);
+  ]);`)) as Changed;
   const made = ((await evaluate('return await cadflow.partStudio.parts();')) as { id: string; name: string }[]).filter((p) => !before.has(p.id));
   assert.equal(made.length, 3, `Three new parts: ${JSON.stringify(made)}`);
   type Edge = { id: string; curve: string; length?: number; radius?: number };
@@ -107,43 +113,56 @@ try {
   assert.deepEqual(await count({ under: '0.5 mm' }), [0.31]);
   assert.deepEqual(await count({ under: '0.0787401574803 in' }), [0.31, 0.5, 1.9]);
   assert.deepEqual(await count({ under: '0.0787401574803 in', inclusive: true }), [0.31, 0.5, 1.9, 2]);
-  assert.equal(await codeOf(call('acme.edges.short', { under: '0 mm' })), 'failed');
+  assert.equal(await codeOf(call('acme.edges.short', { under: '0 mm' })), 'bad-limit');
+  // An observation names the model some edges were read in, so it never comes without them.
+  assert.equal(await codeOf(call('acme.edges.short', { observation: read.observation })), 'edges-needed');
   console.log('  short by 2 mm: 3; by 2 mm or less: 4; by 0.5 mm: 1; the same in inches');
 
-  // An observation reads its model or nothing: an edit, and the undo of it, make it stale.
+  // An observation reads its model or nothing: an edit makes it stale. Its undo puts the model back,
+  // and Onshape gives the document either its old microversion or a new one, so the read before the
+  // edit either holds again, with the same lengths, or is stale.
   const edges = read.edges.map((e) => e.edge);
   const seen = read.observation;
+  const observe = () => call('cadflow.model.observation') as Promise<Observation>;
   const again = (observation: Observation) => call('cadflow.model.edgeLengths', { edges, observation }) as Promise<Read>;
   assert.deepEqual(lengthsOf(await again(seen)), [0.31, 0.5, 1.9, 2]);
   await evaluate("return await cadflow.partStudio.change([{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [300, 0] }] } }]);");
-  const edited = (await call('cadflow.model.observation')) as Observation;
+  const edited = await observe();
   assert.notEqual(edited.microversion, seen.microversion, 'An edit moves the microversion.');
   assert.equal(await codeOf(again(seen)), 'stale');
   await call('cadflow.onshape.undo');
   const undone = await poll('the undo to show', async () => {
-    const now = (await call('cadflow.model.observation')) as Observation;
+    const now = await observe();
     return now.microversion !== edited.microversion ? now : undefined;
   }, 10_000);
   console.log(`  microversions: read ${seen.microversion}, edited ${edited.microversion}, undone ${undone.microversion}`);
-  assert.equal(await codeOf(again(edited)), 'stale', 'The undo moves the microversion on from the edit.');
-  // Onshape's undo goes back to the microversion before the edit, so a read of it holds again.
-  assert.equal(undone.microversion, seen.microversion);
-  assert.deepEqual(lengthsOf(await again(seen)), [0.31, 0.5, 1.9, 2]);
+  assert.equal(await codeOf(again(edited)), 'stale');
+  const afterUndo = await again(seen).then((r) => lengthsOf(r), (error: { code?: string }) => error.code);
+  assert.ok(undone.microversion === seen.microversion ? Array.isArray(afterUndo) && afterUndo.join() === '0.31,0.5,1.9,2' : afterUndo === 'stale', `After the undo, the read before the edit answered ${JSON.stringify(afterUndo)}.`);
+  assert.deepEqual(lengthsOf(await again(undone)), [0.31, 0.5, 1.9, 2]);
 
-  // Another configuration shows other geometry without an edit: the observation names it.
-  const step = (await evaluate("return await cadflow.partStudio.change([{ addInput: { name: 'Edge size', options: ['Small', 'Large'], ref: 'size' } }, { configuration: { size: 'Large' } }]);")) as { refs: Record<string, string> };
-  const configured = (await call('cadflow.model.observation')) as Observation;
-  // What the scratch document's own inputs set stays, beside the new one, sorted by id.
-  const set = Object.entries({ ...(seen.configuration ? (JSON.parse(seen.configuration) as Record<string, string>) : {}), [step.refs.size!]: 'Large' }).toSorted(([a], [b]) => (a < b ? -1 : 1));
-  assert.equal(configured.configuration, JSON.stringify(Object.fromEntries(set)));
-  const ready = (await call('cadflow.model.edgeLengths', { edges, observation: configured })) as Read;
-  assert.deepEqual(lengthsOf(ready), [0.31, 0.5, 1.9, 2]);
-  await evaluate(`return await cadflow.partStudio.change([{ configuration: { '${step.refs.size}': 'Small' } }]);`);
-  const small = (await call('cadflow.model.observation')) as Observation;
-  console.log(`  configurations: ${JSON.stringify(configured.configuration)} at ${configured.microversion}, then ${JSON.stringify(small.configuration)} at ${small.microversion}`);
-  assert.notEqual(small.configuration, configured.configuration);
-  assert.equal(await codeOf(call('cadflow.model.edgeLengths', { edges, observation: configured })), 'stale');
-  assert.deepEqual(lengthsOf((await call('cadflow.model.edgeLengths', { edges, observation: small })) as Read), [0.31, 0.5, 1.9, 2]);
+  // A configuration switch shows other geometry with no new microversion. The observation names
+  // every input's value, defaults filled in, and a read measures the configuration it observed:
+  // the small block is as high as a length input says.
+  const step = (await evaluate(`return await cadflow.partStudio.change([
+    { addInput: { name: 'Edge height', type: 'length', default: 0.5, min: 0.1, max: 5, ref: 'height' } },
+    { edit: '${built.refs.smallBlock}', parameters: { depth: '#Edge_height' } },
+  ]);`)) as Changed;
+  const height = step.refs.height!;
+  const configure = (value: string) => evaluate(`return await cadflow.partStudio.change([{ configuration: { '${height}': '${value}' } }]);`);
+  const atDefault = await observe();
+  assert.ok(Object.hasOwn(JSON.parse(atDefault.configuration) as object, height), 'An input at its default is in the observation.');
+  assert.deepEqual(lengthsOf(await again(atDefault)), [0.31, 0.5, 1.9, 2]);
+  await configure('0.8 mm');
+  const taller = await observe();
+  console.log(`  configurations: ${atDefault.configuration} at ${atDefault.microversion}, then ${taller.configuration} at ${taller.microversion}`);
+  assert.equal(taller.microversion, atDefault.microversion, 'A configuration switch moves no microversion.');
+  assert.notEqual(taller.configuration, atDefault.configuration);
+  assert.equal(await codeOf(again(atDefault)), 'stale');
+  assert.deepEqual(lengthsOf(await again(taller)), [0.31, 0.8, 1.9, 2]);
+  await configure('0.5 mm');
+  assert.deepEqual(await observe(), atDefault, 'The same configuration is observed the same, set or left at its default.');
+  assert.deepEqual(lengthsOf(await again(atDefault)), [0.31, 0.5, 1.9, 2]);
 
   // The panel and the command, with the same model and limit, agree with the outside report. Each
   // picture waits for what the panel says, as its read ends a moment after what changed.
@@ -153,6 +172,11 @@ try {
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   await panelSays('1 selected item is not an edge, so it was left out.');
   await app.screenshot('short-edges-panel');
+  // A configuration switch reaches the open panel: the 0.5 mm edge grows past the limit and back.
+  await configure('2.5 mm');
+  await panelSays('2 of 4 edges are shorter than 2 mm.');
+  await configure('0.5 mm');
+  await panelSays('3 of 4 edges are shorter than 2 mm.');
   // A limit in inches, inclusive: the 2 mm edge is as long as 0.0787401574803 in to 12 figures.
   await client.call(settingsSet, { id: 'acme.edges.under', value: '0.0787401574803 in' });
   await client.call(settingsSet, { id: 'acme.edges.inclusive', value: true });
@@ -179,16 +203,19 @@ try {
   await panelSays('The selected item is not an edge. Select edges to measure them.');
   await app.screenshot('short-edges-no-edges');
   await app.runCommand('acme.edges.panel.close');
-  page.close();
-  // Opened and closed again and again, it reads as one panel; the closed panel reads nothing.
+  // Opened and closed again and again, it still opens as one panel and reads.
   for (let i = 0; i < 10; i++) {
     await app.runCommand('acme.edges.panel.show');
     await app.runCommand('acme.edges.panel.close');
   }
+  await app.runCommand('acme.edges.panel.show');
+  await panelSays('The selected item is not an edge. Select edges to measure them.');
+  await app.runCommand('acme.edges.panel.close');
+  page.close();
   console.log('  the panel, the command and the outside report agree; the panel opened and closed ten times');
 
   // In another tab, the Part Studio's observation is the wrong target: nothing is read in its place.
-  const partStudio = seen;
+  const partStudio = atDefault;
   await client.call(tabsOpen, { url: app.assembly });
   await logLine(client, 'acme.edges: Started in a tab', mark);
   await poll('the Assembly on screen', async () => ((await call('cadflow.model.observation').catch(() => null)) as Observation | null)?.place === 'assembly', 20_000);
@@ -206,7 +233,13 @@ try {
   const inAssembly = (await call('cadflow.model.edgeLengths', { edges: [{ id: e2.id, path: [instance.id] }, { id: e2.id }] })) as Read;
   assert.deepEqual(lengthsOf(inAssembly), [2, 'not-found']);
   assert.equal(inAssembly.observation.place, 'assembly');
-  console.log(`  in the Assembly, ${e2.id} of ${instance.id}: ${lengthsOf(inAssembly)[0]} mm; the Part Studio's observation is the wrong target`);
+  // The Assembly's own version stays when its Part Studio changes; the document's moves, so what
+  // the Assembly was observed at is stale.
+  await call('cadflow.partStudio.change', { changes: [{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [310, 0] }] } }], tab: atDefault.elementId });
+  const instanceEdge = [{ id: e2.id, path: [instance.id] }];
+  assert.equal(await codeOf(call('cadflow.model.edgeLengths', { edges: instanceEdge, observation: inAssembly.observation })), 'stale');
+  assert.deepEqual(lengthsOf((await call('cadflow.model.edgeLengths', { edges: instanceEdge })) as Read), [2]);
+  console.log(`  in the Assembly, ${e2.id} of ${instance.id}: ${lengthsOf(inAssembly)[0]} mm; the Part Studio's observation is the wrong target, and an edit of the Part Studio makes the Assembly's stale`);
   console.log('edge-lengths: passed');
 } finally {
   await app.quit();

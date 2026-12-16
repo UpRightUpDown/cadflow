@@ -1563,7 +1563,7 @@ export interface EventMap extends PackageEvents {
   'pointer.moved': { over: string | null };
   /** Before: a package, or an outside program as the package `outside`, is about to change the Part Studio, Assembly or Variable Studio on screen, with `partStudio.change`, `assembly.change` or `variableStudio.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `canceled`. */
   'model.changing': ModelChangingEvent;
-  /** After: the model changed, by an edit or an undo, by anyone. */
+  /** After: the model on screen changed: an edit or an undo, by anyone and in any tab of the document, as one an Assembly uses, or a configuration switch. */
   'model.changed': { elementId: string };
   /**
    * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
@@ -3349,9 +3349,12 @@ export interface Lengths {
 
 /**
  * The model a read was made against: one Part Studio or Assembly tab of a document, in one
- * workspace and configuration, at one microversion. Onshape moves the microversion with every edit
- * and every undo, by anyone. Give it to a later read to make that read see the same model: if the
- * tab on screen no longer shows it, the read fails instead of reading what shows now.
+ * workspace and configuration, at one microversion of the document. Onshape moves the document's
+ * microversion with every change in the workspace, in any tab and by anyone, so an observation of
+ * an Assembly goes stale when one of its Part Studios changes. An undo puts the model back and may
+ * give back its old microversion too, so an observation from before the edit may hold again. Give it
+ * to a later read to make that read see the same model: if the tab on screen no longer shows it,
+ * the read fails instead of reading what shows now.
  */
 export interface Observation {
   /** The document's id. */
@@ -3364,7 +3367,7 @@ export interface Observation {
   place: 'partStudio' | 'assembly';
   /** The value of each of the tab's configuration inputs, as JSON sorted by input id, such as `{"List_size":"Small"}`, or `''` for a tab without inputs. */
   configuration: string;
-  /** Onshape's id of the version of the model the read saw. */
+  /** Onshape's id of the version of the document the read saw. */
   microversion: string;
 }
 
@@ -3388,8 +3391,8 @@ export type EdgeLength = { edge: EdgeRef; length: Length } | { edge: EdgeRef; er
 
 /**
  * The lengths of edges, read against one observation. `edges` has one entry for each edge asked
- * for, in order: none is left out. A read measures at most 100 edges, for at most 30 seconds; the
- * rest answer `limit`. `complete` is true only when every edge has its length.
+ * for, in order: none is left out. A read measures at most 100 edges and starts none after 30 seconds;
+ * the rest answer `limit`. `complete` is true only when every edge has its length.
  */
 export interface EdgeLengths {
   /** The model the lengths were read against. */
@@ -3441,8 +3444,8 @@ export interface ModelTools {
   edgeLengths(edges: EdgeRef[], options?: { observation?: Observation }): Promise<EdgeLengths>;
 }
 
-/** Where a `Live` read is: stopped, reading, with its answer, or failed with its error's code and message. */
-export type LiveState<T> = { status: 'stopped' } | { status: 'reading' } | { status: 'ready'; value: T } | { status: 'failed'; error: { code: string; message: string } };
+/** Where a `Live` read is: stopped, reading with the last answer if there is one, ready with its answer, or failed with its error's code and message. */
+export type LiveState<T> = { status: 'stopped' } | { status: 'reading'; value?: T } | { status: 'ready'; value: T } | { status: 'failed'; error: { code: string; message: string } };
 
 /** A read kept up to date, as `cadflow.live` answers it. */
 export interface Live<T> {
@@ -4226,8 +4229,8 @@ export interface Cadflow {
   /**
    * Keeps a read up to date, such as what a panel shows, and answers it stopped. Once started, it
    * calls `read`, then again after each of the `events`: by default a change of the selection, the
-   * model, the place or one of your settings. It tells `onState` each state: reading, then the
-   * answer or the error. One read runs at a time: events during a read make one more read after
+   * model, the place or one of your settings. It tells `onState` each state: reading, with the
+   * last answer while there is one, so what shows need not blank, then the answer or the error. One read runs at a time: events during a read make one more read after
    * it, and the answer they made out of date is dropped, never told. Stopped, it listens to
    * nothing and tells nothing, and it stops when your package does. Each tab's code reads its own
    * tab, so a slow read in one tab never shows in another. Start it when your panel shows and stop

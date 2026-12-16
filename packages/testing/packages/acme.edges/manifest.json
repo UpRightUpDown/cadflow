@@ -42,7 +42,7 @@
           },
           "observation": {
             "type": "object",
-            "description": "The model the edges were read against, which the read must still see",
+            "description": "The model the edges were read against, which the read must still see. Only with edges",
             "properties": {
               "documentId": { "type": "string" },
               "workspaceId": { "type": "string" },
@@ -56,6 +56,8 @@
         }
       },
       "errors": {
+        "bad-limit": "The limit is not a length more than zero.",
+        "edges-needed": "An observation came without the edges it was read with.",
         "stale": "The model or its configuration changed since the observation.",
         "wrong-target": "The tab on screen is not the one the observation is of.",
         "wrong-place": "The tab on screen is not a Part Studio or an Assembly."
