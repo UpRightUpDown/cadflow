@@ -229,7 +229,7 @@ export class Commands {
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
       const value = await spec.run(checkedArgs(spec, passed.args), captured);
-      return checkedResult(spec, value, `${spec.title}'s code`);
+      return checkedResult(spec, value, spec.package ?? 'cadflow');
     });
     // A handler can stop the command and answer for it, or answer for it once it ran.
     const settle = (outcome: Outcome): Outcome => {
