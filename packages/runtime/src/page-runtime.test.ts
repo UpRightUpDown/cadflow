@@ -1337,10 +1337,37 @@ describe('startPage', () => {
       it('sends no part of a step once its package has stopped, as when it is turned off', async () => {
         const { page, plans, open } = forPrograms();
         const world = await open();
+        const step = (world.step as Promise<unknown>).catch((error: { code: string }) => error.code);
         await page.send(packages([pkg('globex.b', '')]));
+        expect(await step).toBe('off');
         const sent = (world.send as (changes: unknown) => Promise<unknown>)([{ add: { type: 'extrude' } }]);
         expect(await sent.catch((error: { code: string }) => error.code)).toBe('off');
         expect(plans).toHaveLength(1);
+      });
+
+      it('sends no part the person allows after its package stopped, and takes the question back', async () => {
+        const { page, plans, open } = forPrograms();
+        const world = await open();
+        (world.step as Promise<unknown>).catch(() => {});
+        await page.send({ type: 'call', call: 1, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+        const ask = page.of('ask')[0]!.ask;
+        await page.send(packages([pkg('globex.b', '')]));
+        expect(page.of('unask')).toEqual([{ type: 'unask', ask }]);
+        await page.send({ type: 'answered', ask, allowed: true });
+        await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 1 })]));
+        expect(plans).toHaveLength(1);
+      });
+
+      it('ends a step whose package stops before its first part, so the package can change the model once it runs again', async () => {
+        const page = tab({ element: () => 'e1', call: () => ({ value: { added: ['F1'], refs: {} } }) });
+        await page.send(packages([pkg('acme.a', 'globalThis.step = cadflow.partStudio.change(async () => { await new Promise((done) => setTimeout(done, 60_000)); });')]));
+        const first = (page.worlds.find((w) => w.name === 'acme.a')!.context.step as Promise<unknown>).catch((error: { code: string }) => error.code);
+        await page.send(packages([]));
+        expect(await first).toBe('off');
+        await page.send(packages([pkg('acme.a', "globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }]).then(() => 'changed', (error) => error.code);")]));
+        const second = page.worlds.filter((w) => w.name === 'acme.a').at(-1)!.context;
+        expect(await (second.out as Promise<unknown>)).toBe('changed');
       });
 
       it("stops the step's minute again for a part sent after the person refused one", async () => {
