@@ -178,5 +178,7 @@ describe('sending to Onshape', () => {
     expect(refuses(message('ui.assembly.drag.GBTUiAssemblyTranslationStart', { measureDuringDragCall: undefined }))).toMatch(/never answers/);
     expect(to.sent).toEqual([]);
     expect(refuses(message('ui.assembly.drag.GBTUiAssemblyTranslationStart', { measureDuringDragCall: message('ui.GBTUiMeasureCall') }))).toBe('sent');
+    // Only a drag's start leaves its end unanswered.
+    expect(refuses(message('ui.assembly.GBTUiAssemblyInsertOccurrence', { measureDuringDragCall: null }))).toBe('sent');
   });
 });
