@@ -4066,13 +4066,22 @@ export function changesKit(world: PageWorld): void {
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
+        } else {
           // The undo list alone counts once the model's version has moved too, so a read right after
-          // sees the change. One the undo list shows but the model never does is the step's to take back.
-        } else if (!(await until(async () => (await looks()) || (evidence() && modelVersion() !== versionBefore), 2000))) {
-          if (!evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
-          made.push(started.description);
-          madeBy.push(pending);
-          throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+          // sees the change. One the undo list shows but the model never does is the step's to take
+          // back. Whether the undo list showed it is kept as it is seen: another edit can change it later.
+          let listed = false;
+          const shows = await until(async () => {
+            listed ||= evidence();
+            return (await looks()) || (listed && modelVersion() !== versionBefore);
+          }, 2000);
+          if (!shows) {
+            if (!listed && foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
+            if (!listed) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            made.push(started.description);
+            madeBy.push(pending);
+            throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+          }
         }
         made.push(started.description);
         madeBy.push(pending);

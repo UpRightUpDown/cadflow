@@ -1965,6 +1965,16 @@ describe('onshapeChanges', () => {
     expect(page.lists.undoStrings).toEqual([]);
   }, 15_000);
 
+  it('counts a change the undo list showed, though another edit hides it before the model shows it, and says what is left', async () => {
+    const page = studio({ editsUnshown: true, listLag: 3000 });
+    const changes = onshapeChanges(page.root);
+    // The person renames something from this tab while the step waits for the model.
+    setTimeout(() => page.personEdits('Rename : Mine', true), 500);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    // It was made, so it is named as left, not as never made.
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. Another edit was sent to Onshape from this tab during the step/) } });
+  }, 15_000);
+
   it("says so when Onshape's model never shows the undo of a refused step, rather than answer that nothing is left", async () => {
     const page = studio({ undoUnshown: true });
     const changes = onshapeChanges(page.root);
