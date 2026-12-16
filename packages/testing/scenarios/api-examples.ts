@@ -136,7 +136,7 @@ try {
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inStudioTab = true;
       assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
-      saw(`opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
+      console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
       const opened = await logMark(client);
@@ -154,10 +154,10 @@ try {
       const tab = await findPage(join(app.run, 'profile'), "acme's own tab", (url) => url.startsWith('cadflow-package://acme/'));
       await poll("cadflow in acme's own tab", () => tab.read<boolean>("typeof cadflow === 'object'"));
       ownTab = tab;
-      saw("opened acme's own tab in a window of its own");
+      console.log("  opened acme's own tab in a window of its own");
     }
     if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
-      saw(`skipped ${example.where}: it waits on the person`);
+      console.log(`  skipped ${example.where}: it waits on the person`);
       skipped += 1;
       continue;
     }
@@ -190,7 +190,7 @@ try {
     const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
-    saw(`ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
+    console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
     // An example that opens a tab brings it in front: close it, and go back to the document.
     const opened = (await client.call(tabsList, {})).tabs.filter((tab) => !before.some((was) => was.id === tab.id));
     if (opened.length > 0) {

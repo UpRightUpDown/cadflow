@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -43,6 +44,7 @@ try {
   assert.ok(await panelOpen('acme.measure'), "Onshape's Isolate panel did not open.");
   const refused = await evaluate('globex.panel', `await cadflow.view.isolate(${items}); return 'isolated';`).catch((error: { code: string }) => error);
   assert.equal((refused as { code?: string }).code, 'busy');
+  saw("while Acme measure isolates, Globex panel's isolate is refused with busy");
 
   // Turning Acme measure off ends its effects, so Globex panel may isolate now.
   const off = await logMark(client);
@@ -59,6 +61,7 @@ try {
   // The tab's place, looked at again just after, leaves an isolate made in that tab as it is.
   await evaluate('globex.panel', 'await new Promise((r) => setTimeout(r, 3000)); return null;');
   assert.ok(await panelOpen('globex.panel'), "Globex panel's isolate did not hold.");
+  saw("once Acme measure is off, Globex panel's isolate goes through and holds after the tab's place is looked at again");
   await evaluate('globex.panel', 'await cadflow.view.isolate([]); await new Promise((r) => setTimeout(r, 500)); return null;');
   assert.equal(await panelOpen('globex.panel'), false);
 } finally {

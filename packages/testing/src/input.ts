@@ -72,13 +72,13 @@ const named: Record<string, { code: number; text?: string }> = {
   ArrowDown: { code: 40 },
 };
 
-/** Presses one key: a name such as `Enter` or `ArrowLeft`, or a character, which it types. */
+/** Presses one key: a name such as `Enter` or `ArrowLeft`, or a character, which it types, with Shift for a capital. */
 export async function key(page: Page, name: string, options: { shift?: boolean } = {}): Promise<void> {
   const special = named[name];
   if (!special && [...name].length !== 1) throw new Error(`No key named ${name}.`);
   const text = special ? special.text : name;
   const code = special ? name : name === ' ' ? 'Space' : /\d/.test(name) ? `Digit${name}` : /[a-z]/i.test(name) ? `Key${name.toUpperCase()}` : '';
-  const pressed = { key: name, code, windowsVirtualKeyCode: special?.code ?? (/^[a-z\d ]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0), modifiers: options.shift ? 8 : 0 };
+  const pressed = { key: name, code, windowsVirtualKeyCode: special?.code ?? (/^[a-z\d ]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0), modifiers: options.shift || /^[A-Z]$/.test(name) ? 8 : 0 };
   await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...pressed, ...(text ? { text } : {}) });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed });
 }
