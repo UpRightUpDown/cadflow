@@ -95,7 +95,11 @@ export type FieldProblem = z.infer<typeof fieldProblems>[number];
 /** Checks a value against a value type, and answers what is wrong with each field, or nothing. */
 export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
   const checked = validatorOf(type).safeParse(value);
-  return checked.success ? [] : checked.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
+  if (checked.success) return [];
+  // A field it does not take is a problem of that field, so a form can point at it.
+  return checked.error.issues.flatMap((issue) =>
+    issue.code === 'unrecognized_keys' ? issue.keys.map((key) => ({ path: [...issue.path, key].join('.'), message: 'It takes no field of this name' })) : [{ path: issue.path.join('.'), message: issue.message }],
+  );
 }
 
 /** Words for the problems problemsWith found. */

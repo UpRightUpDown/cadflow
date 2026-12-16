@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { outsideEventNames, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Problem } from '@cadflow/contracts/operations';
-import type { Place, toolkitCheck } from '@cadflow/contracts/package';
+import { placeNames, type Place, type toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -799,7 +799,7 @@ export class PackagePages {
     if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in the tab on screen.` };
     if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the tab on screen.` };
     const inPlace = places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
-    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.join(', ')}, not in the tab on screen.` };
+    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in the tab on screen.` };
   }
 
   /** Whether a package's panel is open in the tab on screen. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { problemWith, typeScriptOf, valueType, type ValueType } from './value-type.ts';
+import { problemsWith, problemWith, typeScriptOf, valueType, type ValueType } from './value-type.ts';
 
 const count: ValueType = {
   type: 'object',
@@ -31,7 +31,8 @@ describe('value types', () => {
     expect(problemWith(count, { view: 'top', times: 9 })).toMatch(/^times: /);
     expect(problemWith(count, {})).toMatch(/^view: /);
     // An object takes only the fields it lists.
-    expect(problemWith(count, { view: 'top', extra: 1 })).toContain('extra');
+    expect(problemsWith(count, { view: 'top', extra: 1, undr: 2 })).toEqual([{ path: 'extra', message: 'It takes no field of this name' }, { path: 'undr', message: 'It takes no field of this name' }]);
+    expect(problemsWith({ type: 'object', properties: { box: { type: 'object', properties: { a: { type: 'number' } } } } }, { box: { a: 1, b: 2 } })).toMatchObject([{ path: 'box.b' }]);
     expect(problemWith({ type: 'number', enum: [1, 2] }, 3)).toContain('1, 2');
   });
 

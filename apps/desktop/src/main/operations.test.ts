@@ -83,10 +83,12 @@ describe('registerBrowserOperations', () => {
     await expect(operations.call(commandsDescribe.name, { id: 'shop.none' }, { access: 'read', via: 'outside' })).rejects.toMatchObject({ code: 'command-not-found' });
   });
 
-  it("answers package-off for a command whose package is installed but off, and keeps a typed command's field errors", async () => {
+  it("answers package-off for a command whose package is installed but off or cannot be used, and keeps a typed command's field errors", async () => {
     const off = { unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' } };
-    const { commands, operations } = setUp({ packages: { pages: {}, describeCommand: (id: string) => (id === 'shop.short' ? off : undefined) } });
+    const broken = { code: 'package-off', message: 'acme.broken.go cannot run: acme.broken cannot be used. Missing "name".' };
+    const { commands, operations } = setUp({ packages: { pages: {}, describeCommand: (id: string) => (id === 'shop.short' ? off : undefined), unusableOwner: (id: string) => (id === 'acme.broken.go' ? broken : undefined) } });
     await expect(operations.call(commandsRun.name, { id: 'shop.short' }, outside)).rejects.toMatchObject({ code: 'package-off', message: off.unavailable.message });
+    await expect(operations.call(commandsRun.name, { id: 'acme.broken.go' }, outside)).rejects.toMatchObject(broken);
     await expect(operations.call(commandsRun.name, { id: 'shop.none' }, outside)).rejects.toMatchObject({ code: 'command-not-found' });
     commands.register({ id: 'shop.long', title: 'Find long edges', args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] }, result: { type: 'array' }, run: () => 'all' });
     await expect(operations.call(commandsRun.name, { id: 'shop.long' }, outside)).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] });

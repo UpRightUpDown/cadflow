@@ -511,6 +511,19 @@ export class Packages {
   }
 
   /**
+   * Why a command no package declares may still be a package's: one installed whose id starts it
+   * cannot be used, as when its manifest has a mistake, so what it declares is not known.
+   */
+  unusableOwner(id: string): { code: 'package-off'; message: string } | undefined {
+    const owner = this.#installed
+      .filter((p) => id.startsWith(`${p.id}.`) && (!p.entry.manifest || p.problem))
+      .sort((a, b) => b.id.length - a.id.length)[0];
+    if (!owner) return undefined;
+    const why = owner.problem?.message ?? owner.entry.problems[0]?.message ?? 'its manifest has a mistake';
+    return { code: 'package-off', message: `${id} cannot run: ${owner.id} cannot be used. ${why}` };
+  }
+
+  /**
    * A command by id, as commands.describe tells it: from the command registry while its package
    * runs, and from the package's checked manifest while it is off. Nothing of the package runs.
    */
@@ -1209,6 +1222,7 @@ ${code}
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
             available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(p.id, c.panel) === c.open,
+            unavailable: () => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape']) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
             capture: () => this.pages.activeId(),
             run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
           }),
@@ -1220,8 +1234,8 @@ ${code}
         const url = packageTabUrl(p.id, page);
         removes.push(
           open
-            ? this.#commands.register({ id, title, package: p.id, available: () => on() && this.ownTabs.isOpen(url), run: () => this.ownTabs.close(url) })
-            : this.#commands.register({ id, title, package: p.id, ...(keys ? { keys } : {}), available: on, run: () => this.ownTabs.show(url) }),
+            ? this.#commands.register({ id, title, package: p.id, available: () => on() && this.ownTabs.isOpen(url), unavailable: () => this.#notRunning(p, title) ?? { code: 'not-available', message: `${title} cannot run: the tab is not open.` }, run: () => this.ownTabs.close(url) })
+            : this.#commands.register({ id, title, package: p.id, ...(keys ? { keys } : {}), available: on, unavailable: () => this.#notRunning(p, title), run: () => this.ownTabs.show(url) }),
         );
       }
       p.removeCommands = removes;

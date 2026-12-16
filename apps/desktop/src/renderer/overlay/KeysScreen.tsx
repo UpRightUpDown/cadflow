@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { useCallback, useState } from 'react';
+import { placeNames } from '@cadflow/contracts/package';
 import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -9,7 +10,6 @@ import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
-const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', variableStudio: 'Variable Studios', drawing: 'Drawings' } as const;
 
 // Where a binding's command runs and whose binding it is. Most run anywhere and come from cadflow,
 // so those cells stay blank and the rows that differ stand out.

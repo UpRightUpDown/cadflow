@@ -216,7 +216,7 @@ describe('a typed command', () => {
     await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'under', message: expect.any(String) }] });
     await expect(commands.run('shop.short', { args: { under: 'two' }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
     await expect(commands.run('shop.short', { args: { under: -1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
-    await expect(commands.run('shop.short', { args: { under: 2, extra: 1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args' });
+    await expect(commands.run('shop.short', { args: { under: 2, extra: 1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'extra' }] });
     expect(chain).not.toHaveBeenCalled();
     expect(finished).toEqual([
       { command: 'shop.short', source: 'outside', error: { code: 'missing-args', message: expect.stringContaining('under') } },

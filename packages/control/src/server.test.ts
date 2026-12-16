@@ -19,7 +19,7 @@ const echo = defineOperation({
   access: 'read',
   args: z.object({ text: z.string() }),
   result: z.object({ text: z.string() }),
-  errors: { 'too-long': 'The text is too long.' },
+  errors: { 'too-long': 'The text is too long.', 'missing-args': 'No text was given.' },
 });
 
 const shout = defineOperation({ ...echo, name: 'test.shout', description: 'Answer with the text, as an act.', access: 'act' });
@@ -35,6 +35,7 @@ async function start() {
   const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
   const operations = new Operations();
   operations.handle(echo, ({ text }) => {
+    if (text === '') throw new OperationError('missing-args', 'Give a text.');
     if (text.length > 10) throw new OperationError('too-long', 'The text is too long.', { fields: [{ path: 'text', message: 'Keep it to 10 characters' }] });
     return { text };
   });
@@ -131,6 +132,7 @@ describe('the control server', () => {
     expect(await failure('nope', {})).toEqual([-32601, 'unknown-operation']);
     expect(await failure('test.echo', { text: 'far too long' })).toEqual([-32000, 'too-long']);
     expect(await failure('test.echo', [])).toEqual([-32602, 'invalid-args']);
+    expect(await failure('test.echo', { text: '' })).toEqual([-32602, 'missing-args']);
   });
 
   it('hands a client what is wrong with each field, so it can point at the argument', async () => {

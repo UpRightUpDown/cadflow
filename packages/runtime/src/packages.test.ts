@@ -419,7 +419,7 @@ describe('Packages', () => {
     const refused = commands.run('acme.views.turn', { source: 'outside' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
     await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
-    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in partStudio, not in the tab on screen.' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the tab on screen.' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
@@ -430,6 +430,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'hello' });
     const listed = (id: string) => commands.list([]).find((c) => c.id === id);
     expect(listed('acme.panels.side.show')).toMatchObject({ title: 'Show Acme', package: 'acme.panels', available: false });
+    expect(packages.describeCommand('acme.panels.side.show')?.unavailable).toEqual({ code: 'not-available', message: 'Show Acme cannot run yet: Acme views has not started in the tab on screen.' });
     expect(commands.suggested()).toContainEqual({ command: 'acme.panels.side.show', keys: 'Alt+A', package: 'acme.panels' });
     // The page counts them as the package's commands, for its toolbar, menu and top row.
     expect(tab.last('packages')!.packages[0]!.commands).toEqual([
@@ -440,6 +441,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     expect(listed('acme.panels.side.show')?.available).toBe(true);
     expect(listed('acme.panels.side.close')).toMatchObject({ title: 'Close Acme', available: false });
+    expect(packages.describeCommand('acme.panels.side.close')?.unavailable).toEqual({ code: 'not-available', message: 'Close Acme cannot run: the panel is not open.' });
 
     const shown = commands.run('acme.panels.side.show', { source: 'outside' });
     expect(tab.last('run')).toMatchObject({ package: 'acme.panels', command: 'acme.panels.side.show' });
@@ -2050,6 +2052,13 @@ describe("a package's typed command", () => {
     ],
     panels: [{ id: 'shop.side', title: 'Shop', place: 'side' }],
   };
+
+  it('belongs to a package that cannot be used, when its id starts with that package', () => {
+    const { packages } = setUp();
+    expect(packages.unusableOwner('acme.broken.go')).toEqual({ code: 'package-off', message: expect.stringMatching(/^acme\.broken\.go cannot run: acme\.broken cannot be used\. .+/) });
+    expect(packages.unusableOwner('acme.views.none')).toBeUndefined();
+    expect(packages.unusableOwner('globex.go')).toBeUndefined();
+  });
 
   it('is described from its manifest while its package is off, which starts nothing', () => {
     const { packages } = setUp({ more: { shop } });

@@ -179,6 +179,7 @@ function reply(response: ServerResponse, status: number, message: string): void 
 const codeOf: Record<string, number> = {
   'unknown-operation': rpcCodes.unknownOperation,
   'invalid-args': rpcCodes.invalidArgs,
+  'missing-args': rpcCodes.invalidArgs,
   'not-allowed': rpcCodes.notAllowed,
   internal: rpcCodes.internal,
 };

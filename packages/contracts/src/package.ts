@@ -42,6 +42,8 @@ export const packageId = z
  */
 export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
+/** Each place as the person reads it. */
+export const placeNames: Record<Place, string> = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', variableStudio: 'Variable Studios', drawing: 'Drawings' };
 
 /** Where the tab on screen is: `none` for a page that is not an Onshape document. */
 export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
