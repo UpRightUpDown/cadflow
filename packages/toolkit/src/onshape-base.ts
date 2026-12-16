@@ -289,10 +289,17 @@ export function pageWorld(root: unknown = globalThis) {
     if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
   };
 
-  /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
+  /**
+   * Whether a document is open with its tab on screen and what the tab shows has loaded, so the
+   * self-test can run. What the self-test turned off does not count.
+   */
   function ready(): boolean {
     try {
-      return pieces.activeElement!.find() !== undefined;
+      const element = pieces.activeElement!.find() as { featuresInitialized?: unknown };
+      // A Part Studio's feature list, and with it its part list, reads empty until Onshape has loaded
+      // it and set its own flag. An empty Part Studio still lists its default features, so it is set
+      // there too. Without the flag the featureList piece fails the self-test, and readiness goes on.
+      return place() !== 'partStudio' || element.featuresInitialized !== false;
     } catch {
       return false;
     }

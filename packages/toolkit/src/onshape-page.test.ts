@@ -49,6 +49,7 @@ function page(elementType = 0, dataType = '') {
   const element = {
     ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType, dataType, microversionId: { theId: 'm1' } }),
     nodes,
+    featuresInitialized: true,
     on: (name: string, fn: () => void) => changes.set(name, (changes.get(name) ?? new Set()).add(fn)),
     off: (name: string, fn: () => void) => changes.get(name)?.delete(fn),
     edited: () => {
