@@ -7,7 +7,7 @@ import { KeyInput } from './keys.ts';
 let nextId = 1;
 function page() {
   const contents = Object.assign(new EventEmitter(), { id: nextId++ });
-  const press = (key: string, code: string, modifiers: { control?: boolean; shift?: boolean } = {}) => {
+  const press = (key: string, code: string, modifiers: { control?: boolean; shift?: boolean; alt?: boolean } = {}) => {
     const event = { preventDefault: vi.fn<() => void>() };
     const input = { type: 'keyDown', key, code, control: false, shift: false, alt: false, meta: false, ...modifiers };
     contents.emit('before-input-event', event, input);
@@ -16,13 +16,18 @@ function page() {
   return { contents: contents as unknown as WebContents & EventEmitter, press };
 }
 
-function keys(shell?: WebContents, available: (id: string) => boolean = () => true) {
+function keys(shell?: WebContents, available: (id: string) => boolean = () => true, layout: () => Promise<unknown> = () => Promise.resolve([])) {
   const dispatcher = new KeyDispatcher();
   dispatcher.set(
-    resolveBindings([{ command: 'tabs.new', keys: 'Mod+T' }, { command: 'palette.close', keys: 'Escape' }], [{ keys: 'N', command: 'tabs.new' }], 'win32', () => true).bindings,
+    resolveBindings(
+      [{ command: 'tabs.new', keys: 'Mod+T' }, { command: 'tabs.close', keys: 'Mod+W' }, { command: 'tabs.reopen', keys: 'Alt+Z' }, { command: 'palette.close', keys: 'Escape' }],
+      [{ keys: 'N', command: 'tabs.new' }],
+      'win32',
+      () => true,
+    ).bindings,
   );
   const ran: string[] = [];
-  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell });
+  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell, layout });
   return { input, ran };
 }
 
@@ -85,6 +90,39 @@ describe('KeyInput', () => {
     tab.contents.emit('did-navigate', {}, 'https://example.com/next');
     expect(tab.press('n', 'KeyN')).toBe(true);
     expect(ran).toEqual(['tabs.new']);
+  });
+
+  it('runs a binding on the key that types its letter in the layout, so Ctrl+Z on AZERTY reaches the page', () => {
+    const { input, ran } = keys();
+    const tab = page();
+    input.attach(tab.contents);
+    expect(tab.press('z', 'KeyW', { control: true })).toBe(false);
+    expect(tab.press('w', 'KeyZ', { control: true })).toBe(true);
+    expect(ran).toEqual(['tabs.close']);
+  });
+
+  it('reads the layout for a chord whose Alt changed what the key types, and again once the layout changes', async () => {
+    const azerty = [['KeyW', 'z'], ['KeyZ', 'w']];
+    const qwerty = [['KeyW', 'w'], ['KeyZ', 'z']];
+    let layout = azerty;
+    const read = vi.fn<() => Promise<unknown>>(() => Promise.resolve(layout));
+    const { input, ran } = keys(undefined, () => true, read);
+    const tab = page();
+    input.attach(tab.contents);
+    tab.contents.emit('did-finish-load');
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    // Option on macOS: the key marked Z on AZERTY types another character.
+    await vi.waitFor(() => expect(tab.press('Ω', 'KeyW', { alt: true })).toBe(true));
+    // The person switches to QWERTY: a key that types other than the layout said reads it again.
+    layout = qwerty;
+    expect(tab.press('z', 'KeyZ')).toBe(false);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(tab.press('Ω', 'KeyZ', { alt: true })).toBe(true));
+    expect(tab.press('w', 'KeyW')).toBe(false);
+    expect(tab.press(' ', 'Space')).toBe(false);
+    expect(tab.press('1', 'Numpad1')).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(ran).toEqual(['tabs.reopen', 'tabs.reopen']);
   });
 
   it("runs nothing from the shell while the keys screen records, and leaves the tabs' keys alone", () => {

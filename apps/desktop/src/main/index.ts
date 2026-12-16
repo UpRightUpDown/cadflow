@@ -381,6 +381,8 @@ const keys = new KeyInput({
   // A key whose command cannot run here, such as a package's outside its place, reaches the page.
   available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,
+  // Only a page can ask Chromium for the keyboard layout, so the shell's own page does.
+  layout: () => shell?.window.webContents.executeJavaScript('navigator.keyboard.getLayoutMap().then((map) => [...map])') ?? Promise.resolve(null),
 });
 
 // The tabs as last listed, so a change to them can be told to outside control as events.

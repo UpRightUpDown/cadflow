@@ -1,8 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
+import { chordFromInput, formatKeys, type Chord, type KeyboardLayout } from '@cadflow/runtime/keys';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { failureMessage } from '../bridge.ts';
+
+// Chromium's Keyboard Map API, which TypeScript's DOM types leave out.
+declare global {
+  interface Navigator {
+    readonly keyboard: { getLayoutMap(): Promise<Iterable<[string, string]>> };
+  }
+}
 
 // A binding, or a key setting, is at most this many presses long.
 const longest = 3;
@@ -26,7 +33,13 @@ export function KeyRecorder({
 }) {
   const [chords, setChords] = useState<Chord[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // What each key types, so a key pressed with Shift or Alt gets the name it gets when it runs.
+  const [layout, setLayout] = useState<KeyboardLayout>();
   const text = formatKeys(chords, platform);
+
+  useEffect(() => {
+    navigator.keyboard.getLayoutMap().then((map) => setLayout(new Map(map)), () => {});
+  }, []);
 
   useEffect(() => {
     window.cadflow.setRecording(true);
@@ -51,12 +64,12 @@ export function KeyRecorder({
       if (event.key === 'Backspace' && chords.length > 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
         return setChords(chords.slice(0, -1));
       }
-      const chord = chordFromInput({ code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey });
+      const chord = chordFromInput({ code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, layout);
       if (chord && chords.length < longest) setChords([...chords, chord]);
     };
     window.addEventListener('keydown', press, true);
     return () => window.removeEventListener('keydown', press, true);
-  }, [chords, keep, onDone, text]);
+  }, [chords, keep, layout, onDone, text]);
 
   return (
     <div className="flex flex-col gap-1 has-[p]:pb-1" role="status" aria-live="polite">
