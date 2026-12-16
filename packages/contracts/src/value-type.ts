@@ -114,7 +114,7 @@ export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
   );
 }
 
-/** Whether two value types take the same values, whatever their descriptions say and in whatever order they list fields. */
+/** Whether two value types take the same values, whatever their descriptions say and in whatever order they list fields, required names or allowed values. */
 export function sameShape(a: ValueType, b: ValueType): boolean {
   const sorted = (entries: [string, unknown][]) => entries.toSorted(([x], [y]) => x.localeCompare(y));
   const bare = (type: ValueType): unknown =>
@@ -125,7 +125,9 @@ export function sameShape(a: ValueType, b: ValueType): boolean {
           .map(([key, value]): [string, unknown] => {
             if (key === 'items') return [key, bare(value as ValueType)];
             if (key === 'properties') return [key, Object.fromEntries(sorted(Object.entries(value as Record<string, ValueType>).map(([name, field]) => [name, bare(field)])))];
-            return [key, key === 'required' ? (value as string[]).toSorted() : value];
+            // A set of names or values, whatever order a manifest lists them in.
+            if (key === 'required' || key === 'enum') return [key, (value as (string | number)[]).map((v) => JSON.stringify(v)).toSorted()];
+            return [key, value];
           }),
       ),
     );

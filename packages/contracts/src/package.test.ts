@@ -276,7 +276,8 @@ describe('a command that picks edges', () => {
     const reversed = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).toReversed()) as T;
     const item = edgeRefsType.items as { properties: object; required: string[] };
     const edges = { ...edgeRefsType, items: { ...item, properties: reversed(item.properties) } };
-    const observation = { ...observationType, properties: reversed(observationType.properties!), required: observationType.required!.toReversed() };
+    const place = observationType.properties!.place!;
+    const observation = { ...observationType, properties: { ...reversed(observationType.properties!), place: { ...place, enum: place.enum!.toReversed() } }, required: observationType.required!.toReversed() };
     expect(problems(picking({ args: { ...args, properties: { ...args.properties, edges, observation } }, picks: { edges: 'edges' } }))).toEqual([]);
   });
 

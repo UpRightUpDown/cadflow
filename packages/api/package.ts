@@ -34,7 +34,9 @@ export interface Field<T, Optional extends boolean = false> {
   /** Turns the value as it arrives into what `run` gets, such as a length's text into a `Length`. */
   readonly decode?: (value: unknown) => T;
   /** For a `pick`: the edges it measures, which a key or the palette takes from the selection. */
-  readonly picks?: EdgeList<T extends (infer E)[] ? E : never>;
+  readonly picks?: EdgeList<unknown>;
+  /** Set on a list or object with an edge list in it, which only an answer may hold. */
+  readonly holdsEdges?: true;
 }
 
 type Fields = Record<string, Field<unknown, boolean>>;
@@ -115,25 +117,28 @@ function noDefaultsIn(fields: (Field<unknown, boolean> | undefined)[], where: st
 }
 
 // cadflow measures picks and reads lengths only in a command's own input fields: anywhere else `run`
-// would get a length as text, and an edge list would take lengths its caller made up.
-function onlyInInput(fields: (Field<unknown, boolean> | undefined)[], where: string, edgeLists = true): void {
-  if (fields.some((f) => f !== undefined && (f.decode !== undefined || f.picks !== undefined || (edgeLists && 'read' in f)))) {
-    throw new Error(`${where} cannot be a positiveLength${edgeLists ? ', a pick or an edgeList' : ' or a pick'}: only a command's own input fields are measured and read as lengths.`);
+// would get a length as text.
+function onlyInInput(fields: (Field<unknown, boolean> | undefined)[], where: string): void {
+  if (fields.some((f) => f !== undefined && (f.decode !== undefined || f.picks !== undefined))) {
+    throw new Error(`${where} cannot be a positiveLength or a pick: only a command's own input fields are measured and read as lengths.`);
   }
 }
+
+// An edge list in the input would take lengths its caller made up, so only an answer holds one.
+const edgesIn = (fields: Field<unknown, boolean>[]): { holdsEdges?: true } => (fields.some((f) => 'read' in f || f.holdsEdges) ? { holdsEdges: true } : {});
 
 /** A list of values of one field, such as `list(number())`. A list and its item have no default. */
 export function list<T, const O extends Leavable<never> = {}>(item: Field<T, boolean>, options?: O): Field<T[], IsOptional<O>> {
   noDefaultsIn([item], 'The item of list()');
   onlyInInput([item], 'The item of list()');
-  return field({ type: 'array', items: item.type }, options);
+  return { ...field({ type: 'array', items: item.type }, options), ...edgesIn([item]) };
 }
 
 /** An object with fields of its own. Neither it nor its fields have a default. */
 export function object<const F extends Fields, const O extends Leavable<never> = {}>(fields: F, options?: O): Field<ArgsOf<F>, IsOptional<O>> {
   noDefaultsIn(Object.values(fields), 'A field inside object()');
   onlyInInput(Object.values(fields), 'A field inside object()');
-  return field(objectType(fields), options);
+  return { ...field(objectType(fields), options), ...edgesIn(Object.values(fields)) };
 }
 
 function objectType(fields: Fields): ValueType {
@@ -322,8 +327,7 @@ export class Command {
 
   constructor(declaration: CommandDeclaration<Fields, unknown, ProposalKind>, at: string) {
     noDefaultsIn([declaration.output], "A command's output");
-    // An edge list is a fine answer: cadflow checks it as data.
-    onlyInInput([declaration.output], "A command's output", false);
+    onlyInInput([declaration.output], "A command's output");
     this.declaration = declaration;
     this.at = at;
     const input = declaration.input ?? {};
@@ -332,6 +336,8 @@ export class Command {
     if (picking && 'observation' in input) throw new Error('observation is the field cadflow gives a command that picks: name your field otherwise.');
     // The selection is one, and so is the model it was read in, which a proposal is pinned to.
     if (Object.keys(this.picks).length > 1) throw new Error('A command picks one list of edges.');
+    const unpicked = Object.entries(input).find(([, f]) => !f.picks && edgesIn([f]).holdsEdges);
+    if (unpicked) throw new Error(`${unpicked[0]} holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.`);
     if ((declaration.places as readonly string[] | undefined)?.includes('app') && (declaration.proposes ?? []).length > 0) {
       throw new Error('A command in the app place cannot propose: a proposal is made in the tab whose model it reads.');
     }

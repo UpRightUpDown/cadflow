@@ -368,9 +368,13 @@ export const here = command({ id: 'here', title: 'Here', input: { edges: pick(ed
     it('refuses, at the declaration, a length or edges where run would get them unread', async () => {
       const folder = await project('');
       const refusals: [string, string][] = [
-        ['input: { under: list(positiveLength()) }', "The item of list() cannot be a positiveLength, a pick or an edgeList: only a command's own input fields are measured and read as lengths."],
-        ['input: { box: object({ edges: pick(edgeList()) }) }', "A field inside object() cannot be a positiveLength, a pick or an edgeList: only a command's own input fields are measured and read as lengths."],
+        ['input: { under: list(positiveLength()) }', "The item of list() cannot be a positiveLength or a pick: only a command's own input fields are measured and read as lengths."],
+        ['input: { box: object({ edges: pick(edgeList()) }) }', "A field inside object() cannot be a positiveLength or a pick: only a command's own input fields are measured and read as lengths."],
         ['output: positiveLength()', "A command's output cannot be a positiveLength or a pick: only a command's own input fields are measured and read as lengths."],
+        // An edge list taken without pick would take lengths its caller made up.
+        ["input: { edges: edgeList('length') }", 'edges holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.'],
+        ["input: { sets: list(edgeList('length')) }", 'sets holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.'],
+        ['input: { box: object({ inner: object({ edges: edgeList() }) }) }', 'box holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.'],
         ['input: { a: pick(edgeList()), b: pick(edgeList()) }', 'A command picks one list of edges.'],
         ["places: ['app'], proposes: ['fillet']", 'A command in the app place cannot propose: a proposal is made in the tab whose model it reads.'],
       ];
@@ -381,12 +385,15 @@ export const here = command({ id: 'here', title: 'Here', ${declared}, run: () =>
 `);
         expect({ declared, problems: await problems(folder) }).toEqual({ declared, problems: [expect.objectContaining({ file: 'src/index.ts', line: 3, message })] });
       }
-      // TypeScript refuses an edge list taken without pick, whose lengths a caller would make up.
-      writeFileSync(join(folder, 'src', 'index.ts'), `import { command, edgeList } from 'cadflow';
+      // An answer may hold an edge list anywhere.
+      writeFileSync(join(folder, 'src', 'index.ts'), `import { command, edgeList, integer, object, pick } from 'cadflow';
 
-export const here = command({ id: 'here', title: 'Here', input: { edges: edgeList('length') }, run: () => null });
+const measured = edgeList('length');
+export const here = command({ id: 'here', title: 'Here', input: { edges: pick(measured) }, output: object({ short: measured, count: integer() }), run: ({ edges }) => ({ short: edges, count: edges.length }) });
 `);
-      expect(await problems(folder)).toEqual([expect.objectContaining({ line: 3, message: expect.stringMatching(/^TS2322: Type 'EdgeList/) })]);
+      await buildPackage(folder, { tsc });
+      const run = handed(readFileSync(join(folder, 'dist', 'page.js'), 'utf8'), 'page.js', page().cadflow).get('shop.here')!;
+      expect(plain(await run({}))).toMatchObject({ short: [{ id: 'E0', length: { value: 0.31, unit: 'mm' } }, {}, {}, {}], count: 4 });
     });
   });
 });
