@@ -34,6 +34,7 @@
       "result": { "type": "array", "items": { "type": "number" } }
     },
     { "id": "acme.typed.echo", "title": "Answer the arguments given", "places": ["app"] },
+    { "id": "acme.typed.unit", "title": "Say the unit lengths are in", "places": ["app"], "result": { "type": "string", "enum": ["mm", "in"] } },
     {
       "id": "acme.typed.selected",
       "title": "Count the selected edges",

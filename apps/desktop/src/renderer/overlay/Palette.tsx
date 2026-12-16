@@ -1,24 +1,62 @@
-import { useState } from 'react';
-import type { ShellState } from '@cadflow/contracts/shell';
+import { useEffect, useRef, useState } from 'react';
+import type { JsonObject } from '@cadflow/contracts/page';
+import { commandsDescribe, commandsRun, keysAdd, type CommandDescription, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
+import { typeScriptOf, type FieldProblem } from '@cadflow/contracts/value-type';
+import { argsOf, exampleCall, fieldsOf, problemsByField, startingEntries, type Entries } from '@cadflow/ui/args-form';
+import { ArgField } from '@cadflow/ui/components/arg-field';
+import { Button } from '@cadflow/ui/components/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { run } from '../bridge.ts';
+import { Notice } from '@cadflow/ui/components/notice';
+import { ResultView } from '@cadflow/ui/components/result-view';
+import { call, CallError, failureMessage, run } from '../bridge.ts';
+import { KeyRecorder } from './KeyRecorder.tsx';
 
 const close = () => run('screen.close');
 
 // The commands the tour's steps name, which it rings in the palette.
 const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.open': 'packages' };
 
+/** A command's page: what it takes, a form for it, what it answered, and how a program runs it. */
+interface Opened {
+  command: CommandDescription;
+  /** Its run, started as it opened, for a command that takes nothing it must be given and answers something. */
+  running?: Promise<Outcome>;
+}
+
 /**
  * Every command that can run now, from cadflow and every package that is on, in one search box.
- * It opens from a key, so it appears at once.
+ * It opens from a key, so it appears at once. A command that needs arguments, or answers something,
+ * opens its page in the palette; Tab opens any command's page.
  */
 export function Palette({ state }: { state: ShellState }) {
-  // The palette cannot give a command what it must be given, such as which package to turn off.
-  const available = state.commands.filter((command) => command.available && !command.takes && command.id !== 'palette.open' && command.id !== 'screen.close');
+  // cadflow's own commands that must be given something, such as which package to turn off, have no
+  // form; a package's describe their arguments, so the palette asks for them.
+  const available = state.commands.filter((command) => command.available && (!command.takes || command.package) && command.id !== 'palette.open' && command.id !== 'screen.close');
   const [query, setQuery] = useState(state.search);
   // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
   const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);
+  const [selected, setSelected] = useState(ringed ?? available[0]?.id ?? '');
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const open = async (id: string) => {
+    try {
+      setOpened({ command: (await call(commandsDescribe, { id })).command });
+    } catch (failed) {
+      setFailure(failureMessage(failed));
+    }
+  };
+  const choose = async (command: CommandInfo) => {
+    if (command.package) {
+      // A package's command may need arguments or answer something, which only its description says.
+      const described = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, () => null);
+      if (described?.takes || described?.result) return setOpened({ command: described, ...(described.takes ? {} : { running: runOf(described.id, {}) }) });
+    }
+    // The palette closes first, so a command that opens a screen or focuses a page keeps it.
+    // If a package stops the close, the palette stays and nothing runs behind it.
+    void close().then((closed) => closed && run(command.id));
+  };
 
   return (
     <div
@@ -27,36 +65,196 @@ export function Palette({ state }: { state: ShellState }) {
       data-tour-step={state.tour ?? undefined}
       onPointerDown={(event) => event.target === event.currentTarget && close()}>
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg raised">
-        <Command
-          label="Commands"
-          defaultValue={ringed}
-          loop
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') close();
-          }}
-        >
-          <CommandInput autoFocus placeholder="Type a command" value={query} onValueChange={setQuery} />
-          <CommandList>
-            <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
-            {available.map((command) => (
-              <CommandItem
-                key={command.id}
-                value={command.id}
-                keywords={[command.title]}
-                data-tour={tourCommands[command.id]}
-                onSelect={() => {
-                  // The palette closes first, so a command that opens a screen or focuses a page keeps it.
-                  // If a package stops the close, the palette stays and nothing runs behind it.
-                  void close().then((closed) => closed && run(command.id));
-                }}
-              >
-                <span className="flex-1 truncate">{command.title}</span>
-                {command.keys[0] && <Kbd keys={command.keys[0]} />}
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
+        {opened ? (
+          <CommandPage key={opened.command.id} state={state} opened={opened} onBack={() => setOpened(null)} />
+        ) : (
+          <Command
+            label="Commands"
+            value={selected}
+            onValueChange={setSelected}
+            loop
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') close();
+              if (event.key === 'Tab' && !event.shiftKey && selected) {
+                event.preventDefault();
+                void open(selected);
+              }
+            }}
+          >
+            <CommandInput autoFocus placeholder="Type a command" value={query} onValueChange={(text) => (setQuery(text), setFailure(null))} />
+            <CommandList>
+              <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
+              {available.map((command) => (
+                <CommandItem key={command.id} value={command.id} keywords={[command.title]} data-tour={tourCommands[command.id]} onSelect={() => void choose(command)}>
+                  <span className="flex-1 truncate">{command.title}</span>
+                  {command.keys[0] && <Kbd keys={command.keys[0]} />}
+                </CommandItem>
+              ))}
+            </CommandList>
+            {failure && <Notice tone="error" className="px-3 pb-2">{failure}</Notice>}
+            <div className="flex h-9 items-center justify-end gap-1 border-t border-border px-2 text-xs text-muted-foreground">
+              <Button variant="ghost" size="sm" disabled={!selected} onClick={() => void open(selected)}>
+                Details <Kbd keys="Tab" />
+              </Button>
+            </div>
+          </Command>
+        )}
       </div>
+    </div>
+  );
+}
+
+type Outcome = { kind: 'answer'; value: JsonObject[string] | undefined } | { kind: 'error'; code: string; message: string; fields: readonly FieldProblem[] };
+
+const outcomeOf = (failure: unknown): Outcome =>
+  failure instanceof CallError ? { kind: 'error', code: failure.code, message: failure.message, fields: failure.fields } : { kind: 'error', code: 'failed', message: String(failure), fields: [] };
+
+/** Runs a command as the person, from the palette, and answers what it gave back or why it did not run. */
+const runOf = (id: string, args: JsonObject): Promise<Outcome> =>
+  call(commandsRun, { id, ...(Object.keys(args).length > 0 ? { args } : {}) }).then((done): Outcome => ({ kind: 'answer', value: done.result }), outcomeOf);
+
+function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Opened; onBack: () => void }) {
+  const { command } = opened;
+  const fields = fieldsOf(command);
+  const [entries, setEntries] = useState<Entries>(() => (fields ? startingEntries(fields) : {}));
+  const [running, setRunning] = useState(opened.running !== undefined);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [saveProblems, setSaveProblems] = useState<readonly FieldProblem[]>([]);
+  const first = useRef<HTMLDivElement>(null);
+  const shown = outcome?.kind === 'error' && outcome.fields.length > 0 ? outcome.fields : saveProblems;
+  const problems = problemsByField(fields ?? [], shown);
+  const args = () => (fields ? argsOf(fields, entries) : {});
+
+  const settle = (answer: Outcome) => {
+    setOutcome(answer);
+    setRunning(false);
+  };
+  const submit = () => {
+    setRunning(true);
+    setSaveProblems([]);
+    void runOf(command.id, args()).then(settle);
+  };
+
+  useEffect(() => {
+    void opened.running?.then((answer) => {
+      setOutcome(answer);
+      setRunning(false);
+    });
+  }, [opened.running]);
+
+  useEffect(() => {
+    // Focus starts in the first box to fill, or on Run when there is none.
+    first.current?.querySelector<HTMLElement>('input, select, textarea, button[role="switch"], button[type="submit"]')?.focus();
+  }, []);
+
+  const example = exampleCall(command);
+  const fromPackage = command.package ? `From ${command.package.name} ${command.package.version}` : 'One of cadflow’s own';
+  return (
+    <div
+      ref={first}
+      className="flex max-h-[min(560px,calc(100vh-120px))] flex-col gap-3 overflow-y-auto p-4"
+      onKeyDown={(event) => {
+        // Esc goes back to the list; the recorder takes its own Esc.
+        if (event.key === 'Escape' && !recording) {
+          event.preventDefault();
+          onBack();
+        }
+      }}
+    >
+      <div>
+        <h2 className="text-md font-semibold text-foreground">{command.title}</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {fromPackage} · <span className="font-mono">{command.id}</span>
+        </p>
+      </div>
+      {command.unavailable && <Notice tone="warning">{command.unavailable.message}</Notice>}
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!running) submit();
+        }}
+      >
+        {fields === null ? (
+          <p className="text-xs text-muted-foreground">{command.package ? 'It does not describe its arguments, so the palette runs it with none.' : 'It runs as its key does.'}</p>
+        ) : fields.length === 0 ? (
+          <p className="text-xs text-muted-foreground">It takes no arguments.</p>
+        ) : (
+          fields.map((field) => (
+            <ArgField
+              key={field.name}
+              idPrefix="palette-arg"
+              field={field}
+              entry={entries[field.name]}
+              problems={problems.get(field.name)}
+              onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))}
+            />
+          ))
+        )}
+        <div className="flex items-center gap-2">
+          <Button type="submit" disabled={running}>
+            {running ? 'Running' : `Run ${command.title}`}
+          </Button>
+          {/* A key gives a package's command the values filled in here, its preset. */}
+          {command.package && fields && fields.length > 0 && !recording && (
+            <Button variant="outline" onClick={() => (setRecording(true), setSaved(null))}>
+              Save as a key
+            </Button>
+          )}
+          <Button variant="ghost" className="ml-auto" onClick={onBack}>
+            Back <Kbd keys="Esc" />
+          </Button>
+        </div>
+      </form>
+      {recording && (
+        <KeyRecorder
+          platform={state.platform}
+          layout={state.keyboardLayout}
+          onDone={() => setRecording(false)}
+          keep={async (keys) => {
+            const given = args();
+            try {
+              await call(keysAdd, { keys, command: command.id, ...(Object.keys(given).length > 0 ? { args: given } : {}) });
+              setSaveProblems([]);
+              setSaved(Object.keys(given).length > 0 ? `${keys} now runs it with these values.` : `${keys} now runs it with its defaults.`);
+            } catch (failure) {
+              // What does not fit shows beside its field, as for a run.
+              if (failure instanceof CallError) setSaveProblems(failure.fields);
+              setOutcome(null);
+              throw failure;
+            }
+          }}
+        />
+      )}
+      {saved && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {saved}
+        </p>
+      )}
+      <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-2">
+        {outcome?.kind === 'answer' && <ResultView value={outcome.value} />}
+        {outcome?.kind === 'error' && <Notice tone="error">{outcome.message}</Notice>}
+      </section>
+      <details className="group text-xs text-muted-foreground">
+        <summary className="w-fit cursor-default rounded-sm py-1 font-medium text-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">For outside programs</summary>
+        <div className="mt-2 flex flex-col gap-2">
+          {command.result && (
+            <p>
+              It answers <code className="font-mono text-foreground">{typeScriptOf(command.result)}</code>.
+            </p>
+          )}
+          {example ? (
+            <>
+              <p>A program with {command.access} access runs it with:</p>
+              <pre className="overflow-x-auto rounded-md border border-border bg-surface p-2 font-mono text-xs whitespace-pre-wrap break-all text-foreground select-text">{example}</pre>
+            </>
+          ) : (
+            <p>Only you run it, from a key or the palette.</p>
+          )}
+        </div>
+      </details>
     </div>
   );
 }

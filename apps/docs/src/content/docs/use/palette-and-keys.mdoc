@@ -19,9 +19,15 @@ The palette lists every command that can run where you are, each with the first 
 
 To run a command, type part of its name or its id, then press Enter or click it. The palette closes, and the command runs. Esc, or a click outside the palette, closes it without running anything.
 
+A package's command that needs something from you, such as the lengths of the edges to check, opens a form in the palette instead. Fill it in and press Enter. A box you leave empty takes the command's default, which the box shows, and a box cadflow cannot use says why under it. A package's command that answers something, such as a list of edges, shows its answer in the palette. Esc goes back to the list, and Esc again closes the palette.
+
 If a command fails, cadflow says why at the right end of the address bar, and writes it to the [log](/use/troubleshooting/#read-the-log).
 
-A few commands need more from you, such as which package to turn on. The palette leaves those out. Use their screen, such as **Packages**, or [the command line](/use/command-line/).
+A few of cadflow's own commands need more from you, such as which package to turn on. The palette leaves those out. Use their screen, such as **Packages**, or [the command line](/use/command-line/).
+
+## See what a command takes
+
+Press Tab, or click **Details**, to open the selected command's page without running it. It shows what the command takes and whom it comes from. **For outside programs** says what it answers and how a program runs it with [the command line](/use/command-line/). That example is made from what the command takes, never from what you typed, so it is safe to copy.
 
 ## Stop what is running
 
@@ -85,7 +91,9 @@ A binding of yours to a package's command needs that package on. While it is off
 
 ## Presets
 
-A binding to a package's command can run it with arguments you saved, its preset, such as a 0.5 mm limit for a command that finds short edges. Write a preset in [`keys.json`](/use/user-folder/#keysjson). The **Keys** screen marks such a binding **with a preset** and shows its values under its keys. Changing a preset's keys there keeps its values, and **Remove** takes the binding and its preset away. The palette runs a command without a preset, so it does not show a preset's keys next to the command.
+A binding to a package's command can run it with arguments you saved, its preset, such as a 0.5 mm limit for a command that finds short edges. To save one, fill in the command's form in the palette, click **Save as a key**, press the keys, then press Enter. You can also write a preset in [`keys.json`](/use/user-folder/#keysjson).
+
+cadflow checks a preset against what the command takes before it saves it, and again each time its key runs. A key gives nothing of its own, so a command that needs something with no default runs from a key only with a preset that gives it. The **Keys** screen marks such a binding **with a preset** and shows its values under its keys. Changing a preset's keys there keeps its values, and **Remove** takes the binding and its preset away. The palette runs a command without a preset, so it does not show a preset's keys next to the command.
 
 ## Keys in text boxes
 

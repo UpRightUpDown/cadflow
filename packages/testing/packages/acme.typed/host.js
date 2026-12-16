@@ -7,3 +7,6 @@ cadflow.commands.handle('acme.typed.sloppy', ({ lengths }) => lengths.map(String
 
 // Declares no arguments, so it takes any object, as commands did before they had types.
 cadflow.commands.handle('acme.typed.echo', (args) => args);
+
+// Takes nothing and answers something, so the palette shows its answer as it runs.
+cadflow.commands.handle('acme.typed.unit', () => 'mm');
