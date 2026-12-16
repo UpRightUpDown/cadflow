@@ -33,7 +33,7 @@ export function shellFile(root: string, url: string): string | null {
  * operations: the shell's pages carry a bridge with full access, so a page that got into one some
  * other way, such as a link dropped on it, must be refused.
  */
-export function isShellPage(url: string, page: string): boolean {
+export function isOwnPage(url: string, page: string): boolean {
   if (!URL.canParse(url) || !URL.canParse(page)) return false;
   const [a, b] = [new URL(url), new URL(page)];
   // Whole addresses, not origins: a scheme such as cadflow-shell or data has the origin "null".

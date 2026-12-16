@@ -1,22 +1,22 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isShellPage, shellFile, shellPageUrl } from './own-page.ts';
+import { isOwnPage, shellFile, shellPageUrl } from './own-page.ts';
 
 const built = shellPageUrl(undefined);
 
-describe('isShellPage', () => {
+describe('isOwnPage', () => {
   it("accepts cadflow's own page, with or without its role after #", () => {
-    expect(isShellPage(built, built)).toBe(true);
-    expect(isShellPage(`${built}#overlay`, built)).toBe(true);
-    expect(isShellPage('http://localhost:5173/#overlay', 'http://localhost:5173')).toBe(true);
+    expect(isOwnPage(built, built)).toBe(true);
+    expect(isOwnPage(`${built}#overlay`, built)).toBe(true);
+    expect(isOwnPage('http://localhost:5173/#overlay', 'http://localhost:5173')).toBe(true);
   });
 
   it('refuses a web page, another page of the scheme, another dev server and an address with no origin', () => {
-    expect(isShellPage('https://attacker.example/x', built)).toBe(false);
-    expect(isShellPage('cadflow-shell://app/other.html', built)).toBe(false);
-    expect(isShellPage('http://localhost:6000/', 'http://localhost:5173')).toBe(false);
-    expect(isShellPage('data:text/html,<p>hi', built)).toBe(false);
-    expect(isShellPage('not a url', built)).toBe(false);
+    expect(isOwnPage('https://attacker.example/x', built)).toBe(false);
+    expect(isOwnPage('cadflow-shell://app/other.html', built)).toBe(false);
+    expect(isOwnPage('http://localhost:6000/', 'http://localhost:5173')).toBe(false);
+    expect(isOwnPage('data:text/html,<p>hi', built)).toBe(false);
+    expect(isOwnPage('not a url', built)).toBe(false);
   });
 });
 

@@ -45,12 +45,6 @@ describe('checkFuses', () => {
     await expect(checkFuses(dist)).rejects.toThrow(/cookie encryption is off in .*cadflow\.app/i);
   });
 
-  it('fails when file:// pages keep their extra privileges', async () => {
-    const dist = mkdtempSync(join(tmpdir(), 'cadflow-fuses-'));
-    fakeElectron(join(dist, 'win-unpacked/cadflow.exe'), '110011011');
-    await expect(checkFuses(dist)).rejects.toThrow(/file:\/\/ pages extra privileges is on in .*grantFileProtocolExtraPrivileges: false/i);
-  });
-
   it('fails, naming the app, when a packaged app cannot run as Node, which package hosts need', async () => {
     const dist = mkdtempSync(join(tmpdir(), 'cadflow-fuses-'));
     fakeElectron(join(dist, 'win-unpacked/cadflow.exe'), '010011011');

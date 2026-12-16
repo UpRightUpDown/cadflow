@@ -1,11 +1,11 @@
 import { join } from 'node:path';
-import { BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
+import { app, BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contracts/shell';
 import { sidebarWidth } from '@cadflow/ui/layout';
 import { pageTop, shellHeight, tabRowHeight, toolbarBackground, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
-import { isShellPage, shellPageUrl, shellPartition } from './own-page.ts';
+import { isOwnPage, shellPageUrl, shellPartition } from './own-page.ts';
 import { tabOf, Tabs } from './tabs.ts';
 
 interface ShellWindowOptions {
@@ -22,6 +22,8 @@ interface ShellWindowOptions {
 }
 
 const preloads = join(import.meta.dirname, '../preload');
+// The dev server only for a run from source: the page it names gets the bridge with full access.
+const ownPage = shellPageUrl(app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL);
 
 // Tries a picture again for a short while when it fails, as a page that has not drawn yet makes it.
 async function firstFrame(capture: () => Promise<Electron.NativeImage>): Promise<Electron.NativeImage> {
@@ -222,7 +224,7 @@ export class ShellWindow {
       this.isShell(event.sender) &&
       frame !== null &&
       frame === event.sender.mainFrame &&
-      isShellPage(frame.url, shellPageUrl(process.env.ELECTRON_RENDERER_URL))
+      isOwnPage(frame.url, ownPage)
     );
   }
 
@@ -412,6 +414,6 @@ export class ShellWindow {
     // link dropped on them, nor by a window they open.
     contents.on('will-navigate', (event) => event.preventDefault());
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void contents.loadURL(`${shellPageUrl(process.env.ELECTRON_RENDERER_URL)}#${role}`);
+    void contents.loadURL(`${ownPage}#${role}`);
   }
 }

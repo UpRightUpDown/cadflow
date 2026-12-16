@@ -41,7 +41,6 @@ for (const theme of ['light', 'dark'] as const) {
   try {
     const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
     opened.push(overlay);
-    // The shell's own page is the one the overlay's address ends differently from.
     const shell = await findPage(profile, 'the shell page', isShellPage);
     opened.push(shell);
     await client.call(tabsOpen, { url: 'https://example.com/' });

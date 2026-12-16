@@ -71,7 +71,6 @@ if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 const devTools = !app.isPackaged || testRun.devTools === true;
 const ignoredSwitches = devTools ? [] : ['remote-debugging-port', 'remote-debugging-pipe'].filter((name) => app.commandLine.hasSwitch(name));
 for (const name of ignoredSwitches) app.commandLine.removeSwitch(name);
-if (!devTools) app.on('web-contents-created', (_event, contents) => contents.on('devtools-opened', () => contents.closeDevTools()));
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front, unless it is an unseen run, which only ends.
 if (!app.requestSingleInstanceLock({ hidden: unseen })) {
