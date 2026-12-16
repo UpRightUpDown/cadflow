@@ -77,8 +77,6 @@ export class Runs {
   start(asked: { id: string; args?: JsonObject; tab?: number; requestId?: string; start?: string }, caller: Caller): { run: RunInfo; joined: boolean } {
     this.#prune();
     const { id, args, tab, requestId } = asked;
-    // A request id names the start it was made in, so a retry after a restart never runs again.
-    if (requestId !== undefined && asked.start === undefined) throw new OperationError('invalid-args', 'start: A requestId needs the start it was made in, as runs.list answers it.');
     if (asked.start !== undefined && asked.start !== this.#start) throw new OperationError('restarted', 'cadflow has started again since the start you named. What an earlier request did is not known: check before asking again.');
     const owner = caller.program ?? '';
     const requests = this.#requests.get(owner) ?? new Map<string, Request>();
@@ -90,7 +88,7 @@ export class Runs {
       if (earlier.digest !== digest) throw new OperationError('request-conflict', `You used ${requestId} for a different command, arguments or tab.`);
       const run = this.#runs.get(earlier.run);
       if (!run) throw new OperationError('request-expired', `cadflow no longer keeps the run ${requestId} started. What it did is not known: check before asking again with a new requestId.`);
-      if (!allows(caller.access, run.access)) throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
+      this.#readable(run, caller);
       return { run: this.#copy(run), joined: true };
     }
     if (!this.#commands.has(id)) throw new OperationError('command-not-found', `There is no command named ${id}.`);
@@ -152,12 +150,14 @@ export class Runs {
   }
 
   async get(id: string, caller: Caller, wait = false): Promise<RunInfo> {
-    let run = this.#mine(id, caller);
+    const run = this.#mine(id, caller);
     if (wait && !terminal.has(run.info.status)) {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([run.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, runLimits.waitSeconds * 1000)))]);
       clearTimeout(timer);
-      run = this.#mine(id, caller);
+      // The run it waited on, though newer ones may have pushed it out meanwhile; its owner may have
+      // lost the access to read it.
+      this.#readable(run, caller);
     }
     return this.#copy(run);
   }
@@ -166,7 +166,7 @@ export class Runs {
     this.#prune();
     const owner = caller.program ?? '';
     return [...this.#runs.values()]
-      .filter((r) => r.owner === owner && allows(caller.access, r.access))
+      .filter((r) => r.owner === owner && allows(caller.access, r.access) && this.#allowed(owner, r.access))
       .reverse()
       .map((r) => {
         const { args: _args, result: _result, ...rest } = this.#copy(r);
@@ -191,8 +191,13 @@ export class Runs {
       const before = !id.startsWith(`${this.#start}-`) && /^[0-9a-f]{8}-[0-9a-f]{12}$/.test(id);
       throw new OperationError('run-not-found', before ? 'That run is from before cadflow started again. What it did is not known: check before asking again.' : `You have no run ${id}. A finished run is kept only for a while.`);
     }
-    if (!allows(caller.access, run.access)) throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
+    this.#readable(run, caller);
     return run;
+  }
+
+  // Reading a run needs the access its command needed, as the caller holds it and as its owner still does.
+  #readable(run: Run, caller: Caller): void {
+    if (!allows(caller.access, run.access) || !this.#allowed(run.owner, run.access)) throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
   }
 
   // The first outcome counts: a run canceled while its chain ran stays canceled whatever the chain does next.

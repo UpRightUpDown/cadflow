@@ -93,8 +93,6 @@ describe('Runs', () => {
     expect(() => runs.start({ id: 'acme.quick', requestId: 'r2', start: 'deadbeef' }, program('p1'))).toThrow(expect.objectContaining({ code: 'restarted' }));
     expect(runs.start({ id: 'acme.quick', requestId: 'r2', start: runs.started }, program('p1')).joined).toBe(false);
     await expect(runs.get('deadbeef-0123456789ab', program('p1'))).rejects.toMatchObject({ code: 'run-not-found', message: expect.stringContaining('started again') });
-    // A request id without its start could run again after a restart, so it is refused.
-    expect(() => runs.start({ id: 'acme.quick', requestId: 'r3' }, program('p1'))).toThrow(expect.objectContaining({ code: 'invalid-args' }));
   });
 
   it('answers a repeated request with its run though its command is gone since, as when its package was turned off', async () => {
@@ -196,7 +194,18 @@ describe('Runs', () => {
     // Read access cannot read what act access asked for.
     await expect(runs.get(run.id, program('p1', 'read'))).rejects.toMatchObject({ code: 'not-allowed' });
     expect(runs.list(program('p1', 'read'))).toEqual([]);
+    paired.set('p1', 'act');
     expect(await runs.get(run.id, program('p1'))).toMatchObject({ status: 'failed', error: { code: 'not-allowed' } });
+  });
+
+  it('does not answer a read that waited while its program was lowered with what the run made at act', async () => {
+    const { runs, release, paired } = setUp();
+    const { run } = runs.start({ id: 'acme.slow' }, program('p1'));
+    const waiting = runs.get(run.id, program('p1'), true);
+    paired.set('p1', 'read');
+    release[0]!('made at act');
+    await expect(waiting).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(runs.list(program('p1'))).toEqual([]);
   });
 
   it("does not start an unpaired program's run, and keeps its request ids, so asking again never runs it twice", async () => {
@@ -274,6 +283,8 @@ describe('Runs', () => {
     expect(await operations.call('runs.get', { id: run.id, wait: true }, program('p1'))).toMatchObject({ run: { status: 'done', result: { ok: true }, tab: 2, requestId: 'r' } });
     expect(await operations.call('runs.list', {}, program('p1', 'read'))).toEqual({ start: runs.started, runs: [] });
     await expect(operations.call('runs.cancel', { id: run.id }, program('p1', 'read'))).rejects.toMatchObject({ code: 'not-allowed' });
+    // A request id without its start could run again after a restart, so the call is refused, naming start.
+    await expect(operations.call('runs.start', { id: 'acme.quick', requestId: 'r3' }, program('p1'))).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('start:') });
     expect(runsStart.description).toContain(String(runLimits.requestIds));
     expect(runsGet.description).toContain(String(runLimits.keptMinutes));
   });

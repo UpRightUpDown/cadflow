@@ -604,6 +604,20 @@ describe('Packages', () => {
       await expect(commands.run('acme.views.turn', { source: 'outside', tab: 103 })).rejects.toMatchObject({ code: 'not-available' });
     });
 
+    it('keeps the tab named awake until the command finishes, though a handler answered without waiting for it', async () => {
+      const { commands, packages, tab, desktop } = listening(['command.running']);
+      let done = false;
+      const ran = commands.run('acme.views.turn', { source: 'outside', tab: 101 }).finally(() => (done = true));
+      const chain = tab.last('chain')!;
+      packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'early' });
+      await settle();
+      expect([done, desktop.awake]).toEqual([false, [101]]);
+      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+      await expect(ran).resolves.toEqual({ value: 'early' });
+      expect(desktop.awake).toEqual([101, -101]);
+    });
+
     it("refuses to run a command's code where its tab moved to another element, or loaded again, after it was asked for", async () => {
       const { commands, packages, tab } = listening(['command.running']);
       const runs = () => tab.sent.filter((m) => m.type === 'run').length;

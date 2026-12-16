@@ -54,7 +54,9 @@ export const runsStart = defineOperation({
     tab: tabId.optional().describe('The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package\'s command in Onshape, takes one'),
     requestId: z.string().min(1).max(200).optional().describe('Your own id for this request, to ask again without running it twice. It needs start'),
     start: z.string().optional().describe("The start of cadflow you mean, as runs.list answered it. If cadflow has started again since, it refuses rather than run what that start may already have run"),
-  }),
+  })
+    // A request id names the start it was made in, so a retry after a restart never runs again.
+    .refine((asked) => asked.requestId === undefined || asked.start !== undefined, { path: ['start'], message: 'A requestId needs the start it was made in, as runs.list answers it' }),
   result: z.object({ run: runInfo, joined: z.boolean().describe('Whether the run is one the same request started before') }),
   errors: {
     'command-not-found': 'There is no command with that id.',

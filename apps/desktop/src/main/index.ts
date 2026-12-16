@@ -134,8 +134,9 @@ commands.onFinished((event) => outsideEvents.add('command.finished', { ...event 
 const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+const tabOpen = (tab: number) => shell?.tabs.list().some((t) => t.id === tab) ?? false;
 // A tab's page, for a command a caller aimed at the tab; none for a tab not open or never shown.
-const tabContents = (tab: number) => (shell?.tabs.list().some((t) => t.id === tab) ? shell.tabs.contentsOf(tab) : null);
+const tabContents = (tab: number) => (shell && tabOpen(tab) ? shell.tabs.contentsOf(tab) : null);
 let awakeCommands = 0;
 const packages = new Packages({
   userFolder: folder,
@@ -529,7 +530,7 @@ packages.ownTabs = {
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
 };
 registerBrowserOperations(operations, browser);
-registerRuns(operations, { commands, programs, log, tabOpen: (tab) => shell?.tabs.list().some((t) => t.id === tab) ?? false });
+registerRuns(operations, { commands, programs, log, tabOpen });
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
 operations.handle(shellNotify, ({ text }) => {

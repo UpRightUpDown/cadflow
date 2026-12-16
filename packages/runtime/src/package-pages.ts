@@ -400,9 +400,15 @@ export class PackagePages {
     if (!state || state.page !== page.link.id) return;
     this.#chains.delete(message.chain);
     clearTimeout(state.timer);
-    if (!message.error) return state.resolve({ value: message.value, ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}) });
-    // The failure of what the event was about keeps its own error; any other is the chain's.
     const ran = state.ran;
+    if (!message.error) {
+      // A handler that answered without waiting for next still has the command running: the chain
+      // ends with it, so a tab kept awake for it stays awake until then.
+      const outcome = { value: message.value, ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}) };
+      if (ran) return void ran.then(() => state.resolve(outcome), () => state.resolve(outcome));
+      return state.resolve(outcome);
+    }
+    // The failure of what the event was about keeps its own error; any other is the chain's.
     if (ran) return void ran.then(() => state.reject(new OperationError('failed', message.error!.message)), state.reject);
     state.reject(new OperationError('failed', message.error.message));
   }

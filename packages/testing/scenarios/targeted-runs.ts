@@ -2,7 +2,8 @@
 // and follows it as a run. The command runs in the tab named and focus stays put; the tab on screen
 // is never used instead. Asking again with the same request id joins the run, a different
 // payload is refused, and another caller cannot read it. A command that does not act in a tab, and
-// a tab that is not open, are refused before anything runs.
+// a tab that is not open, are refused before anything runs. A command that changes the model runs
+// in the tab out of sight too.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
@@ -18,7 +19,7 @@ import { logLine, logMark } from '../src/logs.ts';
 
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
 
-const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }' } });
+const app = await launchOnshape({ packages: ['acme.views', 'acme.variables'], files: { 'packages.json': '{ "on": ["acme.views", "acme.variables"] }' } });
 const { client, userFolder, document } = app;
 const opened: Page[] = [];
 let program: ControlClient | undefined;
@@ -28,7 +29,7 @@ try {
   const mark = await logMark(client);
   const onshape = (await client.call(tabsOpen, { url: document })).tab.id;
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  await waitFor('acme.views to start in the Part Studio', async () => (await client.call(commandsList, { tab: onshape })).commands.find((c) => c.id === 'acme.views.count')?.available === true);
+  await waitFor('acme.views and acme.variables to start in the Part Studio', async () => (await client.call(commandsList, { tab: onshape })).commands.filter((c) => c.available && ['acme.views.count', 'acme.variables.width'].includes(c.id)).length === 2);
   const other = (await client.call(tabsOpen, { url: 'https://example.com/' })).tab.id;
   const onScreen = async () => (await client.call(tabsList, {})).tabs.find((t) => t.active)?.id;
   assert.equal(await onScreen(), other);
@@ -72,6 +73,18 @@ try {
   assert.equal(await refusal(program.call(runsStart, { id: 'acme.views.count', tab: 999 })), 'tab-not-found');
   assert.equal(await refusal(program.call(commandsRun, { id: 'acme.views.count', tab: 999 })), 'tab-not-found');
   console.log('  a different payload, an earlier start, another caller, a command with no tab and a closed tab are each refused with their own code');
+
+  // A command that changes the model runs in the tab out of sight as well, and puts it back there.
+  const changeOutOfSight = async (id: string, args?: Record<string, string>) => {
+    const { run } = await client.call(runsStart, { id, tab: onshape, ...(args ? { args } : {}) });
+    const ended = (await client.call(runsGet, { id: run.id, wait: true })).run;
+    assert.equal(ended.status, 'done', JSON.stringify(ended));
+    return (ended.result as { variables: { name: string; expression: string }[] }).variables.map((v) => `#${v.name} = ${v.expression}`);
+  };
+  assert.deepEqual(await changeOutOfSight('acme.variables.width'), ['#width = 60 mm']);
+  assert.deepEqual(await changeOutOfSight('acme.variables.unwidth', { depth: '25 mm' }), []);
+  assert.equal(await onScreen(), other, 'focus stayed on the tab on screen');
+  console.log(`  acme.variables drove the first extrude from #width = 60 mm in tab ${onshape} out of sight and put it back, each in one wait; tab ${other} stayed on screen`);
 
   // The convenience path still runs in the tab on screen.
   await client.call(tabsSwitch, { id: onshape });
