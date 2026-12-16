@@ -167,7 +167,8 @@ try {
   assert.equal(away.code, 'wrong-place');
   assert.match(away.message, /not on screen/);
   await open(document);
-  named(await parts(), 'Names part');
+  // A tab just opened lists no parts until Onshape has drawn its model.
+  await poll('Part Studio 1 to show Names part', async () => (await parts()).find((part) => part.name === 'Names part'), 30_000);
   saw(`a step for ${studio} from the Assembly: ${away.code}: ${away.message}`);
 } finally {
   await app.quit();

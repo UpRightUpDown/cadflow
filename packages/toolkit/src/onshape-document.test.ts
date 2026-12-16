@@ -361,10 +361,13 @@ describe('document.branch', () => {
     expect(visits).toEqual([]);
   });
 
-  it('makes nothing when another workspace opens while the versions are read', async () => {
+  it('makes nothing when another workspace opened after it was asked for, or opens while the versions are read', async () => {
+    const before = page();
+    before.open(workspaces[1]!);
+    expect(await call(before.root, 'document.branch', { version: 'Start', name: 'Try', from: workspaces[0] })).toMatchObject({ error: { code: 'wrong-place' } });
     const moved = page({ during: (service) => service === 'versions' && moved.open(workspaces[1]!) });
     expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(moved.made).toEqual([]);
+    expect([...before.made, ...moved.made]).toEqual([]);
   });
 
   it('names the branch it made when it cannot open it', async () => {
@@ -373,6 +376,8 @@ describe('document.branch', () => {
       error: { code: 'wrong-place', message: `Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it. The branch Try (${branch}) was made.` },
     });
     expect(moved.visits).toEqual([]);
+    const between = page({ during: (service) => service === 'create' && between.open(null) });
+    expect(await call(between.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining(`The branch Try (${branch}) was made.`) } });
     const elsewhere = page({ landsIn: workspaces[1] });
     expect(await call(elsewhere.root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({
       error: { code: 'failed', message: `Onshape opened the workspace Design (${workspaces[1]}), not Try. The branch Try (${branch}) was made.` },

@@ -12,13 +12,13 @@ import { logLine, logMark } from './logs.ts';
 
 /**
  * The id of the scratch document's "Scenario start" version, which every run branches from. It
- * holds Part Studio 1 with Sketch 1, Sketch 2, Extrude 1 (Part 1) and the input Size (Default,
- * Large), an empty Assembly 1, Part Studio 2 with the inputs Length (Short, Long), Width, Hollow and Mark and a block, and
- * Part Studio 3 with Derived 1, which takes Part Studio 2's parts at Short as Onshape's Derived
- * dialog makes it. Versions cannot change: when scenarios need more, make a new version and put
- * its id here.
+ * holds Part Studio 1 with Sketch 1, Sketch 2, Extrude 1 (Part 1) and the input List_cadflowSize
+ * (Default, Large); an empty Assembly 1; Part Studio 2 with the inputs Length (Short, Long),
+ * Width, Hollow and Mark and a block; and Part Studio 3 with Derived 1, which takes Part Studio
+ * 2's parts at Short as Onshape's Derived dialog makes it. Versions cannot change: when scenarios
+ * need more, make a new version and put its id here.
  */
-export const startVersion = 'TODO';
+export const startVersion = '90bf96ee021d7c07af56cfdb';
 
 const address = /^https:\/\/cad\.onshape\.com\/documents\/([0-9a-f]{24})\/w\/([0-9a-f]{24})\/e\/([0-9a-f]{24})$/;
 

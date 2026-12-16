@@ -281,25 +281,40 @@ export function documentKit(world: PageWorld): void {
     if (typeof args.version !== 'string' || !args.version) throw new RangeError("Give branch a version's name or id, as documents.versions answers them.");
     if (typeof args.name !== 'string' || !args.name.trim()) throw new RangeError('Give branch a name for the new workspace.');
     const { model, workspaces } = await workspacesFrom(args, 'document.branch');
+    const workspaceId = model.get('workspaceId');
+    // A branch opens in the tab it was asked from, so a tab that has moved since gets none.
+    const movedAway = 'Another workspace opened in this tab after the branch was asked for, so no branch was made.';
+    if (typeof args.from === 'string' && workspaceId !== args.from) throw fail('wrong-place', movedAway);
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot make a branch of it.');
     const documentId = model.get('documentId');
+    // The model open now, or null while Onshape moves the tab between workspaces.
+    const stayed = (): Model | null => {
+      try {
+        const now = use('documentModel') as Model;
+        return now.get('documentId') === documentId && now.get('workspaceId') === workspaceId ? now : null;
+      } catch {
+        return null;
+      }
+    };
     const services = use('documentServices') as Any;
-    const listed = (await served(() => call(services.DocumentVersionResource, 'query', { documentId, offset: 0 }), "this document's versions")) as Any[] | { items?: Any[] };
-    const versions = (Array.isArray(listed) ? listed : (listed.items ?? [])).map((v) => ({ id: String(v.id), name: String(v.name) }));
-    const versionId = oneNamed(args.version, versions, ['version', 'versions'], 'This document');
-    // The tab may have moved while the versions were read: a branch is made only from where it was asked.
-    if (use('documentModel') !== model) throw fail('wrong-place', 'Another workspace opened in this tab while cadflow read the versions, so no branch was made.');
+    const listed = (await served(() => call(services.DocumentVersionResource, 'query', { documentId, offset: 0 }), "this document's versions")) as unknown;
+    const items = Array.isArray(listed) ? listed : (listed as Any)?.items;
+    const shaped = Array.isArray(items) && items.every((v: Any) => typeof v?.id === 'string' && typeof v.name === 'string');
+    if (!shaped) throw fail('not-available', "document.branch is off: Onshape's list of versions is not in the shape cadflow expects. Onshape itself is fine.");
+    const versionId = oneNamed(args.version, items as { id: string; name: string }[], ['version', 'versions'], 'This document');
+    if (!stayed()) throw fail('wrong-place', movedAway);
     const body = { documentId, versionId, name: args.name.trim(), description: '' };
     const made = (await served(() => call(use('branching'), 'create', {}, body), 'the branch', { verb: 'make', late: 'A branch may still be made: look at the workspaces.' })) as Any | null;
     if (!isId(made?.id)) throw fail('rejected', 'Onshape made no workspace.');
     const id = made!.id as string;
     // From here the branch exists, so every failure names it for the caller to open or delete.
     const madeIt = `The branch ${body.name} (${id}) was made.`;
-    if (use('documentModel') !== model) throw fail('wrong-place', `Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it. ${madeIt}`);
     try {
-      return await openWorkspace(model, id, [...workspaces, { id, name: body.name }], body.name);
+      const now = stayed();
+      if (!now) throw fail('wrong-place', 'Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it.');
+      return await openWorkspace(now, id, [...workspaces, { id, name: body.name }], body.name);
     } catch (error) {
-      throw error instanceof Failure ? fail(error.code, `${error.message} ${madeIt}`) : error;
+      throw error instanceof Failure ? fail(error.code, `${error.message} ${madeIt}`) : fail('failed', `cadflow could not open the branch: ${error instanceof Error ? error.message : String(error)}. ${madeIt}`);
     }
   }
 

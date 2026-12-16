@@ -24,7 +24,7 @@ const profile = join(app.run, 'profile');
 type Input = { id: string; name: string; options?: { id: string; name: string }[] };
 type Entry = [kind: 'value' | 'passed through', input: string, value: string | boolean | null, passedFrom: string | null];
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-// The tab it runs in: the setup's tabs come and go, so the one on screen is not always the one meant.
+// The tab it runs in: the scenario opens each Part Studio in a tab of its own, and reading opens another.
 let tab: number | undefined;
 const evaluate = (code: string) => app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const attempt = (changes: unknown[]) => evaluate(`return await cadflow.partStudio.change(${JSON.stringify(changes)});`);
@@ -75,7 +75,9 @@ try {
   await client.call(tabsClose, { id: tab });
   tab = (await client.call(tabsOpen, { url: at(tabNamed('Part Studio 2')) })).tab.id;
   await logLine(client, 'toolkit: The self-test found everything', sourceMark);
-  const { id: length, options } = ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs: Input[] }).inputs.find((i) => i.name === 'Length')! as Required<Input>;
+  // Onshape may answer no configuration until the Part Studio has loaded it.
+  const lengthInput = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs?: Input[] }).inputs?.find((i) => i.name === 'Length');
+  const { id: length, options } = (await poll('Part Studio 2 to show Length', lengthInput, 30_000)) as Required<Input>;
   const short = options.find((o) => o.name === 'Short')!.id;
   const long = options.find((o) => o.name === 'Long')!.id;
   saw(`Part Studio 2 has Length ${JSON.stringify(options)}, Width, Hollow and Mark`);
