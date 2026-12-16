@@ -450,7 +450,9 @@ describe('building a copy', () => {
   it('builds a package of its own beside the original: its own ids, and none of the original\'s keys', async () => {
     const from = join(temp('original'), 'shop');
     await createProject(from, 'shop');
-    write(from, { 'src/index.ts': readFileSync(join(from, 'src/index.ts'), 'utf8').replace("places: ['app'],", "places: ['app'],\n  keys: ['Alt+Shift+U'],") });
+    // A key gives no arguments, so a command with keys may need none.
+    const starter = readFileSync(join(from, 'src/index.ts'), 'utf8').replace("places: ['app'],", "places: ['app'],\n  keys: ['Alt+Shift+U'],");
+    write(from, { 'src/index.ts': starter.replace("{ description: 'The numbers to look through' }", "{ optional: true, description: 'The numbers to look through' }").replace('values.filter', '(values ?? []).filter') });
     const built = await buildPackage(from, { tsc });
     const before = tree(from);
 
