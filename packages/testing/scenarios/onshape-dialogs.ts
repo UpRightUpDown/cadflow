@@ -24,7 +24,7 @@ const { client, document, assembly } = app;
 const evaluate = (code: string, id = 'acme.supplier') => app.evaluate(id, code);
 const drawn = () => app.drawn('acme.supplier');
 // Answers what `test`, run in the page, finds, once it finds something within 5 seconds.
-const until = (what: string, test: string) => poll(what, () => evaluate(test), 5000);
+const until = (what: string, test: string, id = 'acme.supplier') => poll(what, () => evaluate(test, id), 5000);
 // Where a leaf element with this text shows on top inside `within`, and not inside `not`, once it does.
 const spot = (text: string, within: string, not: string) =>
   until(
@@ -184,7 +184,7 @@ try {
   );
   assert.equal(await evaluate(styles('globex.panel'), 'globex.panel'), 1, "Globex's stylesheet is not in the page.");
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');", 'globex.panel');
-  assert.equal(await until("Globex's row in the mate dialog", rowShows), 1, "Globex's row showed more than once in the mate dialog.");
+  assert.equal(await until("Globex's row in the mate dialog", rowShows, 'globex.panel'), 1, "Globex's row showed more than once in the mate dialog.");
   const changed = await logMark(client);
   await evaluate(
     `

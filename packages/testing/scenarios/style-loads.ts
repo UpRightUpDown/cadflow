@@ -59,7 +59,8 @@ const refusedAt = (tried: Tried, what: string) => {
 };
 const styleElement = "const style = document.createElement('style'); style.textContent = `#cadflow-style-box { background-image: url(${address}) }`; document.head.append(style); tried.blocked = style.sheet === null;";
 const htmlStyle = "const holder = document.createElement('div'); holder.innerHTML = `<style>#cadflow-style-box { background-image: url(${address}) }</style>`; document.body.append(holder); tried.blocked = holder.firstChild.sheet === null;";
-// A failed <link> could be the network as well: the same link loading from Onshape's world rules that out.
+// A <link> fails whether its world's policy refused it or the request failed; resource timing lists
+// a request that was sent even when it failed, so `loaded: false` means none left the page.
 const linkElement = "const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = address; link.onerror = () => { tried.blocked = true; }; document.head.append(link);";
 
 try {

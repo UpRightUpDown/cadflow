@@ -187,7 +187,8 @@ export function dialogsKit(world: PageWorld): Dialogs {
       // Onshape makes the dialog anew each time one opens, shows it empty, draws all its rows a
       // moment later, and takes it out as it closes. It redraws the rows as the person works,
       // which is the same dialog. A dialog is told once, when it first has the shape cadflow relies
-      // on, so one the shape check will turn off is never told.
+      // on: one that never takes it is never told, and one that loses it later is closed as the
+      // dialogs turn off.
       if (!now || told || !model || wrong !== null) return;
       const parameters = rowsOf(now);
       const type = model.getFeatureType();
