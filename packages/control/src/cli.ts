@@ -168,6 +168,7 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { stop: () =>
     // again after a while that later events do not put off.
     const project = join(folder, 'package.json');
     if (!existsSync(project)) {
+      clearTimeout(timer);
       missing ??= setTimeout(() => (existsSync(project) ? (missing = undefined) : end(`${folder} has no package.json any more.`)), 500);
       return;
     }
