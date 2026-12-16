@@ -96,6 +96,8 @@ export class Updates {
     if (!this.#installsItself) return this.#openPage(`${releases}/tag/v${version}`);
     const updater = await this.#load();
     if (!updater) return;
+    // The button shows the download from the click on, while the feed is looked at.
+    this.#set({ state: 'downloading', version, percent: 0 });
     // electron-updater downloads what its last check found, which can be hours old. A feed out of
     // reach leaves that to download.
     const newest = await this.#look(updater).catch(() => version);

@@ -69,10 +69,13 @@ describe('Updates', () => {
 
   it('looks again before a download someone asks for, and downloads the newest version', async () => {
     const feed = { version: '0.2.0' };
-    const { updates, updater } = setUp({ updater: fakeUpdater(feed) });
+    const { updates, updater, states } = setUp({ updater: fakeUpdater(feed) });
     await updates.check({ asked: true });
     feed.version = '0.3.0';
+    const clicked = states.length;
     await updates.download();
+    // The button shows the download at once, before the feed answers.
+    expect(states[clicked]).toEqual({ state: 'downloading', version: '0.2.0', percent: 0 });
     expect(updater.checks).toBe(2);
     expect(updates.state).toEqual({ state: 'ready', version: '0.3.0', install: 'restart' });
   });
