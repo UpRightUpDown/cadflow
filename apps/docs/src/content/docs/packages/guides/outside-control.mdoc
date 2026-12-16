@@ -98,6 +98,15 @@ A tab watches Onshape's model and selection only while a package listens or a pr
 
 `docs.read` answers the docs of the cadflow you are talking to, so they always match it: `llms.txt`, which says where each part of the docs is, each file it links to by the same path, the API's types in `cadflow.d.ts` and the manifest's schema in `manifest.schema.json`. From the command line, `cadflow docs` prints `llms.txt`, `cadflow docs guides/toolkit.md` prints a guide and `cadflow docs cadflow.d.ts` prints the types.
 
+## Read proposals
+
+A package can propose a change instead of making it, as [Propose a fillet instead](/packages/guides/changing-the-model/#propose-a-fillet-instead) shows. `proposals.list` answers the proposals you can see, newest first, and `proposals.get` answers one. A paired program sees those made while its own call into a package ran. The control file's token sees them all. `proposals.check` reads the proposal's tab again and answers whether it still matches the model, `proposals.discard` drops it, and `proposals.apply` answers `stale` or `unsupported`, because cadflow does not change the model for a proposal. Nothing about a proposal says Onshape applied it: read the feature list for that.
+
+```sh
+cadflow call proposals.list
+cadflow call proposals.check '{"id":"<id>"}'
+```
+
 ## Access
 
 A request from a web page is always refused. Every operation needs an access level: read, act or full. The token from `control.json` grants full access. A program the person pairs, with `cadflow pair` or by asking at `/pair`, gets its own token at the level the person gives it.

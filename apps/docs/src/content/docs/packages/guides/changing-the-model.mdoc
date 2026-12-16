@@ -170,3 +170,20 @@ cadflow.commands.handle('acme.tryExtrude', async () => {
 ```
 
 `change` also throws `busy` while the person has a feature or sketch open for editing in Onshape, and `cannot-edit` in a document they can only view. Steps never overlap: a second step waits for the first. The reference lists every error under [`cadflow.partStudio.change`](/packages/reference/part-studio/#cadflowpartstudiochange) and [`cadflow.assembly.change`](/packages/reference/assembly/#cadflowassemblychange).
+
+## Propose a fillet instead
+
+Your package can suggest a fillet without making it. cadflow keeps the suggestion as a [proposal](/glossary/), which the person or an outside program reads, checks and applies in Onshape themselves. cadflow sends nothing to Onshape for it, and the model and the selection stay as they are.
+
+To propose a fillet, add `"proposes": ["fillet"]` to your manifest and call `cadflow.propose.fillet` with the edges and the radius:
+
+```ts
+cadflow.commands.handle('acme.round', async () => {
+  const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge').map((item) => item.id);
+  if (edges.length === 0) return cadflow.notify('Select the edges to round first.');
+  const proposal = await cadflow.propose.fillet({ edges, radius: { value: 2, unit: 'mm' } });
+  cadflow.notify(`${proposal.title}. Apply it with Onshape's Fillet.`);
+});
+```
+
+cadflow checks that each id is an edge of a part in the Part Studio on screen, and records the model's version, its configuration and the tab with the proposal. Once any of them changes, the proposal is stale. A program asks cadflow to apply it with `proposals.apply`, and cadflow refuses: `stale` when the proposal no longer matches the model, and `unsupported` when it does, because cadflow cannot make sure Onshape adds the fillet to the model the proposal was checked against. [Outside control](/packages/guides/outside-control/#read-proposals) lists the operations.

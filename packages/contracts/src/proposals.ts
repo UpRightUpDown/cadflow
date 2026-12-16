@@ -39,16 +39,15 @@ export type FilletAsked = z.infer<typeof filletAsked>;
 
 /** Where a proposal was made: the model the package read when it proposed, and the tab it read it in. */
 const target = observation.extend({ tab: tabId.describe('The tab it was proposed in, from tabs.list') });
-export type ProposalTarget = z.infer<typeof target>;
 
 /**
  * Where a proposal stands. `proposed`: it matched the model when cadflow last checked. `stale`: the
  * model, the tab or the package changed since, so it no longer says what it would do. `discarded`:
  * someone discarded it. No state says a proposal was applied, because cadflow does not apply one.
  */
-export const proposalState = z.enum(['proposed', 'stale', 'discarded']);
+const proposalState = z.enum(['proposed', 'stale', 'discarded']);
 
-export const proposal = z.object({
+const proposal = z.object({
   id: z.string().describe("The proposal's id, which cadflow gave it"),
   kind: proposalKind,
   title: z.string().describe('What it would do, in words, such as Fillet 3 edges at 2 mm'),
