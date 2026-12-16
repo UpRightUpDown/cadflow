@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { useShellEvent, useShellState } from '../bridge.ts';
 import { KeysScreen } from './KeysScreen.tsx';
@@ -42,7 +43,9 @@ function usePreviewing(): boolean {
   const [on, setOn] = useState(false);
   useShellEvent(
     useCallback((event) => {
-      if (event.type === 'preview') setOn(event.on);
+      // The preview turns off as this page hides, and a hidden page may put React's render off,
+      // leaving the tint in the frame shown when the page next appears. Drawn at once instead.
+      if (event.type === 'preview') flushSync(() => setOn(event.on));
     }, []),
   );
   return on;

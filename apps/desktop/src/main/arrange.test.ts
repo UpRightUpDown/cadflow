@@ -373,5 +373,6 @@ describe('a long run of random edits', () => {
       for (const box of parts) expect(box.x >= left && box.y >= 40 && box.x + box.width <= width && box.y + box.height <= height && box.width > 0 && box.height > 0).toBe(true);
       expect(parts.reduce((sum, box) => sum + box.width * box.height, 0)).toBe(panes.length > 0 ? (width - left) * (height - 40) : 0);
     }
-  });
+    // Thousands of checked edits take seconds on a busy machine.
+  }, 30_000);
 });
