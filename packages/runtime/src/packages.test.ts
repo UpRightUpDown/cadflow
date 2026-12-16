@@ -2064,6 +2064,7 @@ describe("a package's typed command", () => {
       args: shop.commands[0]!.args,
       defaults: { strict: true },
       result: shop.commands[0]!.result,
+      takes: 'under',
       access: 'act',
       person: false,
       chained: true,
@@ -2111,14 +2112,21 @@ describe("a package's typed command", () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
     const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
-    const chain = tab.last('chain')!;
-    // Turning it off and on again loads the tab again, which ends its chain: the command would run anyway, once.
+    expect(tab.last('chain')).toBeDefined();
+    // Turning it off and on again registers it anew and reloads the tab, which ends the chain it was in.
     packages.turnOff('shop');
     packages.turnOn('shop');
     expect(tab.reloads()).toBe(1);
     packages.pages.receive(1, { type: 'hello' });
-    expect(chain.chain).toBeGreaterThanOrEqual(0);
     await expect(ran).rejects.toMatchObject({ code: 'command-changed' });
     expect(tab.sent.filter((m) => m.type === 'run')).toEqual([]);
+  });
+
+  it('says its package waits, rather than blaming the tab, while a package it requires is off', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "shop"] }', more: { shop: { ...shop, needs: [{ id: 'acme.views' }] } } });
+    packages.turnOff('acme.views');
+    const why = { code: 'not-available', message: 'Find short edges cannot run: Shop waits for a package it requires.' };
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: why, package: { state: 'waiting' } });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject(why);
   });
 });

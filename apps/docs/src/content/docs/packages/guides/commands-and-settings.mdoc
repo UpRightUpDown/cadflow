@@ -61,9 +61,32 @@ cadflow.commands.handle('acme.count', async () => {
 });
 ```
 
-A command runs in the [active tab](/glossary/), even when several panes are visible. If the current space is empty, or the tab is not one of the command's places, the command does not run and outside control gets `not-available`.
+A command runs in the [active tab](/glossary/), even when several panes are visible. If the current space is empty, no document is in that tab, or your package has not started in it, the command does not run and outside control gets `not-available`. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
 
 A command in page code has 60 seconds to answer. If the handler has not returned by then, the command fails with `failed`, and the message says it did not finish within 60 seconds. cadflow does not stop the handler, and drops what it returns later. Time spent waiting on the person does not count. That is while your package holds the keyboard and pointer, as `screen.pick`, `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while the person decides on an outside program's change. A handler that waits that long on anything else still fails.
+
+## Declare its arguments and answer
+
+A command can say what it takes and what it answers, with the same types as a function. `args` is an object type, `defaults` gives a value to each field a caller may leave out, and `result` is the type of the answer:
+
+```json command
+{
+  "id": "acme.short",
+  "title": "Find short edges",
+  "places": ["partStudio"],
+  "args": {
+    "type": "object",
+    "properties": { "under": { "type": "number", "minimum": 0 }, "strict": { "type": "boolean" } },
+    "required": ["under", "strict"]
+  },
+  "defaults": { "strict": true },
+  "result": { "type": "array", "items": { "type": "number" } }
+}
+```
+
+cadflow fills in the defaults and checks the arguments before your handler runs, and checks the answer before the caller gets it, so your handler never sees arguments the manifest does not allow. The caller gets `missing-args` for a required field with no default that it left out, `invalid-args` for one that does not fit, and `invalid-result` when your handler, or a package wrapping the command, answers something `result` does not allow. Each error names the fields in `fields`. A command without `args` or `result` takes any object and answers any JSON, unchecked.
+
+The palette and keys do not offer a command with a required field that has no default, since they have nothing to give it. `commands.describe` tells an outside program, or another package's developer, what a command takes and answers, its defaults and why it cannot run now, even while your package is off.
 
 ## Add a setting
 

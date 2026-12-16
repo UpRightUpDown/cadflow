@@ -214,7 +214,7 @@ export class Commands {
     }
     let args: JsonObject;
     try {
-      args = checkedArgs(spec, options.args ?? {});
+      args = checkedArgs(spec, options.args ?? {}, 'these arguments');
     } catch (error) {
       throw refuse(error as OperationError);
     }
@@ -228,7 +228,7 @@ export class Commands {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
-      const value = await spec.run(checkedArgs(spec, passed.args), captured);
+      const value = await spec.run(checkedArgs(spec, passed.args, 'the arguments a package in its chain passed on'), captured);
       return checkedResult(spec, value, spec.package ?? 'cadflow');
     });
     // A handler can stop the command and answer for it, or answer for it once it ran.
@@ -263,14 +263,16 @@ const whyNot = (spec: CommandSpec): Unavailable => spec.unavailable?.() ?? { cod
  * A typed command's arguments with its defaults filled in, or the error that names each field that
  * is missing or does not fit. An untyped command's arguments pass as they are.
  */
-function checkedArgs(spec: CommandSpec, given: JsonObject): JsonObject {
+function checkedArgs(spec: CommandSpec, given: JsonObject, which: string): JsonObject {
   if (!spec.args) return given;
   const args: JsonObject = { ...given };
-  for (const [name, value] of Object.entries(spec.defaults ?? {})) if (args[name] === undefined) args[name] = value;
-  const missing: FieldProblem[] = (spec.args.required ?? []).filter((name) => args[name] === undefined).map((name) => ({ path: name, message: 'Give a value for it' }));
+  // Own fields only: a name such as constructor is a field like any other, not Object's.
+  const left = (name: string) => !Object.hasOwn(args, name) || args[name] === undefined;
+  for (const [name, value] of Object.entries(spec.defaults ?? {})) if (left(name)) args[name] = value;
+  const missing: FieldProblem[] = (spec.args.required ?? []).filter(left).map((name) => ({ path: name, message: 'Give a value for it' }));
   if (missing.length > 0) throw new OperationError('missing-args', `${spec.title} needs ${missing.map((m) => m.path).join(', ')}.`, { fields: missing });
   const wrong = problemsWith(spec.args, args);
-  if (wrong.length > 0) throw new OperationError('invalid-args', `${spec.title} cannot take these arguments: ${fieldsText(wrong)}.`, { fields: wrong });
+  if (wrong.length > 0) throw new OperationError('invalid-args', `${spec.title} cannot take ${which}: ${fieldsText(wrong)}.`, { fields: wrong });
   return args;
 }
 

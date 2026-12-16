@@ -77,7 +77,7 @@ export function packageReference(m: Manifest): string {
     for (const c of m.commands) out.push(`| \`${c.id}\` | ${c.title} | ${c.places.join(', ')} | ${(c.keys ?? []).join(', ')} |`);
     out.push('');
     // A typed command's checks, as commands.describe tells them; an untyped one takes any object.
-    for (const c of m.commands.filter((c) => c.args || c.result)) {
+    for (const c of m.commands.filter((each) => each.args || each.result)) {
       const defaults = Object.entries(c.defaults ?? {}).map(([name, value]) => `- \`${name}\`: \`${JSON.stringify(value)}\``);
       out.push(
         `### ${c.id}`,

@@ -6,7 +6,7 @@
 // and MCP reach the same operation.
 import assert from 'node:assert/strict';
 import { packagesList, packagesTurnOn } from '@cadflow/contracts/package';
-import { commandsDescribe, commandsRun } from '@cadflow/contracts/shell';
+import { commandsDescribe, commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
@@ -36,6 +36,10 @@ try {
   assert.equal(on.package?.state, 'on');
   assert.equal((await edges())?.host?.state ?? 'stopped', 'stopped');
   console.log('  turned on, it is available, and describing it still started no host');
+  // The palette and keys offer no command that takes something they cannot give.
+  assert.equal(on.takes, 'lengths');
+  assert.equal((await client.call(commandsList, {})).commands.find((c) => c.id === 'acme.edges.short')?.takes, 'lengths');
+  console.log('  it takes lengths, which have no default, so the palette and keys do not offer it');
 
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.edges.short', args: { lengths } }), { result: [0.31, 0.5, 1.9] });
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.edges.short', args: { lengths, under: 0.5 } }), { result: [0.31] });

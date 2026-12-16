@@ -788,20 +788,17 @@ export class PackagePages {
 
   /** Whether a package's command can run in the tab on screen. */
   canRun(pkg: string, places: readonly Place[]): boolean {
-    const page = this.#activePage();
-    if (!page || !isOnshapeDocument(page.link.url())) return false;
-    const revision = this.#source().find((p) => p.id === pkg)?.revision;
-    if (revision === undefined || page.started.get(pkg) !== revision) return false;
-    return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
+    return this.whyNot(pkg, '', places) === undefined;
   }
 
-  /** Why a package's command cannot run in the tab on screen, when canRun says it cannot. */
-  whyNot(pkg: string, title: string, places: readonly Place[]): { code: string; message: string } {
+  /** Why a package's command cannot run in the tab on screen, or nothing when it can. */
+  whyNot(pkg: string, title: string, places: readonly Place[]): { code: string; message: string } | undefined {
     const page = this.#activePage();
     if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and none is on screen.` };
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
     if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the tab on screen.` };
-    return { code: 'wrong-place', message: `${title} works in ${places.join(', ')}, not in the tab on screen.` };
+    const inPlace = places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
+    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.join(', ')}, not in the tab on screen.` };
   }
 
   /** Whether a package's panel is open in the tab on screen. */

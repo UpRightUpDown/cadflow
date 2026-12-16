@@ -511,10 +511,6 @@ export class Packages {
   }
 
   /**
-   * The packages that are on, in the order they run, then the rest. One turned on in
-   * packages.json whose folder is gone is listed too, so it can be turned off.
-   */
-  /**
    * A command by id, as commands.describe tells it: from the command registry while its package
    * runs, and from the package's checked manifest while it is off. Nothing of the package runs.
    */
@@ -536,6 +532,7 @@ export class Packages {
       ...(declared.args ? { args: declared.args } : {}),
       ...(declared.defaults ? { defaults: { ...declared.defaults } } : {}),
       ...(declared.result ? { result: declared.result } : {}),
+      ...(takes(declared) ? { takes: takes(declared) } : {}),
     };
     // Registered under this package's name, so not another package's or cadflow's command of the same id.
     if (registered?.package === owner.id) return { ...registered, ...own };
@@ -544,7 +541,7 @@ export class Packages {
       title: declared.title,
       keys: [],
       available: false,
-      unavailable: { code: 'package-off', message: `${declared.title} cannot run: ${m.name} ${offWords[info.state]}.` },
+      unavailable: this.#notRunning(owner, declared.title) ?? { code: 'not-available', message: `${declared.title} cannot run yet: ${m.name} has not started.` },
       ...own,
       access: 'act',
       person: false,
@@ -552,6 +549,10 @@ export class Packages {
     };
   }
 
+  /**
+   * The packages that are on, in the order they run, then the rest. One turned on in
+   * packages.json whose folder is gone is listed too, so it can be turned off.
+   */
   list(): PackageInfo[] {
     const on = this.#on.map((id) => {
       const p = this.#find(id);
@@ -1182,16 +1183,17 @@ ${code}
             ...(c.args ? { args: c.args } : {}),
             ...(c.defaults ? { defaults: c.defaults } : {}),
             ...(c.result ? { result: c.result } : {}),
+            ...(takes(c) ? { takes: takes(c) } : {}),
             // A command in the app place runs in the package's host, with or without a tab.
             ...(c.places.includes('app')
               ? {
                   available: () => this.#active.has(p.id) && this.hosts.usable(p.id),
-                  unavailable: () => ({ code: 'not-available', message: `${c.title} cannot run: ${this.hosts.state(p.id)?.problem ?? `${m.name}'s host is off.`}` }),
+                  unavailable: () => this.#notRunning(p, c.title) ?? { code: 'not-available', message: `${c.title} cannot run: ${this.hosts.state(p.id)?.problem ?? `${m.name}'s host is off.`}` },
                   run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)),
                 }
               : {
                   available: () => this.pages.canRun(p.id, c.places),
-                  unavailable: () => this.pages.whyNot(p.id, c.title, c.places),
+                  unavailable: () => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, c.places),
                   capture: () => this.pages.activeId(),
                   run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
                 }),
@@ -1308,6 +1310,24 @@ ${code}
     return `It needs ${name}, ${why}. It runs once ${name} does.`;
   }
 
+  #stateOf(p: Installed): PackageInfo['state'] {
+    const m = p.entry.manifest;
+    if (!m || p.problem) return 'invalid';
+    if (!this.#on.includes(p.id)) return 'off';
+    if (!this.#active.has(p.id)) return 'waiting';
+    return this.pages.failure(p.id) ? 'failed' : 'on';
+  }
+
+  /**
+   * Why a package's command cannot run while its package does not: package-off for one turned off
+   * or that cannot be used, not-available for one on that waits or failed. Nothing while it runs.
+   */
+  #notRunning(p: Installed, title: string): { code: string; message: string } | undefined {
+    const state = this.#stateOf(p);
+    if (state === 'on') return undefined;
+    return { code: state === 'off' || state === 'invalid' ? 'package-off' : 'not-available', message: `${title} cannot run: ${p.entry.manifest?.name ?? p.id} ${offWords[state]}.` };
+  }
+
   #info(p: Installed): PackageInfo {
     const m = p.entry.manifest;
     const on = this.#on.includes(p.id);
@@ -1323,7 +1343,7 @@ ${code}
       description: m?.description ?? '',
       folder: p.entry.where,
       on,
-      state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
+      state: this.#stateOf(p),
       // Waiting is about other packages, not a file of this one.
       ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: problemText(problem) } : {}),
       commands: [
@@ -1350,12 +1370,17 @@ ${code}
 }
 
 // Why a package's declared command is not in the registry, by the package's state.
-const offWords: Record<PackageInfo['state'], string> = {
+const offWords: Record<Exclude<PackageInfo['state'], 'on'>, string> = {
   off: 'is turned off',
   waiting: 'waits for a package it requires',
   failed: 'failed as it started',
   invalid: 'cannot be used: its manifest has a mistake',
-  on: 'has not started yet',
+};
+
+/** A typed command's required arguments that have no default, which the palette and keys cannot give. */
+const takes = (c: Manifest['commands'][number]): string | undefined => {
+  const needed = (c.args?.required ?? []).filter((name) => !c.defaults || !Object.hasOwn(c.defaults, name));
+  return needed.length > 0 ? needed.join(', ') : undefined;
 };
 
 /** Every command a manifest adds: its own, and the show and close commands of its panels and tabs, each with where it works. */

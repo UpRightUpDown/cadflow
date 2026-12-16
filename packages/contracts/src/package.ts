@@ -81,7 +81,7 @@ const manifestCommand = z
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
   .superRefine((c, context) => {
     for (const [name, value] of Object.entries(c.defaults ?? {})) {
-      const field = c.args?.properties?.[name];
+      const field = c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined;
       if (!field) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is not a field of args` });
       else if (!['string', 'number', 'integer', 'boolean'].includes(field.type)) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is a ${field.type}: only a string, number, integer or boolean field takes a default` });
       else {

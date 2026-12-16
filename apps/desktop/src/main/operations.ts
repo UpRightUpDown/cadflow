@@ -140,7 +140,7 @@ export function registerBrowserOperations(
       if (off?.code === 'package-off') throw new OperationError('package-off', off.message, { cause: error });
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
-      if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;
+      if (!(error instanceof OperationError) || error.code in commandsRun.errors) throw error;
       throw new OperationError('failed', error.message, { cause: error });
     });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
