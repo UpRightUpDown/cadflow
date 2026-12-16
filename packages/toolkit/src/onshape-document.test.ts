@@ -131,7 +131,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
 }
 
 // Units are asked for in the workspace open then, and a delete keeps what other tabs have open, as the page runtime gives them.
-const given: Record<string, Record<string, unknown>> = { 'document.setUnits': { workspaceId: workspaces[0] }, 'document.deleteWorkspace': { keep: [] } };
+const given: Record<string, Record<string, unknown>> = { 'document.setUnits': { workspaceId: workspaces[0] }, 'document.deleteWorkspace': { keep: async () => [] } };
 const call = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument(root).call(name, { ...given[name], ...args });
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
@@ -428,11 +428,11 @@ describe('document.deleteWorkspace', () => {
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[1] })).toEqual({
       error: { code: 'not-allowed', message: "Main is the document's Main workspace, which cadflow never deletes." },
     });
-    expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: [third] })).toEqual({
+    expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toEqual({
       error: { code: 'wrong-place', message: 'Try is open in another cadflow tab: close it there before you delete it.' },
     });
     expect(away.deleted).toEqual([]);
-    expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: [workspaces[0]] })).toEqual({ value: undefined });
+    expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [workspaces[0]] })).toEqual({ value: undefined });
     expect(away.deleted).toEqual([{ documentId: 'd1', workspaceId: third }]);
   });
 
@@ -441,6 +441,7 @@ describe('document.deleteWorkspace', () => {
     expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-available' } });
     const unkept = page();
     expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: undefined })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: async () => null })).toMatchObject({ error: { code: 'not-available' } });
     expect([...unnamed.deleted, ...unkept.deleted]).toEqual([]);
   });
 

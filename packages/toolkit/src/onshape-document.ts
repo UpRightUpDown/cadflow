@@ -344,10 +344,11 @@ export function documentKit(world: PageWorld): void {
     const main = record?.id === documentId ? record?.defaultWorkspace?.id : undefined;
     if (!isId(main)) throw fail('not-available', "Onshape's record of the document does not say which workspace is Main, so cadflow deletes none. Ask again in a moment.");
     if (workspace === main) throw fail('not-allowed', `${args.workspace} is the document's Main workspace, which cadflow never deletes.`);
-    // The runtime gives the workspaces cadflow's other tabs have open.
-    const kept = Array.isArray(args.keep) ? (args.keep as unknown[]) : null;
-    if (!kept) throw fail('not-available', 'cadflow could not tell which workspaces its other tabs have open, so it deletes none.');
+    // The runtime reads the workspaces cadflow's tabs have open, now, right before the delete.
+    const kept = typeof args.keep === 'function' ? ((await (args.keep as () => Promise<unknown>)()) as unknown) : null;
+    if (!Array.isArray(kept)) throw fail('not-available', 'cadflow could not tell which workspaces its other tabs have open, so it deletes none.');
     if (kept.includes(workspace)) throw fail('wrong-place', `${args.workspace} is open in another cadflow tab: close it there before you delete it.`);
+    if (moved()) throw fail('wrong-place', movedAway);
     await served(() => call(use('branching'), 'delete', { documentId, workspaceId: workspace }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
     return undefined;
   }

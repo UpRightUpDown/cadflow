@@ -1,4 +1,4 @@
-import { tabsClose, tabsOpen } from '@cadflow/contracts/operations';
+import { tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, toolkitChecks } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
 import { poll } from './poll.ts';
@@ -58,7 +58,13 @@ export async function makeBranch(client: ControlClient, url: string, name: strin
   return ((await inTab(client, url, 'cadflow.document.branch', { version: startVersion, name })) as { workspaceId: string }).workspaceId;
 }
 
-/** Deletes a branch makeBranch made, from the workspace `url` names. */
+/**
+ * Deletes a branch makeBranch made, from the workspace `url` names, by its id or by the name it was
+ * made with. cadflow deletes no workspace a tab has open, so the run's tabs on it close first.
+ */
 export async function deleteBranch(client: ControlClient, url: string, workspace: string): Promise<void> {
+  for (const tab of (await client.call(tabsList, {})).tabs) {
+    if (tab.url.includes(`/w/${workspace}/`)) await client.call(tabsClose, { id: tab.id });
+  }
   await inTab(client, url, 'cadflow.document.deleteWorkspace', { workspace });
 }

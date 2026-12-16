@@ -2144,8 +2144,9 @@ export interface DocumentTools {
    * history panel does. Deleting has no entry in Onshape's undo list, and cadflow cannot bring a
    * deleted workspace back, so your manifest must ask for it with `asks.workspaces`, which the
    * person sees before turning your package on. Main, the workspace open in this tab and any
-   * workspace open in another cadflow tab are never deleted. When an outside program asks, the
-   * person is asked first.
+   * workspace open in another cadflow tab are never deleted. When a paired outside program asks,
+   * the person is asked first, by the workspace's name and id, unless they let that program change
+   * models freely.
    * @places onshape
    * @throws invalid-args `workspace` is not text, or is empty.
    * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is deleted.

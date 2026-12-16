@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { documentIdOf, isOnshapeDocument, placeOf } from './onshape-address.ts';
+import { documentIdOf, isOnshapeDocument, placeOf, workspaceIdOf } from './onshape-address.ts';
 
 const id = '0123456789abcdef01234567';
 
@@ -26,5 +26,11 @@ describe('an Onshape document address', () => {
     expect(placeOf(element)).not.toBe(placeOf(element.replace('/w/', '/v/')));
     expect(placeOf(element.replace('cad.', 'acme.'))).not.toBe(placeOf(element));
     expect(placeOf('https://cad.onshape.com/signin')).toBeNull();
+  });
+
+  it("names the workspace's id, or null where the address shows a version or is not a document", () => {
+    expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/w/aaaaaaaaaaaaaaaaaaaaaaaa/e/bbbbbbbbbbbbbbbbbbbbbbbb`)).toBe('aaaaaaaaaaaaaaaaaaaaaaaa');
+    expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/v/aaaaaaaaaaaaaaaaaaaaaaaa/e/bbbbbbbbbbbbbbbbbbbbbbbb`)).toBeNull();
+    expect(workspaceIdOf(`https://example.org/documents/${id}/w/aaaaaaaaaaaaaaaaaaaaaaaa`)).toBeNull();
   });
 });
