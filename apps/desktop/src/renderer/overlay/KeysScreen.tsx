@@ -7,7 +7,7 @@ import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
-import { KeyRecorder } from './KeyRecorder.tsx';
+import { KeyRecorder, KeysTaken } from './KeyRecorder.tsx';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
 
@@ -37,7 +37,6 @@ function Recorder({
   replacing: Binding | null;
   onDone: () => void;
 }) {
-  const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
   return (
     <KeyRecorder
       platform={state.platform}
@@ -47,15 +46,7 @@ function Recorder({
         if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, ...entryOf(replacing) });
         else await call(keysAdd, { keys: text, command: command.id });
       }}
-      renderWarning={(text) => {
-        const taken = state.bindings.filter((b) => b.keys === text && (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id);
-        if (taken.length === 0) return null;
-        return (
-          <Notice tone="warning">
-            {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Once kept, the list shows which one runs.
-          </Notice>
-        );
-      }}
+      renderWarning={(text) => <KeysTaken state={state} keys={text} other={(b) => (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id} />}
     />
   );
 }

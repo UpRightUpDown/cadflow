@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
+import type { JsonObject } from '@cadflow/contracts/page';
 import type { FieldProblem } from '@cadflow/contracts/value-type';
 import { callAnswer, commandsRun, shellEvent, shellState, type PreviewBounds, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
-import type { JsonObject } from '@cadflow/contracts/page';
 
 interface Bridge {
-  call(name: string, args: unknown): Promise<unknown>;
+  call(name: string, args: unknown, shows?: boolean): Promise<unknown>;
   onState(listener: (state: unknown) => void): () => void;
   onEvent(listener: (event: unknown) => void): () => void;
   setRecording(recording: boolean): void;
@@ -33,9 +33,12 @@ export class CallError extends Error {
 /** What to show for a failed call. */
 export const failureMessage = (failure: unknown) => (failure instanceof CallError ? failure.message : String(failure));
 
-/** Runs an operation, the same one outside control runs, and answers its checked result. */
-export async function call<D extends OperationDefinition>(definition: D, args: ArgsOf<D>): Promise<ResultOf<D>> {
-  const answer = callAnswer.parse(await window.cadflow.call(definition.name, args));
+/**
+ * Runs an operation, the same one outside control runs, and answers its checked result. `shows` says
+ * the screen shows the answer, a failure included, so cadflow does not say it again elsewhere.
+ */
+export async function call<D extends OperationDefinition>(definition: D, args: ArgsOf<D>, shows?: boolean): Promise<ResultOf<D>> {
+  const answer = callAnswer.parse(await window.cadflow.call(definition.name, args, shows));
   if ('error' in answer) throw new CallError(answer.error.code, answer.error.message, answer.error.fields);
   return definition.result.parse(answer.result) as ResultOf<D>;
 }

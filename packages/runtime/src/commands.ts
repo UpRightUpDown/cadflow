@@ -1,7 +1,7 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
 import type { Access } from '@cadflow/contracts/operation';
 import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
-import { fieldsText, problemsWith, type FieldProblem, type ValueType } from '@cadflow/contracts/value-type';
+import { fieldsText, filledArgs, problemsWith, type ValueType } from '@cadflow/contracts/value-type';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
@@ -93,8 +93,18 @@ export interface CommandFinished {
   error?: { code: string; message: string };
 }
 
-/** Hears each command that finished, and what a failed one threw, for cadflow's own log only. */
-type FinishedListener = (event: CommandFinished, error?: unknown) => void;
+/**
+ * Hears each command that finished, and what a failed one threw, for cadflow's own log only, and
+ * whether whoever asked shows its answer, a failure included, as a command's page in the palette does.
+ */
+type FinishedListener = (event: CommandFinished, error: unknown, shown: boolean) => void;
+
+interface RunOptions {
+  args?: JsonObject;
+  source: CommandSource;
+  /** Whoever asked shows the answer, a failure included, so cadflow need not say it anywhere else. */
+  shown?: boolean;
+}
 
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
@@ -185,7 +195,7 @@ export class Commands {
    */
   check(id: string, args: JsonObject): void {
     const spec = this.#specs.get(id);
-    if (spec) checkedArgs(spec, args, 'these arguments');
+    if (spec) checkedArgs(spec, args, false);
   }
 
   /** The access an outside program needs to run a command. */
@@ -204,12 +214,12 @@ export class Commands {
    * arguments or stop it; one only the person runs goes straight to its code. Answers what it gave
    * back, and the package that stopped it if one did.
    */
-  run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+  run(id: string, options: RunOptions): Promise<Outcome> {
     // A key or the shell is the person, whatever a program's call left behind where it reached cadflow.
     return options.source === 'outside' ? this.#run(id, options) : onBehalfOf([], () => this.#run(id, options));
   }
 
-  async #run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+  async #run(id: string, options: RunOptions): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
@@ -217,7 +227,7 @@ export class Commands {
     const asked = { args: options.args ?? {} };
     const refuse = (error: OperationError) => {
       // Not offered to the chain, but a button that asked for it hears why.
-      this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
+      this.#tell({ ...done, error: { code: error.code, message: error.message } }, error, options.shown);
       return error;
     };
     if (!(spec.available?.(asked) ?? true)) {
@@ -253,16 +263,16 @@ export class Commands {
       // between anyone and one that manages packages, which a package must not stop or redirect.
       // The answer is checked again here, whatever the chain did with it.
       const outcome = settle(spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle }));
-      this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
+      this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done, undefined, options.shown);
       return outcome;
     } catch (error) {
-      this.#tell({ ...done, error: failureOf(error, id) }, error);
+      this.#tell({ ...done, error: failureOf(error, id) }, error, options.shown);
       throw error;
     }
   }
 
-  #tell(event: CommandFinished, error?: unknown): void {
-    for (const listener of this.#finished) listener(event, error);
+  #tell(event: CommandFinished, error: unknown, shown = false): void {
+    for (const listener of this.#finished) listener(event, error, shown);
   }
 }
 
@@ -277,17 +287,9 @@ const whyNot = (spec: CommandSpec): Unavailable => spec.unavailable?.() ?? { cod
  */
 function checkedArgs(spec: CommandSpec, given: JsonObject, chained: boolean): JsonObject {
   if (!spec.args) return given;
-  const args: JsonObject = { ...given };
-  // Own fields only: a name such as constructor is a field like any other, not Object's.
-  const left = (name: string) => !Object.hasOwn(args, name) || args[name] === undefined;
-  for (const [name, value] of Object.entries(spec.defaults ?? {})) if (left(name)) args[name] = value;
-  const missing: FieldProblem[] = (spec.args.required ?? []).filter(left).map((name) => ({ path: name, message: 'Give a value for it' }));
-  // Only the caller leaves a field out; a package in its chain that drops one passed on arguments that do not fit.
-  if (missing.length > 0 && !chained) throw new OperationError('missing-args', `${spec.title} needs ${missing.map((m) => m.path).join(', ')}.`, { fields: missing });
-  const wrong = [...missing, ...problemsWith(spec.args, args).filter((p) => !missing.some((m) => m.path === p.path))];
-  const which = chained ? 'the arguments a package in its chain passed on' : 'these arguments';
-  if (wrong.length > 0) throw new OperationError('invalid-args', `${spec.title} cannot take ${which}: ${fieldsText(wrong)}.`, { fields: wrong });
-  return args;
+  const filled = filledArgs(spec.title, spec.args, spec.defaults, given, chained);
+  if ('error' in filled) throw new OperationError(filled.error.code, filled.error.message, { fields: filled.error.fields });
+  return filled.args as JsonObject;
 }
 
 /** A typed command's answer as checked, with an answer of nothing as null; who gave it is named if it does not fit. */

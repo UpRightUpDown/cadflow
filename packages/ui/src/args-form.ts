@@ -74,12 +74,17 @@ function valueOf(field: Field, entry: string): Json {
   }
 }
 
-/** The arguments to send. A box left empty is left out, so cadflow fills its default or says it is missing. */
+/**
+ * The arguments to send. A box left empty, or a switch left at its default, is left out, so cadflow
+ * fills the default or says it is missing, and a key saved from the form keeps only what was chosen.
+ */
 export function argsOf(fields: readonly Field[], entries: Entries): JsonObject {
   const args: JsonObject = {};
   for (const field of fields) {
     const entry = entries[field.name];
-    if (typeof entry === 'boolean') args[field.name] = entry;
+    if (typeof entry === 'boolean') {
+      if (entry !== field.fallback) args[field.name] = entry;
+    }
     else if (entry !== undefined && entry.trim() !== '') args[field.name] = valueOf(field, entry);
   }
   return args;
@@ -128,9 +133,10 @@ function sampleOf(type: ValueType): Json {
  * are cadflow's or plain words from the manifest, so it holds nothing a shell would run. None for a
  * command only the person runs.
  */
-export function exampleCall(command: Pick<CommandDescription, 'id' | 'args' | 'defaults' | 'person'>): string | null {
+export function exampleCall(command: Pick<CommandDescription, 'id' | 'args' | 'defaults' | 'person'>, platform: string): string | null {
   if (command.person) return null;
   const args = Object.fromEntries((fieldsOf(command) ?? []).filter((f) => f.required).map((f) => [f.name, sampleOf(f.type)]));
   const call = JSON.stringify({ id: command.id, ...(Object.keys(args).length > 0 ? { args } : {}) });
-  return `cadflow call commands.run '${call}'`;
+  // On Windows, cadflow is a .cmd file, and PowerShell drops the double quotes it hands one unless escaped.
+  return `cadflow call commands.run '${platform === 'win32' ? call.replaceAll('"', '\\"') : call}'`;
 }

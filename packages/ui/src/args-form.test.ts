@@ -41,9 +41,10 @@ describe('the arguments form', () => {
     expect(fieldsOf(command(undefined))).toBeNull();
   });
 
-  it('leaves an empty box out so cadflow fills its default, and starts a switch at its default', () => {
+  it('leaves out an empty box and a switch at its default, so cadflow fills the default', () => {
     const fields = fieldsOf(short) ?? [];
-    expect(argsOf(fields, { ...startingEntries(fields), lengths: '0.31, 0.5,1.9, 2', under: ' ' })).toEqual({ lengths: [0.31, 0.5, 1.9, 2], strict: true });
+    expect(argsOf(fields, { ...startingEntries(fields), lengths: '0.31, 0.5,1.9, 2', under: ' ' })).toEqual({ lengths: [0.31, 0.5, 1.9, 2] });
+    expect(argsOf(fields, { ...startingEntries(fields), lengths: '1', strict: false })).toEqual({ lengths: [1], strict: false });
   });
 
   it('sends what does not parse as typed, so cadflow is the one that refuses it', () => {
@@ -63,16 +64,18 @@ describe('the arguments form', () => {
   });
 
   it('makes an example call from the types alone, giving only what has no default, and none for a command only the person runs', () => {
-    expect(exampleCall(short)).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"lengths":[0]}}'`);
-    expect(exampleCall(command(undefined))).toBe(`cadflow call commands.run '{"id":"acme.edges.short"}'`);
-    expect(exampleCall(command({ type: 'object', properties: { unit: { type: 'string', enum: ['mm', 'in'] } }, required: ['unit'] }))).toBe(
+    expect(exampleCall(short, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"lengths":[0]}}'`);
+    expect(exampleCall(command(undefined), 'linux')).toBe(`cadflow call commands.run '{"id":"acme.edges.short"}'`);
+    expect(exampleCall(command({ type: 'object', properties: { unit: { type: 'string', enum: ['mm', 'in'] } }, required: ['unit'] }), 'linux')).toBe(
       `cadflow call commands.run '{"id":"acme.edges.short","args":{"unit":"mm"}}'`,
     );
     // A package's text that a shell would run, in PowerShell or cmd, never reaches the example.
     for (const sneaky of ["x'; Start-Process calc; '", '" & calc & "']) {
-      const example = exampleCall(command({ type: 'object', properties: { note: { type: 'string', enum: [sneaky] } }, required: ['note'] }));
+      const example = exampleCall(command({ type: 'object', properties: { note: { type: 'string', enum: [sneaky] } }, required: ['note'] }), 'linux');
       expect(example).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"note":"text"}}'`);
     }
-    expect(exampleCall({ ...short, person: true })).toBeNull();
+    expect(exampleCall({ ...short, person: true }, 'linux')).toBeNull();
+    // PowerShell keeps the double quotes it hands cadflow.cmd only when they are escaped.
+    expect(exampleCall(short, 'win32')).toBe(`cadflow call commands.run '{\\"id\\":\\"acme.edges.short\\",\\"args\\":{\\"lengths\\":[0]}}'`);
   });
 });

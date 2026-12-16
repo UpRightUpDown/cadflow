@@ -87,6 +87,12 @@ cadflow tabs open '"https://example.com/?a=1&b=2"'
 
 In `cmd`, double quotes are enough.
 
+Escape each double quote inside JSON with a backslash, as a command's page in the palette does on Windows:
+
+```powershell
+cadflow call commands.run '{\"id\":\"tabs.new\"}'
+```
+
 ## When it says cadflow is not running
 
 If the command line says cadflow is not running while its window is open, check that both use the same user folder. If they do, outside control could not start when cadflow did, and the [log](/use/troubleshooting/#read-the-log) says why. Quit cadflow and start it again.

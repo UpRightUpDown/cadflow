@@ -154,8 +154,11 @@ export const shellEvent = z.discriminatedUnion('type', [
 export type ShellEvent = z.infer<typeof shellEvent>;
 
 
-/** What the shell sends on `channels.call`: an operation's name and its arguments, which the operation checks. */
-export const shellCall = z.object({ name: z.string(), args: z.unknown() });
+/**
+ * What the shell sends on `channels.call`: an operation's name and its arguments, which the operation
+ * checks, and whether the screen that asked shows the answer, a failure included.
+ */
+export const shellCall = z.object({ name: z.string(), args: z.unknown(), shows: z.boolean().optional() });
 export type ShellCall = z.infer<typeof shellCall>;
 
 /** What the main process answers on `channels.call`. */
@@ -294,7 +297,7 @@ export const settingsReset = defineOperation({
 
 export const keysList = defineOperation({
   name: 'keys.list',
-  description: 'List every binding with its command, keys, place and source, and any mistakes in keys.json.',
+  description: 'List every binding with its command, keys and source, and any mistakes in keys.json.',
   access: 'read',
   args: z.object({}),
   result: z.object({ bindings: z.array(binding), problems: z.array(problem) }),

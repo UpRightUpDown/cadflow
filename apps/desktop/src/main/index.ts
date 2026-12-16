@@ -589,7 +589,7 @@ ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswe
   const parsed = shellCall.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
-    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell' }) };
+    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell', ...(parsed.data.shows ? { shows: true } : {}) }) };
   } catch (error) {
     const failure = error instanceof OperationError ? error : new OperationError('internal', 'Failed inside cadflow.');
     if (failure.code === 'internal') log.write('error', 'cadflow', `${parsed.data.name} failed: ${String(failure.cause ?? error)}`);

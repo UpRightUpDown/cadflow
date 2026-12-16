@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { placeNames } from '@cadflow/contracts/package';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { commandsDescribe, commandsRun, keysAdd, type CommandDescription, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
-import { typeScriptOf, type FieldProblem } from '@cadflow/contracts/value-type';
+import { filledArgs, typeScriptOf, type FieldProblem } from '@cadflow/contracts/value-type';
 import { argsOf, exampleCall, fieldsOf, problemsByField, startingEntries, type Entries } from '@cadflow/ui/args-form';
 import { ArgField } from '@cadflow/ui/components/arg-field';
 import { Button } from '@cadflow/ui/components/button';
@@ -11,7 +11,7 @@ import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { ResultView } from '@cadflow/ui/components/result-view';
 import { call, CallError, failureMessage, run } from '../bridge.ts';
-import { KeyRecorder } from './KeyRecorder.tsx';
+import { KeyRecorder, KeysTaken } from './KeyRecorder.tsx';
 
 const close = () => run('screen.close');
 
@@ -69,50 +69,57 @@ export function Palette({ state }: { state: ShellState }) {
         {opened ? (
           <CommandPage key={opened.command.id} state={state} opened={opened} onBack={() => setOpened(null)} />
         ) : (
-          <Command
-            label="Commands"
-            value={selected}
-            onValueChange={setSelected}
-            loop
+          <div
             onKeyDown={(event) => {
               if (event.key === 'Escape') close();
-              if (event.key === 'Tab' && !event.shiftKey && selected) {
+              if (event.key === 'Tab' && !event.shiftKey && selected && event.target instanceof HTMLInputElement) {
                 event.preventDefault();
                 void open(selected);
               }
             }}
           >
-            <CommandInput autoFocus placeholder="Type a command" value={query} onValueChange={(text) => (setQuery(text), setFailure(null))} />
-            <CommandList>
-              <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
-              {available.map((command) => (
-                <CommandItem key={command.id} value={command.id} keywords={[command.title]} data-tour={tourCommands[command.id]} onSelect={() => void choose(command)}>
-                  <span className="flex-1 truncate">{command.title}</span>
-                  {command.keys[0] && <Kbd keys={command.keys[0]} />}
-                </CommandItem>
-              ))}
-            </CommandList>
-            {failure && <Notice tone="error" className="px-3 pb-2">{failure}</Notice>}
+            <Command label="Commands" value={selected} onValueChange={setSelected} loop>
+              <CommandInput autoFocus placeholder="Type a command" value={query} onValueChange={(text) => (setQuery(text), setFailure(null))} />
+              <CommandList>
+                <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
+                {available.map((command) => (
+                  <CommandItem key={command.id} value={command.id} keywords={[command.title]} data-tour={tourCommands[command.id]} onSelect={() => void choose(command)}>
+                    <span className="flex-1 truncate">{command.title}</span>
+                    {command.keys[0] && <Kbd keys={command.keys[0]} />}
+                  </CommandItem>
+                ))}
+              </CommandList>
+              {failure && <Notice tone="error" className="px-3 pb-2">{failure}</Notice>}
+            </Command>
+            {/* Outside the list, so Enter on it opens the page rather than running the command. */}
             <div className="flex h-9 items-center justify-end gap-1 border-t border-border px-2 text-xs text-muted-foreground">
               <Button variant="ghost" size="sm" disabled={!selected} onClick={() => void open(selected)}>
                 Details <Kbd keys="Tab" />
               </Button>
             </div>
-          </Command>
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-type Outcome = { kind: 'answer'; value: JsonObject[string] | undefined } | { kind: 'error'; code: string; message: string; fields: readonly FieldProblem[] };
+type Outcome =
+  | { kind: 'answer'; value: JsonObject[string] | undefined; stoppedBy?: string }
+  | { kind: 'error'; code: string; message: string; fields: readonly FieldProblem[] };
 
 const outcomeOf = (failure: unknown): Outcome =>
   failure instanceof CallError ? { kind: 'error', code: failure.code, message: failure.message, fields: failure.fields } : { kind: 'error', code: 'failed', message: String(failure), fields: [] };
 
 /** Runs a command as the person, from the palette, and answers what it gave back or why it did not run. */
 const runOf = (id: string, args: JsonObject): Promise<Outcome> =>
-  call(commandsRun, { id, ...(Object.keys(args).length > 0 ? { args } : {}) }).then((done): Outcome => ({ kind: 'answer', value: done.result }), outcomeOf);
+  call(commandsRun, { id, ...(Object.keys(args).length > 0 ? { args } : {}) }, true).then(
+    (done): Outcome => ({ kind: 'answer', value: done.result, ...(done.stoppedBy ? { stoppedBy: done.stoppedBy } : {}) }),
+    outcomeOf,
+  );
+
+// Only a refusal of what was given names fields of the form; a bad answer's fields are the answer's.
+const placeable = (outcome: Outcome | null) => (outcome?.kind === 'error' && (outcome.code === 'missing-args' || outcome.code === 'invalid-args') ? outcome.fields : []);
 
 function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Opened; onBack: () => void }) {
   const { command } = opened;
@@ -122,23 +129,30 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [recording, setRecording] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  const [saveProblems, setSaveProblems] = useState<readonly FieldProblem[]>([]);
   const first = useRef<HTMLDivElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
-  const shown = outcome?.kind === 'error' && outcome.fields.length > 0 ? outcome.fields : saveProblems;
+  const shown = placeable(outcome);
   const problems = problemsByField(fields ?? [], shown);
   const args = () => (fields ? argsOf(fields, entries) : {});
   // A refusal whose every problem shows beside its box is not said again in full, only where to look.
-  const placed = outcome?.kind === 'error' && outcome.fields.length > 0 && outcome.fields.every((problem) => problems.has(problem.path.split('.')[0]!));
+  const placed = shown.length > 0 && shown.every((problem) => problems.has(problem.path.split('.')[0]!));
+  const titleId = `palette-page-${command.id}`;
 
-  const settle = (answer: Outcome) => {
-    setOutcome(answer);
-    setRunning(false);
-  };
   const submit = () => {
+    const given = args();
+    if (!command.result) {
+      // It answers nothing, so the palette closes as it runs, as from the list, and the command keeps
+      // the page or screen it opens. What it was given is checked first, so a refusal shows here.
+      const checked = command.args ? filledArgs(command.title, command.args, command.defaults, given) : null;
+      if (checked && 'error' in checked) return setOutcome({ kind: 'error', ...checked.error });
+      void close().then((closed) => closed && run(command.id, given));
+      return;
+    }
     setRunning(true);
-    setSaveProblems([]);
-    void runOf(command.id, args()).then(settle);
+    void runOf(command.id, given).then((answer) => {
+      setOutcome(answer);
+      setRunning(false);
+    });
   };
 
   useEffect(() => {
@@ -165,14 +179,16 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
     first.current?.querySelector<HTMLElement>('input, select, textarea, button[role="switch"], button[type="submit"]')?.focus();
   }, []);
 
-  const example = exampleCall(command);
+  const example = exampleCall(command, state.platform);
   const fromPackage = command.package ? `From ${command.package.name} ${command.package.version}` : 'One of cadflow’s own';
   // Where it works, when that is not everywhere.
   const where = command.places && command.places.some((place) => place !== 'app') ? ` · ${command.places.map((place) => placeNames[place]).join(', ')}` : '';
   return (
     <div ref={first} className="flex max-h-[min(560px,calc(100vh-120px))] flex-col gap-3 overflow-y-auto p-4">
       <div>
-        <h2 className="text-md font-semibold text-foreground">{command.title}</h2>
+        <h2 id={titleId} className="text-md font-semibold text-foreground">
+          {command.title}
+        </h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {fromPackage}
           {where} · <span className="font-mono">{command.id}</span>
@@ -180,6 +196,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       </div>
       {command.unavailable && <Notice tone="warning">{command.unavailable.message}</Notice>}
       <form
+        aria-labelledby={titleId}
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
@@ -198,12 +215,13 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
               field={field}
               entry={entries[field.name]}
               problems={problems.get(field.name)}
-              onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))}
+              onChange={(entry) => (setEntries((now) => ({ ...now, [field.name]: entry })), setSaved(null))}
             />
           ))
         )}
         <div className="flex items-center gap-2">
-          <Button type="submit" disabled={running}>
+          {/* Not disabled while it runs, which would drop the focus; a second press waits for the first. */}
+          <Button type="submit" aria-disabled={running} className="aria-disabled:opacity-40">
             {running ? 'Running' : `Run ${command.title}`}
           </Button>
           {/* A key gives a package's command the values filled in here, its preset. */}
@@ -223,20 +241,25 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
           layout={state.keyboardLayout}
           // The Save button goes while keys are recorded, taking the focus with it; it takes the focus
           // back after, so Esc still reaches the page.
-          onDone={() => (setRecording(false), requestAnimationFrame(() => saveButton.current?.focus()))}
+          onDone={() => (setRecording(false), requestAnimationFrame(() => document.activeElement === document.body && saveButton.current?.focus()))}
           keep={async (keys) => {
             const given = args();
             try {
               await call(keysAdd, { keys, command: command.id, ...(Object.keys(given).length > 0 ? { args: given } : {}) });
-              setSaveProblems([]);
+              setOutcome(null);
               setSaved(Object.keys(given).length > 0 ? `${keys} now runs it with these values.` : `${keys} now runs it with its defaults.`);
             } catch (failure) {
-              // What does not fit shows beside its field, as for a run.
-              if (failure instanceof CallError) setSaveProblems(failure.fields);
-              setOutcome(null);
-              throw failure;
+              const refused = outcomeOf(failure);
+              const marked = placeable(refused)[0];
+              // Anything else, such as keys it cannot have, shows under the recorder, which keeps listening.
+              if (!marked) throw failure;
+              // A value that does not fit shows beside its box, as for a run, and the recorder lets go
+              // of the keyboard so that box can be fixed.
+              setOutcome(refused);
+              requestAnimationFrame(() => document.getElementById(`palette-arg-${marked.path.split('.')[0]}`)?.focus());
             }
           }}
+          renderWarning={(keys) => <KeysTaken state={state} keys={keys} other={(binding) => binding.command !== command.id} />}
         />
       )}
       {saved && (
@@ -245,8 +268,11 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
         </p>
       )}
       <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-2">
-        {outcome?.kind === 'answer' && <ResultView value={outcome.value} />}
-        {outcome?.kind === 'error' && <Notice tone="error">{placed ? `Fix ${problems.size === 1 ? 'the value' : `the ${problems.size} values`} marked above, then run it again.` : outcome.message}</Notice>}
+        {outcome?.kind === 'answer' && outcome.stoppedBy !== undefined && (
+          <p className="text-xs text-muted-foreground">{outcome.value === undefined ? `${outcome.stoppedBy} stopped it, so it did not run.` : `${outcome.stoppedBy} answered for it.`}</p>
+        )}
+        {outcome?.kind === 'answer' && (outcome.stoppedBy === undefined || outcome.value !== undefined) && <ResultView value={outcome.value} />}
+        {outcome?.kind === 'error' && <Notice tone="error">{placed ? `Fix ${problems.size === 1 ? 'the value' : `the ${problems.size} values`} marked above.` : outcome.message}</Notice>}
       </section>
       <details className="group text-xs text-muted-foreground">
         <summary className="w-fit cursor-default rounded-sm py-1 font-medium text-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">For outside programs</summary>

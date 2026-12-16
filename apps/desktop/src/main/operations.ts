@@ -134,7 +134,7 @@ export function registerBrowserOperations(
     // A command that does what an operation does needs that operation's access, however it is asked.
     const needed = commands.access(id);
     if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), shown: caller.shows === true }).catch((error: unknown) => {
       // A command whose package is installed but not on, or went off while its chain ran, says so.
       // So does one whose package cannot be used, whose manifest cadflow could not read.
       const off = error instanceof OperationError && error.code === 'command-not-found' ? (packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id)) : undefined;

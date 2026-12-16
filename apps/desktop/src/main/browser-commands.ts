@@ -256,11 +256,11 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
 
 /**
  * Says why a command failed, whoever in cadflow asked for it: a key, a menu, a button or the
- * palette. Nobody waits on those answers, so this is the one place a failure shows. An outside
- * program gets the failure in its own answer.
+ * palette's list. Nobody waits on those answers, so this is the one place a failure shows. An
+ * outside program gets the failure in its own answer, and a command's page in the palette shows it.
  */
 export function sayFailures(commands: Commands, report: { log: (text: string) => void; warn: (text: string) => void }): void {
-  commands.onFinished((event, error) => {
+  commands.onFinished((event, error, shown) => {
     if (!event.error || event.source === 'outside') return;
     // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
     // can run, so this was a second click or a race.
@@ -271,6 +271,6 @@ export function sayFailures(commands: Commands, report: { log: (text: string) =>
     // person hears it.
     if (event.source === 'shell' && commands.takes(event.command) && reservedIds.includes(event.command.split('.')[0]!) && !event.command.startsWith('layout.')) return;
     report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
-    report.warn(event.error.message);
+    if (!shown) report.warn(event.error.message);
   });
 }

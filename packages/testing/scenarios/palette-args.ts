@@ -3,11 +3,12 @@
 // beside the field they name, and its answer shows as a list. Save as a key keeps what the form
 // holds as the key's preset, after cadflow checked it against the command's types, and the key runs
 // it. A command that takes nothing and answers something shows its answer at once. Tab shows any
-// command's page, with an example call made from its types alone. A command whose package went off
-// while its page was open says so when run.
+// command's page, with an example call made from its types alone; Run on one that answers nothing
+// closes the palette as it runs. A command whose package went off while its page was open says so.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { eventsRead } from '@cadflow/contracts/events';
+import { tabsList } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { keysList, shellShow } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
@@ -38,6 +39,8 @@ async function pick(client: ControlClient, page: Page, search: string, id: strin
 }
 const textOf = (page: Page, selector: string) => page.read<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`);
 const lengthsError = '#palette-arg-lengths-error';
+// As the page shows it: on Windows, PowerShell needs the double quotes escaped.
+const example = (json: string) => `cadflow call commands.run '${process.platform === 'win32' ? json.replaceAll('"', '\\"') : json}'`;
 
 for (const theme of ['light', 'dark'] as const) {
   const { env, press } = keyboard();
@@ -55,17 +58,18 @@ for (const theme of ['light', 'dark'] as const) {
     // Run with nothing given: cadflow names the field it is missing, beside that field.
     await key(overlay, 'Enter');
     assert.equal(await waitFor('the missing lengths', () => textOf(overlay, lengthsError)), 'Give a value for it');
-    assert.equal(await overlay.read<string>(`document.querySelector('section[aria-label="Answer"]').textContent`), 'Fix the value marked above, then run it again.');
+    assert.equal(await overlay.read<string>(`document.querySelector('section[aria-label="Answer"]').textContent`), 'Fix the value marked above.');
     // Saved as a key with nothing given, the same refusal shows: a key would run it without lengths.
+    // The recorder lets go of the keyboard and the box to fix takes it, so typing goes there.
     await pressButton(overlay, 'Save as a key');
     await key(overlay, 'r', { ctrl: true, alt: true });
     await key(overlay, 'Enter');
-    await waitFor('the save refused', () => overlay.read<boolean>(`document.body.innerText.includes('Find short edges needs lengths.') && !!document.querySelector(${JSON.stringify(lengthsError)})`));
-    await key(overlay, 'Escape');
+    await waitFor('the save refused, with lengths focused', () =>
+      overlay.read<boolean>(`!!document.querySelector(${JSON.stringify(lengthsError)}) && !document.body.innerText.includes('Enter to keep') && document.activeElement?.id === 'palette-arg-lengths'`),
+    );
     assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.keys === 'Ctrl+Alt+R'));
-    console.log(`  ${theme}: run and Save as a key with no lengths were both refused, "Give a value for it" beside lengths`);
+    console.log(`  ${theme}: run and Save as a key with no lengths were both refused, "Give a value for it" beside lengths, and the box took the keyboard back`);
 
-    await pressHidden(overlay, '#palette-arg-lengths');
     await typeText(overlay, '0.31, 0.5, x');
     await key(overlay, 'Enter');
     assert.match(await waitFor('the bad length', async () => ((await textOf(overlay, lengthsError))?.startsWith('Item 3') ? textOf(overlay, lengthsError) : null)), /^Item 3: /);
@@ -82,11 +86,11 @@ for (const theme of ['light', 'dark'] as const) {
 
     // How a program runs it, made from its types alone: what was typed in the form is not in it.
     await pressHidden(overlay, 'summary');
-    const example = await waitFor('the example call', () => textOf(overlay, 'details pre'));
-    assert.equal(example, `cadflow call commands.run '{"id":"acme.edges.short","args":{"lengths":[0]}}'`);
+    const shown = await waitFor('the example call', () => textOf(overlay, 'details pre'));
+    assert.equal(shown, example('{"id":"acme.edges.short","args":{"lengths":[0]}}'));
     assert.ok(await overlay.read<boolean>(`document.querySelector('details').innerText.includes('It answers number[].')`));
     await app.windowShot('palette-details');
-    console.log(`  ${theme}: its details say it answers number[] and give ${example}`);
+    console.log(`  ${theme}: its details say it answers number[] and give ${shown}`);
 
     // What the form holds becomes the key's preset; the key runs it as the person.
     await pressButton(overlay, 'Save as a key');
@@ -94,7 +98,8 @@ for (const theme of ['light', 'dark'] as const) {
     await key(overlay, 'Enter');
     await waitFor('the key saved', () => overlay.read<boolean>(`document.body.innerText.includes('Ctrl+Alt+E now runs it with these values.')`));
     const saved = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+E');
-    assert.deepEqual([saved?.command, saved?.args], ['acme.edges.short', { lengths: [0.31, 0.5, 1.9, 2], strict: true }]);
+    // strict was left at its default, so the preset keeps only what was chosen.
+    assert.deepEqual([saved?.command, saved?.args], ['acme.edges.short', { lengths: [0.31, 0.5, 1.9, 2] }]);
     await key(overlay, 'Escape');
     await waitFor('the list again', () => overlay.read<boolean>(`document.activeElement?.hasAttribute('cmdk-input') === true`));
     await key(overlay, 'Escape');
@@ -108,21 +113,26 @@ for (const theme of ['light', 'dark'] as const) {
       finished.push(...answer.events.map((event) => event.data as (typeof finished)[number]));
     }
     assert.deepEqual(finished.at(-1), { command: 'acme.edges.short', source: 'key' });
-    console.log(`  ${theme}: Save as a key kept { lengths, strict } for Ctrl+Alt+E, and the key ran it with no error`);
+    console.log(`  ${theme}: Save as a key kept { lengths } for Ctrl+Alt+E, and the key ran it with no error`);
 
     // A command that takes nothing and answers something shows its answer as it runs.
     await pick(client, overlay, 'unit lengths', 'acme.edges.unit');
     await key(overlay, 'Enter');
     assert.equal(await waitFor('its answer', () => overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] p')?.textContent ?? null`)), 'mm');
-    console.log(`  ${theme}: Say the unit ran at once and answered mm`);
+    assert.equal(await overlay.read<string | null>(`document.activeElement?.textContent ?? null`), 'Run Say the unit lengths are in');
+    console.log(`  ${theme}: Say the unit ran at once and answered mm, with the focus on Run`);
 
     // Tab shows any command's page; cadflow's own say so, with their example.
     await pick(client, overlay, 'new tab', 'tabs.new');
     await key(overlay, 'Tab');
     await waitFor('its page', () => overlay.read<boolean>(`document.body.innerText.includes("One of cadflow’s own")`));
     await pressHidden(overlay, 'summary');
-    assert.equal(await waitFor('its example', () => textOf(overlay, 'details pre')), `cadflow call commands.run '{"id":"tabs.new"}'`);
-    console.log(`  ${theme}: Tab on New tab showed its page, one of cadflow's own, with its example call`);
+    assert.equal(await waitFor('its example', () => textOf(overlay, 'details pre')), example('{"id":"tabs.new"}'));
+    // It answers nothing, so Run closes the palette as it runs, as Enter on the list does.
+    const before = (await client.call(tabsList, {})).tabs.length;
+    await pressButton(overlay, 'Run New tab');
+    await waitFor('the palette closed and a new tab', async () => !(await overlay.read<boolean>(`!!document.querySelector('h2')`)) && (await client.call(tabsList, {})).tabs.length === before + 1);
+    console.log(`  ${theme}: Tab on New tab showed its page, one of cadflow's own, with its example call; Run closed the palette and opened a tab`);
 
     // Its package turned off while its page was open, the command says why when run.
     await pick(client, overlay, 'short edges', 'acme.edges.short');
