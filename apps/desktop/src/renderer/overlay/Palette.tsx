@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { placeNames } from '@cadflow/contracts/package';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { commandsDescribe, commandsRun, keysAdd, type CommandDescription, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
 import { typeScriptOf, type FieldProblem } from '@cadflow/contracts/value-type';
@@ -151,6 +152,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
 
   const example = exampleCall(command);
   const fromPackage = command.package ? `From ${command.package.name} ${command.package.version}` : 'One of cadflow’s own';
+  // Where it works, when that is not everywhere.
+  const where = command.places && command.places.some((place) => place !== 'app') ? ` · ${command.places.map((place) => placeNames[place]).join(', ')}` : '';
   return (
     <div
       ref={first}
@@ -166,7 +169,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       <div>
         <h2 className="text-md font-semibold text-foreground">{command.title}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {fromPackage} · <span className="font-mono">{command.id}</span>
+          {fromPackage}
+          {where} · <span className="font-mono">{command.id}</span>
         </p>
       </div>
       {command.unavailable && <Notice tone="warning">{command.unavailable.message}</Notice>}
