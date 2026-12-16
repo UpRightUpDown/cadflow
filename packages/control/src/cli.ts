@@ -12,6 +12,7 @@ import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, sourceState, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
+import { applyMerge, copySource, CopyError, reviewMerge, type CopyAnswer, type MergeAnswer, type MergeReview } from './copy.ts';
 import { launch, profileFor } from './launch.ts';
 import { pack, PackError } from './pack.ts';
 
@@ -60,6 +61,12 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   pack <folder> [--out <dir>]             Write a package's release: its archive and the
                                           cadflow-package.json to attach to a GitHub release.
                                           For one written in TypeScript, what it last built
+  copy <source> <to> --id <id>            Copy a package's TypeScript source into a package of your own,
+       [--name <name>]                   with a new id. Nothing in it runs, and the original stays as it is
+  merge <copy> [--from <source>]          Show what the original changed since you copied it, beside
+                                          your own changes. It changes nothing
+  merge <copy> --apply <review>           Take the changes that review showed, keeping yours. A file you
+        [--resolved <file>]...           both changed in the same lines stays yours until named resolved
   call <operation> [<json arguments>]     Run any operation by name
   pair <name> [--access read|act|full]    Ask cadflow to pair a program, and print its own token
                                           once you approve it on the Programs screen. Read
@@ -86,6 +93,9 @@ const options = {
   access: { type: 'string' },
   id: { type: 'string' },
   watch: { type: 'boolean', default: false },
+  from: { type: 'string' },
+  apply: { type: 'string' },
+  resolved: { type: 'string', multiple: true },
   help: { type: 'boolean', short: 'h', default: false },
 } as const;
 
@@ -133,6 +143,68 @@ function entryLine(entry: PackageLogEntry): string {
   const ms = entry.ms === undefined ? '' : ` ${entry.ms} ms`;
   const failed = entry.error ? ` failed: ${entry.error.message}${entry.error.at ? ` at ${entry.error.at}` : ''}${entry.values === undefined ? '' : ` given ${JSON.stringify(entry.values)}`}` : '';
   return `${entry.time.slice(11, 23)} ${entry.kind} ${entry.name}${ms}${failed}\n`;
+}
+
+const indented = (items: string[]) => items.map((item) => `  ${item}`);
+
+// What a developer reads after copying, before building anything.
+function copied(answer: CopyAnswer): string {
+  const { from, to } = answer;
+  return [
+    `Copied ${from.id} ${from.version} by ${from.developer} to ${to.folder}, as ${to.id} ("${to.name}").`,
+    'It is not built, installed or on, and nothing in it ran. The original is as it was.',
+    `${answer.files.length} files copied.${answer.skipped.length > 0 ? ' Left behind:' : ''}`,
+    ...indented(answer.skipped.map((s) => `${s.path} (${s.why})`)),
+    ...(answer.commands ? ["Its commands, as the original's last build has them, are now:", ...indented(answer.commands.map((c) => `${c.from} -> ${c.to}  ${c.title}`))] : []),
+    `Asks for: ${answer.asks.join(' ') || 'nothing beyond its own code'}. It gets none of the original's settings, secrets or access.`,
+    'Suggested keys are left out of a copy, so the original keeps its keys. Bind the copy on the Keys screen.',
+    from.license ? `License: ${from.license}.` : 'License: none given. Copy only source you own or may change and share.',
+    ...(answer.names.length > 0 ? ['These lines still name the original, so they reach it, not the copy:', ...indented(answer.names.map((n) => `${n.file}:${n.line}  ${n.text}`))] : []),
+    'Read the source before you build it. Building runs it, and npm install runs the scripts in its package.json:',
+    `  cd "${to.folder}" && npm install && cadflow build . && cadflow dev .`,
+    '',
+  ].join('\n');
+}
+
+const kinds = {
+  take: 'the original changed it; you did not',
+  merge: 'you both changed it, in different places',
+  same: 'you both changed it the same way',
+  conflict: 'you both changed the same lines: it stays yours',
+};
+
+// A merge review: what the original changed, beside what the developer changed.
+function mergeReview(shown: MergeReview, copy: string): string {
+  if (shown.changes.length === 0) return `${shown.from} has no changes since you copied it or last merged.\n`;
+  const { version, asks } = shown;
+  const lines = [
+    `Changes in the original at ${shown.from}${version.copied === version.now ? '' : `, ${version.copied} -> ${version.now}`}:`,
+    ...(asks.added.length > 0 ? [`It asks for more: ${asks.added.join(' ')}`] : []),
+    ...(asks.removed.length > 0 ? [`It asks for less: ${asks.removed.join(' ')}`] : []),
+    ...shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kinds[c.kind]}`),
+  ];
+  for (const c of shown.changes) {
+    if (c.kind === 'same') continue;
+    if (c.yours) lines.push('', `--- ${c.path}, your change`, c.yours.trimEnd());
+    lines.push('', `--- ${c.path}, the original's change`, c.theirs === null ? '(not text)' : c.theirs.trimEnd() || '(deleted)');
+  }
+  lines.push('', `Review ${shown.review}. To take these changes: cadflow merge "${copy}" --apply ${shown.review}`, '');
+  return lines.join('\n');
+}
+
+function merged(answer: MergeAnswer, copy: string): string {
+  return [
+    `Took ${answer.taken.length} files. As they were before: ${answer.before}`,
+    ...(answer.resolved.length > 0 ? [`Resolved, kept as yours: ${answer.resolved.join(', ')}`] : []),
+    ...(answer.conflicts.length > 0
+      ? [
+          `Kept as yours, because you both changed the same lines: ${answer.conflicts.join(', ')}`,
+          `The original's versions are in ${answer.incoming}. Bring in what you want, then merge again with --resolved <file>.`,
+        ]
+      : []),
+    `Read the result, then build it again to try it: cadflow build "${copy}"`,
+    '',
+  ].join('\n');
 }
 
 function index(text: string | undefined): number {
@@ -375,6 +447,20 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await askToPair(file.port, { name: sub, access });
       if (!answer.approved) throw new ControlError('declined', 0, answer.reason);
       print(answer, `${answer.token}\n`);
+    } else if (command === 'copy' && sub && arg) {
+      if (!values.id) throw new UsageError('Give the copy an id of its own with --id, such as --id mine.edges.');
+      const answer = copySource({ from: sub, to: arg, id: values.id, ...(values.name ? { name: values.name } : {}), userFolder: folder });
+      print(answer, copied(answer));
+    } else if (command === 'merge' && sub) {
+      const from = values.from === undefined ? {} : { from: values.from };
+      if (values.apply === undefined) {
+        if (values.resolved) throw new UsageError('--resolved goes with --apply <review>.');
+        const answer = reviewMerge(sub, { ...from, userFolder: folder });
+        print(answer, mergeReview(answer, sub));
+      } else {
+        const answer = applyMerge(sub, values.apply, { ...from, userFolder: folder, resolved: values.resolved ?? [] });
+        print(answer, merged(answer, sub));
+      }
     } else if (command === 'call' && sub) {
       let args: unknown = {};
       try {
@@ -393,7 +479,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       io.err(`${error.message}\n\n${usage}`);
       return 2;
     }
-    const code = error instanceof ControlError ? error.code : error instanceof PackError || error instanceof BuildError ? 'invalid' : 'failed';
+    const code = error instanceof ControlError ? error.code : error instanceof PackError || error instanceof BuildError || error instanceof CopyError ? 'invalid' : 'failed';
     const message = error instanceof Error ? error.message : String(error);
     if (code === 'closed' && argv.includes('--follow')) return 0;
     const fields = error instanceof ControlError ? error.fields : undefined;

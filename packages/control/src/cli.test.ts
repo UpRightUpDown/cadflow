@@ -400,3 +400,44 @@ describe('the cadflow command line', () => {
     });
   });
 });
+
+function sourceProject(): string {
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-source-'));
+  mkdirSync(join(folder, 'src'));
+  writeFileSync(join(folder, 'package.json'), `${JSON.stringify({ name: 'acme', version: '1.0.0', author: 'Acme', cadflow: { source: 'src/index.ts' } }, null, 2)}\n`);
+  writeFileSync(join(folder, 'src/index.ts'), 'export const limit = 2\n');
+  return folder;
+}
+
+describe('copy and merge', () => {
+  it('copies with no cadflow running, says what it did and what runs next, and reviews then takes the changes', async () => {
+    const from = sourceProject();
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
+    const to = join(mkdtempSync(join(tmpdir(), 'cadflow-work-')), 'mine');
+    const copied = await cli('copy', from, to, '--id', 'mine', '--user-folder', userFolder);
+    expect(copied.code).toBe(0);
+    expect(copied.out).toContain(`Copied acme 1.0.0 by Acme to ${to}, as mine ("acme (copy)")`);
+    expect(copied.out).toContain('nothing in it ran');
+    expect(copied.out).toContain('License: none given');
+    expect(copied.out).toContain('npm install runs the scripts');
+
+    writeFileSync(join(from, 'src/index.ts'), 'export const limit = 3\n');
+    const review = await cli('merge', to, '--user-folder', userFolder, '--json');
+    const { review: id } = JSON.parse(review.out);
+    const shown = await cli('merge', to, '--user-folder', userFolder);
+    expect(shown.out).toContain('take     src/index.ts');
+    expect(shown.out).toContain('+export const limit = 3');
+    expect(shown.out).toContain(`--apply ${id}`);
+
+    expect((await cli('merge', to, '--apply', 'stale', '--user-folder', userFolder, '--json')).err).toContain('"code":"invalid"');
+    const applied = await cli('merge', to, '--apply', id, '--user-folder', userFolder);
+    expect(applied.code).toBe(0);
+    expect(readFileSync(join(to, 'src/index.ts'), 'utf8')).toBe('export const limit = 3\n');
+  });
+
+  it('asks for an id', async () => {
+    const result = await cli('copy', sourceProject(), 'elsewhere');
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('--id');
+  });
+});

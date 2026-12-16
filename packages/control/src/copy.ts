@@ -1,0 +1,510 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { applyEdits, modify, parse } from 'jsonc-parser';
+import { z } from 'zod';
+import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
+import { readPackage, readPackages, releaseRecord } from '@cadflow/runtime/package-folder';
+import { mergeJson, mergeText, unifiedDiff } from './three-way.ts';
+
+// Copies a TypeScript source project into a package of the developer's own, under a new id, and
+// later brings the original's changes into the copy without losing the copy's. Nothing here runs
+// the code it copies: building the copy is a separate step the developer takes.
+
+export class CopyError extends Error {}
+
+/** The copy's own state, beside its source: where the original is, and the original's files as last taken. */
+const stateFolder = '.cadflow-copy';
+
+// Folders and files a build, an install or cadflow writes. They are made again, never copied.
+const generated = new Set(['node_modules', 'dist', '.cadflow', stateFolder, '.git', releaseRecord]);
+// Files beside the source folder that belong to the project, and nothing else at its top.
+const projectFiles = /^(package\.json|package-lock\.json|tsconfig\.json|\.gitignore|(readme|license|licence|notice|changelog)(\.[\w.-]+)?)$/i;
+// A file that holds a credential stays behind, whatever folder it is in. Code is source, so only
+// data and key files are judged by name.
+const credentialName = /(^|[._-])(secrets?|credentials?|passwords?|tokens?|api[-_]?keys?|private[-_]?keys?|auth)([._-]|$)/i;
+const keyFile = /(\.(pem|key|p12|pfx|jks|keystore|ppk|asc|gpg)$)|^id_(rsa|dsa|ecdsa|ed25519)/i;
+const dataFile = /\.(json|jsonc|txt|env|ya?ml|ini|toml|cfg|conf|properties|xml)$|^[^.]+$/i;
+
+// Enough for any package's source; a folder past this is not a package's source.
+const mostFiles = 2000;
+const mostBytes = 20 * 1024 * 1024;
+
+const author = z.union([z.string(), z.object({ name: z.string() }).loose()]);
+const copiedFrom = z.object({ id: z.string(), version: z.string(), developer: z.string(), license: z.string().optional() }).strict();
+// shortcut: reads package.json itself until the builder's readSourceProject lands; use that then.
+const project = z
+  .object({
+    name: packageId,
+    version: z.string().default('0.0.0'),
+    displayName: z.string().optional(),
+    author: author.optional(),
+    license: z.string().optional(),
+    cadflow: z.object({ source: z.string().default('src/index.ts'), asks: manifestSchema.shape.asks, copiedFrom: copiedFrom.optional() }).loose(),
+  })
+  .loose();
+type Project = z.infer<typeof project>;
+
+const copyState = z.object({ from: z.string().min(1) }).strict();
+
+/** Who made a package and under what license, as the copy records it. */
+export interface Origin {
+  id: string;
+  name: string;
+  version: string;
+  developer: string;
+  license: string | null;
+}
+
+interface Source {
+  root: string;
+  project: Project;
+  text: string;
+  origin: Origin;
+}
+
+const posixPath = (path: string) => path.split(sep).join('/');
+
+// Whether child is folder itself or inside it. relative() ignores case on Windows, as the disk does.
+function inside(folder: string, child: string): boolean {
+  const rel = relative(folder, child);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+// A path with links followed as far as it exists, so a link cannot hide where it points.
+function real(path: string): string {
+  const full = resolve(path);
+  if (existsSync(full)) return realpathSync(full);
+  const parent = dirname(full);
+  return parent === full ? full : join(real(parent), basename(full));
+}
+
+function originOf(p: Project): Origin {
+  const developer = p.author === undefined ? p.name : typeof p.author === 'string' ? p.author : p.author.name;
+  return { id: p.name, name: p.displayName ?? p.name, version: p.version, developer, license: p.license ?? null };
+}
+
+// A package.json that marks a TypeScript source project, or null when the folder is not one.
+function readProject(root: string): { project: Project; text: string } | null {
+  let text: string;
+  try {
+    text = readFileSync(join(root, 'package.json'), 'utf8');
+  } catch {
+    return null;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new CopyError(`${join(root, 'package.json')} is not JSON a build can read. Fix it first.`);
+  }
+  if (typeof value !== 'object' || value === null || !('cadflow' in value)) return null;
+  const parsed = project.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    throw new CopyError(`${join(root, 'package.json')}: ${issue.path.join('.') || 'the file'}: ${issue.message}`);
+  }
+  return { project: parsed.data, text };
+}
+
+// What a built package's commands take and give, for a developer who wants to write their own.
+function contractOf(m: Manifest): string {
+  const lines = m.commands.map((c) => `  ${c.id}  ${c.title}${c.args ? `\n    takes ${JSON.stringify(c.args)}` : ''}${c.result ? `\n    gives ${JSON.stringify(c.result)}` : ''}`);
+  return lines.length > 0 ? lines.join('\n') : '  (no commands)';
+}
+
+/**
+ * Checks that a folder is a source project the developer can copy: a folder on this computer with
+ * a package.json that marks it, not an installed package. Reads; runs nothing.
+ */
+function readSource(folder: string, userFolder: string): Source {
+  const root = real(folder);
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new CopyError(`${folder} is not a folder on this computer. Copy from a folder of source you have.`);
+  if (inside(real(userFolder), root)) {
+    throw new CopyError(`${root} is inside cadflow's user folder, where installed packages are. An installed package is built code, not source. Copy from the developer's source folder.`);
+  }
+  if (existsSync(join(root, releaseRecord))) throw new CopyError(`${root} is a package installed from a release: built code, not source. Copy from the developer's source folder.`);
+  const read = readProject(root);
+  if (read) return { root, ...read, origin: originOf(read.project) };
+  const built = readPackage(root, root, root);
+  if (built.manifest) {
+    throw new CopyError(
+      [
+        `${root} is a built package, with no source to copy. A package of your own can take and give what its commands do:`,
+        contractOf(built.manifest),
+        'Start one with: cadflow new <folder> --id <your id>',
+      ].join('\n'),
+    );
+  }
+  throw new CopyError(`${root} has no package.json with a "cadflow" field, so it is not a cadflow source project.`);
+}
+
+interface Skipped {
+  path: string;
+  why: string;
+}
+
+/**
+ * The files of a source project that make up its source: the folder its entry file is in, and the
+ * project's own files beside it. Links are never followed, and hidden files and credentials stay.
+ */
+function sourceFiles(root: string, entry: string): { files: Map<string, Buffer>; skipped: Skipped[] } {
+  const normal = posix.normalize(entry.replaceAll('\\', '/'));
+  if (isAbsolute(entry) || normal.startsWith('../') || normal === '..') throw new CopyError(`cadflow.source, ${entry}, is outside the project folder.`);
+  const top = normal.includes('/') ? normal.split('/')[0]! : null;
+  const files = new Map<string, Buffer>();
+  const skipped: Skipped[] = [];
+  let bytes = 0;
+  const walk = (dir: string, rel: string) => {
+    for (const item of readdirSync(dir, { withFileTypes: true }).toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = rel ? `${rel}/${item.name}` : item.name;
+      if (generated.has(item.name)) continue;
+      const atTop = rel === '';
+      if (item.isSymbolicLink()) skipped.push({ path, why: 'a link, which is not followed' });
+      else if (atTop && item.isDirectory() && item.name !== top) skipped.push({ path: `${path}/`, why: 'not part of the source' });
+      else if (atTop && item.isFile() && !projectFiles.test(item.name) && !(top === null && /\.(ts|tsx|mts)$/.test(item.name))) skipped.push({ path, why: 'not part of the source' });
+      else if (item.name.startsWith('.') && item.name !== '.gitignore') skipped.push({ path, why: 'hidden' });
+      else if (keyFile.test(item.name) || (dataFile.test(item.name) && credentialName.test(item.name))) skipped.push({ path, why: 'looks like a credential' });
+      else if (item.isDirectory()) walk(join(dir, item.name), path);
+      else if (item.isFile()) {
+        const data = readFileSync(join(dir, item.name));
+        bytes += data.length;
+        if (files.size >= mostFiles || bytes > mostBytes) throw new CopyError(`${root} holds more than ${mostFiles} files or 20 MB of source. That is more than a package's source; copy a smaller folder.`);
+        files.set(path, data);
+      }
+    }
+  };
+  walk(root, '');
+  return { files, skipped };
+}
+
+/** Every file under a folder, links left out, by path from it. */
+function allFiles(root: string): Map<string, Buffer> {
+  const files = new Map<string, Buffer>();
+  const walk = (dir: string, rel: string) => {
+    if (!existsSync(dir)) return;
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      const path = rel ? `${rel}/${item.name}` : item.name;
+      if (item.isDirectory()) walk(join(dir, item.name), path);
+      else if (item.isFile()) files.set(path, readFileSync(join(dir, item.name)));
+    }
+  };
+  walk(root, '');
+  return files;
+}
+
+// The ids of every package in the user folder, read from manifests without running them.
+function installedIds(userFolder: string): { id: string; where: string }[] {
+  const found = readPackages(join(userFolder, 'packages')).map((e) => ({ id: e.id ?? e.manifest?.id, where: e.where }));
+  let folders: unknown;
+  try {
+    folders = (parse(readFileSync(join(userFolder, 'packages.json'), 'utf8')) as { folders?: unknown } | undefined)?.folders;
+  } catch {
+    folders = undefined;
+  }
+  for (const path of Array.isArray(folders) ? folders : []) {
+    if (typeof path !== 'string') continue;
+    const entry = readPackage(path, path, path);
+    found.push({ id: entry.id ?? entry.manifest?.id, where: path });
+  }
+  return found.filter((e): e is { id: string; where: string } => e.id !== undefined);
+}
+
+const nests = (a: string, b: string) => a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+
+// A new id that is valid and clashes with no package cadflow knows, the original included.
+function checkId(id: string, original: string, userFolder: string): void {
+  const valid = packageId.safeParse(id);
+  if (!valid.success) throw new CopyError(`"${id}" cannot be a package id: ${valid.error.issues[0]!.message}.`);
+  if (id === original) throw new CopyError(`${id} is the original's id. A copy needs an id of its own, so the original keeps its commands, keys, settings and access.`);
+  const clash = (other: string) => `${id} and ${other} start the same way, and cadflow turns off both packages when their ids do`;
+  if (nests(id, original)) throw new CopyError(`${clash(original)}, the original included. Choose an id that does not start with ${original}.`);
+  for (const other of installedIds(userFolder)) {
+    if (other.id === id) throw new CopyError(`${id} is the id of the package in ${other.where}. Choose another.`);
+    if (nests(id, other.id)) throw new CopyError(`${clash(other.id)}: ${other.id} is in ${other.where}. Choose another.`);
+  }
+}
+
+// Writes a file inside root, refusing a path that a link inside root would take out of it.
+function writeInside(root: string, path: string, data: Buffer | null): void {
+  const target = join(root, path);
+  mkdirSync(dirname(target), { recursive: true });
+  if (!inside(realpathSync(root), realpathSync(dirname(target)))) throw new CopyError(`${path} would be written outside ${root}, through a link. Nothing past it was written.`);
+  if (data === null) {
+    rmSync(target, { force: true });
+    return;
+  }
+  const temp = `${target}.cadflow-${process.pid}`;
+  writeFileSync(temp, data);
+  renameSync(temp, target);
+}
+
+const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+const formatting = { formattingOptions: { insertSpaces: true, tabSize: 2 } };
+const edit = (text: string, path: (string | number)[], value: unknown) => applyEdits(text, modify(text, path, value, formatting));
+
+/** The kinds of access a package.json's cadflow.asks asks for, one string each. */
+function askKinds(asks: Project['cadflow']['asks']): string[] {
+  if (!asks) return [];
+  return [...(asks.data ? ['data'] : []), ...asks.network.map((host) => `network:${host}`), ...(asks.onshape ? ['onshape'] : []), ...asks.programs.map((p) => `program:${p}`)];
+}
+
+// Lines of text files that still name the original's id: calls there reach the original, not the copy.
+function namesOf(id: string, files: Map<string, Buffer>): { file: string; line: number; text: string }[] {
+  const named = new RegExp(`(?<![\\w.-])${id.replaceAll('.', '\\.')}(?=[.'"\`])`);
+  const found: { file: string; line: number; text: string }[] = [];
+  for (const [file, data] of files) {
+    if (file === 'package.json' || file === 'package-lock.json' || !isText(data)) continue;
+    for (const [index, line] of data.toString('utf8').split('\n').entries()) {
+      if (named.test(line)) found.push({ file, line: index + 1, text: line.trim().slice(0, 120) });
+    }
+  }
+  return found;
+}
+
+function isText(data: Buffer): boolean {
+  return !data.subarray(0, 8000).includes(0) && Buffer.from(data.toString('utf8'), 'utf8').equals(data);
+}
+
+export interface CopyAnswer {
+  from: Origin & { folder: string };
+  to: { id: string; name: string; folder: string };
+  files: string[];
+  skipped: Skipped[];
+  /** The original's commands and what they are called in the copy, from its last build; null when it has none. */
+  commands: { from: string; to: string; title: string }[] | null;
+  asks: string[];
+  /** Places in the copied source that still name the original's id. */
+  names: { file: string; line: number; text: string }[];
+}
+
+/**
+ * Copies the source project at `from` to a new folder `to`, as a package with the id `id`. The
+ * original stays as it was, and nothing in the copy runs: it is not built, installed or turned on.
+ * The copy keeps where it came from in package.json, and the original's files as copied, to bring
+ * the original's later changes in with merge.
+ */
+export function copySource(options: { from: string; to: string; id: string; name?: string; userFolder: string }): CopyAnswer {
+  const source = readSource(options.from, options.userFolder);
+  const target = real(options.to);
+  if (inside(source.root, target) || inside(target, source.root)) throw new CopyError(`${target} and ${source.root} are one inside the other. Put the copy in a folder of its own.`);
+  if (inside(real(options.userFolder), target)) throw new CopyError(`${target} is inside cadflow's user folder. Keep a copy's source outside it, and load it with cadflow dev.`);
+  if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0)) throw new CopyError(`${target} already exists and is not an empty folder. Nothing was copied.`);
+  checkId(options.id, source.origin.id, options.userFolder);
+
+  const { files, skipped } = sourceFiles(source.root, source.project.cadflow.source);
+  const name = options.name ?? `${source.origin.name} (copy)`;
+  const { id: originalId, version, developer, license } = source.origin;
+  let text = edit(source.text, ['name'], options.id);
+  text = edit(text, ['displayName'], name);
+  text = edit(text, ['cadflow', 'copiedFrom'], { id: originalId, version, developer, ...(license ? { license } : {}) });
+
+  mkdirSync(dirname(target), { recursive: true });
+  // Written beside the target and renamed into place last, so a failure leaves no half copy.
+  const temp = mkdtempSync(join(dirname(target), `.${basename(target)}-copying-`));
+  try {
+    for (const [path, data] of files) writeInside(temp, path, path === 'package.json' ? Buffer.from(text) : data);
+    const state = join(temp, stateFolder);
+    // Its past and incoming versions stay out of git; a build reads only the source folder.
+    writeInside(state, '.gitignore', Buffer.from('*\n'));
+    writeInside(state, 'copy.json', Buffer.from(json({ from: posixPath(relative(target, source.root)) || '.' })));
+    for (const [path, data] of files) writeInside(join(state, 'baseline'), path, data);
+    if (existsSync(target)) rmdirSync(target);
+    renameSync(temp, target);
+  } catch (error) {
+    rmSync(temp, { recursive: true, force: true });
+    throw error;
+  }
+
+  const built = readPackage(join(source.root, 'dist'), 'dist', 'dist').manifest;
+  return {
+    from: { ...source.origin, folder: source.root },
+    to: { id: options.id, name, folder: target },
+    files: [...files.keys()],
+    skipped,
+    commands: built ? built.commands.map((c) => ({ from: c.id, to: `${options.id}${c.id.slice(originalId.length)}`, title: c.title })) : null,
+    asks: askKinds(source.project.cadflow.asks),
+    names: namesOf(originalId, files),
+  };
+}
+
+export type ChangeKind = 'take' | 'merge' | 'same' | 'conflict';
+
+export interface FileChange {
+  path: string;
+  /** take: only the original changed it. merge: both did, apart. same: both did, alike. conflict: both did, in the same lines. */
+  kind: ChangeKind;
+  /** Your change since the copy, and the original's, as unified diffs; null for a file that is not text. */
+  yours: string | null;
+  theirs: string | null;
+}
+
+export interface MergeReview {
+  /** Names exactly this review. Pass it to apply, which refuses if anything changed since. */
+  review: string;
+  from: string;
+  version: { copied: string; now: string };
+  asks: { added: string[]; removed: string[] };
+  changes: FileChange[];
+  /** Files only you changed since the copy, which merging leaves as they are. */
+  yoursOnly: string[];
+}
+
+interface Plan extends MergeReview {
+  root: string;
+  results: Map<string, Buffer | null>;
+  theirs: Map<string, Buffer>;
+  source: Source;
+}
+
+const hash = (data: Buffer | undefined) => (data === undefined ? '-' : createHash('sha256').update(data).digest('hex'));
+const same = (a: Buffer | undefined, b: Buffer | undefined) => (a === undefined ? b === undefined : b !== undefined && a.equals(b));
+
+function plan(copy: string, options: { from?: string; userFolder: string }): Plan {
+  const root = real(copy);
+  const read = readProject(root);
+  const stateText = (() => {
+    try {
+      return readFileSync(join(root, stateFolder, 'copy.json'), 'utf8');
+    } catch {
+      return null;
+    }
+  })();
+  const recorded = read?.project.cadflow.copiedFrom;
+  if (!read || !recorded || stateText === null) throw new CopyError(`${root} is not a copy made by cadflow copy: it has no ${stateFolder}/copy.json or no cadflow.copiedFrom in package.json.`);
+  const state = copyState.safeParse((() => {
+    try {
+      return JSON.parse(stateText);
+    } catch {
+      return null;
+    }
+  })());
+  if (!state.success) throw new CopyError(`${join(root, stateFolder, 'copy.json')} is not as cadflow copy wrote it. Name the original with --from.`);
+  const from = options.from === undefined ? resolve(root, state.data.from) : resolve(options.from);
+  const source = readSource(from, options.userFolder);
+  if (inside(source.root, root) || inside(root, source.root)) throw new CopyError(`${source.root} is the copy itself, or holds it. Name the original with --from.`);
+  if (source.origin.id !== recorded.id) throw new CopyError(`${source.root} is ${source.origin.id}, but this is a copy of ${recorded.id}. Name the original with --from.`);
+
+  const base = allFiles(join(root, stateFolder, 'baseline'));
+  const mine = sourceFiles(root, read.project.cadflow.source).files;
+  const theirs = sourceFiles(source.root, source.project.cadflow.source).files;
+  const changes: FileChange[] = [];
+  const yoursOnly: string[] = [];
+  const results = new Map<string, Buffer | null>();
+  const parts: string[] = [source.root];
+  for (const path of [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted()) {
+    const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
+    parts.push(`${path}:${hash(b)}:${hash(m)}:${hash(t)}`);
+    if (same(t, b)) {
+      if (!same(m, b)) yoursOnly.push(path);
+      continue;
+    }
+    const text = [b, m, t].every((x) => x === undefined || isText(x));
+    const diff = (x: Buffer | undefined) => (text ? unifiedDiff(b?.toString('utf8') ?? '', x?.toString('utf8') ?? '') : null);
+    let kind: ChangeKind;
+    if (same(m, b)) {
+      kind = 'take';
+      results.set(path, t ?? null);
+    } else if (same(m, t)) {
+      kind = 'same';
+    } else {
+      const merge = path === 'package.json' ? mergeJson : mergeText;
+      const merged = text && m && t ? merge(b?.toString('utf8') ?? '', m.toString('utf8'), t.toString('utf8')) : null;
+      kind = merged === null ? 'conflict' : 'merge';
+      if (merged !== null) results.set(path, Buffer.from(merged));
+    }
+    changes.push({ path, kind, yours: kind === 'take' ? '' : diff(m), theirs: diff(t) });
+  }
+  const before = askKinds(readProjectText(base.get('package.json'))?.cadflow.asks);
+  const after = askKinds(source.project.cadflow.asks);
+  return {
+    review: createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 12),
+    from: source.root,
+    version: { copied: recorded.version, now: source.origin.version },
+    asks: { added: after.filter((k) => !before.includes(k)), removed: before.filter((k) => !after.includes(k)) },
+    changes,
+    yoursOnly,
+    root,
+    results,
+    theirs,
+    source,
+  };
+}
+
+// The baseline's package.json, as the original had it when last taken.
+function readProjectText(data: Buffer | undefined): Project | null {
+  if (!data) return null;
+  try {
+    const parsed = project.safeParse(JSON.parse(data.toString('utf8')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the original changed since the copy, against what the copy changed. Writes nothing. */
+export function reviewMerge(copy: string, options: { from?: string; userFolder: string }): MergeReview {
+  const { review, from, version, asks, changes, yoursOnly } = plan(copy, options);
+  return { review, from, version, asks, changes, yoursOnly };
+}
+
+export interface MergeAnswer {
+  taken: string[];
+  conflicts: string[];
+  resolved: string[];
+  /** Where the files the merge changed are, as they were before it. */
+  before: string;
+  /** Where the original's version of each conflicting file is. */
+  incoming: string;
+}
+
+/**
+ * Takes the original's changes the review `review` showed, refusing if anything changed since.
+ * A conflicting file is left as it is, with the original's version put in .cadflow-copy/incoming,
+ * until it is named in `resolved`: you have made it as you want it, and the original's change
+ * counts as taken. Every file the merge changes is kept as it was in .cadflow-copy/before.
+ */
+export function applyMerge(copy: string, review: string, options: { from?: string; userFolder: string; resolved?: string[] }): MergeAnswer {
+  const p = plan(copy, options);
+  if (p.review !== review) throw new CopyError(`The copy or the original changed since review ${review}. Nothing was written. Review again with: cadflow merge "${p.root}"`);
+  const conflicts = new Set(p.changes.filter((c) => c.kind === 'conflict').map((c) => c.path));
+  const resolved = (options.resolved ?? []).map((path) => posix.normalize(path.replaceAll('\\', '/')));
+  for (const path of resolved) if (!conflicts.has(path)) throw new CopyError(`${path} is not a conflict in review ${review}. Nothing was written.`);
+  const open = [...conflicts].filter((path) => !resolved.includes(path));
+
+  // Checked before anything is written, so a link out of the copy stops the whole merge.
+  for (const path of p.results.keys()) {
+    if (!inside(p.root, real(join(p.root, path)))) throw new CopyError(`${path} would be written outside ${p.root}, through a link. Nothing was written.`);
+  }
+  const state = join(p.root, stateFolder);
+  for (const folder of ['before', 'incoming']) rmSync(join(state, folder), { recursive: true, force: true });
+  const mine = sourceFiles(p.root, readProject(p.root)!.project.cadflow.source).files;
+  for (const path of p.results.keys()) {
+    const was = mine.get(path);
+    if (was) writeInside(join(state, 'before'), path, was);
+  }
+  for (const path of open) {
+    const incoming = p.theirs.get(path);
+    if (incoming) writeInside(join(state, 'incoming'), path, incoming);
+  }
+  // The copy's files first, then the baseline: a failure between them leaves the baseline behind,
+  // and the next review finds those files already alike.
+  for (const [path, data] of p.results) writeInside(p.root, path, data);
+  for (const change of p.changes) {
+    if (open.includes(change.path)) continue;
+    writeInside(join(state, 'baseline'), change.path, p.theirs.get(change.path) ?? null);
+  }
+  if (!open.includes('package.json')) {
+    const text = readFileSync(join(p.root, 'package.json'), 'utf8');
+    writeInside(p.root, 'package.json', Buffer.from(edit(text, ['cadflow', 'copiedFrom', 'version'], p.source.origin.version)));
+  }
+  if (options.from !== undefined) writeInside(state, 'copy.json', Buffer.from(json({ from: posixPath(relative(p.root, p.source.root)) || '.' })));
+  return {
+    taken: [...p.results.keys()],
+    conflicts: open,
+    resolved,
+    before: join(state, 'before'),
+    incoming: join(state, 'incoming'),
+  };
+}
+
