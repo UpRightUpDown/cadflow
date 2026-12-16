@@ -50,10 +50,10 @@ try {
   const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
   await logLine(client, 'globex.panel: Started in a tab', off);
-  // The page that loaded again learns it is in a Part Studio a moment after the package starts.
+  // The page that loaded again opens the document, and learns it is in a Part Studio, a moment after the package starts.
   const isolating = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
     try { await cadflow.view.isolate(${items}, { opacity: 0.6 }); return 'isolated'; }
-    catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) return error.code + ': ' + error.message; }
+    catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) return error.code + ': ' + error.message; }
   }`;
   assert.equal(await evaluate('globex.panel', isolating), 'isolated');
   await drawn('globex.panel');

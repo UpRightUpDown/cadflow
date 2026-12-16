@@ -4452,6 +4452,7 @@ export function changesKit(world: PageWorld): void {
       run(args) {
         const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
         if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
+        world.needReady(name);
         // A step changes only the tab on screen. A tab given by its name or id must be that one: a
         // step never shows another tab, and never lands in the one on screen in its place.
         if (typeof tab === 'string') {
@@ -4460,7 +4461,6 @@ export function changesKit(world: PageWorld): void {
           if (tabId !== elementId) throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
         }
         if (placeNow() !== kind) {
-          world.needReady(name);
           world.need(name, ['documentModel', 'activeElement']);
           throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
         }

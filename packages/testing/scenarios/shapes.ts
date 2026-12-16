@@ -140,7 +140,7 @@ try {
   // 7. Shapes end when their tab moves to the Assembly: moving it then finds nothing.
   const draw = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
     try { ({ id: globalThis.mark } = await cadflow.view.addShapes({ points: [[${cx}, ${cy}, ${cz + size}]], width: 8 })); return 'drawn'; }
-    catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) return error.code + ': ' + error.message; }
+    catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) return error.code + ': ' + error.message; }
   }`;
   assert.equal(await evaluate('globex.panel', draw), 'drawn');
   const withMark = await scene();
