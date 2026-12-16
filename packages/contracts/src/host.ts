@@ -45,8 +45,8 @@ export type MainToHost =
   | { type: 'start'; package: HostPackage }
   /** Calls one of its host functions. The host answers `result` or `error`. */
   | { type: 'call'; call: number; function: string; args: JsonObject; caller: string }
-  /** Runs one of its commands in the app place. The host answers `result` or `error`. */
-  | { type: 'run'; call: number; command: string; args: JsonObject }
+  /** Runs one of its commands in the app place, for `from` when another package's code ran it. The host answers `result` or `error`. */
+  | { type: 'run'; call: number; command: string; args: JsonObject; from?: string }
   | { type: 'settings'; values: Record<string, SettingValue> }
   /** Asks whether the host still answers. It answers `pong`. */
   | { type: 'ping' }
@@ -77,6 +77,9 @@ export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('service'), call: z.number().int(), request: packageRequest }),
   // The host's code calls a function, of its own package or of a package it needs.
   z.object({ type: z.literal('call'), call: z.number().int(), function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // The host's code runs another package's command, which its manifest's needs list, in the tab named
+  // or the tab on screen. The main process answers `answer`, with `result` and `stoppedBy`.
+  z.object({ type: z.literal('command'), call: z.number().int(), command: z.string().max(200), args: z.record(z.string(), z.json()), tab: z.number().int().optional() }),
   // The host's code asks the person to pick a file in a dialog; the main process keeps its path and
   // answers a number for it, which only this host's readPicked and writePicked take.
   z.object({ type: z.literal('pick'), call: z.number().int(), save: z.boolean(), title: text(200), filters: pickFilters }),

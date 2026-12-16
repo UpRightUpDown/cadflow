@@ -63,6 +63,10 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
     }
     if (asks.onshape) reaches.push({ kind: 'onshape', text: 'Everything you can do in Onshape, in every document you can open, as you.' });
     if (asks.workspaces) reaches.push({ kind: 'workspaces', text: 'Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.' });
+    // Another package's command does what it would for you, so the person sees each one it runs.
+    for (const need of manifest.needs) {
+      for (const command of need.commands ?? []) reaches.push({ kind: `command:${command}`, text: `The command ${command} of ${need.id}, which it runs as you would from the palette.` });
+    }
   };
   if (!manifest.host) {
     sites();

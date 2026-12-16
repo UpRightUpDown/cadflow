@@ -27,6 +27,7 @@ type Caller = { pkg: PagePackage } | 'outside' | { host: string };
 const failure = (code: string, message: string) => ({ error: { code, message } });
 /** What a call is told when its arguments are not an object. */
 export const notAnObject = 'Give a function its arguments as an object, such as { view: "top" }.';
+export const commandArgsNotAnObject = 'Give a command its arguments as an object, such as { under: 2 }.';
 const noArgs: ValueType = { type: 'object' };
 
 /** The package a dotted id belongs to: the one whose id, then a dot, starts it. */

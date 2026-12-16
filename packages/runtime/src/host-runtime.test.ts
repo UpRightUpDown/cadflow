@@ -158,9 +158,16 @@ describe('host code', () => {
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
   });
 
-  it("says commands.run works in a package's own tab, not the host", async () => {
-    const h = host(go("try { await cadflow.commands.run('acme.run'); return 'ran'; } catch (e) { return e.code + ': ' + e.message; }"));
-    expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*own tab/) });
+  it("runs another package's command through cadflow in the tab it names, and tells its own command's code who ran it", async () => {
+    const h = host(`${go("return await cadflow.commands.run('globex.short', { under: 2 }, { tab: 7 });")} cadflow.commands.handle('acme.run', (args, info) => info.package ?? 'the person');`);
+    const answer = h.call();
+    const asked = await h.next((m) => m.type === 'command');
+    expect(asked).toEqual({ type: 'command', call: expect.any(Number), command: 'globex.short', args: { under: 2 }, tab: 7 });
+    h.send({ type: 'answer', call: (asked as { call: number }).call, value: { result: [0.5] } });
+    expect(await answer).toEqual({ value: { result: [0.5] } });
+    h.send({ type: 'run', call: 50, command: 'acme.run', args: {}, from: 'globex' });
+    expect(await h.next((m) => m.type === 'result' && m.call === 50)).toMatchObject({ value: 'globex' });
+    expect(await h.run()).toEqual({ value: 'the person' });
   });
 });
 

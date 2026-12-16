@@ -1,6 +1,6 @@
 ---
 title: "Call another package"
-description: "Offer functions and events to other packages, call theirs, and let outside programs call yours."
+description: "Offer functions and events to other packages, call theirs, run their commands, and let outside programs call yours."
 sidebar:
   order: 7
 ---
@@ -8,6 +8,15 @@ sidebar:
 A package can offer functions to other packages and send events of its own. Another package calls those functions and hears those events the same way it calls cadflow's toolkit and hears cadflow's events. Every call goes through cadflow, which checks who calls, checks the arguments and the answer against the manifest, and turns any failure into an error with a `code`.
 
 This guide uses two made-up packages: `acme`, which offers a function and sends an event, and `initech`, which uses them.
+
+## Functions or commands
+
+A package reaches another in two ways, and which to use depends on what you want from it:
+
+- **Call a function to get data.** A function answers a question, such as how many features failed or which parts are in a list. The package offers it to other packages' code only, and its code runs directly, with nothing between your call and it.
+- **Run a command to do something.** A command is an action the person could ask for themselves, from the palette or a key, such as finding short edges or turning the view. It runs the way the palette runs it: through its chain, where other packages can change or stop it, and where it works. The person agrees to each command your package runs before turning it on.
+
+If a call should behave exactly as if the person asked for it, it is a command. If it only reads, it is a function.
 
 ## Offer a function
 
@@ -79,6 +88,45 @@ cadflow.log(`${info.elementName} has ${counted.length} features.`);
 ```
 
 When a call fails, `call` throws an error with one of the function's own codes, or one of cadflow's own, such as `package-off` when the package is not running or `not-needed` when your manifest does not list it in `needs`. The reference lists cadflow's own under [`cadflow.functions.call`](/packages/reference/cadflow/#cadflowfunctionscall), and a package's reference from `packages.docs` lists them under each function.
+
+## Run another package's command
+
+To run another package's command, list it under that package in your manifest's `needs`:
+
+```json manifest
+{
+  "id": "initech",
+  "name": "Initech",
+  "version": "1.0.0",
+  "developer": "Initech",
+  "page": "page.js",
+  "needs": [{ "id": "acme", "commands": ["acme.turn"] }]
+}
+```
+
+Then run it by id:
+
+```ts
+const { result, stoppedBy } = await cadflow.commands.run('acme.turn', { view: 'top' });
+if (stoppedBy) cadflow.notify(`${stoppedBy} kept the view where it was.`);
+else cadflow.log('Acme turned to', result);
+```
+
+Before the person turns your package on, the **Packages** screen lists each command it runs among what it asks for. A release that runs a command the installed version did not waits for the person to agree before it updates.
+
+The command runs as it would from the palette. Its arguments and its answer are checked against acme's manifest, packages in its chain can change or stop it, and it runs only where it works. From page code it runs in the tab your code runs in, even when another tab is on screen. From host code it runs in the tab you name with `{ tab }`, or else the tab on screen. A command that a package stops does not fail: `stoppedBy` names the package, and `result` holds its answer. Acme's code learns who ran it from its handler's second argument:
+
+```ts
+cadflow.commands.handle('acme.turn', async (args, info) => {
+  await cadflow.view.turnTo(args.view === 'front' ? 'front' : 'top');
+  if (info.package) cadflow.log(`${info.package} turned the view.`);
+  return { view: args.view };
+});
+```
+
+Your own commands need no listing: `commands.run` runs them the same way. cadflow refuses a command no package may run, such as one of cadflow's own, with `protected`, and one that is already running in that tab for a package's call with `cycle`, so commands that run each other cannot loop. The reference lists every code under [`cadflow.commands.run`](/packages/reference/cadflow/#cadflowcommandsrun).
+
+When an outside program's call runs your code, the command runs for that program too, so the person's choices about what programs may change apply to it.
 
 ## Required and optional packages
 

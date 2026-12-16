@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import { packageRequest, type Frame } from '@cadflow/contracts/page';
 import { isJsonObject } from './chain.ts';
-import { notAnObject } from './functions.ts';
+import { commandArgsNotAnObject, notAnObject } from './functions.ts';
 import { OperationError } from './operations.ts';
 import { framesOf, guardHostCode, hostCodeProblem } from './package-code.ts';
 import { bytesOf, rootsOf, within, type Root } from './package-hosts.ts';
@@ -233,7 +233,7 @@ const bootstrap = `'use strict';
       }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
-        run: () => P.reject(fail('not-available', "cadflow.commands.run works in your package's own tab, not in the host.")),
+        run: (id, args, options) => ask('command', { command: S(id), args: args === undefined ? {} : args, ...(options && options.tab !== undefined ? { tab: options.tab } : {}) }),
       }),
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
@@ -413,7 +413,7 @@ const bootstrap = `'use strict';
       } else if (m.kind === 'call' || m.kind === 'run') {
         const fn = (m.kind === 'call' ? functions : commands).get(m.name);
         if (!fn) return void send({ op: 'error', call: m.call, code: 'no-handler', message: m.name + ' has no code in the host: the host code did not hand it to cadflow.' });
-        answer(m.call, () => (m.kind === 'call' ? fn(m.args, freeze({ caller: m.caller })) : fn(m.args)));
+        answer(m.call, () => fn(m.args, freeze(m.kind === 'call' ? { caller: m.caller } : m.from === undefined ? {} : { package: m.from })));
       }
     };
     return [deliver, begin];
@@ -435,6 +435,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancelable: z.boolean() }),
   z.object({ op: z.literal('progressEnd'), task: id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
+  z.object({ op: z.literal('command'), id, command: z.string(), args: z.unknown(), tab: z.number().int().optional() }),
   z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
@@ -546,6 +547,11 @@ export function startHost(port: HostPort): void {
         if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', notAnObject)));
         return toMain(m.id, (call) => ({ type: 'call', call, function: m.function, args: args as never }));
       }
+      case 'command': {
+        const args = m.args;
+        if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', commandArgsNotAnObject)));
+        return toMain(m.id, (call) => ({ type: 'command', call, command: m.command, args: args as never, ...(m.tab === undefined ? {} : { tab: m.tab }) }));
+      }
       // The main process shows the dialog and keeps the path: the host's own process may not reach it.
       case 'files.pick': {
         const filters = pickFilters.safeParse(m.filters);
@@ -641,7 +647,7 @@ export function startHost(port: HostPort): void {
       case 'call':
         return toContext({ kind: 'call', call: message.call, name: message.function, args: message.args, caller: message.caller });
       case 'run':
-        return toContext({ kind: 'run', call: message.call, name: message.command, args: message.args });
+        return toContext({ kind: 'run', call: message.call, name: message.command, args: message.args, ...(message.from === undefined ? {} : { from: message.from }) });
       case 'settings':
         return toContext({ kind: 'settings', values: message.values });
       case 'cancel':

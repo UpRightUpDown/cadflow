@@ -1352,16 +1352,31 @@ export interface AssemblyPattern {
  */
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 
+/** Who ran one of your commands, as the second argument of its code tells. */
+export interface CommandInfo {
+  /** The package whose code ran it with `commands.run`, such as `initech.report`. Absent when the person or an outside program ran it. */
+  package?: string;
+}
+
+/** What `commands.run` answers once the command ran, or once a package in its chain stopped it. */
+export interface CommandRun {
+  /** What the command answered, or the answer of the package that stopped it. Absent when it answered nothing. */
+  result?: Json;
+  /** The package that stopped the command before it ran, if one did. */
+  stoppedBy?: string;
+}
+
 /**
  * Your package's commands. The manifest declares each one, with its id, title, places and keys,
- * and your code hands cadflow the code that runs it.
+ * and your code hands cadflow the code that runs it. Your code can run a command too: one of yours,
+ * or another package's that your manifest's `needs` lists.
  */
 export interface Commands {
   /**
    * Gives cadflow the code to run for one of your package's commands. cadflow runs it when the
-   * person presses the command's key or picks it in the palette, or when an outside program runs
-   * it: page code in the tab on screen, or the tab an outside program named, host code in your host. The code gets the command's arguments: those an outside program gave,
-   * as changed by any package on the way, or an empty object. When the manifest gives the command
+   * person presses the command's key or picks it in the palette, when an outside program runs it,
+   * or when a package's code runs it with `commands.run`: page code in the tab on screen, the tab an outside program named, or the tab the calling package's code runs in; host code in your host. The code gets the command's arguments: those its caller gave,
+   * as changed by any package on the way, or an empty object, and who ran it. When the manifest gives the command
    * `args`, cadflow fills in its `defaults` and checks the arguments first, so the code gets only
    * arguments that fit. What the code returns, as JSON, is the command's answer to outside control;
    * when the manifest gives a `result`, an answer that does not fit fails the command with
@@ -1382,31 +1397,53 @@ export interface Commands {
    *   return { features: features.length };
    * });
    *
-   * cadflow.commands.handle('acme.turn', async (args) => {
+   * cadflow.commands.handle('acme.turn', async (args, info) => {
    *   const view = typeof args.view === 'string' ? args.view : cadflow.settings.get('acme.view');
    *   await cadflow.view.turnTo(view === 'top' ? 'top' : 'isometric');
+   *   if (info.package) cadflow.log(`${info.package} turned the view.`);
    *   return { view };
    * });
    */
-  handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
+  handle(id: string, run: (args: { [key: string]: Json }, info: CommandInfo) => unknown): void;
   /**
-   * Runs one of your package's own commands from your own tab's page, as the palette would, and
-   * answers what it answered. Those are the commands your manifest declares, and the show and close
-   * commands cadflow makes for your panels and tabs. A command for an Onshape document runs in the
-   * document in the focused pane of cadflow's main window: while your own tab is the one in that
-   * pane there is none, even with a document on screen in another pane, and the call fails with
-   * `not-available`. From a tab in a window of its own, the document stays in front beside it.
-   * @places tab
+   * Runs a command as the palette would, through its chain, and answers what it answered. It runs
+   * one of your package's own commands, with the show and close commands cadflow makes for your
+   * panels and tabs, or another package's command that your manifest's `needs` lists under that
+   * package's `commands`. The person sees each such command before turning your package on, and a
+   * release that runs one more waits for them to agree. It runs for whoever your code works for, an
+   * outside program or the person, and the command's code learns that your package ran it.
+   *
+   * Arguments and the answer are checked against the command's manifest, as they are for anyone
+   * who runs it. A package that stops the command in its chain does not make the call fail: the
+   * answer names it in `stoppedBy`, with its answer in `result`.
+   *
+   * A command for an Onshape document runs in a tab. From page code it runs in the tab your code
+   * runs in, whichever is on screen. From host code and your own tab it runs in the tab `tab` names,
+   * or else the document in the focused pane of cadflow's main window: while your own tab is the
+   * one in that pane there is none, even with a document on screen in another pane, and the call
+   * fails with `not-available`.
+   *
+   * Use a command for an action, something the person could ask for themselves. To ask another
+   * package for data, call one of its functions with `functions.call`.
+   * @places onshape, app, tab
    * @throws command-not-found Your package declares no command with that id.
-   * @throws stopped A package stopped the command before it ran.
-   * @throws not-available You called it outside your package's own tab, or the command does not work where it would run.
-   * @throws package-off Your package stopped while the tab was open.
+   * @throws not-needed The command is another package's, and your manifest's `needs` does not list it.
+   * @throws protected The command is one no package may run: cadflow's own, or one only the person runs.
+   * @throws package-off The package the command belongs to is off, or went off before it ran.
+   * @throws cycle The command is already running there for a package's call, as when commands run each other in a loop.
+   * @throws revoked Your package was turned off or reloaded before the command ran.
+   * @throws invalid-args The arguments do not fit the command. The message names each that is wrong.
+   * @throws missing-args The command needs arguments you did not give. The message names each.
+   * @throws invalid-result The command's code answered something its manifest does not allow.
+   * @throws not-available The command does not work where it would run.
    * @throws failed The command's code failed. The message says why.
    * @example
-   * const answer = await cadflow.commands.run('acme.count');
-   * cadflow.log('acme.count answered', answer);
+   * // The manifest: "needs": [{ "id": "acme.edges", "commands": ["acme.edges.short"] }]
+   * const { result, stoppedBy } = await cadflow.commands.run('acme.edges.short', { under: 2 });
+   * if (stoppedBy) cadflow.notify(`${stoppedBy} stopped the search.`);
+   * else cadflow.log('Short edges:', result);
    */
-  run(id: string, args?: { [key: string]: Json }): Promise<Json | undefined>;
+  run(id: string, args?: { [key: string]: Json }, options?: { tab?: number }): Promise<CommandRun>;
 }
 
 /** Your package's settings, which the manifest declares and the person changes, and your code can change too. */
@@ -1506,8 +1543,10 @@ export interface CommandEvent {
   command: string;
   /** The arguments it runs with. A handler can pass on changed ones. Most of cadflow's own take none; the rest take an id, such as a tab's. */
   args: { [key: string]: Json };
-  /** Who asked for it. */
+  /** Who asked for it at first. */
   source: CommandSource;
+  /** The package whose code ran it with `commands.run`, for whoever `source` names. */
+  package?: string;
 }
 
 /** A command that finished, as `command.finished` carries it. */
@@ -1516,8 +1555,10 @@ export interface CommandFinishedEvent {
   command: string;
   /** The arguments it was asked to run with, before any handler changed them. */
   args: { [key: string]: Json };
-  /** Who asked for it. */
+  /** Who asked for it at first. */
   source: CommandSource;
+  /** The package whose code ran it with `commands.run`, for whoever `source` names. */
+  package?: string;
   /** What it answered, if it answered anything. */
   result?: Json;
   /** Why it failed, if it failed. */
@@ -4044,7 +4085,7 @@ export interface Clipboard {
  * code runs in the package's host, a process of its own, with files, the network and programs as
  * far as its manifest asks. A function that does not work where it is called throws
  * `not-available`. A package's own tab, which its manifest's
- * `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands,
+ * `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run`,
  * `notify` and `log`.
  */
 export interface Cadflow {

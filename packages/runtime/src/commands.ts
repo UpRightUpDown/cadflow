@@ -48,8 +48,8 @@ interface CommandSpec {
   defaults?: Readonly<Record<string, string | number | boolean>>;
   /** What it answers. Without it, any JSON, unchecked. */
   result?: ValueType;
-  /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
-  run: (args: JsonObject, captured: unknown) => unknown;
+  /** Runs it with the arguments its caller gave, or a package in its chain passed on, what `capture` took, and the package whose code ran it. */
+  run: (args: JsonObject, captured: unknown, from: string | undefined) => unknown;
 }
 
 /** Why a command cannot run now: its code, such as wrong-place, and words for the person. */
@@ -79,6 +79,8 @@ interface RunOptions {
   tab?: number;
   /** Called just before the command's own code starts, after its chain; throwing stops it there. */
   starting?: () => void;
+  /** The package whose code runs it, for whoever `source` names. */
+  package?: string;
 }
 
 /** What commands.describe tells of a registered command, before the owner's own details. */
@@ -103,6 +105,7 @@ interface CommandDescription {
 export interface CommandFinished {
   command: string;
   source: CommandSource;
+  package?: string;
   stoppedBy?: string;
   error?: { code: string; message: string };
 }
@@ -224,7 +227,8 @@ export class Commands {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
-    const done = { command: id, source: options.source };
+    const by = options.package === undefined ? {} : { package: options.package };
+    const done = { command: id, source: options.source, ...by };
     const refuse = (error: OperationError) => {
       // Not offered to the chain, but a button that asked for it hears why.
       this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
@@ -244,7 +248,7 @@ export class Commands {
     } catch (error) {
       throw refuse(error as OperationError);
     }
-    const event: CommandEvent = { command: id, args, source: options.source };
+    const event: CommandEvent = { command: id, args, source: options.source, ...by };
     const captured = spec.capture?.({ args, ...tab });
     // The command may have gone while the chain ran, as when a handler turned its package off, or
     // come back as another version, as when its package reloaded: then it does not run, since the
@@ -256,7 +260,7 @@ export class Commands {
       if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
       const checked = checkedArgs(spec, passed.args, true);
       options.starting?.();
-      const value = await spec.run(checked, captured);
+      const value = await spec.run(checked, captured, options.package);
       return checkedResult(spec, value, spec.package ?? 'cadflow');
     });
     // A handler can stop the command and answer for it, or answer for it once it ran.

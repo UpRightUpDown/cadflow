@@ -127,6 +127,7 @@ export class PackagePages {
   readonly #packageLog: PackageLog;
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+  readonly #runFor: (caller: string, command: string, args: JsonObject, page: number) => Promise<FunctionAnswer>;
   readonly #notify: (pkg: string, text: string) => void;
   readonly #serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
@@ -183,6 +184,8 @@ export class PackagePages {
     /** The packages whose hosts can be called, and how a package's page code calls a host function. */
     hosts: () => RunningHost[];
     callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+    /** Runs another package's command for a package's page code, in its page, with every check such a run gets. */
+    runFor: (caller: string, command: string, args: JsonObject, page: number) => Promise<FunctionAnswer>;
     /** A package's notice. */
     notify: (pkg: string, text: string) => void;
     /** What a package's page code asks of cadflow itself. */
@@ -201,6 +204,7 @@ export class PackagePages {
     this.#packageLog = options.packageLog;
     this.#hosts = options.hosts;
     this.#callHost = options.callHost;
+    this.#runFor = options.runFor;
     this.#notify = options.notify;
     this.#serve = options.serve;
     this.#source = options.source;
@@ -774,6 +778,17 @@ export class PackagePages {
         });
         return;
       }
+      case 'commandCall': {
+        // Only a package this page runs may ask, as itself; code since replaced no longer may.
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        if (current(message.package) !== message.revision) return page.link.send({ type: 'answer', call: message.call, error: { code: 'revoked', message: `${this.#names(message.package)} was stopped or reloaded while its code still ran, so it cannot run ${message.command}.` } });
+        const generation = page.generation;
+        void onBehalfOf(this.#programsAt(id, message.outside), () => this.#runFor(message.package, message.command, message.args, id)).then((answer) => {
+          if (this.#pages.get(id) !== page || page.generation !== generation) return;
+          page.link.send({ type: 'answer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
+        });
+        return;
+      }
       case 'service': {
         // Only a package this page runs may ask, as itself, and only in the code it runs now:
         // code since replaced hears that it was stopped, as it would from the page.
@@ -968,7 +983,7 @@ export class PackagePages {
    * the tab on screen. Given where it was asked for, it runs only if the page is still there: a
    * page that loaded again or moved to another element would be a different target, so it refuses.
    */
-  run(pkg: string, command: string, args: JsonObject, at: PageTarget | null = this.target()): Promise<unknown> {
+  run(pkg: string, command: string, args: JsonObject, at: PageTarget | null = this.target(), from?: string): Promise<unknown> {
     const page = at === null ? undefined : this.#pages.get(at.page);
     // A tab whose process went says so, as any call into it does.
     if (at && page && !this.#gone.has(at.page)) {
@@ -978,7 +993,7 @@ export class PackagePages {
         return Promise.reject(new OperationError('target-changed', `The tab ${loaded ? 'loaded again' : 'moved to another element'} after the command was asked for, so it did not run there.`));
       }
     }
-    return this.#ask(at?.page ?? null, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
+    return this.#ask(at?.page ?? null, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args, ...(from === undefined ? {} : { from }) }));
   }
 
   /**
