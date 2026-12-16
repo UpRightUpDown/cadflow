@@ -174,7 +174,7 @@ describe('dialogsKit', () => {
 
   it('tells each feature dialog once its rows show and again as it goes, and checks each has the parts cadflow relies on', () => {
     const shown = page();
-    const world = pageWorld({ fail: [] }, shown.root);
+    const world = pageWorld(shown.root);
     const lost: ToolkitCheck[] = [];
     world.lost((check) => lost.push(check));
     const dialogs = dialogsKit(world);
@@ -208,7 +208,7 @@ describe('dialogsKit', () => {
 
   it('turns the dialogs off when a feature opens and its dialog never shows', () => {
     const shown = page();
-    const world = pageWorld({ fail: [] }, shown.root);
+    const world = pageWorld(shown.root);
     const lost: ToolkitCheck[] = [];
     world.lost((check) => lost.push(check));
     const dialogs = dialogsKit(world);
@@ -224,7 +224,7 @@ describe('dialogsKit', () => {
     const btTs = shown.root.btTs;
     // As a package's code starts, the tab has no document controller yet.
     (shown.root as { btTs?: unknown }).btTs = undefined;
-    const world = pageWorld({ fail: [] }, shown.root);
+    const world = pageWorld(shown.root);
     const lost: ToolkitCheck[] = [];
     world.lost((check) => lost.push(check));
     const heard: DialogEvent[] = [];
@@ -242,7 +242,7 @@ describe('dialogsKit', () => {
 
   it("puts cadflow's rows back when Onshape makes the dialog's rows anew", () => {
     const shown = page();
-    const dialogs = dialogsKit(pageWorld({ fail: [] }, shown.root));
+    const dialogs = dialogsKit(pageWorld(shown.root));
     dialogs.watch(() => {});
     shown.open('extrude', 'F9', ['depth', 'thickness']);
     shown.draw(['depth']);
@@ -259,7 +259,7 @@ describe('dialogsKit', () => {
 
   it("checks a feature whose own dialog never showed, though another's was in the page", () => {
     const shown = page();
-    const world = pageWorld({ fail: [] }, shown.root);
+    const world = pageWorld(shown.root);
     const lost: ToolkitCheck[] = [];
     world.lost((check) => lost.push(check));
     dialogsKit(world).watch(() => {});
@@ -273,7 +273,7 @@ describe('dialogsKit', () => {
 
   it("turns the dialogs off when a feature's parameters cannot be read", () => {
     const shown = page();
-    const world = pageWorld({ fail: [] }, shown.root);
+    const world = pageWorld(shown.root);
     const lost: ToolkitCheck[] = [];
     world.lost((check) => lost.push(check));
     dialogsKit(world).watch(() => {});
@@ -285,7 +285,7 @@ describe('dialogsKit', () => {
 
   it("puts cadflow's rows after the row named, or the last row, below rows put there before, and not in a dialog that has gone", () => {
     const shown = page();
-    const dialogs = dialogsKit(pageWorld({ fail: [] }, shown.root));
+    const dialogs = dialogsKit(pageWorld(shown.root));
     const heard: DialogEvent[] = [];
     dialogs.watch((event) => heard.push(event));
     shown.open('extrude', 'F9', ['depth', 'symmetric']);
@@ -301,7 +301,7 @@ describe('dialogsKit', () => {
   });
 
   it('puts checked names as Onshape names them, and refuses a name it does not know', () => {
-    const dialogs = dialogsKit(pageWorld({ fail: [] }, page().root));
+    const dialogs = dialogsKit(pageWorld(page().root));
     expect(dialogs.names(':--dialog(extrude) :--row(depth) :--label { color: red } :--dialog-title { font-style: italic }')).toEqual({
       value: {
         css: '#feature-dialog[feature-type="extrude"] .os-parameter-list-item[data-parameter-id="depth"] :is(.os-param-label, .os-param-checkbox-label, .os-param-query-list-label) { color: red } .ns-dialog-title { font-style: italic }',
@@ -315,7 +315,7 @@ describe('dialogsKit', () => {
 
   it("takes out a package's stylesheet that uses checked names once a dialog is not as cadflow expects, and leaves a raw one", () => {
     const shown = page();
-    const world = pageWorld({ fail: [] }, shown.root);
+    const world = pageWorld(shown.root);
     const dialogs = dialogsKit(world);
     const screen = screenKit(world, dialogs);
     expect(screen.css('acme', ':--label { color: red }')).toEqual({ value: undefined });

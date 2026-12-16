@@ -34,7 +34,7 @@ const app = await launchApp({
     // The person lets outside programs call Acme parts, by hand.
     'packages.json': '{ "on": [], "outside": ["acme.parts"] }\n',
   },
-  env: { CADFLOW_HOST_IDLE: String(idleSeconds) },
+  test: { hostIdle: idleSeconds },
 });
 const { client, call } = app;
 const host = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.host;

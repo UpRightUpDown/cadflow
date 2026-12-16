@@ -229,7 +229,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
     watch(fn) {
       // Off only once a piece is: before Onshape opens the document there is no controller yet, and
       // changed() looks again as the page changes.
-      if (['featureDialogs', 'dialogShape'].some((piece) => world.off.has(piece) || world.options.fail.includes(piece))) return null;
+      if (['featureDialogs', 'dialogShape'].some((piece) => world.off.has(piece))) return null;
       watchers.add(fn);
       start();
       return () => {

@@ -2,7 +2,7 @@
 declare module 'virtual:cadflow-toolkit' {
   import type { PageHost } from '@cadflow/runtime/page-runtime';
   /** The toolkit's `onshapeToolkit` and all it imports in one function, for the page's own world. */
-  export default function toolkitWorld(options: { fail: string[] }): ReturnType<PageHost['toolkit']>;
+  export default function toolkitWorld(): ReturnType<PageHost['toolkit']>;
 }
 
 declare module 'virtual:cadflow-screen-world' {

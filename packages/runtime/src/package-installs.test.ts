@@ -132,7 +132,7 @@ async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
   const logged: string[] = [];
-  const packages = new Packages({ userFolder: folder, commands, settings, keymap, log: (_l, source, message) => logged.push(`${source}: ${message}`), onChange: () => {}, toolkitFail: [] });
+  const packages = new Packages({ userFolder: folder, commands, settings, keymap, log: (_l, source, message) => logged.push(`${source}: ${message}`), onChange: () => {} });
   packages.load();
   const server = await github(repos);
   let changes = 0;

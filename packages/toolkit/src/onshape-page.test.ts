@@ -3,8 +3,9 @@ import { drawnNow, pageWorld } from './onshape-base.ts';
 import { dialogsKit } from './onshape-dialogs.ts';
 import { pageKit } from './onshape-page.ts';
 
-const onshapePage = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapePage = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   return { ...world, ...pageKit(world, dialogsKit(world)) };
 };
 
@@ -126,25 +127,25 @@ afterEach(() => vi.useRealTimers());
 
 describe('onshapePage', () => {
   it('is not ready until a document is open with its tab on screen', () => {
-    expect(onshapePage({ fail: [] }, {}).ready()).toBe(false);
+    expect(onshapePage({}).ready()).toBe(false);
     const { root } = page();
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel();
     const loading = { ...root, btTs: { ...root.btTs, ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ ...model, getActiveElement: () => null }) } } } } } };
-    expect(onshapePage({ fail: [] }, loading).ready()).toBe(false);
-    expect(onshapePage({ fail: [] }, page().root).ready()).toBe(true);
+    expect(onshapePage(loading).ready()).toBe(false);
+    expect(onshapePage(page().root).ready()).toBe(true);
   });
 
   it('knows the place from the tab of the document on screen', () => {
-    expect(onshapePage({ fail: [] }, page(0).root).place()).toBe('partStudio');
-    expect(onshapePage({ fail: [] }, page(1).root).place()).toBe('assembly');
-    expect(onshapePage({ fail: [] }, page(8).root).place()).toBe('variableStudio');
-    expect(onshapePage({ fail: [] }, page(5).root).place()).toBe('onshape');
-    expect(onshapePage({ fail: [] }, page(5, 'onshape-app/drawing').root).place()).toBe('drawing');
-    expect(onshapePage({ fail: [] }, {}).place()).toBe('none');
+    expect(onshapePage(page(0).root).place()).toBe('partStudio');
+    expect(onshapePage(page(1).root).place()).toBe('assembly');
+    expect(onshapePage(page(8).root).place()).toBe('variableStudio');
+    expect(onshapePage(page(5).root).place()).toBe('onshape');
+    expect(onshapePage(page(5, 'onshape-app/drawing').root).place()).toBe('drawing');
+    expect(onshapePage({}).place()).toBe('none');
   });
 
   it('reads the document and the features, leaving out the default ones and the rollback bar', () => {
-    const toolkit = onshapePage({ fail: [] }, page().root);
+    const toolkit = onshapePage(page().root);
     expect(toolkit.call('document.info', {})).toEqual({
       value: { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', elementName: 'Part Studio 1', place: 'partStudio', canEdit: true },
     });
@@ -171,7 +172,7 @@ describe('onshapePage', () => {
         tab('b1', 'bracket.step', 2, 5),
       ],
     });
-    expect(onshapePage({ fail: [] }, root).call('document.tabs', {})).toEqual({
+    expect(onshapePage(root).call('document.tabs', {})).toEqual({
       value: [
         { elementId: 'e1', name: 'Part Studio 1', type: 'partStudio' },
         { elementId: 'a1', name: 'Assembly 1', type: 'assembly' },
@@ -186,7 +187,7 @@ describe('onshapePage', () => {
   it('is not available for a tab without an id, rather than answer a made-up one', () => {
     const { root } = page();
     Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ name: 'Part Studio 1', elementType: 0 })] });
-    expect(onshapePage({ fail: [] }, root).call('document.tabs', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage(root).call('document.tabs', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
@@ -214,7 +215,7 @@ describe('onshapePage', () => {
     // A custom feature can share the type, and is no Variable.
     const custom = variable('C1', 'ASSIGNED', 'LENGTH', 'size', '1 in');
     element.nodes.push(backbone({ ...custom.attributes, namespace: 'd1::v2::e5::m4' }));
-    expect(onshapePage({ fail: [] }, root).call('partStudio.variables', {})).toEqual({
+    expect(onshapePage(root).call('partStudio.variables', {})).toEqual({
       value: [
         { name: 'width', type: 'length', expression: '40 mm', description: '', feature: 'V1' },
         { name: 'count', type: 'number', expression: '#width / 10 mm', description: '', feature: 'V3' },
@@ -231,7 +232,7 @@ describe('onshapePage', () => {
         { id: 'JLD', name: 'Block', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { value: '0.7', units: 'g/cm^3' } } }, appearance: { color: new Uint8Array([0, 128, 255]), opacity: 255 } },
       ],
     });
-    expect(onshapePage({ fail: [] }, root).call('partStudio.parts', {})).toEqual({
+    expect(onshapePage(root).call('partStudio.parts', {})).toEqual({
       value: [
         { id: 'JID', name: 'Part 1', material: null, color: null, opacity: 1, hidden: true },
         { id: 'JKD', name: 'Bracket', material: { name: 'Aluminum - 6061', library: 'Onshape Material Library', density: 2720 }, color: '#ff0000', opacity: 0.5, hidden: false },
@@ -242,7 +243,7 @@ describe('onshapePage', () => {
 
   it("reads the Part Studio's configuration inputs of every kind, and the value each is set to", () => {
     const { root, configuration } = page();
-    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({
+    expect(onshapePage(root).call('partStudio.configuration', {})).toEqual({
       value: {
         inputs: [
           { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large_1', name: 'Large' }], default: 'Small' },
@@ -256,18 +257,18 @@ describe('onshapePage', () => {
     // A value in a form other than text, or a checkbox's other than 'true' or 'false', would be read wrong.
     for (const odd of [true, 'yes']) {
       configuration.values.holes = odd;
-      expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+      expect(onshapePage(root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     }
     configuration.values.holes = 'true';
     // A number with no default, or a kind cadflow does not know, would be read wrong.
     const length = configuration.inputs[2]!.gbtConfigurationParameter as unknown as { rangeAndDefault: { defaultValue?: number } };
     delete length.rangeAndDefault.defaultValue;
-    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage(root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.splice(2, 1, { gbtConfigurationParameter: { getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' } });
-    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage(root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.length = 0;
-    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
-    expect(onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, injector: {} } }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage(root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
+    expect(onshapePage({ ...root, btTs: { ...root.btTs, injector: {} } }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it("lists Onshape's own kinds of feature, then custom ones with where each is from, each parameter's kind, an array's items and a choice's options", async () => {
@@ -295,7 +296,7 @@ describe('onshapePage', () => {
     ];
     Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ elementId: '3', elementType: 3, name: 'Gear tools' })] });
     const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } };
-    expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
+    expect(await onshapePage(withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
         {
           type: 'fillet',
@@ -318,7 +319,7 @@ describe('onshapePage', () => {
   it('waits for Onshape to load what a Part Studio offers, and says so when it never does', async () => {
     try {
       const { root } = page();
-      const answer = onshapePage({ fail: [] }, root).call('partStudio.featureTypes', {});
+      const answer = onshapePage(root).call('partStudio.featureTypes', {});
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not load') } });
     } finally {
@@ -332,7 +333,7 @@ describe('onshapePage', () => {
     const [origin, f1, f2, f3, bar] = element.nodes;
     const withNode = (n: typeof f1) => backbone({ ...n!.attributes, nodeId: `N${String(n!.attributes.featureId)}` });
     element.nodes.splice(0, element.nodes.length, origin!, withNode(f1), folder('D1', 'Base', true), withNode(f2), folder('D2', 'Inner', true), withNode(f3), folder('D2e', 'End folder', false), folder('D1e', 'End folder', false), bar!);
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     expect(toolkit.call('partStudio.folders', {})).toEqual({
       value: [
         { id: 'D1', name: 'Base', folder: null, holds: ['F2', 'D2'] },
@@ -388,7 +389,7 @@ describe('onshapePage', () => {
   it("reads a part's faces, edges and vertices by id, a hole and a boss among them, in millimeters", async () => {
     const { root, element } = page();
     geometry(element, root);
-    const answer = await onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
+    const answer = await onshapePage(root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
     expect(answer).toEqual({
       value: [
         { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', feature: 'F2' },
@@ -409,11 +410,11 @@ describe('onshapePage', () => {
     const { edit, loading, idToMetaData } = geometry(element, root);
     edit(100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
     loading(100);
     setTimeout(() => (idToMetaData.loaded = idToMetaData.corner), 50);
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25], part: 'JID' }] });
-    expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25], part: 'JID' }] });
+    expect(onshapePage(root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it("reads what the view draws at once for the selection, as with a dialog's preview showing", async () => {
@@ -421,7 +422,7 @@ describe('onshapePage', () => {
     geometry(element, root);
     // The view shows another version than the model's, as a feature dialog's preview does, for good.
     Object.assign(element.attributes, { microversionId: { theId: 'preview' } });
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
   });
 
   it('refuses at once, rather than wait, to read what the view draws while it still shows another tab', async () => {
@@ -429,7 +430,7 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     // Another tab's ids may be the same, so its faces must never answer for this one's.
     studio.id = 'e0';
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
   });
 
   it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {
@@ -439,14 +440,14 @@ describe('onshapePage', () => {
     studio.id = 'e0';
     setTimeout(() => (studio.id = 'e1'), 100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
   });
 
   it("says the read is off when the view's geometry for the tab on screen is not in the shape cadflow expects", async () => {
     const { root, element } = page();
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: { idToMetaData: null } });
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
   // An Assembly of the same part three times: at the origin, turned a quarter about z and moved
@@ -482,7 +483,7 @@ describe('onshapePage', () => {
 
   it("reads any instance's faces, edges and vertices by id, where the instance puts them, sub-assemblies included", async () => {
     const { root } = assembly();
-    const answer = await onshapePage({ fail: [] }, root).call('assembly.geometry', {
+    const answer = await onshapePage(root).call('assembly.geometry', {
       items: [{ instance: 'A', id: 'hole' }, { path: ['S', 'B'], id: 'hole' }, { path: ['S', 'B'], id: 'rim' }, { path: ['S', 'B'], id: 'side' }, { path: ['S', 'B'], id: 'corner' }, { instance: 'A', id: 'planeFace' }, { instance: 'A', id: 'JZZ' }],
     });
     expect(answer).toEqual({
@@ -500,7 +501,7 @@ describe('onshapePage', () => {
 
   it('says which instance it cannot read: one not there, one of an Assembly, and one Onshape has not drawn', async () => {
     const { root } = assembly();
-    const read = (items: unknown) => onshapePage({ fail: [] }, root).call('assembly.geometry', { items });
+    const read = (items: unknown) => onshapePage(root).call('assembly.geometry', { items });
     await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('S > Z') } });
     await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
     await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
@@ -513,7 +514,7 @@ describe('onshapePage', () => {
     const { root } = assembly();
     const manager = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: unknown } } }).getModelViewManagers().getManager();
     manager.assemblies = null;
-    await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'hole' }] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+    await expect(onshapePage(root).call('assembly.geometry', { items: [{ instance: 'A', id: 'hole' }] })).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('reads an Assembly only once the 3D view shows it as it is now', async () => {
@@ -522,7 +523,7 @@ describe('onshapePage', () => {
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
     const { element } = { element: root.btTs.ui.model.document.Model.getOpenDocumentModel().getActiveElement() };
     Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
-    await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }] });
+    await expect(onshapePage(root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }] });
   });
 
   // A block 40 by 20 by 25 mm with a hole 10 mm across through it at (20, 10), as the 3D view
@@ -572,7 +573,7 @@ describe('onshapePage', () => {
     const { root, element } = page();
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: block() });
-    const answer = (await onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part: 'JID' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] } };
+    const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JID' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] } };
     const { faces, edges, vertices } = answer.value;
     expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
     // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
@@ -590,7 +591,7 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: block() });
     partList.parts = [{ id: 'JID', name: 'Block' }, { id: 'JKD', name: 'Plate' }];
-    const read = (part: string) => onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part });
+    const read = (part: string) => onshapePage(root).call('partStudio.partGeometry', { part });
     expect(await read('Block')).toEqual(await read('JID'));
     await expect(read('Nope')).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Block, Plate') } });
     partList.parts.push({ id: 'JKF', name: 'Block' });
@@ -611,7 +612,7 @@ describe('onshapePage', () => {
     );
     const bodyMetaData = { JIC: { isTessellationLoaded: true, isComposite: true, constituentBodyIds_: ['JID', 'JIE'] }, JID: { isTessellationLoaded: true }, JIE: { isTessellationLoaded: true } };
     Object.assign(geometry(element, root).studio, { bodyComponent: { idToMetaData: { ...idToMetaData, ...beside }, bodyMetaData } });
-    const answer = (await onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part: 'JIC' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[] } };
+    const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JIC' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[] } };
     expect(answer.value.faces.find((face) => face.id === 'top')!.loops).toEqual([{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }]);
     expect(answer.value.edges.find((edge) => edge.id === 't2')).toMatchObject({ faces: ['top', 'right'], vertices: ['v101', 'v111'] });
   });
@@ -620,20 +621,20 @@ describe('onshapePage', () => {
     const { root } = assembly();
     const drawn = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } }).getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] });
     drawn.bodyComponent = block();
-    const answer = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
+    const answer = (await onshapePage(root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
     expect(answer.value.faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [100, 0, 25], normal: [0, 0, 1], part: 'JID', path: ['S', 'B'], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
     expect(answer.value.faces[6]).toMatchObject({ id: 'hole', origin: [90, 20, 25], axis: [0, 0, -1] });
-    await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
-    await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    await expect(onshapePage(root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
+    await expect(onshapePage(root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
     // An instance mirrored across x: its outline still runs counterclockwise seen from the side the face faces.
     const occurrences = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: { e1: { occurrences: Record<string, unknown> } } } } }).getModelViewManagers().getManager().assemblies.e1.occurrences;
     occurrences.R = { partIds: ['JID'], occurrenceData: { occurrence: { path: ['R'] }, transform: { m00: -1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 1, m12: 0, m13: 0, m20: 0, m21: 0, m22: 1, m23: 0 } } };
-    const mirrored = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'R' })) as { value: { faces: { id: string }[] } };
+    const mirrored = (await onshapePage(root).call('assembly.partGeometry', { instance: 'R' })) as { value: { faces: { id: string }[] } };
     expect(mirrored.value.faces[0]).toMatchObject({ id: 'top', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t4', 't3', 't2', 't1'], vertices: ['v001', 'v011', 'v111', 'v101'] }, { edges: ['rimTop'] }] });
     const { root: studioRoot, element } = page();
     Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
-    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
-    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'not-found' } });
+    await expect(onshapePage(studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
+    await expect(onshapePage(studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'not-found' } });
   });
 
   // The same block as the 3D view draws its faces: each side two triangles, the top and bottom
@@ -665,7 +666,7 @@ describe('onshapePage', () => {
   it('finds the faces a line crosses and where, and the faces a rod around it passes through, in a Part Studio', async () => {
     const { root, element } = page();
     Object.assign(geometry(element, root).studio, { bodyComponent: solid() });
-    const along = (line: unknown) => onshapePage({ fail: [] }, root).call('partStudio.alongLine', { line });
+    const along = (line: unknown) => onshapePage(root).call('partStudio.alongLine', { line });
     // Across the block, through the hole: in at one side, in and out of the hole, out at the other.
     await expect(along({ through: [-10, 10, 12.5], direction: [2, 0, 0] })).resolves.toEqual({
       value: {
@@ -708,7 +709,7 @@ describe('onshapePage', () => {
     const viewer = root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } };
     viewer.getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] }).bodyComponent = solid();
     // Down the hole of the part turned a quarter and moved 100 mm, which misses the one at the origin.
-    await expect(onshapePage({ fail: [] }, root).call('assembly.alongLine', { line: { through: [90, 20, -10], direction: [0, 0, 1], radius: 5.5 } })).resolves.toEqual({
+    await expect(onshapePage(root).call('assembly.alongLine', { line: { through: [90, 20, -10], direction: [0, 0, 1], radius: 5.5 } })).resolves.toEqual({
       value: {
         hits: [
           { face: 'bottom', part: 'JID', path: ['S', 'B'], from: 10, to: 10 },
@@ -757,7 +758,7 @@ describe('onshapePage', () => {
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
     element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'd9::v8::e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
     const specs = [{ gbtSpec: { featureType: 'gear', namespace: 'd9::v8::e123::m456', linkedLocationName: 'Gears / V8 / Gear tools' } }];
-    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
+    const toolkit = onshapePage({ ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
     expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
       value: {
         id: 'F2',
@@ -783,13 +784,13 @@ describe('onshapePage', () => {
     // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
     // loaded the specs that name it.
     const set: Record<string, unknown> = {};
-    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
+    const loading = onshapePage({ ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
     const read = loading.call('partStudio.feature', { id: 'F3' });
     setTimeout(() => (set.e1 = { specs }), 50);
     expect(await read).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
     // Without Onshape's spec manager it still reads its parameters.
     const { elements: _elements, ...noSpecs } = root.btTs;
-    expect(await onshapePage({ fail: [] }, { ...root, btTs: noSpecs }).call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', parameters: { teeth: '12' } } });
+    expect(await onshapePage({ ...root, btTs: noSpecs }).call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', parameters: { teeth: '12' } } });
   });
 
   it("reads a sketch's entities where the 3D view draws them, in millimeters in the sketch's plane, with its constraints and dimensions", () => {
@@ -842,7 +843,7 @@ describe('onshapePage', () => {
     };
     const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
     viewer.getModelViewManagers = () => ({ getManager: () => ({ displayedPartStudio: { sketchComponent } }) });
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toEqual({
       value: {
         id: 'F1',
@@ -883,7 +884,7 @@ describe('onshapePage', () => {
     sketchComponent.idToMetaData[ids['a.start']!] = { meshIncrement: { points: new Float32Array(drawn['a.start']!.flat()) } };
     let shown: unknown = null;
     viewer.getModelViewManagers = () => ({ getManager: () => shown });
-    const early = onshapePage({ fail: [] }, root);
+    const early = onshapePage(root);
     expect(early.selfTest().find((check) => check.piece === 'sketchGeometry')).toEqual({ piece: 'sketchGeometry', ok: true });
     expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
     shown = { displayedPartStudio: { sketchComponent } };
@@ -892,7 +893,7 @@ describe('onshapePage', () => {
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
     const { root, turned } = page();
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     await expect(toolkit.call('view.turnTo', { view: 'top' })).resolves.toEqual({ value: undefined });
     await expect(toolkit.call('view.fit', {})).resolves.toEqual({ value: undefined });
     await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
@@ -901,7 +902,7 @@ describe('onshapePage', () => {
   });
 
   it('says so when Onshape never shows the view it was asked for, rather than claim it did', async () => {
-    const toolkit = onshapePage({ fail: [] }, page().root);
+    const toolkit = onshapePage(page().root);
     await expect(toolkit.call('view.turnTo', { view: 'dimetric' })).resolves.toEqual({
       error: { code: 'failed', message: 'Onshape did not turn the view to dimetric. It may still be loading the model: try again.' },
     });
@@ -909,21 +910,21 @@ describe('onshapePage', () => {
 
   it('ends a turn with an error when Onshape takes the canvas away while it waits', async () => {
     const { root } = page();
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     const turning = toolkit.call('view.turnTo', { view: 'dimetric' });
     (root as unknown as { document: { querySelector: () => unknown } }).document.querySelector = () => null;
     await expect(turning).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('says plainly when a function is called in a place it does not work in', () => {
-    const toolkit = onshapePage({ fail: [] }, page(1).root);
+    const toolkit = onshapePage(page(1).root);
     expect(toolkit.call('partStudio.features', {})).toEqual({
       error: { code: 'wrong-place', message: 'partStudio.features works only in a Part Studio, and the tab on screen is an Assembly.' },
     });
   });
 
   it('turns off only the functions that need a piece the self-test could not find', () => {
-    const toolkit = onshapePage({ fail: ['viewer'] }, page().root);
+    const toolkit = onshapePage(page().root, ['viewer']);
     expect(toolkit.selfTest()).toEqual([
       { piece: 'documentModel', ok: true },
       { piece: 'activeElement', ok: true },
@@ -935,15 +936,15 @@ describe('onshapePage', () => {
       { piece: 'featureList', ok: true },
       { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },
-      { piece: 'viewer', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'viewer', ok: false, message: 'Not found.' },
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
-      { piece: 'partGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
-      { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
-      { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
-      { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
-      { piece: 'cameraAnimation', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'partGeometry', ok: false, message: 'Not found.' },
+      { piece: 'sketchGeometry', ok: false, message: 'Not found.' },
+      { piece: 'standardViews', ok: false, message: 'Not found.' },
+      { piece: 'zoomFit', ok: false, message: 'Not found.' },
+      { piece: 'cameraAnimation', ok: false, message: 'Not found.' },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
       error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
@@ -955,7 +956,7 @@ describe('onshapePage', () => {
     const { root } = page();
     const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
     viewer.zoomFit = 'not a function';
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     expect(toolkit.selfTest().find((check) => check.piece === 'zoomFit')).toEqual({ piece: 'zoomFit', ok: false, message: 'Not found on the viewer.' });
     expect(toolkit.call('view.fit', {})).toMatchObject({ error: { code: 'not-available' } });
     await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
@@ -966,7 +967,7 @@ describe('onshapePage', () => {
     const viewers = root.btTs.graphics.viewer as { getActiveViewer: () => unknown };
     const mounted = viewers.getActiveViewer;
     viewers.getActiveViewer = () => null;
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     expect(toolkit.selfTest(false).find((check) => check.piece === 'viewer')?.ok).toBe(false);
     viewers.getActiveViewer = mounted;
     expect(toolkit.selfTest(false).every((check) => check.ok)).toBe(true);
@@ -977,7 +978,7 @@ describe('onshapePage', () => {
     const { root } = page();
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { attributes: Record<string, unknown> };
     delete model.attributes.documentId;
-    expect(onshapePage({ fail: [] }, root).call('document.info', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage(root).call('document.info', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   // btTs is Onshape's own namespace and may go in a release. Every piece found through it turns off,
@@ -985,7 +986,7 @@ describe('onshapePage', () => {
   it('turns off everything found through btTs when Onshape drops it, and says so for each function', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
-    const toolkit = onshapePage({ fail: [] }, root);
+    const toolkit = onshapePage(root);
     expect(toolkit.ready()).toBe(false);
     expect(toolkit.place()).toBe('none');
     const off = toolkit.selfTest().filter((check) => !check.ok).map((check) => check.piece);
@@ -998,7 +999,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
+    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
   });
 
   describe('watch', () => {
@@ -1007,7 +1008,7 @@ describe('onshapePage', () => {
     it("tells of each change to the selection, after Onshape's own code, and stops when asked", async () => {
       const { root, selected } = page();
       const seen: unknown[] = [];
-      const stop = onshapePage({ fail: [] }, root).watch('selection', (data) => seen.push(data));
+      const stop = onshapePage(root).watch('selection', (data) => seen.push(data));
       selected.change(['JDC']);
       expect(seen).toEqual([]);
       await later();
@@ -1024,7 +1025,7 @@ describe('onshapePage', () => {
     it('tells of an instance selected in an Assembly by its id, which Onshape keeps as its path', async () => {
       const { root, selected } = page(1);
       const seen: unknown[] = [];
-      onshapePage({ fail: [] }, root).watch('selection', (data) => seen.push(data));
+      onshapePage(root).watch('selection', (data) => seen.push(data));
       selected.change([{ path: ['Mpattern', 'Minstance'] }]);
       await later();
       expect(seen).toEqual([{ ids: ['Minstance'] }]);
@@ -1033,7 +1034,7 @@ describe('onshapePage', () => {
     it('tells what is under the pointer, and nothing when it is the same', async () => {
       const { root, hovered } = page();
       const seen: unknown[] = [];
-      onshapePage({ fail: [] }, root).watch('pointer', (data) => seen.push(data));
+      onshapePage(root).watch('pointer', (data) => seen.push(data));
       hovered.change(['JDC']);
       hovered.change(['JDC']);
       hovered.change([]);
@@ -1044,7 +1045,7 @@ describe('onshapePage', () => {
     it('tells of each change to the model, by its version', async () => {
       const { root, element, changes } = page();
       const seen: unknown[] = [];
-      const stop = onshapePage({ fail: [] }, root).watch('model', (data) => seen.push(data));
+      const stop = onshapePage(root).watch('model', (data) => seen.push(data));
       element.edited();
       await later();
       element.edited();
@@ -1096,7 +1097,7 @@ describe('onshapePage', () => {
         for (const fn of pageChanged) fn();
       };
       const seen: unknown[] = [];
-      const stop = onshapePage({ fail: [] }, root).watch('dialog', (data) => seen.push(data));
+      const stop = onshapePage(root).watch('dialog', (data) => seen.push(data));
       open('extrude', 'F9', true, ['depth', 'symmetric']);
       // Onshape redraws the open dialog's rows as the person works: the same dialog, not a new one.
       for (const fn of pageChanged) fn();
@@ -1127,17 +1128,17 @@ describe('onshapePage', () => {
       // Watching starts again while a dialog is open, as after a step visits another tab: that
       // dialog was told already.
       const again: unknown[] = [];
-      onshapePage({ fail: [] }, root).watch('dialog', (data) => again.push(data));
+      onshapePage(root).watch('dialog', (data) => again.push(data));
       for (const fn of pageChanged) fn();
       await later();
       expect(again).toEqual([]);
-      expect(onshapePage({ fail: ['featureDialogs'] }, root).watch('dialog', () => {})).toBeNull();
+      expect(onshapePage(root, ['featureDialogs']).watch('dialog', () => {})).toBeNull();
     });
 
     it('watches nothing when its piece is off, and never lets a watcher that fails reach Onshape', async () => {
       const { root, selected } = page();
-      expect(onshapePage({ fail: ['selection'] }, root).watch('selection', () => {})).toBeNull();
-      onshapePage({ fail: [] }, root).watch('selection', () => {
+      expect(onshapePage(root, ['selection']).watch('selection', () => {})).toBeNull();
+      onshapePage(root).watch('selection', () => {
         throw new Error('the package broke');
       });
       expect(() => selected.change(['JDC'])).not.toThrow();
@@ -1146,8 +1147,8 @@ describe('onshapePage', () => {
   });
 
   it('answers an unknown function with an error, not a throw', () => {
-    expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
-    expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
+    expect(onshapePage(page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
+    expect(onshapePage(page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
   it('reads the origin, the instances with those inside sub-assemblies, and the mates, mate connectors and relations of an Assembly, at the top and in folders', () => {
     const { root, element, model } = page(1);
@@ -1213,7 +1214,7 @@ describe('onshapePage', () => {
     Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
     // The tab bar names the tabs of this workspace; a version's or another document's are not on it.
     Object.assign(model, { getElements: () => [backbone({ elementId: 'p1', elementType: 0, name: 'Part Studio 1', index: 0 }), backbone({ elementId: 'a2', elementType: 1, name: 'Drive', index: 1 })] });
-    expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
+    expect(onshapePage(root).call('assembly.tree', {})).toEqual({
       value: {
         origin: { hidden: true },
         instances: [
@@ -1253,6 +1254,6 @@ describe('onshapePage', () => {
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });
-    expect(onshapePage({ fail: [] }, page(0).root).call('assembly.tree', {})).toEqual({ error: { code: 'wrong-place', message: 'assembly.tree works only in an Assembly, and the tab on screen is a Part Studio.' } });
+    expect(onshapePage(page(0).root).call('assembly.tree', {})).toEqual({ error: { code: 'wrong-place', message: 'assembly.tree works only in an Assembly, and the tab on screen is a Part Studio.' } });
   });
 });

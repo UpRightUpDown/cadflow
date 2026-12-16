@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { controlFileName, type ControlFile } from '@cadflow/contracts/control';
+import { testRunVariable, type TestRun } from '@cadflow/contracts/test-run';
 import { samePath } from '@cadflow/runtime/user-folder';
 import { connectIfRunning, type ControlClient } from './client.ts';
 import { removeControlFile } from './control-file.ts';
@@ -46,16 +47,17 @@ export function profileFor(userFolder: string, defaultFolder: string): string | 
 }
 
 /**
- * The environment the app starts in. A launched cadflow keeps drawing when covered, so pictures
- * work unattended (see the app's main). A run from source is an agent's or a maintainer's test, so
- * its window stays off screen and never takes the focus unless `show` asks for it; an installed
- * cadflow (CADFLOW_APP) is one a person started, and shows as it always has.
+ * The environment the app starts in, with what `test` asks for in the one variable the app reads
+ * for a test run. A run from source is an agent's or a maintainer's test, so its window stays off
+ * screen unless `show` asks for it; an installed cadflow (CADFLOW_APP) is one a person started,
+ * and shows as it always has.
  */
-export function childEnv(env: NodeJS.ProcessEnv, options: { userFolder: string; profile?: string; show?: boolean }): NodeJS.ProcessEnv {
-  const child: NodeJS.ProcessEnv = { ...env, CADFLOW_USER_FOLDER: options.userFolder, CADFLOW_DRAW_WHEN_COVERED: '1' };
+export function childEnv(env: NodeJS.ProcessEnv, options: { userFolder: string; profile?: string; show?: boolean; test?: TestRun }): NodeJS.ProcessEnv {
+  const child: NodeJS.ProcessEnv = { ...env, CADFLOW_USER_FOLDER: options.userFolder };
   if (options.profile) child.CADFLOW_PROFILE_DIR = options.profile;
-  if (!env.CADFLOW_APP && !options.show) child.CADFLOW_HIDE_WINDOW = '1';
-  else delete child.CADFLOW_HIDE_WINDOW;
+  const test: TestRun = { ...options.test, ...(!env.CADFLOW_APP && !options.show ? { hidden: true } : {}) };
+  if (Object.keys(test).length > 0) child[testRunVariable] = JSON.stringify(test);
+  else delete child[testRunVariable];
   // Set by Electron-based tools that run this command line; it would start Electron as plain Node.
   delete child.ELECTRON_RUN_AS_NODE;
   return child;
@@ -73,6 +75,8 @@ export async function launch(options: {
   detached: boolean;
   /** Shows the window of a run from source, which otherwise works off screen. */
   show?: boolean;
+  /** What a test run asks of the app, such as answers for its file dialogs. */
+  test?: TestRun;
   env?: NodeJS.ProcessEnv;
   args?: string[];
 }): Promise<Launched> {

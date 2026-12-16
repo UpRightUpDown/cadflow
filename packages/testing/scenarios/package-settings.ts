@@ -38,7 +38,7 @@ const manifest = {
 };
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ env: { CADFLOW_THEME: theme }, files: { 'packages/acme.settings/manifest.json': JSON.stringify(manifest, null, 2), 'packages/acme.settings/page.js': '' } });
+  const app = await launchApp({ theme, files: { 'packages/acme.settings/manifest.json': JSON.stringify(manifest, null, 2), 'packages/acme.settings/page.js': '' } });
   try {
     await app.client.call(tabsOpen, { url: 'https://example.com' });
     await app.client.call(packagesTurnOn, { id: 'acme.settings' });

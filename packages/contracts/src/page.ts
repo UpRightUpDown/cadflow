@@ -72,7 +72,7 @@ export type MainToPage =
    * The packages that are on, in the person's order, which is the order of every chain,
    * and the packages whose hosts can be called.
    */
-  | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean; toolkit: { fail: string[] } }
+  | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
   | { type: 'run'; call: number; package: string; command: string; args: JsonObject; outside?: string[] }
   /**

@@ -10,20 +10,20 @@ const partStudio = () => {
 
 describe('the shared base of the toolkit', () => {
   it('refuses a second piece or function of the same name', () => {
-    const world = pageWorld({ fail: [] }, {});
+    const world = pageWorld({});
     world.add({ pieces: { lamp: { places: ['partStudio'], find: () => 1 } }, functions: { 'lamp.read': { needs: [], run: () => 1 } } });
     expect(() => world.add({ pieces: { lamp: { places: [], find: () => 2 } } })).toThrow('Two pieces of the toolkit are named lamp.');
     expect(() => world.add({ functions: { 'lamp.read': { needs: [], run: () => 2 } } })).toThrow('Two functions of the toolkit are named lamp.read.');
   });
 
   it('reads the place, the tab and the workspace from the document model', () => {
-    const world = pageWorld({ fail: [] }, partStudio());
+    const world = pageWorld(partStudio());
     expect([world.place(), world.element(), world.workspace(), world.ready()]).toEqual(['partStudio', 'e1', 'w1', true]);
-    expect(pageWorld({ fail: [] }, {}).place()).toBe('none');
+    expect(pageWorld({}).place()).toBe('none');
   });
 
   it('answers every failure one way, naming the piece that is missing', async () => {
-    const world = pageWorld({ fail: [] }, partStudio());
+    const world = pageWorld(partStudio());
     world.add({
       pieces: { lamp: { places: ['partStudio'], find: () => { throw new Missing('Not found.'); } } },
       functions: {
@@ -50,13 +50,14 @@ describe('the shared base of the toolkit', () => {
   // Without the tab on screen the place reads as a document with no tab, which is no reason to call
   // a Part Studio the wrong place.
   it('names the piece the place is read through when it is off, rather than answer wrong-place', () => {
-    const world = pageWorld({ fail: ['activeElement'] }, partStudio());
+    const world = pageWorld(partStudio());
+    world.off.set('activeElement', 'Not found.');
     world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 } } });
     expect(world.call('lamp.on', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('could not find the activeElement') } });
   });
 
   it('lists how each flagged function is sent, and takes no flag the runtime would pass over', () => {
-    const world = pageWorld({ fail: [] }, partStudio());
+    const world = pageWorld(partStudio());
     world.add({ functions: { 'a.held': { owner: 'held', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
     expect(world.calls()).toMatchObject({ 'a.held': { owner: 'held' }, 'a.write': { bound: 'tab', inTurn: true } });
     expect(world.calls()['a.read']).toBeUndefined();

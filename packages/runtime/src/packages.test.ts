@@ -59,7 +59,6 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
       levels.push(level);
     },
     onChange: () => changes++,
-    toolkitFail: [],
     ...(files.ask ? { ask: files.ask } : {}),
     desktop: {
       openTab: async (url) => desktop.opened.push(url) + 10,
@@ -1192,7 +1191,6 @@ describe('Packages with hosts', () => {
       keymap,
       log: () => {},
       onChange: () => {},
-      toolkitFail: [],
       hosts: {
         spawn: () => {
           const fake = new FakeHostProcess();

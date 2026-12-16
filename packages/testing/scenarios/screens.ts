@@ -8,7 +8,7 @@ import { keysAdd, keysList, keysRemove, settingsSet, shellShow } from '@cadflow/
 import { launchApp } from '../src/launcher.ts';
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ env: { CADFLOW_THEME: theme } });
+  const app = await launchApp({ theme });
   try {
     await app.client.call(tabsOpen, { url: 'https://example.com' });
     await app.client.call(tabsOpen, { url: 'https://en.wikipedia.org/wiki/Gear' });

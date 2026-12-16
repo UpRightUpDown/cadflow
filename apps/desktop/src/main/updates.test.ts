@@ -28,7 +28,7 @@ function fakeUpdater(feed: { version: string | null } = { version: '0.2.0' }) {
   return updater;
 }
 
-function setUp(options: { packaged?: boolean; platform?: string; env?: NodeJS.ProcessEnv; configDir?: string; version?: string; updater?: ReturnType<typeof fakeUpdater> } = {}) {
+function setUp(options: { packaged?: boolean; platform?: string; testFeed?: string; configDir?: string; version?: string; updater?: ReturnType<typeof fakeUpdater> } = {}) {
   const updater = options.updater ?? fakeUpdater();
   const openPage = vi.fn<(url: string) => void>();
   const written: string[] = [];
@@ -37,8 +37,7 @@ function setUp(options: { packaged?: boolean; platform?: string; env?: NodeJS.Pr
     log: { write: (_level: string, _source: string, message: string) => written.push(message) } as unknown as Log,
     onChange: () => states.push(updates.state),
     packaged: options.packaged ?? true,
-    env: options.env ?? {},
-    home: tmpdir(),
+    testFeed: options.testFeed ?? null,
     configDir: options.configDir ?? mkdtempSync(join(tmpdir(), 'cadflow-updates-')),
     platform: options.platform ?? 'win32',
     version: options.version ?? '0.1.0',
@@ -93,26 +92,6 @@ describe('Updates', () => {
     await updates.restart();
     expect(updater.quitAndInstall).not.toHaveBeenCalled();
     expect(updates.state).toEqual({ state: 'ready', version: '0.3.0', install: 'restart' });
-  });
-
-  it('installs and stays closed on Windows when it runs on a user folder or profile of its own', async () => {
-    const home = tmpdir();
-    const cases: [string, NodeJS.ProcessEnv, boolean][] = [
-      ['win32', { CADFLOW_USER_FOLDER: join(home, 'test-folder') }, false],
-      ['win32', { CADFLOW_PROFILE_DIR: join(home, 'test-profile') }, false],
-      // `cadflow launch` names the default folder too.
-      ['win32', { CADFLOW_USER_FOLDER: join(home, '.cadflow') }, true],
-      ['win32', {}, true],
-      // The AppImage updater starts cadflow again with this run's environment.
-      ['linux', { CADFLOW_USER_FOLDER: join(home, 'test-folder') }, true],
-    ];
-    for (const [platform, env, startsAgain] of cases) {
-      const { updates, updater } = setUp({ platform, env });
-      await updates.check();
-      await updates.download();
-      await updates.restart();
-      expect(updater.quitAndInstall, `${platform} ${JSON.stringify(env)}`).toHaveBeenCalledWith(true, startsAgain);
-    }
   });
 
   it('runs one download or install at a time, however often it is asked', async () => {
@@ -228,7 +207,7 @@ describe('Updates', () => {
   });
 
   it('downloads from a test feed but never installs from it', async () => {
-    const { updates, updater, written } = setUp({ env: { CADFLOW_UPDATE_FEED: 'http://127.0.0.1:9/' } });
+    const { updates, updater, written } = setUp({ testFeed: 'http://127.0.0.1:9/' });
     await updates.check();
     await updates.download();
     await updates.restart();

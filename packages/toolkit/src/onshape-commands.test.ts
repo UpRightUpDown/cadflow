@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { commandsKit } from './onshape-commands.ts';
 
-const onshapeCommands = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeCommands = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   commandsKit(world);
   return world;
 };
@@ -171,7 +172,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
   return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(connections[shownTab]!).length, pending: callFor, switchTab: (id: string) => ((elementId = id), (shownTab = id)), open: (type: string, sketch = false, editing?: string, variant?: string, namespace?: string) => (feature = dialog(type, sketch, editing, variant, namespace)), shown: () => ({ feature, operation }) };
 }
 
-const run = (root: unknown, args: unknown, fail: string[] = []) => onshapeCommands({ fail }, root).call('onshape.run', args);
+const run = (root: unknown, args: unknown, off: string[] = []) => onshapeCommands(root, off).call('onshape.run', args);
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
 // whenever nothing else is left to run.
@@ -187,7 +188,7 @@ describe('onshapeCommands', () => {
   it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
-    const commands = onshapeCommands({ fail: [] }, root);
+    const commands = onshapeCommands(root);
     expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureSpecsLoaded', 'toolbar', 'dialogs', 'dialogConnection', 'commandBus', 'workspace']);
     for (const name of ['onshape.commands', 'onshape.run', 'onshape.closeDialog', 'onshape.pin']) {
       expect(await commands.call(name, { id: 'extrude' })).toMatchObject({ error: { code: 'not-available' } });
@@ -195,7 +196,7 @@ describe('onshapeCommands', () => {
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(onshapeCommands({ fail: [] }, page({ place: 2 }).root).selfTest()).toEqual([
+    expect(onshapeCommands(page({ place: 2 }).root).selfTest()).toEqual([
       { piece: 'documentModel', ok: true },
       { piece: 'activeElement', ok: true },
     ]);
@@ -203,7 +204,7 @@ describe('onshapeCommands', () => {
 
   it("lists the commands Onshape's own tool search offers here, each by an id that is its own", async () => {
     const { root } = page();
-    const answer = await onshapeCommands({ fail: [] }, root).call('onshape.commands', {});
+    const answer = await onshapeCommands(root).call('onshape.commands', {});
     expect(answer).toEqual({
       value: [
         { id: 'newSketch', label: 'Sketch', feature: 'newSketch' },
@@ -224,12 +225,12 @@ describe('onshapeCommands', () => {
 
   it('waits for Onshape to load its feature specs, before which it lists only some commands', async () => {
     const { root } = page({ specsLoadIn: 60 });
-    const answer = (await onshapeCommands({ fail: [] }, root).call('onshape.commands', {})) as { value: { id: string }[] };
+    const answer = (await onshapeCommands(root).call('onshape.commands', {})) as { value: { id: string }[] };
     expect(answer.value.map((c) => c.id)).toContain('fillet');
     const loaded = page({ specsLoadIn: 60 });
     await expect(run(loaded.root, { id: 'fillet' })).resolves.toEqual({ value: { dialog: true } });
     const never = page({ specsLoadIn: Infinity });
-    const listed = onshapeCommands({ fail: [] }, never.root).call('onshape.commands', {});
+    const listed = onshapeCommands(never.root).call('onshape.commands', {});
     const ran = run(never.root, { id: 'fillet' });
     await vi.runAllTimersAsync();
     await expect(listed).resolves.toEqual({ error: { code: 'busy', message: 'Onshape is still loading the tab. Try again in a moment.' } });
@@ -318,7 +319,7 @@ describe('onshapeCommands', () => {
     const { root, log, open, pending, inModel } = page();
     open('fillet');
     pending(50);
-    expect(await onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
+    expect(await onshapeCommands(root).call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
     expect(log).toEqual(['command:closeAllDialogs 0']);
     expect([...inModel]).toEqual(['F1']);
   });
@@ -332,7 +333,7 @@ describe('onshapeCommands', () => {
     closing.open('fillet');
     closing.pending(60);
     setTimeout(() => closing.switchTab('e2'), 30);
-    expect(await onshapeCommands({ fail: [] }, closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(await onshapeCommands(closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
     expect(closing.log).toEqual([]);
   });
 
@@ -340,7 +341,7 @@ describe('onshapeCommands', () => {
     const { root, log, open, pending } = page();
     open('fillet');
     pending(60_000);
-    const answer = onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {});
+    const answer = onshapeCommands(root).call('onshape.closeDialog', {});
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(answer).resolves.toEqual({ error: { code: 'busy', message: expect.any(String) } });
     expect(log).toEqual([]);
@@ -387,7 +388,7 @@ describe('onshapeCommands', () => {
     closing.open('fillet');
     closing.pending(60);
     setTimeout(() => closing.open('extrude', false, 'F1'), 20);
-    expect(await onshapeCommands({ fail: [] }, closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(await onshapeCommands(closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
     expect(closing.log).toEqual([]);
   });
 
@@ -412,7 +413,7 @@ describe('onshapeCommands', () => {
   it('acts in the tab and on the dialog that were on screen when it was asked, as the page runtime pins them', async () => {
     // One toolkit per tab, as the page has: it numbers the dialogs it sees.
     const made = new Map<unknown, ReturnType<typeof onshapeCommands>>();
-    const commands = (root: unknown) => made.get(root) ?? made.set(root, onshapeCommands({ fail: [] }, root)).get(root)!;
+    const commands = (root: unknown) => made.get(root) ?? made.set(root, onshapeCommands(root)).get(root)!;
     const moved = page();
     const pin = commands(moved.root).call('onshape.pin', {}) as { value: { tab: string; dialog: number | null } };
     expect(pin.value).toEqual({ tab: 'e1', dialog: null });
@@ -436,7 +437,7 @@ describe('onshapeCommands', () => {
 
   it('runs nothing when the dialog open now is not the one open when the run was asked for, such as another sketch', async () => {
     const { root, log, open } = page();
-    const commands = onshapeCommands({ fail: [] }, root);
+    const commands = onshapeCommands(root);
     open('newSketch', true, 'S1');
     const pin = (commands.call('onshape.pin', {}) as { value: unknown }).value;
     open('newSketch', true, 'S2');
@@ -514,7 +515,7 @@ describe('onshapeCommands', () => {
   it('confirms a closed feature is gone from the tab it was closed in, not the tab on screen after', async () => {
     const { root, open, switchTab } = page({ keepsFeature: true });
     open('fillet');
-    const answer = onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {});
+    const answer = onshapeCommands(root).call('onshape.closeDialog', {});
     setTimeout(() => switchTab('e2'), 1);
     await vi.runAllTimersAsync();
     await expect(answer).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('not yet taken out') } });
@@ -551,7 +552,7 @@ describe('onshapeCommands', () => {
   it("waits on the closed tab's own connection, and says it cannot confirm when the tab cannot be read", async () => {
     const waits = page();
     waits.open('fillet');
-    const closing = onshapeCommands({ fail: [] }, waits.root).call('onshape.closeDialog', {});
+    const closing = onshapeCommands(waits.root).call('onshape.closeDialog', {});
     // The cancel's answer is on its way on the first tab's connection as the person moves on.
     waits.pending(100, 'e1');
     setTimeout(() => waits.switchTab('e2'), 1);
@@ -563,7 +564,7 @@ describe('onshapeCommands', () => {
     await expect(closing).resolves.toEqual({ value: { closed: true } });
     const blind = page({ noLookup: true });
     blind.open('fillet');
-    const unconfirmed = onshapeCommands({ fail: [] }, blind.root).call('onshape.closeDialog', {});
+    const unconfirmed = onshapeCommands(blind.root).call('onshape.closeDialog', {});
     await vi.runAllTimersAsync();
     await expect(unconfirmed).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('could not confirm') } });
   });
@@ -571,7 +572,7 @@ describe('onshapeCommands', () => {
   it('answers failed, never closed, when Onshape has not answered the cancel or the feature cannot be looked for', async () => {
     const edit = page();
     edit.open('extrude', false, 'F1');
-    const closing = onshapeCommands({ fail: [] }, edit.root).call('onshape.closeDialog', {});
+    const closing = onshapeCommands(edit.root).call('onshape.closeDialog', {});
     // The cancel's answer is still on its way after the close has waited its time.
     setTimeout(() => edit.pending(60_000), 1);
     await vi.runAllTimersAsync();
@@ -581,7 +582,7 @@ describe('onshapeCommands', () => {
     const model = unnamed.shown().feature!.featureModel;
     const get = model.get;
     model.get = (key: string) => (key === 'featureId' ? undefined : get(key));
-    const blind = onshapeCommands({ fail: [] }, unnamed.root).call('onshape.closeDialog', {});
+    const blind = onshapeCommands(unnamed.root).call('onshape.closeDialog', {});
     await vi.runAllTimersAsync();
     await expect(blind).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('could not confirm') } });
   });
@@ -644,7 +645,7 @@ describe('onshapeCommands', () => {
 
   it("closes a feature or operation dialog without committing it, as its own cancel does", async () => {
     const { root, log, open, shown, inModel, waiting } = page({ place: 1 });
-    const commands = onshapeCommands({ fail: [] }, root);
+    const commands = onshapeCommands(root);
     expect(await commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: false } });
     open('fillet');
     // It answers once the new feature its dialog added is out of the model again, and no call waits.
@@ -664,11 +665,11 @@ describe('onshapeCommands', () => {
 
   it('turns off only its own functions when a piece it needs is missing, and works only in a Part Studio or an Assembly', async () => {
     const { root } = page();
-    const commands = onshapeCommands({ fail: ['toolbar'] }, root);
-    expect(commands.selfTest()).toContainEqual({ piece: 'toolbar', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
+    const commands = onshapeCommands(root, ['toolbar']);
+    expect(commands.selfTest()).toContainEqual({ piece: 'toolbar', ok: false, message: 'Not found.' });
     expect(commands.call('onshape.commands', {})).toEqual({ error: { code: 'not-available', message: expect.stringContaining('onshape.commands is off') } });
     const elsewhere = page({ place: 3 });
-    expect(onshapeCommands({ fail: [] }, elsewhere.root).call('onshape.commands', {})).toEqual({ error: { code: 'wrong-place', message: expect.any(String) } });
-    expect(onshapeCommands({ fail: [] }, root).call('onshape.nothing', {})).toEqual({ error: { code: 'unknown-function', message: expect.any(String) } });
+    expect(onshapeCommands(elsewhere.root).call('onshape.commands', {})).toEqual({ error: { code: 'wrong-place', message: expect.any(String) } });
+    expect(onshapeCommands(root).call('onshape.nothing', {})).toEqual({ error: { code: 'unknown-function', message: expect.any(String) } });
   });
 });

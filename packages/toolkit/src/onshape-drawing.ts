@@ -12,8 +12,6 @@ import type { OnshapePage } from './onshape-toolkit.ts';
 export interface DrawingRequest {
   name: string;
   args: Record<string, unknown>;
-  /** Pieces to treat as missing, as CADFLOW_TOOLKIT_FAIL names them. */
-  fail: string[];
   /** Pieces the self-test turned off in this tab, with why. */
   off: Record<string, string>;
   /** The Drawing on screen. A tab keeps the editor of each Drawing it has shown, each in its own frame. */
@@ -93,7 +91,6 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   };
   const use = <T = Any>(piece: string): T => {
     if (Object.hasOwn(request.off, piece)) throw new Missing(request.off[piece]);
-    if (request.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
     return pieces[piece]!() as T;
   };
   // Answers once `done` holds, looking every so often, or fails with `why`.
@@ -202,7 +199,7 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   const name = request.name;
   const found = Object.hasOwn(functions, name) ? functions[name]! : null;
   if (!found) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-  const missing = found.needs.find((piece) => Object.hasOwn(request.off, piece) || request.fail.includes(piece));
+  const missing = found.needs.find((piece) => Object.hasOwn(request.off, piece));
   if (missing) return { error: { code: 'not-available', message: `${name} is off: the Drawing has changed and cadflow could not find its ${missing}. Onshape itself is fine.` } };
   try {
     return { value: await found.run(request.args) };
@@ -251,7 +248,6 @@ interface Target {
 export function withDrawing(
   page: OnshapePage,
   frame: ((code: string, now: () => boolean) => Promise<unknown>) | undefined,
-  fail: string[],
 ): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[] | null> } {
   // What the frame's self-test could not find stays off until the page loads again.
   const off: Record<string, string> = {};
@@ -263,7 +259,7 @@ export function withDrawing(
   // Null when no editor answered, as one that has not loaded; `late` says what an answer too slow is.
   const ask = async (name: string, args: unknown, target = now(), late: 'failed' | 'none' = 'failed'): Promise<ToolkitAnswer | null> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
-    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, ...target, sendBy: Date.now() + sendWithin };
+    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, off, ...target, sendBy: Date.now() + sendWithin };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const slow = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), answerWithin)));
     let raw: unknown;

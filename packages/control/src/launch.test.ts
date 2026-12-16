@@ -43,11 +43,15 @@ describe('launch', () => {
   });
 
   it('keeps a run from source off screen unless asked to show it', () => {
-    expect(childEnv({}, { userFolder: 'u' }).CADFLOW_HIDE_WINDOW).toBe('1');
-    expect(childEnv({}, { userFolder: 'u', show: true }).CADFLOW_HIDE_WINDOW).toBeUndefined();
+    expect(childEnv({}, { userFolder: 'u' }).CADFLOW_TEST_RUN).toBe('{"hidden":true}');
+    expect(childEnv({ CADFLOW_TEST_RUN: '{"hidden":true}' }, { userFolder: 'u', show: true }).CADFLOW_TEST_RUN).toBeUndefined();
   });
 
   it('shows an installed cadflow as a person started it', () => {
-    expect(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u' }).CADFLOW_HIDE_WINDOW).toBeUndefined();
+    expect(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u' }).CADFLOW_TEST_RUN).toBeUndefined();
+  });
+
+  it('gives the app what a test run asks for in one variable', () => {
+    expect(JSON.parse(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u', test: { picks: ['/tmp/a.txt'], hostIdle: 3 } }).CADFLOW_TEST_RUN ?? '')).toEqual({ picks: ['/tmp/a.txt'], hostIdle: 3 });
   });
 });

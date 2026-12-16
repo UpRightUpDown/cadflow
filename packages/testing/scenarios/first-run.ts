@@ -13,7 +13,7 @@ const touring = async (client: ControlClient) =>
 
 let run = '';
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ tour: true, env: { CADFLOW_THEME: theme } });
+  const app = await launchApp({ tour: true, theme });
   run = app.run;
   try {
     assert.equal(await touring(app.client), true, 'the tour shows on a fresh user folder');

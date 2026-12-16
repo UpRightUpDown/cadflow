@@ -26,8 +26,8 @@ export interface PageHost {
   origin: string;
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Starts the toolkit, `onshapeToolkit`, in the page's own world, treating the pieces `fail` names as missing. */
-  toolkit(fail: string[]): { toolkit: OnshapePage; screen: OnshapeScreen };
+  /** Starts the toolkit, `onshapeToolkit`, in the page's own world. */
+  toolkit(): { toolkit: OnshapePage; screen: OnshapeScreen };
   /** Makes a new isolated world under `policy`, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi | CadflowRaw, scripts: { code: string; url: string }[], policy: string): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -51,9 +51,9 @@ export interface PageHost {
 }
 
 /** The toolkit a tab runs, made in the page's own world, with the Drawing's functions and self-test. */
-export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>, fail: string[]) {
-  const made = host.toolkit(fail);
-  const toolkit = withDrawing(made.toolkit, host.drawing ? (code, now) => host.drawing!(code, now) : undefined, fail);
+export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>) {
+  const made = host.toolkit();
+  const toolkit = withDrawing(made.toolkit, host.drawing ? (code, now) => host.drawing!(code, now) : undefined);
   return { toolkit, screen: made.screen, drawingTest: toolkit.drawingTest };
 }
 
@@ -1782,7 +1782,7 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          ({ toolkit, screen: screenKit, drawingTest } = tabToolkit(host, message.toolkit.fail));
+          ({ toolkit, screen: screenKit, drawingTest } = tabToolkit(host));
           // A piece that fails as Onshape changes under it is said once, as the self-test says one.
           toolkit.lost((check) => host.send({ type: 'checks', checks: [check] }));
           screen.toolkitReady();

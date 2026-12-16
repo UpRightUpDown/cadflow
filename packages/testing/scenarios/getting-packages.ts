@@ -53,7 +53,7 @@ releases.set('acme/broken', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0
 
 const app = await launchApp({
   files: { 'settings.json': quietStart },
-  env: { CADFLOW_GITHUB: releases.origin },
+  test: { github: releases.origin },
 });
 const started = Date.now();
 const { client } = app;

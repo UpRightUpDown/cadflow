@@ -3,8 +3,9 @@ import { pageWorld } from './onshape-base.ts';
 import { shapesKit } from './onshape-shapes.ts';
 
 // The shapes kit on a base of its own, ending shapes as the toolkit does with the view's effects.
-const onshapeShapes = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeShapes = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   const { endEffects } = shapesKit(world);
   return {
     selfTest: () => world.selfTest().filter((check) => check.piece === 'scene' || check.piece === 'copies'),
@@ -168,7 +169,7 @@ const first = <T>(set: Set<T>) => [...set][0]!;
 describe('onshapeShapes', () => {
   it('draws triangles, lines and points in model millimeters, in its color, where clicks pass through', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const answer = kit.call('view.addShapes', {
       owner: 'acme.bolt',
       shapes: [{ triangles: [[0, 0, 0], [10, 0, 0], [0, 10, 0]], lines: [[0, 0, 0], [0, 0, 20]], points: [[5, 5, 5]], color: '#ff0000', opacity: 0.5, width: 4 }],
@@ -191,7 +192,7 @@ describe('onshapeShapes', () => {
 
   it('places shapes by their frame, moves them without drawing them again, and updates them in place', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } }, frame: { origin: [10, 20, 30], z: [1, 0, 0] } }) as { value: { id: string } }).value;
     const element = first(p.elements);
     // Columns x, y, z and the origin, in meters: z along the model's x.
@@ -214,7 +215,7 @@ describe('onshapeShapes', () => {
 
   it("takes the model's x for a frame without one, square to z, and its y only when z is along x", () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const line = { line: { from: [0, 0, 0], to: [0, 0, 1] } };
     kit.call('view.addShapes', { owner: 'acme.bolt', shapes: line, frame: { origin: [0, 0, 0], z: [3, 0, 1] } });
     const tilted = Array.from(first(p.elements).transform!);
@@ -228,7 +229,7 @@ describe('onshapeShapes', () => {
 
   it("keeps each caller's shapes its own, and takes them away when the caller ends or another tab shows", () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const shape = { box: { from: [0, 0, 0], to: [1, 1, 1] } };
     const one = (kit.call('view.addShapes', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
     kit.call('view.addShapes', { owner: 'acme.two', shapes: shape });
@@ -253,7 +254,7 @@ describe('onshapeShapes', () => {
 
   it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a color, and fills it again after a rebuild', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }).value;
     // Copies draw no interface element of their own.
     expect(p.elements.size).toBe(0);
@@ -280,7 +281,7 @@ describe('onshapeShapes', () => {
 
   it('takes a copy off the view later when it could not be taken off at first, and never reuses it', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const copy = { owner: 'acme.bolt', shapes: { copy: 'JID' } };
     const { id } = (kit.call('view.addShapes', copy) as { value: { id: string } }).value;
     const broken = p.shared.children[0]!;
@@ -299,14 +300,14 @@ describe('onshapeShapes', () => {
   });
 
   it('refuses a mesh over the point limit before building it', () => {
-    const kit = onshapeShapes({ fail: [] }, page().root);
+    const kit = onshapeShapes(page().root);
     const triangles = Array.from({ length: 1_000_002 }, () => [0, 0, 0]);
     expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { triangles } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringMatching(/at most 1000000 points/) } });
   });
 
   it('never hands out again a copy whose drawing could not be cleared', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const copy = { owner: 'acme.bolt', shapes: { copy: 'JID' } };
     const { id } = (kit.call('view.addShapes', copy) as { value: { id: string } }).value;
     const broken = p.shared.children[0]!;
@@ -322,7 +323,7 @@ describe('onshapeShapes', () => {
 
   it('draws a copy again at the occurrences it used before, so adding it again at every move makes none new', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } }) as { value: { id: string } }).value;
     const used = new Set(p.names.keys());
     for (let i = 0; i < 5; i++) kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'JID', opacity: 0.5 }, { line: { from: [0, 0, 0], to: [i + 1, 0, 0] } }] });
@@ -334,7 +335,7 @@ describe('onshapeShapes', () => {
 
   it("leaves Onshape's own occurrence alone when another tab gave a spare one's number to it", () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
     const [name, before] = [...p.names][0]!;
     // Another tab shows: Onshape numbers its occurrences again, and the copy's old number is a part's.
@@ -352,7 +353,7 @@ describe('onshapeShapes', () => {
 
   it('copies a sub-assembly with all that is inside it, and an instance inside one by its path', () => {
     const p = page(1);
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const transforms = () => [...p.occurrences].filter(([key]) => key >= 100).map(([, data]) => Array.from(data.transform!).slice(12, 15));
     kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'sub1' }, frame: { origin: [0, 0, 10] } });
     expect(transforms()).toEqual([[0, 0.05, 0.01]]);
@@ -368,7 +369,7 @@ describe('onshapeShapes', () => {
 
   it("draws a copy of an Assembly's instance where the instance is, moved by the frame", () => {
     const p = page(1);
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'inst1' }, frame: { origin: [0, 0, 10] } }) as { value: { id: string } }).value;
     const copy = () => [...p.occurrences].find(([key]) => key >= 100)![1];
     expect(Array.from(copy().transform!).slice(12)).toEqual([0.1, 0, 0.01, 1]);
@@ -380,15 +381,15 @@ describe('onshapeShapes', () => {
   });
 
   it('refuses a copy of something the tab on screen does not show', () => {
-    expect(onshapeShapes({ fail: [] }, page().root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(onshapeShapes({ fail: [] }, page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(onshapeShapes({ fail: [] }, page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
-    expect(onshapeShapes({ fail: [] }, page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(onshapeShapes(page().root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
+    expect(onshapeShapes(page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it("builds the kit's solids around their axis, flat-sided when they have few sides", () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }, { cylinder: { from: [0, 0, 20], to: [0, 0, 24], radius: 5, sides: 6 } }, { cone: { from: [0, 0, 0], to: [0, 0, 5], radius: 2 } }, { arrow: { from: [0, 0, 0], to: [10, 0, 0] } }] });
     const meshes = first(p.elements).meshes;
     const corners = (name: string) => {
@@ -409,7 +410,7 @@ describe('onshapeShapes', () => {
 
   it('says what is wrong with a shape and draws nothing of the call', () => {
     const p = page();
-    const kit = onshapeShapes({ fail: [] }, p.root);
+    const kit = onshapeShapes(p.root);
     const refused = (shapes: unknown, frame?: unknown) => kit.call('view.addShapes', { owner: 'acme.bolt', shapes, frame });
     expect(refused([])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 0], radius: 1 } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('same point') } });
@@ -427,11 +428,11 @@ describe('onshapeShapes', () => {
 
   it("turns shapes off alone when Onshape's renderer is not as cadflow expects", () => {
     const p = page();
-    const kit = onshapeShapes({ fail: ['scene'] }, p.root);
+    const kit = onshapeShapes(p.root, ['scene']);
     expect(kit.selfTest()).toEqual([expect.objectContaining({ piece: 'scene', ok: false }), expect.objectContaining({ piece: 'copies', ok: false })]);
     expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'not-available' } });
     expect(kit.call('view.removeShapes', { owner: 'acme.bolt', id: 'shapes1' })).toEqual({ value: undefined });
-    const copiesOff = onshapeShapes({ fail: ['copies'] }, page().root);
+    const copiesOff = onshapeShapes(page().root, ['copies']);
     expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-available' } });
     expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ value: { id: expect.any(String) } });
   });

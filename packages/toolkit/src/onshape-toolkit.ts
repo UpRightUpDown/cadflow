@@ -38,8 +38,8 @@ export interface OnshapePage {
 }
 
 /** The toolkit and the screen packages' interfaces use, from one base in the page's own world. */
-export function onshapeToolkit(options: { fail: string[] }, root: unknown = globalThis): { toolkit: OnshapePage; screen: OnshapeScreen } {
-  const world = pageWorld(options, root);
+export function onshapeToolkit(root: unknown = globalThis): { toolkit: OnshapePage; screen: OnshapeScreen } {
+  const world = pageWorld(root);
   const dialogs = dialogsKit(world);
   const { watch } = pageKit(world, dialogs);
   changesKit(world);

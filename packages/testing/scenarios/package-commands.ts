@@ -24,7 +24,7 @@ cpSync(join(examplePackages, 'acme.parts'), source, { recursive: true });
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? `${error.code}: ${error.message}` : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ env: { CADFLOW_THEME: theme }, files: { 'settings.json': quietStart } });
+  const app = await launchApp({ theme, files: { 'settings.json': quietStart } });
   const { client, userFolder } = app;
   const opened: Page[] = [];
   let program: ControlClient | undefined;

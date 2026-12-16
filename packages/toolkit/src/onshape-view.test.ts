@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { viewKit } from './onshape-view.ts';
 
-const onshapeView = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeView = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   viewKit(world);
   return world;
 };
@@ -169,7 +170,7 @@ function page(elementType = 0) {
 describe('onshapeView', () => {
   it('sets the render mode by its plain name, and says so when Onshape keeps its own', () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     expect(view.call('view.setRenderMode', { mode: 'translucent' })).toEqual({ value: 'translucent' });
     expect(view.call('view.renderMode', {})).toEqual({ value: 'translucent' });
     expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
@@ -179,7 +180,7 @@ describe('onshapeView', () => {
 
   it('holds graphics values in the view only, keeps them out of what Onshape saves, and puts Onshape\'s back when the caller lets go', () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     expect(view.call('view.setGraphics', { owner: 'acme.look', graphics: { lineWidth: 3, ambientOcclusion: 100 } })).toMatchObject({ value: { lineWidth: 3, ambientOcclusion: 100, shininess: 3 } });
     expect(p.manager.constants).toMatchObject({ DEFAULT_LINE_WIDTH: 3, AMBIENT_OCCLUSION_EFFECT_FACTOR: 4 });
     expect(p.saved).toEqual([]);
@@ -194,7 +195,7 @@ describe('onshapeView', () => {
 
   it("draws a part's look, puts it back after Onshape draws the part again, and takes it back when the caller lets go", () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#e63c3c', opacity: 0.4, hidden: true } })).toEqual({ value: undefined });
     expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
     p.rebuild();
@@ -210,13 +211,13 @@ describe('onshapeView', () => {
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: null });
     expect(p.look()).toMatchObject({ hidden: false });
     // Without the part list, an id still works.
-    expect(onshapeView({ fail: ['names'] }, p.root).call('view.setPartLook', { owner: 'acme.other', part: 'JID', look: { hidden: true } })).toEqual({ value: undefined });
-    expect(onshapeView({ fail: [] }, page(2).root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(onshapeView(p.root, ['names']).call('view.setPartLook', { owner: 'acme.other', part: 'JID', look: { hidden: true } })).toEqual({ value: undefined });
+    expect(onshapeView(page(2).root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it("hides an Assembly's origin, a mate connector, a mate and an instance in the view alone, through Onshape's redraws, and gives each back", () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     for (const item of ['origin', 'C1', 'F1', 'Ma']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: undefined });
     expect(p.assemblyShows()).toEqual(['Mb']);
     p.redrawAssembly();
@@ -233,7 +234,7 @@ describe('onshapeView', () => {
 
   it('hides an Assembly item by the name Onshape shows, and gives it back by that name', () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     for (const item of ['Top', 'Hinge', 'Bolt <1>']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: undefined });
     expect(p.assemblyShows()).toEqual(['origin', 'Mb']);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Top', look: null });
@@ -244,7 +245,7 @@ describe('onshapeView', () => {
 
   it('shows a hidden item while Onshape highlights it, as Onshape does its own, and gives back what Onshape hides as hidden', () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Mb', look: { hidden: true } });
     const origin = p.shownAssembly.originGraphics;
@@ -264,7 +265,7 @@ describe('onshapeView', () => {
 
   it("turns off an Assembly's looks when putting one back fails, and keeps putting back a Part Studio's", () => {
     const p = page(0);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#ff0000' } });
     p.showTab('e2', 1);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
@@ -282,7 +283,7 @@ describe('onshapeView', () => {
 
   it("gives back an Assembly's hidden items, each on its own, when hiding one fails, and still takes a hold back", () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     for (const item of ['origin', 'C1', 'F1']) view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } });
     p.shownAssembly.mateConnectorGraphics.C1!.hide = () => {
       throw new Error('Onshape changed.');
@@ -296,7 +297,7 @@ describe('onshapeView', () => {
 
   it("gives back an item hidden on another Assembly tab when it shows, once looks are off, and the rest when one cannot be", () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Ma', look: { hidden: true } });
     p.showTab('e2');
     for (const item of ['origin', 'C1']) view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } });
@@ -318,7 +319,7 @@ describe('onshapeView', () => {
 
   it("turns Assembly looks off and gives back the rest when an instance still in it cannot be read", () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     for (const item of ['origin', 'Ma']) view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } });
     p.shownAssembly.getLeafOccurrencesContainedWithinOccurrence = () => {
       throw new Error('Onshape changed.');
@@ -331,7 +332,7 @@ describe('onshapeView', () => {
 
   it('answers not-found for an id that is no instance, though Onshape cannot read it, and keeps the looks it holds', () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
     p.shownAssembly.getLeafOccurrencesContainedWithinOccurrence = () => {
       throw new Error('No such occurrence.');
@@ -344,7 +345,7 @@ describe('onshapeView', () => {
 
   it('gives back what a hide changed when it fails partway, and holds nothing for it', () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     p.shownAssembly.mateIndicatorGraphics.F1!.mateIndicatorComponents[0]!.hide = () => {
       throw new Error('Onshape changed.');
     };
@@ -356,7 +357,7 @@ describe('onshapeView', () => {
 
   it('holds a look for the tab in its own workspace, not the same tab in another', () => {
     const p = page(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: { hidden: true } });
     p.showWorkspace('w2');
     p.redrawAssembly();
@@ -369,7 +370,7 @@ describe('onshapeView', () => {
   });
 
   it('refuses in an Assembly a look other than hidden, and an item the view does not draw', () => {
-    const view = onshapeView({ fail: [] }, page(1).root);
+    const view = onshapeView(page(1).root);
     const look = (part: string, given: unknown) => view.call('view.setPartLook', { owner: 'acme.look', part, look: given });
     expect(look('Ma', { color: '#ff0000' })).toEqual({ error: { code: 'invalid-args', message: 'In an Assembly, a look hides an item: give { hidden: true }, or null to take yours back.' } });
     expect(look('Ma', { hidden: false })).toMatchObject({ error: { code: 'invalid-args' } });
@@ -379,7 +380,7 @@ describe('onshapeView', () => {
 
   it('keeps what two callers set apart: the latest wins, and letting one go leaves the other', () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.one', part: 'JID', look: { color: '#ff0000' } });
     view.call('view.setPartLook', { owner: 'acme.two', part: 'JID', look: { opacity: 0.5 } });
     expect(p.look()).toEqual({ color: [255, 0, 0], opacity: 128, hidden: false });
@@ -389,7 +390,7 @@ describe('onshapeView', () => {
 
   it('orders what two callers hold by each value, not by caller', () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setGraphics', { owner: 'acme.one', graphics: { lineWidth: 2 } });
     view.call('view.setGraphics', { owner: 'acme.two', graphics: { lineWidth: 3 } });
     view.call('view.setGraphics', { owner: 'acme.one', graphics: { shininess: 40 } });
@@ -402,7 +403,7 @@ describe('onshapeView', () => {
 
   it("puts back only the part of a look Onshape or the person changed, and keeps the rest cadflow's", () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     // The person hides the part in Onshape while cadflow holds its color.
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#ff0000' } });
     p.visibility.JID = 0;
@@ -420,7 +421,7 @@ describe('onshapeView', () => {
 
   it('takes back graphics values when the caller lets go on a tab with no 3D view', () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     const own = p.manager.editConstant;
     view.call('view.setGraphics', { owner: 'acme.look', graphics: { lineWidth: 3 } });
     // Another tab showing ends effects, but what a caller holds lasts until it lets go.
@@ -433,7 +434,7 @@ describe('onshapeView', () => {
   });
 
   it('shows a named view and answers once Onshape shows it', async () => {
-    const view = onshapeView({ fail: [] }, page().root);
+    const view = onshapeView(page().root);
     await expect(view.call('view.namedViews', {})).resolves.toEqual({ value: ['Below', 'Wide'] });
     await expect(view.call('view.showNamedView', { name: 'Wide' })).resolves.toEqual({ value: undefined });
     await expect(view.call('view.showNamedView', { name: 'Below' })).resolves.toEqual({ value: undefined });
@@ -442,7 +443,7 @@ describe('onshapeView', () => {
 
   it('turns the camera in millimeters and answers once Onshape shows it', async () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] } })).resolves.toEqual({
       value: { eye: [0, -150, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: false, height: 200 },
     });
@@ -456,7 +457,7 @@ describe('onshapeView', () => {
   it('turns the camera again right after a turn, which Onshape would drop while the first still runs', async () => {
     vi.useFakeTimers();
     try {
-      const view = onshapeView({ fail: [] }, page().root);
+      const view = onshapeView(page().root);
       const camera = { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] };
       const both = Promise.resolve(view.call('view.setCamera', { camera: { ...camera, height: 150 } })).then(() => view.call('view.setCamera', { camera: { ...camera, height: 160 } }));
       await vi.advanceTimersByTimeAsync(1000);
@@ -470,7 +471,7 @@ describe('onshapeView', () => {
     vi.useFakeTimers();
     try {
       const p = page();
-      const view = onshapeView({ fail: [] }, p.root);
+      const view = onshapeView(p.root);
       const camera = { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] };
       const first = view.call('view.setCamera', { camera: { ...camera, height: 150 } });
       // The second asks while the first still turns, and the person changes tab as it waits.
@@ -489,7 +490,7 @@ describe('onshapeView', () => {
 
   it('cuts the view with planes given in millimeters, and with none takes the cut away', () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     expect(view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] })).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
     expect(view.call('view.section', {})).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
     expect(p.sections).toHaveLength(1);
@@ -505,18 +506,18 @@ describe('onshapeView', () => {
   it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
-    const view = onshapeView({ fail: [] }, root);
+    const view = onshapeView(root);
     expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'highlights', 'highlightColors', 'occurrencePaths', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
       expect(await view.call(name, { owner: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
     }
     // Before the self-test, as while a document still loads, the tab is no place yet.
-    expect(onshapeView({ fail: [] }, root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(onshapeView(root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it("puts a part's own look back on a tab the caller let go of while another tab showed", () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#ff0000' } });
     p.showTab('e2');
     view.call('view.endEffects', { owner: 'acme.look' });
@@ -527,13 +528,13 @@ describe('onshapeView', () => {
   });
 
   it('refuses a look with nothing in it', () => {
-    const view = onshapeView({ fail: [] }, page().root);
+    const view = onshapeView(page().root);
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: undefined } })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it("keeps Onshape's original when its own save of the person's change fails", () => {
     const p = page();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setGraphics', { owner: 'acme.look', graphics: { lineWidth: 3 } });
     expect(() => p.manager.editConstant('DEFAULT_LINE_WIDTH', -1)).toThrow('Out of range.');
     view.call('view.endEffects', { owner: 'acme.look' });
@@ -541,15 +542,15 @@ describe('onshapeView', () => {
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(onshapeView({ fail: [] }, page(2).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
+    expect(onshapeView(page(2).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
   });
 
   it('turns off only the functions whose piece is missing', () => {
-    const view = onshapeView({ fail: ['graphics'] }, page().root);
+    const view = onshapeView(page().root, ['graphics']);
     expect(view.selfTest().find((check) => check.piece === 'graphics')).toMatchObject({ ok: false });
     expect(view.call('view.setGraphics', { owner: 'acme.look', graphics: { lineWidth: 2 } })).toMatchObject({ error: { code: 'not-available' } });
     expect(view.call('view.setRenderMode', { mode: 'shaded' })).toEqual({ value: 'shaded' });
-    const modes = onshapeView({ fail: ['renderModes'] }, page().root);
+    const modes = onshapeView(page().root, ['renderModes']);
     modes.selfTest();
     expect(modes.call('view.renderMode', {})).toMatchObject({ error: { code: 'not-available' } });
   });
@@ -593,7 +594,7 @@ class SelectionList {
   }
 }
 
-function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}) {
+function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}) {
   const known = new Set(['JHD', 'JJD', 'JHC']);
   const selection = (id: string, occurrence?: string): Selection => ({
     id,
@@ -709,7 +710,7 @@ function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Recor
   // The kinds whose color is not their own.
   const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
   change(reference.highlights);
-  return { view: onshapeView({ fail }, root), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
+  return { view: onshapeView(root, off), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
 }
 
 describe('view.highlight', () => {
@@ -1074,7 +1075,7 @@ describe('view.isolate', () => {
 // view looks for its pieces anyway, turns them off and says which is missing.
 describe('the view without btTs', () => {
   it('turns its pieces off and answers not-available, rather than call the tab the wrong place', () => {
-    const view = onshapeView({ fail: [] }, {});
+    const view = onshapeView({});
     // Before the self-test, as while a document still loads, the tab is no place yet.
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'highlights', 'highlightColors', 'occurrencePaths', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
@@ -1168,7 +1169,7 @@ function picturePage(elementType = 0) {
 describe('pictures of the view', () => {
   it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', () => {
     const p = picturePage();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     const answer = view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] }) as { value: { format: string; data: string; width: number; height: number } };
     expect(answer.value).toMatchObject({ format: 'png', width: 800, height: 600 });
     expect(p.drawn(answer.value.data)).toEqual({ camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 }, shown: ['JHD'], cube: false });
@@ -1179,14 +1180,14 @@ describe('pictures of the view', () => {
 
   it("fits what the picture shows when its camera has no eye, keeping the camera's turn", () => {
     const p = picturePage();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     const answer = view.call('view.picture', { camera: { direction: [0, 1, 0], up: [0, 0, 1] } }) as { value: { data: string } };
     expect(p.drawn(answer.value.data).camera).toEqual({ eye: [0, -1, 0], direction: [0, 1, 0], up: [0, 0, 1], top: 0.05, bottom: -0.05 });
   });
 
   it('puts the parts and the view cube back even when the picture cannot be drawn', () => {
     const p = picturePage();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     p.failDraw();
     expect(view.call('view.picture', { items: ['JID'] })).toMatchObject({ error: { code: 'failed' } });
     expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
@@ -1196,7 +1197,7 @@ describe('pictures of the view', () => {
 
   it('leaves out a part a package holds shown, and keeps the part as it was once the package lets go', () => {
     const p = picturePage();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: false } });
     const answer = view.call('view.picture', { items: ['JHD'] }) as { value: { data: string } };
     expect(p.drawn(answer.value.data).shown).toEqual(['JHD']);
@@ -1206,7 +1207,7 @@ describe('pictures of the view', () => {
 
   it('shows every instance of a subassembly it is given, and leaves the other instances out', () => {
     const p = picturePage(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     const answer = view.call('view.picture', { items: ['M2'] }) as { value: { data: string } };
     expect(p.drawn(answer.value.data).shown).toEqual(['M2', 'M2.I1', 'M2.I2']);
     expect(p.visibility).toEqual({ M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 });
@@ -1215,7 +1216,7 @@ describe('pictures of the view', () => {
 
   it('takes items as view.highlight does: a face of an instance shows the whole instance', () => {
     const p = picturePage(1);
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     const answer = view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] }) as { value: { data: string } };
     // The subassembly that holds the instance stays shown, and its other instance does not.
     expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2', 'M2.I1']);
@@ -1225,7 +1226,7 @@ describe('pictures of the view', () => {
 
   it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', () => {
     const p = picturePage();
-    const view = onshapeView({ fail: [] }, p.root);
+    const view = onshapeView(p.root);
     expect(view.call('view.picture', { items: [{ instance: 'M1', id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(view.call('view.picture', { items: ['JZZ'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ') } });
     expect(view.call('view.picture', { size: 3 })).toMatchObject({ error: { code: 'invalid-args' } });

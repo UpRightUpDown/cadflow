@@ -93,7 +93,7 @@ describe('menuTemplate', () => {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-menu-'));
     try {
       const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
-      const packages = new Packages({ userFolder: folder, commands, settings, keymap: new Keymap(commands, join(folder, 'keys.json'), 'darwin'), log: () => {}, onChange: () => {}, toolkitFail: [] });
+      const packages = new Packages({ userFolder: folder, commands, settings, keymap: new Keymap(commands, join(folder, 'keys.json'), 'darwin'), log: () => {}, onChange: () => {} });
       packages.closeWatchers();
     } finally {
       rmSync(folder, { recursive: true, force: true });
