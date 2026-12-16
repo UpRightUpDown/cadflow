@@ -16,7 +16,7 @@ function page() {
   return { contents: contents as unknown as WebContents & EventEmitter, press };
 }
 
-function keys(shell?: WebContents, available: (id: string) => boolean = () => true, layout: () => Promise<unknown> = () => Promise.resolve({}), layoutRead: () => void = () => {}) {
+function keys(shell?: WebContents, available: (id: string) => boolean = () => true, layout: () => Promise<unknown> = () => Promise.resolve({}), layoutChanged: () => void = () => {}) {
   const dispatcher = new KeyDispatcher();
   dispatcher.set(
     resolveBindings(
@@ -27,7 +27,7 @@ function keys(shell?: WebContents, available: (id: string) => boolean = () => tr
     ).bindings,
   );
   const ran: string[] = [];
-  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell, layout, layoutRead });
+  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell, layout, layoutChanged });
   return { input, ran };
 }
 

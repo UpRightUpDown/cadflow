@@ -14,7 +14,7 @@ export class KeyInput {
   readonly #available: (command: string) => boolean;
   readonly #isShell: (contents: WebContents) => boolean;
   readonly #readLayout: () => Promise<unknown>;
-  readonly #layoutRead: () => void;
+  readonly #layoutChanged: () => void;
   #layout: KeyboardLayout | undefined;
   #reading = false;
   // Whether each page's focus is in a text box, as its preload last said.
@@ -30,15 +30,15 @@ export class KeyInput {
     isShell: (contents: WebContents) => boolean;
     /** `navigator.keyboard.getLayoutMap()` as an object, read in one of cadflow's pages. */
     layout: () => Promise<unknown>;
-    /** Called after each read, so the shell's screens get the layout too. */
-    layoutRead: () => void;
+    /** Called when a read finds a changed layout, so the shell's screens get it too. */
+    layoutChanged: () => void;
   }) {
     this.#dispatcher = options.dispatcher;
     this.#run = options.run;
     this.#available = options.available;
     this.#isShell = options.isShell;
     this.#readLayout = options.layout;
-    this.#layoutRead = options.layoutRead;
+    this.#layoutChanged = options.layoutChanged;
   }
 
   /**
@@ -61,7 +61,7 @@ export class KeyInput {
         // Some layouts fail the check on every press, as Turkish with Caps Lock on: an unchanged map is not sent again.
         if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(this.#layout)) return;
         this.#layout = parsed.data;
-        this.#layoutRead();
+        this.#layoutChanged();
       },
       () => (this.#reading = false),
     );

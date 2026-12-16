@@ -349,7 +349,7 @@ const keys = new KeyInput({
   isShell: (contents) => shell?.isShell(contents) ?? false,
   // Only a page can ask Chromium for the keyboard layout, so the shell's own page does.
   layout: () => shell?.window.webContents.executeJavaScript('navigator.keyboard.getLayoutMap().then((map) => Object.fromEntries(map))') ?? Promise.resolve(null),
-  layoutRead: () => push(),
+  layoutChanged: () => push(),
 });
 
 // The tabs as last listed, so a change to them can be told to outside control as events.
