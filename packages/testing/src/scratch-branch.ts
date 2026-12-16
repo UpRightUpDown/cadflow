@@ -41,8 +41,9 @@ export function inWorkspace(url: string, workspace: string): string {
 async function inTab(client: ControlClient, url: string, id: string, args: Record<string, string>): Promise<unknown> {
   const { tab } = await client.call(tabsOpen, { url });
   try {
-    // Until the tab has a page, toolkit.checks answers not-available.
-    await poll(`the toolkit to test the tab for ${id}`, async () => (await client.call(toolkitChecks, { id: tab.id }).catch(() => undefined))?.tested);
+    // Until the tab has a page, toolkit.checks answers not-available, which poll counts as not yet.
+    // The limit outlasts the toolkit's own wait for Onshape and its pieces, so a piece that is off is named.
+    await poll(`the toolkit to test the tab for ${id}`, async () => (await client.call(toolkitChecks, { id: tab.id })).tested, 75_000);
     const answer = await client.call(functionsCall, { id, args, tab: tab.id });
     if (answer.error) throw new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`);
     return answer.result;
