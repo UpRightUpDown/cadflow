@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { pagePlace } from './operations.ts';
 import { eventKinds, settingLimits, toolkitCheck, type Manifest } from './package.ts';
 import type { WatchedOutside } from './events.ts';
-import { filletAsked, observation, type ProposalKind } from './proposals.ts';
+import { filletAsked, type ProposalKind } from './proposals.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and the page runtime in each tab (channels.page). The page
@@ -151,8 +151,8 @@ export const packageRequest = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
   z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
   z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(settingLimits.secret).nullable() }),
-  // The model the page read as it checked the edges, which the main process compares with its own read.
-  z.strictObject({ name: z.literal('proposals.fillet'), ...filletAsked.shape, observation }),
+  // The main process reads the model and checks the edges itself: package code can send this too.
+  z.strictObject({ name: z.literal('proposals.fillet'), ...filletAsked.shape }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
 const pixels = z.number().int().min(0).max(100_000);

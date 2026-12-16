@@ -247,11 +247,11 @@ export class Packages {
     });
     this.proposals = new Proposals({
       running: (id) => {
-        const m = this.#active.has(id) ? this.#find(id)?.entry.manifest : undefined;
-        return m ? { name: m.name, version: m.version } : null;
+        const p = this.#active.has(id) ? this.#find(id) : undefined;
+        return p?.entry.manifest ? { name: p.entry.manifest.name, version: p.entry.manifest.version, revision: p.revision } : null;
       },
       tabOf: (page) => this.#desktop?.tabOf(page),
-      observe: (page) => this.pages.callToolkit(page, 'cadflow.model.observation', {}),
+      read: (page, name, args) => this.pages.callToolkit(page, name, args as JsonObject),
     });
     this.hosts = new Hosts({
       spawn:
@@ -1041,6 +1041,7 @@ ${code}
     // Code that ran before a package stopped is not the code that runs once it is on again.
     for (const p of next) if (was.has(p.id) && !this.#active.has(p.id)) p.revision = ++this.#revision;
     this.#restartDependents();
+    this.proposals.sync();
     for (const id of this.#on) {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
@@ -1266,11 +1267,10 @@ ${code}
           return { value: this.#settings.secret(request.id) };
         }
         case 'proposals.fillet': {
-          // The page runtime reads the model and checks the edges in the tab it was asked in.
           if (from === 'host' || page === undefined) return failure('not-available', 'cadflow.propose works in page code, in a Part Studio tab, not in the host.');
           if (!this.#find(id)?.entry.manifest?.proposes.includes('fillet')) return failure('not-allowed', `${id}'s manifest does not list fillet in proposes.`);
-          const { edges, radius, observation } = request;
-          return { value: await this.proposals.fillet({ package: id, page, programs: programsNow(), asked: { edges, radius, observation } }) };
+          const { edges, radius } = request;
+          return { value: await this.proposals.fillet({ package: id, page, programs: programsNow(), asked: { edges, radius } }) };
         }
         case 'tabs.open': {
           let url: URL;

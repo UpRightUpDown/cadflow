@@ -100,7 +100,7 @@ A tab watches Onshape's model and selection only while a package listens or a pr
 
 ## Read proposals
 
-A package can propose a change instead of making it, as [Propose a fillet instead](/packages/guides/changing-the-model/#propose-a-fillet-instead) shows. `proposals.list` answers the proposals you can see, newest first, and `proposals.get` answers one. A paired program sees those made while its own call into a package ran. The control file's token sees them all. `proposals.check` reads the proposal's tab again and answers whether it still matches the model, `proposals.discard` drops it, and `proposals.apply` answers `stale` or `unsupported`, because cadflow does not change the model for a proposal. Nothing about a proposal says Onshape applied it: read the feature list for that.
+A package can propose a change instead of making it, as [Propose a fillet instead](/packages/guides/changing-the-model/#propose-a-fillet-instead) shows. `proposals.list` answers the proposals you can see, newest first, and `proposals.get` answers one. A paired program sees those made in a tab while one of its calls ran there. The control file's token sees them all. `proposals.check` reads the proposal's tab again and answers whether it still matches the model, or `not-available` while the tab shows something else, `proposals.discard` drops it, and `proposals.apply` answers `stale` or `unsupported`, because cadflow does not change the model for a proposal. Nothing about a proposal says Onshape applied it: read the feature list for that.
 
 ```sh
 cadflow call proposals.list

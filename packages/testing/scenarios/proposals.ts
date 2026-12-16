@@ -1,11 +1,13 @@
 // A package proposes fillets on the scratch document's own branch, and nothing reaches the model:
 // the feature list and the model's version stay as they were. The person's proposal and a paired
 // program's are each seen only by whoever may see them. Asking to apply one is refused as
-// unsupported, and after the person edits the model the proposal reads as stale and apply refuses it
-// as stale. Edges that are not edges, and a radius of zero, are refused before anything is kept.
+// unsupported, and it still checks out while its tab is hidden. After the person edits the model it
+// reads as stale and apply refuses it as stale; turning the package off and on makes another stale.
+// Edges that are not edges, and a radius of zero, are refused before anything is kept.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
 import { proposalsApply, proposalsCheck, proposalsDiscard, proposalsGet, proposalsList } from '@cadflow/contracts/proposals';
 import { commandsRun } from '@cadflow/contracts/shell';
@@ -65,7 +67,7 @@ let program: ControlClient | undefined;
 try {
   const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
   const mark = await logMark(client);
-  await client.call(tabsOpen, { url: document });
+  const { tab: partStudio } = await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.rounds: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const features = () => run('acme.rounds.features') as Promise<string[]>;
@@ -110,8 +112,15 @@ try {
   assert.equal(unsupported?.code, 'unsupported');
   console.log(`  apply while it matches: ${unsupported?.code}: ${unsupported?.message}`);
   assert.deepEqual(await features(), start, 'A refused apply adds no feature.');
-  assert.equal((await program.call(proposalsGet, { id: theirs.ok.id })).proposal.target.microversion, theirs.ok.target.microversion);
+  // Checking reads the model's version again: it is the one the proposal was made against.
+  assert.equal((await program.call(proposalsCheck, { id: theirs.ok.id })).proposal.state, 'proposed');
   await app.screenshot('proposed-nothing-changed');
+
+  // With another tab on screen, the proposal is checked in its own tab, which is hidden.
+  await client.call(tabsOpen, { url: app.assembly });
+  assert.equal((await program.call(proposalsCheck, { id: theirs.ok.id })).proposal.state, 'proposed');
+  console.log('  checked while its tab is hidden: proposed');
+  await client.call(tabsSwitch, { id: partStudio.id });
 
   // The person edits the model: both proposals go stale, and apply refuses as stale.
   const deepened = (await run('acme.rounds.deepen')) as Answer<unknown>;
@@ -128,6 +137,15 @@ try {
   assert.equal(discarded.state, 'discarded');
   console.log(`  discarded: ${discarded.reason}`);
   await app.screenshot('stale-nothing-changed');
+
+  // A proposal made now goes stale as its package goes off, though it is back on before the check.
+  const fresh = (await run('acme.rounds.propose', { edges, radius })) as Answer<Proposal>;
+  assert.ok(fresh.ok, JSON.stringify(fresh));
+  await client.call(packagesTurnOff, { id: 'acme.rounds' });
+  await client.call(packagesTurnOn, { id: 'acme.rounds' });
+  const { proposal: off } = await client.call(proposalsCheck, { id: fresh.ok.id });
+  assert.equal(off.state, 'stale');
+  console.log(`  after turning the package off and on: ${off.state}: ${off.reason}`);
 } finally {
   program?.close();
   await app.quit();

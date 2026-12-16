@@ -2180,15 +2180,12 @@ describe('startPage', () => {
   });
 
   describe('proposing a fillet', () => {
-    const model = { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio', configuration: '', microversion: 'm1' };
-    // A Part Studio whose ids starting with E are edges and the rest faces, and the toolkit calls it was asked.
-    function partStudio(place = 'partStudio') {
+    // The toolkit calls the page makes for a proposal: none, since the main process reads the model.
+    function partStudio() {
       const asked: string[] = [];
       const page = tab({
-        call: (name: string, args: unknown) => {
+        call: (name: string) => {
           asked.push(name);
-          if (name === 'model.observation') return { value: { ...model, place } };
-          if (name === 'partStudio.geometry') return { value: (args as { ids: string[] }).ids.map((id) => ({ kind: id.startsWith('E') ? 'edge' : 'face', id })) };
           return { error: { code: 'unknown-function', message: name } };
         },
       });
@@ -2199,33 +2196,31 @@ describe('startPage', () => {
       return { page, asked, run };
     }
 
-    it('reads the model and checks the edges in the tab, then asks the main process to keep it', async () => {
+    it('asks the main process to check and keep it, with only the edges and the radius', async () => {
       const { page, asked, run } = partStudio();
-      // A length with toJSON, as cadflow.length makes, goes as its plain form.
+      // A length with toJSON goes as its plain form.
       const out = await run("return await cadflow.propose.fillet({ edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm', toJSON() { return { value: this.value, unit: this.unit }; } } });");
       const service = await vi.waitUntil(() => page.of('service')[0]);
-      expect(service.request).toEqual({ name: 'proposals.fillet', edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm' }, observation: model });
+      expect(service.request).toEqual({ name: 'proposals.fillet', edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm' } });
       await page.send({ type: 'answer', call: service.call, value: { id: 'p1', state: 'proposed' } });
       expect(await out()).toEqual({ id: 'p1', state: 'proposed' });
-      expect(asked).toEqual(['model.observation', 'partStudio.geometry']);
+      expect(asked).toEqual([]);
     });
 
-    it('refuses before asking the main process: a package that does not propose fillets, bad arguments, a face, an Assembly', async () => {
-      const tries = async (place: string, code: string, proposes?: PagePackage['proposes']) => {
-        const { page, run } = partStudio(place);
+    it('refuses before asking the main process: a package that does not propose fillets, and bad arguments', async () => {
+      const tries = async (code: string, proposes?: PagePackage['proposes']) => {
+        const { page, run } = partStudio();
         const out = await run(codeOf(code), proposes);
         const answer = (await out()) as { code: string; message: string };
         expect(page.of('service')).toEqual([]);
         return answer;
       };
       const fillet = (edges: string, radius = "{ value: 2, unit: 'mm' }") => `cadflow.propose.fillet({ edges: ${edges}, radius: ${radius} })`;
-      expect(await tries('partStudio', fillet("['E1']"), [])).toMatchObject({ code: 'not-allowed', message: expect.stringContaining('proposes') });
-      expect(await tries('partStudio', fillet("['E1']", "{ value: 0, unit: 'mm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius') });
-      expect(await tries('partStudio', fillet("['E1']", "{ value: 2, unit: 'furlong' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius.unit') });
-      expect(await tries('partStudio', fillet('[]'))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('at least one edge') });
-      expect(await tries('partStudio', fillet("['E1', 'E1']"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('each edge once') });
-      expect(await tries('partStudio', fillet("['E1', 'F2']"))).toMatchObject({ code: 'invalid-args', message: 'propose.fillet: edges.1: F2 is not an edge of a part in this Part Studio.' });
-      expect(await tries('assembly', fillet("['E1']"))).toMatchObject({ code: 'wrong-place' });
+      expect(await tries(fillet("['E1']"), [])).toMatchObject({ code: 'not-allowed', message: expect.stringContaining('proposes') });
+      expect(await tries(fillet("['E1']", "{ value: 0, unit: 'mm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius') });
+      expect(await tries(fillet("['E1']", "{ value: 2, unit: 'furlong' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius.unit') });
+      expect(await tries(fillet('[]'))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('at least one edge') });
+      expect(await tries(fillet("['E1', 'E1']"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('each edge once') });
     });
   });
 

@@ -255,38 +255,33 @@ describe('proposals', () => {
   const model = { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio' as const, configuration: '', microversion: 'm1' };
   function proposing() {
     const shown = { ...model };
-    const proposals = new Proposals({ running: () => ({ name: 'Acme rounds', version: '1.0.0' }), tabOf: (page) => page + 100, observe: async () => ({ ...shown }) });
+    const read = async (_page: number, name: string, args: Record<string, unknown>) => (name === 'cadflow.model.observation' ? { ...shown } : (args.ids as string[]).map((id) => ({ kind: 'edge', id })));
+    const proposals = new Proposals({ running: () => ({ name: 'Acme rounds', version: '1.0.0', revision: 1 }), tabOf: (page) => page + 100, read });
     const { operations } = setUp({ packages: { pages: {}, proposals } });
     // A package's page code proposes while the program's call runs in its tab.
-    const propose = (programs: string[]) =>
-      onBehalfOf(programs, () => proposals.fillet({ package: 'acme.rounds', page: 1, programs, asked: { edges: ['JHK'], radius: { value: 0.1, unit: 'in' }, observation: model } }));
+    const propose = (programs: string[]) => onBehalfOf(programs, () => proposals.fillet({ package: 'acme.rounds', page: 1, programs, asked: { edges: ['JHK'], radius: { value: 0.1, unit: 'in' } } }));
     return { operations, shown, propose };
   }
   const program = (id: string, access: 'read' | 'act' = 'act') => ({ access, via: 'outside', program: id }) as const;
 
-  it('shows a program only its own proposals, in answers that fit their schemas', async () => {
+  it("answers the caller's own proposals, in answers that fit their schemas", async () => {
     const { operations, propose } = proposing();
     const mine = await propose(['p1']);
     await propose(['p2']);
     expect(await operations.call('proposals.list', {}, program('p1', 'read'))).toEqual({ proposals: [expect.objectContaining({ id: mine.id, title: 'Fillet 1 edge at 0.1 in', target: { ...model, tab: 101 } })] });
-    await expect(operations.call('proposals.get', { id: mine.id }, program('p2'))).rejects.toMatchObject({ code: 'proposal-not-found' });
     expect(await operations.call('proposals.list', {}, outside)).toMatchObject({ proposals: [{}, {}] });
   });
 
-  it('refuses to apply, as unsupported while it matches the model and as stale once it does not', async () => {
+  it('refuses to apply: at read access, as unsupported while it matches, as not-available while the tab shows another, and as stale once the model changed', async () => {
     const { operations, shown, propose } = proposing();
     const { id } = await propose(['p1']);
     await expect(operations.call('proposals.apply', { id }, program('p1', 'read'))).rejects.toMatchObject({ code: 'not-allowed' });
     await expect(operations.call('proposals.apply', { id }, program('p1'))).rejects.toMatchObject({ code: 'unsupported' });
+    shown.elementId = 'e2';
+    await expect(operations.call('proposals.check', { id }, program('p1'))).rejects.toMatchObject({ code: 'not-available' });
+    shown.elementId = 'e1';
     shown.microversion = 'm2';
     await expect(operations.call('proposals.apply', { id }, program('p1'))).rejects.toMatchObject({ code: 'stale' });
-    expect(await operations.call('proposals.check', { id }, program('p1'))).toMatchObject({ proposal: { state: 'stale', reason: 'The model changed since it was proposed.' } });
-  });
-
-  it('discards a proposal, which then stays discarded', async () => {
-    const { operations, propose } = proposing();
-    const { id } = await propose(['p1']);
-    expect(await operations.call('proposals.discard', { id }, program('p1'))).toMatchObject({ proposal: { state: 'discarded', reason: 'A program discarded it.' } });
-    expect(await operations.call('proposals.check', { id }, program('p1'))).toMatchObject({ proposal: { state: 'discarded' } });
   });
 });
+

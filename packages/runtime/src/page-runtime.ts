@@ -9,7 +9,7 @@ import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { planVariableStudioChanges, variableStudioKinds } from '@cadflow/toolkit/variable-studio-changes';
-import { filletAsked, observation, type ProposalKind } from '@cadflow/contracts/proposals';
+import { filletAsked, type ProposalKind } from '@cadflow/contracts/proposals';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
 import { codeUrl, framesOf, guardCode } from './package-code.ts';
@@ -855,8 +855,8 @@ export function startPage(host: PageHost): void {
       const programs = atWork();
       host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request, ...(programs.length > 0 ? { outside: programs } : {}) });
     });
-  // A proposal is data. The model is read and the edges checked here, in the tab it was asked in,
-  // and the main process keeps it once its own read of the model there matches. Nothing goes to Onshape.
+  // A proposal is data: the main process reads the model and checks the edges in this tab, and
+  // keeps it. Checking the manifest and the arguments here first gives the package its error at once.
   const propose = async (pkg: PagePackage, kind: string, asked: unknown): Promise<ToolkitAnswer> => {
     if (!(pkg.proposes ?? []).includes(kind as ProposalKind)) return { error: { code: 'not-allowed', message: `${pkg.id}'s manifest does not list ${kind} in proposes.` } };
     const given = filletAsked.safeParse(jsonCopy(asked));
@@ -864,18 +864,7 @@ export function startPage(host: PageHost): void {
       const issue = given.error.issues[0];
       return { error: { code: 'invalid-args', message: `propose.fillet: ${issue?.path.join('.') || 'its argument'}: ${issue?.message ?? 'it does not fit'}. Give { edges, radius }.` } };
     }
-    const seen = await toolkitCall(pkg, 'model.observation', {});
-    if ('error' in seen) return seen;
-    const model = observation.safeParse(seen.value);
-    if (!model.success) return { error: { code: 'not-available', message: 'cadflow could not read the model on screen.' } };
-    if (model.data.place !== 'partStudio') return { error: { code: 'wrong-place', message: 'A fillet is proposed in a Part Studio, and the tab on screen is an Assembly.' } };
-    const { edges } = given.data;
-    const read = await toolkitCall(pkg, 'partStudio.geometry', { ids: edges });
-    if ('error' in read) return read;
-    const items = Array.isArray(read.value) ? (read.value as ({ kind?: unknown } | null)[]) : [];
-    const at = edges.findIndex((_, index) => items[index]?.kind !== 'edge');
-    if (at !== -1) return { error: { code: 'invalid-args', message: `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.` } };
-    return askMain(pkg, { name: 'proposals.fillet', ...given.data, observation: model.data });
+    return askMain(pkg, { name: 'proposals.fillet', ...given.data });
   };
   const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
     new Promise<FunctionAnswer>((resolve) => {

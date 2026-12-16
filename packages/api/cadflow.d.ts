@@ -4201,15 +4201,15 @@ export interface ScreenTools {
 
 /**
  * Changes to the model your package proposes as data. A proposal changes nothing: cadflow keeps it,
- * with the model it was made against, so the person and outside programs can read it, check it
- * against the model and discard it with the `proposals` operations. cadflow does not apply one: the
- * person applies it in Onshape. List each kind your code proposes in your manifest's `proposes`.
+ * with the model it was made against, so outside programs, and the person through outside control,
+ * can read it, check it against the model and discard it with the `proposals` operations. cadflow
+ * does not apply one: the person applies it in Onshape. List each kind your code proposes in your manifest's `proposes`.
  */
 export interface ProposeTools {
   /**
    * Proposes rounding edges of the Part Studio on screen with one fillet of one radius. cadflow reads
-   * the model, checks that each id is an edge of a part there, and keeps the proposal once its own
-   * read of the model matches the one the edges were checked in. Nothing is sent to Onshape, and the
+   * the model, checks that each id is an edge of a part there, reads the model again, and keeps the
+   * proposal if the model did not change meanwhile. Nothing is sent to Onshape, and the
    * model and the selection stay as they are. Answers the proposal, as `proposals.get` answers it.
    * @places partStudio
    * @throws not-allowed Your manifest's `proposes` does not list `fillet`.
@@ -4247,7 +4247,7 @@ export interface Proposal {
   target: { documentId: string; workspaceId: string; elementId: string; place: 'partStudio' | 'assembly'; configuration: string; microversion: string; tab: number };
   /** The edges to round, by Onshape's ids, and the radius. */
   fillet: { edges: string[]; radius: { value: number; unit: LengthUnit } };
-  /** `proposed` while it matched the model when cadflow last checked; `stale` once its package, tab, model or configuration changed; `discarded` once someone discarded it. */
+  /** `proposed` while it matched the model when cadflow last checked; `stale` once the model changed, its tab closed, or its package went off or changed; `discarded` once someone discarded it. */
   state: 'proposed' | 'stale' | 'discarded';
   /** Why it is stale or discarded. */
   reason?: string;

@@ -37,13 +37,14 @@ export const filletAsked = z.strictObject({
 });
 export type FilletAsked = z.infer<typeof filletAsked>;
 
-/** Where a proposal was made: the model the package read when it proposed, and the tab it read it in. */
+/** Where a proposal was made: the model cadflow read in the tab when the package proposed, and that tab. */
 const target = observation.extend({ tab: tabId.describe('The tab it was proposed in, from tabs.list') });
 
 /**
  * Where a proposal stands. `proposed`: it matched the model when cadflow last checked. `stale`: the
- * model, the tab or the package changed since, so it no longer says what it would do. `discarded`:
- * someone discarded it. No state says a proposal was applied, because cadflow does not apply one.
+ * model changed, its tab closed or its package went off or changed, so it no longer says what it
+ * would do. `discarded`: someone discarded it. No state says a proposal was applied, because cadflow
+ * does not apply one.
  */
 const proposalState = z.enum(['proposed', 'stale', 'discarded']);
 
@@ -63,7 +64,8 @@ export type Proposal = z.infer<typeof proposal>;
 
 const notFound = { 'proposal-not-found': 'No proposal you can see has that id. cadflow keeps the latest proposals only, and a program sees only the ones made for its own calls.' };
 const unread = {
-  'not-available': "cadflow could not read the model in the proposal's tab, as while it loads. The proposal is left as it was.",
+  'not-available':
+    "cadflow could not read the proposal's model in its tab, as while the tab loads or shows another document, tab of the document or configuration. The message says which. The proposal is left as it was: show its Part Studio in that tab and check it again.",
   failed: "The proposal's tab did not answer in time. The proposal is left as it was.",
 };
 
@@ -89,7 +91,7 @@ export const proposalsGet = defineOperation({
 export const proposalsCheck = defineOperation({
   name: 'proposals.check',
   description:
-    "Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once its package changed or went off, its tab closed or shows another document or tab, or the model or its configuration changed. It only reads.",
+    "Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once the model changed, its tab closed, or its package went off or changed. While the tab shows something else, it answers not-available and the proposal stays as it was. It only reads.",
   access: 'read',
   args: z.object({ id: z.string().max(100) }),
   result: z.object({ proposal }),
@@ -116,7 +118,7 @@ export const proposalsApply = defineOperation({
   errors: {
     ...notFound,
     ...unread,
-    stale: 'The proposal no longer matches the model, its tab or its package, or was discarded. Propose it again.',
+    stale: 'The model changed, the tab closed or the package went off or changed since it was proposed, or someone discarded it. Propose it again.',
     unsupported:
       'cadflow cannot yet apply a proposal: it cannot prove that Onshape would refuse it after another change to the model, which feature it made, or what one undo takes back. Nothing was sent.',
   },
