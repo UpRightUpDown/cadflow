@@ -212,6 +212,30 @@ function installedIds(userFolder: string): { id: string; where: string }[] {
 
 const nests = (a: string, b: string) => a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 
+// What the user folder still keeps for an id no package has now, as after a removal that kept its
+// settings: a package that took the id would get them. Read as text; nothing is decrypted.
+function leftFor(id: string, userFolder: string): string | null {
+  const read = (file: string): unknown => {
+    try {
+      return parse(readFileSync(join(userFolder, file), 'utf8'));
+    } catch {
+      return undefined;
+    }
+  };
+  const owns = (name: unknown) => typeof name === 'string' && (name === id || name.startsWith(`${id}.`));
+  const settings = read('settings.json');
+  if (typeof settings === 'object' && settings !== null && Object.keys(settings).some(owns)) return 'settings.json has its settings';
+  const keys = read('keys.json');
+  if (Array.isArray(keys) && keys.some((k: { command?: unknown }) => typeof k?.command === 'string' && owns(k.command.replace(/^-/, '')))) return 'keys.json binds its commands';
+  const packages = read('packages.json') as { on?: unknown; outside?: unknown; kept?: unknown } | undefined;
+  const listed = (list: unknown) => Array.isArray(list) && list.some(owns);
+  if (listed(packages?.on) || listed(packages?.outside) || (typeof packages?.kept === 'object' && packages.kept !== null && Object.keys(packages.kept).some(owns))) {
+    return 'packages.json lists it';
+  }
+  if (existsSync(join(userFolder, 'data', id))) return `data/${id} holds its files`;
+  return null;
+}
+
 // A new id that is valid and clashes with no package cadflow knows, the original included.
 function checkId(id: string, original: string, userFolder: string): void {
   const valid = packageId.safeParse(id);
@@ -223,6 +247,8 @@ function checkId(id: string, original: string, userFolder: string): void {
     if (other.id === id) throw new CopyError(`${id} is the id of the package in ${other.where}. Choose another.`);
     if (nests(id, other.id)) throw new CopyError(`${clash(other.id)}: ${other.id} is in ${other.where}. Choose another.`);
   }
+  const left = leftFor(id, userFolder);
+  if (left) throw new CopyError(`${id} was a package's id in this user folder, and ${left}. A copy with that id would get them. Choose another.`);
 }
 
 // Writes a file inside root, refusing a path that a link inside root would take out of it.

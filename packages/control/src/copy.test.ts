@@ -117,6 +117,17 @@ describe('copySource', () => {
     expect(() => copySource({ from, to, id: 'cadflow.mine', userFolder })).toThrow(/cannot be a package id/);
     expect(() => copySource({ from, to, id: 'shop', userFolder })).toThrow(/is the id of the package in packages\/acme\.other/);
     expect(() => copySource({ from, to, id: 'shop.mine', userFolder })).toThrow(/start the same way/);
+    // An id a removed package left settings, keys or data under is not new either.
+    for (const [file, text] of [
+      ['settings.json', '{ "gone.color": "red" }'],
+      ['keys.json', '[{ "keys": "Alt+G", "command": "gone.run" }]'],
+      ['packages.json', '{ "kept": { "gone": ["gone.color"] } }'],
+      ['data/gone/notes.txt', 'kept'],
+    ]) {
+      const folder = temp('user');
+      write(folder, { [file]: text });
+      expect(() => copySource({ from, to, id: 'gone', userFolder: folder })).toThrow(/was a package's id in this user folder/);
+    }
     expect(existsSync(to)).toBe(false);
     expect(readdirSync(dirname(to))).toEqual([]);
   });
