@@ -76,10 +76,14 @@ for (const theme of ['light', 'dark'] as const) {
       const box = '[id="acme.settings.prefixes"]';
       const refused = async (text: string, message: string, shot: string) => {
         const before = (await setting('prefixes'))?.value;
+        // A full list pushes the box below the fold, so it is scrolled to first, as a person would.
+        await overlay.read(`document.querySelector('${box}').scrollIntoView({ block: 'end' })`);
         await press(overlay, box);
         await typeText(overlay, text);
         await key(overlay, 'Enter');
         await poll(`"${message}" on the Settings screen`, () => overlay.read<boolean>(`document.body.innerText.includes(${JSON.stringify(message)})`));
+        // The message sits under the setting's title, at the top of its row.
+        await overlay.read(`document.querySelector('label[for="acme.settings.prefixes"]').scrollIntoView({ block: 'start' })`);
         await app.windowShot(shot);
         assert.equal(await overlay.read<string>(`document.querySelector('${box}').value`), text);
         assert.deepEqual((await setting('prefixes'))?.value, before);
