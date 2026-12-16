@@ -83,7 +83,7 @@ It lists each file the original changed:
 | `same` | You both made the same change. |
 | `conflict` | You both changed the same lines, or lines next to each other, or you changed a file the original deleted. The merge leaves your file as it is. A changed file that is not text is a conflict too, so you never take code you could not read. |
 
-In `package.json`, the copy's `name`, `displayName`, `version`, `author` and `cadflow.copiedFrom` are its own, so the merge never changes them, and neither are the name and version in `package-lock.json`. The review shows the original's version change on its first line, and the merge records it in `cadflow.copiedFrom`.
+In `package.json`, the copy's `name`, `displayName`, `version`, `author` and `cadflow.copiedFrom` are its own, as are the name and version in `package-lock.json`, so the merge never changes them. The review shows the original's version change on its first line, and the merge records it in `cadflow.copiedFrom`.
 
 It also shows each change as a diff, the files only you changed, and what the original asks to reach that it did not before. Read that before you take the change. It ends with a review id.
 

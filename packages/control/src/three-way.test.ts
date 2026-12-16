@@ -79,6 +79,10 @@ describe('mergeJson', () => {
 });
 
 describe('unifiedDiff', () => {
+  it('marks a last line with no ending, as diff -u does', () => {
+    expect(unifiedDiff('a\n// end', 'a\n// end\nb\n')).toBe('@@ -1,2 +1,3 @@\n a\n-// end\n\\ No newline at end of file\n+// end\n+b\n');
+  });
+
   it('shows changed lines with three lines around them', () => {
     const before = lines('1', '2', '3', '4', '5', '6', '7', '8', '9');
     const after = lines('1', '2', '3', '4', 'five', '6', '7', '8', '9');

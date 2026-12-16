@@ -290,7 +290,6 @@ function namesOf(id: string, files: Map<string, Buffer>): { file: string; line: 
   return found;
 }
 
-const readByBuild = /\.([cm]?[jt]sx?|jsonc?|css|html?)$/i;
 
 function isText(data: Buffer): boolean {
   return !data.subarray(0, 8000).includes(0) && Buffer.from(data.toString('utf8'), 'utf8').equals(data);
@@ -485,8 +484,8 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
     const text = [b, m, t].every((x) => x === undefined || isText(x));
     const diff = (x: Buffer | undefined) => (text ? unifiedDiff(b?.toString('utf8') ?? '', x?.toString('utf8') ?? '') : null);
     let kind: ChangeKind;
-    // A file the build or npm reads that a review cannot show as text is never taken unseen.
-    if (!text && readByBuild.test(path) && !same(m, t)) {
+    // A file a review cannot show as text is never taken unseen: it may be code, as a .wasm is.
+    if (!text && !same(m, t)) {
       kind = 'conflict';
     } else if (same(m, b)) {
       kind = 'take';
@@ -563,15 +562,17 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   // A conflict you resolved by taking the original's file, or by undoing yours, is no conflict now.
   for (const path of resolved) if (!p.changes.some((c) => c.path === path)) throw new CopyError(`${path} is not a change in review ${review}. Nothing was written.`);
   const open = [...conflicts].filter((path) => !resolved.includes(path));
+  // A file you name resolved stays as you made it, whatever the merge would write.
+  const writes = new Map([...p.results].filter(([path]) => !resolved.includes(path)));
 
   // Checked before anything is written, so a link out of the copy stops the whole merge.
-  for (const path of p.results.keys()) {
+  for (const path of writes.keys()) {
     if (!inside(p.root, real(join(p.root, path)))) throw new CopyError(`${path} would be written outside ${p.root}, through a link. Nothing was written.`);
   }
   const state = join(p.root, stateFolder);
   // A merge that changes none of your files, such as one that only resolves, keeps the last one's way back.
   const mine = sourceFiles(p.root, readProject(p.root)!.project.source).files;
-  const saved = [...p.results.keys()].filter((path) => mine.has(path));
+  const saved = [...writes.keys()].filter((path) => mine.has(path));
   if (saved.length > 0) rmSync(join(state, 'before'), { recursive: true, force: true });
   for (const path of saved) writeInside(join(state, 'before'), path, mine.get(path)!);
   rmSync(join(state, 'incoming'), { recursive: true, force: true });
@@ -579,7 +580,7 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   for (const path of incoming) writeInside(join(state, 'incoming'), path, p.theirs.get(path)!);
   // The copy's files first, then the baseline: a failure between them leaves the baseline behind,
   // and the next review finds those files already alike.
-  for (const [path, data] of p.results) writeInside(p.root, path, data);
+  for (const [path, data] of writes) writeInside(p.root, path, data);
   for (const change of p.changes) {
     if (open.includes(change.path)) continue;
     writeInside(join(state, 'baseline'), change.path, p.theirs.get(change.path) ?? null);
@@ -591,7 +592,7 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   }
   if (options.from !== undefined) writeInside(state, 'copy.json', Buffer.from(json({ from: posixPath(relative(p.root, p.source.root)) || '.' })));
   return {
-    taken: [...p.results.keys()],
+    taken: [...writes.keys()],
     conflicts: open,
     deleted: open.filter((path) => !p.theirs.has(path)),
     resolved: resolved.filter((path) => conflicts.has(path)),

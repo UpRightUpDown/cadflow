@@ -315,6 +315,16 @@ describe('merging the original into a copy', () => {
     expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
   });
 
+  it('keeps a file you name resolved as you made it, even one the merge would now take', () => {
+    const { from, userFolder, to } = copied();
+    write(from, { 'src/rules.ts': 'export const strict = "yes"\n' });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'take']]);
+    expect(applyMerge(to, review.review, { userFolder, resolved: ['src/rules.ts'] })).toMatchObject({ taken: [] });
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
+    expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
+  });
+
   it('keeps a file you changed that the original deleted, and takes a new empty one', () => {
     const { from, userFolder, to } = copied();
     write(to, { 'src/rules.ts': 'export const strict = false\n' });
@@ -340,6 +350,15 @@ describe('merging the original into a copy', () => {
     expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'take']]);
     applyMerge(to, review.review, { userFolder });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\r\nexport const loose = true\r\n');
+  });
+
+  it('never takes a file it cannot show as text, even one you did not change', () => {
+    const { from, userFolder, to } = copied();
+    writeFileSync(join(from, 'src/lib.wasm'), Buffer.from([0, 97, 115, 109]));
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/lib.wasm', 'conflict']]);
+    applyMerge(to, review.review, { userFolder });
+    expect(existsSync(join(to, 'src/lib.wasm'))).toBe(false);
   });
 
   it('never takes code it cannot show as text', () => {

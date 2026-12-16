@@ -143,7 +143,8 @@ export function mergeJson(base: string, mine: string, theirs: string, own: strin
 const context = 3;
 // A range in a hunk's header. An empty side starts at the line before it, as diff -u writes a new file's -0,0.
 const at = (from: number, count: number) => `${count === 0 ? from : from + 1},${count}`;
-const line = (mark: string, text: string) => `${mark}${printable(text.replace(/\r?\n$/, ''))}`;
+// A line with no ending is the last, and says so as diff -u does.
+const line = (mark: string, text: string) => `${mark}${printable(text.replace(/\r?\n$/, ''))}${text.endsWith('\n') ? '' : '\n\\ No newline at end of file'}`;
 
 /**
  * Text as a terminal shows it, with control characters, line separators and direction overrides
