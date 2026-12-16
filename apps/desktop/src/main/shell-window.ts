@@ -287,10 +287,9 @@ export class ShellWindow {
     }
     const { width, height } = this.window.getContentBounds();
     if (this.#overlayOff || this.#overlayShowing() || bounds.y < this.pageTop() || bounds.x + bounds.width > width || bounds.y + bounds.height > height) return;
-    if (!this.#previewing) {
-      this.window.contentView.addChildView(this.#overlay);
-      this.#overlay.webContents.send(channels.event, { type: 'preview', on: true } satisfies ShellEvent);
-    }
+    if (!this.#previewing) this.window.contentView.addChildView(this.#overlay);
+    // Told on every move, so an overlay still loading, or loaded again after a crash, catches up.
+    this.#overlay.webContents.send(channels.event, { type: 'preview', on: true } satisfies ShellEvent);
     this.#previewing = true;
     this.#overlay.setBounds(bounds);
     this.#overlay.setVisible(true);

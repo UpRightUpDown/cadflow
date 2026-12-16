@@ -133,11 +133,6 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
     opening.current = false;
     setGrowing(added.id);
   }, [state.tabs]);
-  // A row whose tab stays after all takes the keyboard back, unless the person has moved it on since.
-  const giveBack = (row: HTMLElement) => {
-    const now = document.activeElement;
-    if (row.isConnected && (now === document.body || nav.current?.contains(now))) row.focus({ preventScroll: true });
-  };
   // A command that was refused leaves nothing for the keyboard to follow.
   const following = (want: NonNullable<typeof follow.current>, act: () => Promise<boolean>) => {
     follow.current = want;
@@ -193,12 +188,7 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
   ];
 
   const tabMenu = (tab: Tab, pane: Pane, opener: HTMLElement): MenuEntry[] => {
-    // A choice that takes the row out of the sidebar leaves the keyboard on the row beside it,
-    // and gives it back to the row if the row stays after all.
-    const leaving = (act: () => Promise<boolean>) => () => {
-      besideRow(opener)?.focus({ preventScroll: true });
-      void act().then((done) => !done && giveBack(opener));
-    };
+    const leaving = (act: () => Promise<boolean>) => () => stepAside(opener, act);
     const close = leaving(() => closeTab(tab.id));
     const at = pane.tabs.indexOf(tab.id);
     const list = state.tabs.map((each) => each.id);
@@ -245,7 +235,9 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
         onSelect={() => void switchTo(tab.id)}
         onClose={(now, from) =>
           now
-            ? void closeTab(tab.id).then((done) => !done && from && giveBack(from))
+            ? from
+              ? stepAside(from, () => closeTab(tab.id))
+              : void closeTab(tab.id)
             : setClosing((all) => new Set(all).add(tab.id))
         }
         onClosed={() => void closeTab(tab.id).finally(() => setClosing((all) => new Set([...all].filter((id) => id !== tab.id))))}
@@ -431,7 +423,7 @@ interface RowProps {
   pointer: ReturnType<ReturnType<typeof useTabDrag>['handlers']>;
   within: HTMLElement | null;
   onSelect: () => void;
-  // `from`: the row the keyboard left, which takes it back if the tab stays.
+  // `from`: the row Delete was pressed on, which the keyboard steps aside from.
   onClose: (now: boolean, from?: HTMLElement) => void;
   onClosed: () => void;
   onGrown: () => void;
@@ -457,10 +449,7 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const key = event.key;
     if (key === 'Enter' || key === ' ') onSelect();
-    else if (key === 'Delete') {
-      besideRow(event.currentTarget)?.focus();
-      onClose(true, event.currentTarget);
-    }
+    else if (key === 'Delete') onClose(true, event.currentTarget);
     else if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) {
       const box = event.currentTarget.getBoundingClientRect();
       onMenu({ x: box.left + 8, y: box.bottom + 2 }, true, event.currentTarget);
@@ -534,6 +523,17 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
 }
 
 // The row after this one in the sidebar, or the one before it when it is the last.
+// A row on its way out leaves the keyboard on the row beside it, and takes it back if its tab stays
+// after all, unless the person has moved it on since.
+function stepAside(row: HTMLElement, act: () => Promise<boolean>): void {
+  const beside = besideRow(row);
+  beside?.focus({ preventScroll: true });
+  void act().then((done) => {
+    const now = document.activeElement;
+    if (!done && row.isConnected && (now === document.body || now === beside)) row.focus({ preventScroll: true });
+  });
+}
+
 function besideRow(row: HTMLElement): HTMLElement | undefined {
   const rows = [...(row.closest('nav')?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
   const at = rows.indexOf(row);
