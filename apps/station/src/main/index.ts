@@ -59,12 +59,13 @@ void app.whenReady().then(() => {
     if (request.success) await station.request(request.data);
   });
 
-  window.once('ready-to-show', () => {
-    if (!unseen) return window.show();
+  // Shown at once in its background color, as cadflow's own windows are, since a hidden page may
+  // stop drawing and never be ready to show. An agent's run shows it off screen.
+  if (unseen) {
     const left = Math.min(...screen.getAllDisplays().map((d) => d.bounds.x));
     window.setBounds({ x: left - size.width - 100, y: 0, ...size });
     window.showInactive();
-  });
+  } else window.show();
   // Closing the window ends the connection, and with it the pairing.
   window.on('closed', () => {
     unsubscribe();
