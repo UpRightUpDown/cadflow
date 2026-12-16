@@ -130,6 +130,17 @@ try {
   assert.ok(!shown.includes(e2.id), 'The panel leaves out the 2 mm edge.');
   await app.drawn('shop');
   await app.screenshot('ts-short-edges-panel');
+  // The panel in Onshape's other theme, for its picture: Onshape names its theme on the page's body,
+  // and this changes only this page, never the account's choice.
+  const theme = await page.read<string>('document.body.dataset.osTheme');
+  const other = theme === 'dark' ? 'light' : 'dark';
+  const themed = (name: string) => waitFor(`the panel to take the ${name} theme`, () => page.read<boolean>(`[...document.querySelectorAll('[data-cadflow-screen]')].every((host) => host.getAttribute('data-theme') === ${JSON.stringify(name)})`), 10_000);
+  await page.read(`document.body.dataset.osTheme = ${JSON.stringify(other)}`);
+  await themed(other);
+  await app.drawn('shop');
+  await app.screenshot(`ts-short-edges-panel-${other}-theme`);
+  await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
+  await themed(theme);
   await call('cadflow.selection.set', { ids: [e2.id] });
   await panelSays('No edge is shorter than 2 mm.');
   await app.screenshot('ts-short-edges-none-short');
@@ -203,8 +214,11 @@ try {
     await app.runCommand('shop.short-edges.show');
   }
   await panelSays('3 of 4 edges are shorter than 2 mm.');
+  // Turning it off reloads the tab to stop the package's code: its picture waits for Onshape again.
+  const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'shop' });
-  await waitFor('the panel to go', async () => !(await screens()).includes('edges are shorter'), 20_000);
+  await logLine(client, 'toolkit: The self-test found everything', off);
+  assert.ok(!(await screens()).includes('edges are shorter'), 'The panel went with the package.');
   assert.equal((await shortEdges({ edges, observation: now.observation }))?.code, 'package-off');
   await app.screenshot('ts-short-edges-off');
   await client.call(packagesTurnOn, { id: 'shop' });
