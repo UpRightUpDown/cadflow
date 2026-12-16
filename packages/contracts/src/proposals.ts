@@ -82,7 +82,7 @@ export const proposalsGet = defineOperation({
 export const proposalsCheck = defineOperation({
   name: 'proposals.check',
   description:
-    "Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once the model changed, its tab closed, or its package went off or changed. While the tab shows something else, it answers not-available and the proposal stays as it was. It only reads.",
+    "Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once anything in its document changed, in any tab, its tab closed, or its package went off or changed. While the tab shows something else, it answers not-available and the proposal stays as it was. It only reads.",
   access: 'read',
   args: z.object({ id: z.string().max(100) }),
   result: z.object({ proposal }),

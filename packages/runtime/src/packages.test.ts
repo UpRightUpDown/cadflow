@@ -2872,7 +2872,7 @@ describe('proposals', () => {
     world.refuse = null;
     expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'proposed' });
     world.shown.microversion = 'm2';
-    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'The model changed since it was proposed.' });
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'The document changed since it was proposed, in this tab or another.' });
     world.shown.microversion = 'm1';
     expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale' });
 

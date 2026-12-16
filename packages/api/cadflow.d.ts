@@ -4244,7 +4244,7 @@ export interface Proposal {
   target: Observation & { tab: number };
   /** The edges to round, by Onshape's ids, and the radius. */
   fillet: { edges: string[]; radius: Length };
-  /** `proposed` while it matched the model when cadflow last checked; `stale` once the model changed, its tab closed, or its package went off or changed; `discarded` once someone discarded it. */
+  /** `proposed` while it matched the model when cadflow last checked; `stale` once anything in its document changed, in any tab, its tab closed, or its package went off or changed; `discarded` once someone discarded it. */
   state: 'proposed' | 'stale' | 'discarded';
   /** Why it is stale or discarded. */
   reason?: string;

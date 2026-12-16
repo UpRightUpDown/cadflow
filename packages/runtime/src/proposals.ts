@@ -128,7 +128,7 @@ export class Proposals {
     const { proposal } = k;
     const away = elsewhere(proposal.target, now);
     if (away) throw new OperationError('not-available', `${away} Show the Part Studio and configuration it was proposed in, in that tab, and check it again.`);
-    if (now.microversion !== proposal.target.microversion) return this.#end(k, 'stale', 'The model changed since it was proposed.');
+    if (now.microversion !== proposal.target.microversion) return this.#end(k, 'stale', 'The document changed since it was proposed, in this tab or another.');
     proposal.checked = new Date().toISOString();
     return structuredClone(proposal);
   }
