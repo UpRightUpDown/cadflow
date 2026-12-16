@@ -34,7 +34,10 @@ contextBridge.executeInMainWorld({
         })
         .join(' ');
     const api = {
-      settings: Object.freeze({ get: async (id: string) => thrown(await bridge.ask({ type: 'setting', id: String(id) })) }),
+      settings: Object.freeze({
+        get: () => thrown({ error: { code: 'not-available', message: "In your package's own tab, read a setting with cadflow.settings.read." } }),
+        read: async (id: string) => thrown(await bridge.ask({ type: 'setting', id: String(id) })),
+      }),
       functions: Object.freeze({ call: async (id: string, args: object = {}) => thrown(await bridge.ask({ type: 'call', function: String(id), args: args as Record<string, never> })) }),
       commands: Object.freeze({ run: async (id: string, args: object = {}) => thrown(await bridge.ask({ type: 'command', id: String(id), args: args as Record<string, never> })) }),
       notify: (text: string) => void bridge.ask({ type: 'notify', text: String(text) }),

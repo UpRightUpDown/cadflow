@@ -1,7 +1,7 @@
 // The parts browser: the parts list the host reads, in a tab of the package's own.
 // The folder by its name; the whole path shows on hover.
 async function showFolder() {
-  const folder = await cadflow.settings.get('acme.parts.folder');
+  const folder = await cadflow.settings.read('acme.parts.folder');
   const name = folder ? folder.split(/[\\/]/).findLast(Boolean) : '';
   const where = document.querySelector('#folder');
   where.textContent = folder ? `From ${name}` : 'No parts folder is chosen. Choose one on the Settings screen.';

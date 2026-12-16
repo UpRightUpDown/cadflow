@@ -1026,6 +1026,11 @@ describe('startPage', () => {
       expect(out).toMatch(/^not-available: .*own tab/);
     });
 
+    it("reads no setting with settings.read in page code, which only a package's own tab does", async () => {
+      const { out } = await from(`try { await cadflow.settings.read('globex.b.view'); return 'read'; } catch (e) { return e.code + ': ' + e.message; }`);
+      expect(out).toMatch(/^not-available: .*own tab/);
+    });
+
     it("calls a host function through the main process, which checks and answers it", async () => {
       const page = tab();
       const hostFunction = { id: 'acme.a.parts', description: 'Answers the parts.', errors: {}, host: true };

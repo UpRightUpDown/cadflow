@@ -89,7 +89,7 @@ Give settings that belong together the same `section`, and they sit under that h
 
 ## Read a setting
 
-Read a setting with `cadflow.settings.get`. It answers the person's value, or the manifest's default. Your package sees only its own settings, and never reads or writes the settings files itself.
+Read a setting with `cadflow.settings.get`. It answers the person's value, or the manifest's default. In your package's own tab, `await cadflow.settings.read` instead. Your package sees only its own settings, and never reads or writes the settings files itself.
 
 ```ts
 cadflow.commands.handle('acme.count', async () => {
