@@ -178,6 +178,13 @@ describe('Keymap presets', () => {
     expect(readFileSync(path, 'utf8')).toBe(before);
   });
 
+  it('changes a preset while its package is off', () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } } }\n]');
+    keymap.refresh(new Map([['acme.find', []]]));
+    keymap.change('acme.find', 'Ctrl+J', undefined, 'you', { entry: 0, inText: false, args: { under: 2 } }, { under: 0.5 });
+    expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 0.5 } } }]);
+  });
+
   it('changes a preset in place, keeping comments and the text-box choice, and takes it away with null', () => {
     const { keymap, path } = withPackage('[\n  // short edges\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } }, "inText": true }\n]\n');
     const row = { entry: 0, inText: true, args: { under: 2 } };

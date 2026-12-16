@@ -177,6 +177,8 @@ export class Keymap {
   }
 
   #canHavePreset(command: string): void {
+    // A package that is off keeps its preset lines, so they can still be changed.
+    if (this.#off.has(command)) return;
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
     if (!this.#commands.fromPackage(command)) {
       throw new OperationError('cannot-take-args', `${command} is one of cadflow's own commands, which cannot have a preset.`);
