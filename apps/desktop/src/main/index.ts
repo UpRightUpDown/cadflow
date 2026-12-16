@@ -88,6 +88,7 @@ const held = await holdUserFolder(folder, () => {
   if (started) bringForward();
 }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
 if (held === null) {
+  console.error(`cadflow is already open on the user folder ${folder}, so it came to the front.`);
   app.exit(0);
   process.exit(0);
 }
