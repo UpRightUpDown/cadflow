@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { holdUserFolder, isNew, samePath, userFolder } from './user-folder.ts';
 
 describe('userFolder', () => {
@@ -30,17 +30,20 @@ describe('samePath', () => {
 });
 
 describe('holdUserFolder', () => {
-  it('lets one holder at a time have a user folder, under any spelling, until it lets go', async () => {
+  it('lets one holder at a time have a user folder, under any spelling, and tells it of each other start', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cadflow-hold-'));
     const folder = join(root, 'user');
-    const first = await holdUserFolder(folder);
+    let told = 0;
+    const first = await holdUserFolder(folder, () => told++);
     expect(first).not.toBeNull();
     symlinkSync(folder, join(root, 'link'), 'junction');
-    expect(await holdUserFolder(join(root, 'link'))).toBeNull();
-    const other = await holdUserFolder(join(root, 'other'));
+    expect(await holdUserFolder(join(root, 'link'), () => {})).toBeNull();
+    await vi.waitFor(() => expect(told).toBe(1));
+    const other = await holdUserFolder(join(root, 'other'), () => {});
     expect(other).not.toBeNull();
+    expect(told).toBe(1);
     await new Promise((done) => first!.close(done));
-    const again = await holdUserFolder(folder);
+    const again = await holdUserFolder(folder, () => {});
     expect(again).not.toBeNull();
     await Promise.all([again, other].map((held) => new Promise((done) => held!.close(done))));
   });

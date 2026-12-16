@@ -45,26 +45,30 @@ function folded(path: string): string {
 }
 
 /**
- * Makes the user folder and holds it, so one cadflow at a time uses it whatever profile each runs
- * on. Answers null when another process holds it. The hold is a local socket named for the folder's
- * real path, which the system lets go of when the process ends, however it ends.
+ * Makes the user folder and holds it, so one cadflow at a time on this computer uses it, whatever
+ * profile each runs on. When another process holds it, this one tells it, which calls that
+ * process's `onAnother`, and answers null. The hold is a local socket named for the folder's real path.
  */
-export async function holdUserFolder(folder: string): Promise<Server | null> {
+export async function holdUserFolder(folder: string, onAnother: () => void): Promise<Server | null> {
   mkdirSync(folder, { recursive: true });
   const key = createHash('sha256').update(folded(realpathSync.native(folder))).digest('hex').slice(0, 16);
   const name = `cadflow-${key}`;
   // Windows' named pipes and Linux's abstract sockets live only as long as their process. macOS has
   // neither, so its socket is a file, which a cadflow that stopped leaves behind with no one on it.
   const socket = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : process.platform === 'linux' ? `\0${name}` : join(tmpdir(), `${name}.sock`);
-  const held = await listen(socket);
-  if (held || process.platform !== 'darwin' || (await answers(socket))) return held;
+  const held = await listen(socket, onAnother);
+  // Connecting is how the holder is told.
+  if (held || (await answers(socket)) || process.platform !== 'darwin') return held;
   rmSync(socket, { force: true });
-  return listen(socket);
+  return listen(socket, onAnother);
 }
 
-function listen(socket: string): Promise<Server | null> {
+function listen(socket: string, onAnother: () => void): Promise<Server | null> {
   return new Promise((done, fail) => {
-    const server = createServer((connection) => connection.destroy());
+    const server = createServer((connection) => {
+      connection.destroy();
+      onAnother();
+    });
     server.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? done(null) : fail(error)));
     server.listen(socket, () => done(server.unref()));
   });

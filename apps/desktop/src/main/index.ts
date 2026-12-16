@@ -82,15 +82,19 @@ const testRun = (() => {
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 // One cadflow per user folder, whatever profile each runs on: two would save the same files over
-// each other. A second ends here, before it reads the folder. If the hold itself fails, cadflow runs.
-const held = await holdUserFolder(folder).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+// each other. A second start hands over to the first, which comes to the front as it does for one on
+// the same profile, and ends here before it reads the folder. If the hold itself fails, cadflow runs.
+const held = await holdUserFolder(folder, () => {
+  if (started) bringForward();
+}).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
 if (held === null) {
-  const message = `cadflow is already open on the user folder ${folder}. Close that cadflow first.`;
-  if (unseen) console.error(message);
-  else dialog.showErrorBox('cadflow is already open', message);
-  app.exit(1);
-  process.exit(1);
+  app.exit(0);
+  process.exit(0);
 }
+// Closed on a normal quit, so macOS, where the hold is a file, leaves none behind.
+app.on('quit', () => {
+  if (!(held instanceof Error)) held.close();
+});
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 if (held instanceof Error) log.write('warn', 'cadflow', `cadflow could not hold the user folder, so another cadflow could open it too: ${held.message}`);
