@@ -132,12 +132,9 @@ try {
   await app.screenshot('picking');
 
   // Turning Acme measure off ends the pick and takes its toolbar section away.
-  const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await assert.rejects(picking, /turned off/);
-  await logLine(client, 'globex.panel: Started in a tab', off);
-  await logLine(client, 'toolkit: The self-test found everything', off);
-  // Globex's own toolbar entry shows the toolbar is drawn again; Acme's is not in it.
+  await assert.rejects(picking, /stopped before it finished/);
+  // Globex's own toolbar entry is still there; Acme's is not.
   await appears('[data-cadflow-tool="globex.panel"]', 'globex.panel');
   await drawn('globex.panel');
   assert.equal(await center('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);

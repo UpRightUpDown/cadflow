@@ -1034,10 +1034,14 @@ export class PackagePages {
     const packages = onshape ? this.#source() : [];
     const sent = new Set(packages.map((p) => p.id));
     const dropped = [...page.given].filter((id) => !sent.has(id));
-    if (dropped.length > 0) this.#endCalls(page.link.id, `${dropped.map((id) => this.#names(id)).join(', ')} stopped before the command finished.`, dropped);
+    if (dropped.length > 0) this.#endCalls(page.link.id, 'it was stopped before it finished.', dropped);
+    // A package turned on again starts afresh: nothing it showed, failed or was told stays.
     for (const id of dropped) {
       page.given.delete(id);
       page.started.delete(id);
+      page.failed.delete(id);
+      page.topRow.delete(id);
+      for (const key of page.told) if (key.startsWith(`${id} `)) page.told.delete(key);
     }
     for (const id of sent) page.given.add(id);
     page.link.send({ type: 'packages', packages, hosts: onshape ? this.#hosts() : [], onshape });

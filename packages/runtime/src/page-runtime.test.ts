@@ -1170,6 +1170,17 @@ describe('startPage', () => {
       expect(needing.worlds.find((w) => w.name === 'globex.b')?.context.out).toEqual(['ok', 'unknown-event', 'ok']);
     });
 
+    it('tries code that failed to start again once its package left the tab and came back, as when turned off and on', async () => {
+      const page = tab();
+      const failing = pkg('acme.a', 'missing();', 1, offers);
+      await page.send(packages([failing]));
+      await page.send(packages([failing]));
+      expect(page.of('failed')).toHaveLength(1);
+      await page.send(packages([]));
+      await page.send(packages([failing]));
+      expect(page.of('failed')).toHaveLength(2);
+    });
+
     it('starts a package after the packages it needs, and not at all when a package it requires failed to start', async () => {
       const page = tab();
       await page.send(packages([pkg('globex.b', "cadflow.log('b starts');", 1, needsA), pkg('acme.a', "cadflow.log('a starts');", 1, offers)]));
@@ -1281,6 +1292,7 @@ describe('startPage', () => {
           element: () => 'e1',
           call: ((name: string, args: { plan: unknown; more: (result: unknown, hold: () => () => void) => Promise<unknown> }) => {
             if (name === 'document.name') return { value: 'Arm' };
+            if (name === 'view.endEffects') return { value: null };
             return (async () => {
               plans.push(args.plan);
               for (;;) {
@@ -1320,6 +1332,15 @@ describe('startPage', () => {
         expect(plans).toHaveLength(2);
         (world.finish as () => void)();
         expect(await (world.step as Promise<unknown>)).toEqual({ added: ['F1'], refs: {} });
+      });
+
+      it('sends no part of a step once its package has stopped, as when it is turned off', async () => {
+        const { page, plans, open } = forPrograms();
+        const world = await open();
+        await page.send(packages([pkg('globex.b', '')]));
+        const sent = (world.send as (changes: unknown) => Promise<unknown>)([{ add: { type: 'extrude' } }]);
+        expect(await sent.catch((error: { code: string }) => error.code)).toBe('off');
+        expect(plans).toHaveLength(1);
       });
 
       it("stops the step's minute again for a part sent after the person refused one", async () => {

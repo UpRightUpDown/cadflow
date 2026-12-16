@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsList, commandsRun, keysList, settingsList, shellShow } from '@cadflow/contracts/shell';
 import { saw } from '../src/evidence.ts';
@@ -89,16 +89,16 @@ try {
   // Everything else carries on.
   assert.equal(typeof ((await client.call(commandsRun, { id: 'acme.views.count' })).result as { features?: unknown }).features, 'number');
 
-  // Off: its commands and keys go at once, with no restart. The tab its code ran in loads again,
-  // the only way to stop that code, and Onshape comes back in it.
+  // Off: its commands and keys go at once, with no restart. Its code stops in place: the tab and
+  // Onshape in it do not load again, so the self-test, which runs as a page loads, does not run.
   mark = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.views' });
-  saw(`logged: ${await logLine(client, 'A tab reloads to stop the code of acme.views', mark)}`);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.equal(await command('acme.views.turn'), undefined);
   assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.package === 'acme.views'));
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), /command-not-found|no command/i);
   saw('off: its commands and keys are gone, in the same run');
+  assert.deepEqual((await client.call(logsRead, { after: mark, grep: 'The self-test found everything' })).lines, [], 'The tab loaded again.');
+  saw('off: the tab did not load again');
   await app.screenshot('after-off');
 } finally {
   await app.quit();

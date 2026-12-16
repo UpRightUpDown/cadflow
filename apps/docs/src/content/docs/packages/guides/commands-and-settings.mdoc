@@ -135,4 +135,4 @@ Read it each time you use it, rather than keeping a copy: no event follows a cha
 
 ## When the package stops
 
-When the person turns the package off, its commands, bindings and settings go at once, and its code stops in each tab. When the package's files change, as after a rebuild, its code stops and starts again in each tab. Either way the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.
+When the person turns the package off, its commands, bindings and settings go at once, and its code stops in each tab. When the package's files change, as after a rebuild, its code stops and starts again in each tab. Either way the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up. Anything else it started, such as a WebSocket or a `ResizeObserver`, and elements it added to Onshape's page itself, stay until the tab loads again.

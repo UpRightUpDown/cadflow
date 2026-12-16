@@ -287,6 +287,26 @@ describe('Packages', () => {
     await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('loaded again') });
   });
 
+  it('forgets what a package turned off showed and failed in a tab, so it starts afresh when turned on again', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    packages.pages.receive(1, { type: 'topRow', package: 'acme.views', item: { text: '3 parts' } });
+    expect(packages.pages.topRow()).toEqual([expect.objectContaining({ package: 'acme.views' })]);
+    packages.turnOff('acme.views');
+    packages.turnOn('acme.views');
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    expect(packages.pages.topRow()).toEqual([]);
+    packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined' });
+    expect(packages.pages.failure('acme.views')).toBeDefined();
+    packages.turnOff('acme.views');
+    packages.turnOn('acme.views');
+    expect(packages.pages.failure('acme.views')).toBeUndefined();
+  });
+
   it('ends a command of a package turned off at once, as its code stops in place', async () => {
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
     const tab = page(packages, 1);
@@ -296,7 +316,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const ran = commands.run('acme.views.turn', { source: 'key' });
     packages.turnOff('acme.views');
-    await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('Acme views stopped before the command finished') });
+    await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('Acme views: it was stopped before it finished') });
     expect(tab.running()).toEqual(['acme.other']);
   });
 

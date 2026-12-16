@@ -1244,6 +1244,8 @@ export function startPage(host: PageHost): void {
     const failed = new Promise<ToolkitAnswer>((resolve) => (failedWith = resolve));
     let sending = false;
     const part = (given: unknown): ToolkitAnswer | Promise<ToolkitAnswer> => {
+      // A package stopped mid-step, as when it is turned off, sends nothing more.
+      if (!alive(pkg)) return off(pkg.name);
       if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
       if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
       sending = true;
@@ -1713,6 +1715,9 @@ export function startPage(host: PageHost): void {
         hosts = message.hosts;
         const given = new Map(message.packages.map((p) => [p.id, p]));
         for (const run of running.values()) if (given.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
+        // A package left out may start again later, as when it is turned back on, so code that
+        // failed here gets another try then.
+        for (const failed of failedHere) if (!given.has(failed.slice(0, failed.lastIndexOf('@')))) failedHere.delete(failed);
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
