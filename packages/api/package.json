@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "description": "The types of cadflow's package api, with the doc comments the reference is made from.",
   "private": true,
+  "type": "module",
   "license": "UNLICENSED",
   "exports": {
-    "./cadflow.d.ts": "./cadflow.d.ts"
+    "./cadflow.d.ts": "./cadflow.d.ts",
+    "./acme.ts": "./acme.ts"
   }
 }

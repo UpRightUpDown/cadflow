@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@cadflow/api": "*",
     "@cadflow/contracts": "*",
     "@cadflow/control": "*",
     "rolldown": "^1.5.0"

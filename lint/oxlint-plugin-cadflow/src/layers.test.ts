@@ -14,6 +14,7 @@ describe('importProblem', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/control/server')).toBeNull();
     expect(importProblem(file('packages/control'), '@cadflow/runtime/commands')).toBeNull();
     expect(importProblem(file('packages/testing'), '@cadflow/control/client')).toBeNull();
+    expect(importProblem(file('packages/testing'), '@cadflow/api/acme.ts')).toBeNull();
   });
 
   it('stops a layer reaching up', () => {

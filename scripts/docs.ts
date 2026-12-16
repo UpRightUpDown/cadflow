@@ -9,7 +9,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
-import { acmeManifest, manifest } from '@cadflow/contracts/package';
+import { acmeManifest } from '@cadflow/api/acme.ts';
+import { manifest } from '@cadflow/contracts/package';
 import { packageTypes } from '@cadflow/runtime/package-docs';
 import { appFiles, docsProblems, examplesOf, inputs, manifestSchema, packagesDocs, readSources, siteFiles, type Example } from './api-docs.ts';
 import { root } from './run.ts';
@@ -111,7 +112,9 @@ function exampleProblems(examples: Example[]): string[] {
   }
   const schema = manifestSchema();
   const settingExamples = (schema.properties?.settings?.items?.oneOf ?? []).flatMap((variant) => variant.examples ?? []);
-  for (const example of [...(schema.examples ?? []), ...settingExamples.map((setting) => ({ ...acmeManifest, settings: [setting] }))]) {
+  const acme = manifest.safeParse(acmeManifest);
+  if (!acme.success) problems.push(`packages/api/acme.ts: cadflow would refuse acme's manifest: ${acme.error.message}`);
+  for (const example of settingExamples.map((setting) => ({ ...acmeManifest, settings: [setting] }))) {
     const checked = manifest.safeParse(example);
     if (!checked.success) problems.push(`packages/contracts/src/package.ts: an example cadflow would refuse: ${checked.error.message}`);
   }

@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
+import { acmeManifest } from '@cadflow/api/acme.ts';
 import * as packageModule from '@cadflow/contracts/package';
 import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
 import { root } from './run.ts';
@@ -70,13 +71,15 @@ export function inputs(): string[] {
   return [
     ...code.map((file) => join(root, file)),
     join(root, 'packages/api/cadflow.d.ts'),
+    join(root, 'packages/api/acme.ts'),
     join(root, packagesDocs, 'changes.mdoc'),
     ...contractFiles().map((file) => join(contracts, file)),
     ...readdirSync(guidesFolder).map((file) => join(guidesFolder, file)),
   ];
 }
 
-export const manifestSchema = (): Schema => packageModule.manifest.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema;
+// acme's manifest is the example of a whole manifest.
+export const manifestSchema = (): Schema => ({ ...(packageModule.manifest.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema), examples: [acmeManifest] });
 
 const isOperation = (value: unknown): value is OperationDefinition =>
   typeof value === 'object' && value !== null && 'name' in value && 'access' in value && 'args' in value && 'errors' in value;
@@ -126,7 +129,6 @@ export function manifestProblems(schema: Schema): string[] {
     for (const [name, field] of Object.entries(node.properties ?? {})) walk(field, `${path}.${name}`);
   };
   walk(schema, 'manifest');
-  if (!schema.examples?.length) problems.push('manifest has no example.');
   return problems;
 }
 
@@ -370,7 +372,7 @@ function renderOperations(operations: OperationDefinition[], page: (typeof opera
 
 // A YAML comment in the frontmatter, so neither the site nor the in-app docs show it.
 const generated =
-  '# Made by scripts/docs.ts from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file.';
+  '# Made by scripts/docs.ts from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts, acme in packages/api/acme.ts and the operations in packages/contracts. Edit those, never this file.';
 
 /** One page of the reference, as the site and the in-app docs serve it. */
 export interface ReferencePage {
