@@ -292,6 +292,14 @@ describe('layout commands', () => {
     ]);
   });
 
+  it('sends a named tab to the space after its own, not after the one on screen', async () => {
+    const { did, run, tabs } = setUp();
+    tabs.layout.spaces[1]!.root = pane(20, [4]);
+    tabs.layout.spaces.push({ id: 3, name: 'Drawings', root: null, focus: null, zoom: null });
+    await run('layout.send', { tab: 4 }, 'outside');
+    expect(did).toEqual([{ type: 'send', space: 3, tab: 4 }]);
+  });
+
   it('says there is no tab to send from an empty space', async () => {
     const { run, tabs } = setUp();
     tabs.layout.current = 2;

@@ -41,7 +41,7 @@ const switchTo = (id: number) =>
 // A tab closed meanwhile some other way has nothing left to close.
 const closeTab = (id: number) =>
   call(tabsClose, { id }).then(
-    () => true,
+    (answer) => !answer.stoppedBy,
     () => false,
   );
 const moveTab = (id: number, index: number) => void call(tabsMove, { id, index }).catch(() => {});
@@ -78,9 +78,17 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
   const known = useRef<Set<number> | null>(null);
   // A name box that goes with its space or with the sidebar may never hear its blur, and would open
   // again the next time that space shows: it closes here instead.
+  const header = useRef<number | null>(null);
   useEffect(() => {
     const id = space.id;
-    return () => setRenaming((now) => (now === id ? null : now));
+    header.current = id;
+    return () => {
+      header.current = null;
+      // StrictMode runs this and the effect again at once: only a header still gone closes its box.
+      queueMicrotask(() => {
+        if (header.current !== id) setRenaming((now) => (now === id ? null : now));
+      });
+    };
   }, [space.id, setRenaming]);
   // The keyboard follows what it acted on when that leaves its place: a tab moved to another pane,
   // or the new space's name. It waits for that space, since the menu's own close renders first.
@@ -232,7 +240,13 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
         pointer={drag.handlers(tab.id, focused)}
         within={boundary}
         onSelect={() => void switchTo(tab.id)}
-        onClose={(now) => (now ? void closeTab(tab.id) : setClosing((all) => new Set(all).add(tab.id)))}
+        onClose={(now, from) =>
+          now
+            ? void closeTab(tab.id).then((done) => {
+                if (!done && from?.isConnected) from.focus({ preventScroll: true });
+              })
+            : setClosing((all) => new Set(all).add(tab.id))
+        }
         onClosed={() => void closeTab(tab.id).finally(() => setClosing((all) => new Set([...all].filter((id) => id !== tab.id))))}
         onGrown={() => setGrowing(null)}
         onMenu={(at, keyboard, opener) => open({ label: tabTitle(tab), entries: tabMenu(tab, pane, opener), at, keyboard, opener })}
@@ -280,7 +294,13 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
   };
 
   return (
-    <nav ref={navRef} onFocus={(event) => (had.current = event.target)} aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
+    <nav
+      ref={navRef}
+      onFocus={(event) => (had.current = event.target)}
+      // Focus that leaves by itself, as to a click elsewhere, is not taken back. React sends no blur
+      // for an element it removes, so what a merge or a move takes away still is.
+      onBlur={() => (had.current = null)}
+      aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
       <SpaceHeader
         key={space.id}
         space={space}
@@ -407,7 +427,8 @@ interface RowProps {
   pointer: ReturnType<ReturnType<typeof useTabDrag>['handlers']>;
   within: HTMLElement | null;
   onSelect: () => void;
-  onClose: (now: boolean) => void;
+  // `from`: the row the keyboard left, which takes it back if the tab stays.
+  onClose: (now: boolean, from?: HTMLElement) => void;
   onClosed: () => void;
   onGrown: () => void;
   onMenu: (at: { x: number; y: number }, keyboard: boolean, opener: HTMLElement) => void;
@@ -434,7 +455,7 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
     if (key === 'Enter' || key === ' ') onSelect();
     else if (key === 'Delete') {
       besideRow(event.currentTarget)?.focus();
-      onClose(true);
+      onClose(true, event.currentTarget);
     }
     else if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) {
       const box = event.currentTarget.getBoundingClientRect();

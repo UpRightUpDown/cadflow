@@ -41,6 +41,8 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
   const pane = () => focusedPane(state());
   const count = () => panes(space().root).length;
   const spaces = () => state().spaces.length > 1;
+  // The space that holds a tab, so the next space for a named tab counts from its own.
+  const spaceOf = (tab: unknown) => state().spaces.find((each) => panes(each.root).some((pane) => pane.tabs.includes(tab as number)))?.id;
   // What a command was asked from, so it acts on that even after the person moves on.
   const here = () => ({ space: space().id, pane: pane()?.id ?? null, tab: pane()?.active ?? null });
   type Here = ReturnType<typeof here>;
@@ -110,7 +112,7 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
           return state();
         }
         // Without one named, the space or tab on screen when it was asked for.
-        const filled = type === 'rename' || type === 'remove' ? { space: at.space, ...args } : type === 'send' ? { space: nextSpace(state(), at.space), ...(at.tab === null ? {} : { tab: at.tab }), ...args } : args;
+        const filled = type === 'rename' || type === 'remove' ? { space: at.space, ...args } : type === 'send' ? { space: nextSpace(state(), spaceOf(args.tab) ?? at.space), ...(at.tab === null ? {} : { tab: at.tab }), ...args } : args;
         const parsed = layoutAction.safeParse({ ...filled, type });
         if (!parsed.success) {
           const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`).join('; ');
