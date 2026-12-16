@@ -710,7 +710,6 @@ describe('council round 3', () => {
 });
 
 describe('council round 4', () => {
-  const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
 
   it('takes back only its own entry in packages.json when turning on fails after the checks', async () => {
@@ -771,7 +770,6 @@ describe('council round 4', () => {
 });
 
 describe('council round 5', () => {
-  const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
 
   it('keeps what packages.json says about a package when its install is taken back', async () => {

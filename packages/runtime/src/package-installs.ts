@@ -236,7 +236,7 @@ export class PackageInstalls {
             try {
               this.#packages.restore(id, was);
             } catch (back) {
-              throw new Error(`${reason(error)} It is off, and could not be turned back on: ${reason(back)}`, { cause: error });
+              throw new Error(`${reason(error)} It is off, and could not be turned back on: ${reason(back)}`, { cause: back });
             }
             throw error;
           }
