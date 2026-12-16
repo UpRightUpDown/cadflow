@@ -41,7 +41,9 @@ export function fieldsOf(command: Pick<CommandDescription, 'args' | 'defaults'>)
   // A field with a default may be left empty even when the command requires it: cadflow fills it in.
   return Object.entries(args.properties ?? {}).map(([name, type]) => {
     const fallback = command.defaults?.[name];
-    return { name, kind: kindOf(type), type, required: required.has(name) && fallback === undefined, fallback };
+    // A switch has no way to say "not given", so a yes or no with no default is a choice of three.
+    const kind = type.type === 'boolean' && typeof fallback !== 'boolean' ? 'choice' : kindOf(type);
+    return { name, kind, type, required: required.has(name) && fallback === undefined, fallback };
   });
 }
 
@@ -58,7 +60,7 @@ function valueOf(field: Field, entry: string): Json {
     case 'number':
       return numberOr(entry);
     case 'choice':
-      return field.type.type === 'string' ? entry : numberOr(entry);
+      return field.type.type === 'boolean' ? entry === 'true' : field.type.type === 'string' ? entry : numberOr(entry);
     case 'list': {
       const items = entry.split(',').map((item) => item.trim()).filter((item) => item !== '');
       return field.type.items?.type === 'string' ? items : items.map(numberOr);
@@ -89,6 +91,9 @@ export function argsOf(fields: readonly Field[], entries: Entries): JsonObject {
   }
   return args;
 }
+
+/** The problems of a refusal that belong beside the form's boxes: only those of what was given, not of a bad answer. */
+export const givenProblems = (error: { code: string; fields: readonly FieldProblem[] }) => (error.code === 'missing-args' || error.code === 'invalid-args' ? error.fields : []);
 
 /** cadflow's word on each field, by field name. The rest is in the message of the error that carries them. */
 export function problemsByField(fields: readonly Field[], problems: readonly FieldProblem[]): Map<string, string[]> {

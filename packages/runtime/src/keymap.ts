@@ -165,8 +165,8 @@ export class Keymap {
   }
 
   // One of your bindings: the one at `entry` in keys.json when given, and only while it still has
-  // that command and those keys, so two lines alike, or a line moved since it was listed, never
-  // has the change applied to the wrong one.
+  // that command and those keys, so a line moved since it was listed is refused. Two lines alike
+  // are told apart by place alone: delete the first by hand and the second takes its entry.
   #own(command: string, same: (b: { keys: string }) => boolean, entry: number | undefined) {
     const matches = (e: UserBinding & { index: number }) => e.command === command && same(e);
     if (entry === undefined) return this.#entries.find(matches);

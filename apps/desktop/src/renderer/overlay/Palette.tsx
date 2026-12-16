@@ -3,7 +3,7 @@ import { placeNames } from '@cadflow/contracts/package';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { commandsDescribe, commandsRun, keysAdd, type CommandDescription, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
 import { filledArgs, typeScriptOf, type FieldProblem } from '@cadflow/contracts/value-type';
-import { argsOf, exampleCall, fieldsOf, problemsByField, startingEntries, type Entries } from '@cadflow/ui/args-form';
+import { argsOf, exampleCall, fieldsOf, givenProblems, problemsByField, startingEntries, type Entries } from '@cadflow/ui/args-form';
 import { ArgField } from '@cadflow/ui/components/arg-field';
 import { Button } from '@cadflow/ui/components/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
@@ -118,8 +118,7 @@ const runOf = (id: string, args: JsonObject): Promise<Outcome> =>
     outcomeOf,
   );
 
-// Only a refusal of what was given names fields of the form; a bad answer's fields are the answer's.
-const placeable = (outcome: Outcome | null) => (outcome?.kind === 'error' && (outcome.code === 'missing-args' || outcome.code === 'invalid-args') ? outcome.fields : []);
+const placeable = (outcome: Outcome | null) => (outcome?.kind === 'error' ? givenProblems(outcome) : []);
 
 function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Opened; onBack: () => void }) {
   const { command } = opened;
@@ -202,6 +201,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
           event.preventDefault();
           if (!running) submit();
         }}
+        // A held Enter runs it once.
+        onKeyDown={(event) => event.key === 'Enter' && event.repeat && event.preventDefault()}
       >
         {fields === null ? (
           <p className="text-xs text-muted-foreground">{command.package ? 'It does not describe its arguments, so the palette runs it with none.' : 'It runs as its key does.'}</p>

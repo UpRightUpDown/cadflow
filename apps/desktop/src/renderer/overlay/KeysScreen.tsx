@@ -91,8 +91,8 @@ export function KeysScreen({ state }: { state: ShellState }) {
     );
   };
   const done = useCallback(() => setEditing(null), []);
-  // A key cannot name what a command must be given, so such a command shows only to remove a key
-  // someone bound to it by hand.
+  // Only a preset gives a key what a command must be given, and a preset is saved from the
+  // command's page in the palette, so such a command shows here only once a key is bound to it.
   const commands = state.commands.filter(
     (c) => (!c.takes || state.bindings.some((b) => b.command === c.id)) && matches(search, c.title, c.id, ...state.bindings.filter((b) => b.command === c.id).map((b) => b.keys)),
   );

@@ -49,9 +49,9 @@ export function ArgField({
       box = (
         <NativeSelect {...props} value={text} onChange={(event) => onChange(event.target.value)}>
           <option value="">{fallback !== undefined ? `Default (${fallback})` : field.required ? 'Choose one' : 'Leave out'}</option>
-          {field.type.enum?.map((value) => (
-            <option key={value} value={String(value)}>
-              {value}
+          {(field.type.enum ?? (field.type.type === 'boolean' ? [true, false] : [])).map((value) => (
+            <option key={String(value)} value={String(value)}>
+              {value === true ? 'Yes' : value === false ? 'No' : value}
             </option>
           ))}
         </NativeSelect>

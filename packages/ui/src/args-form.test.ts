@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandDescription } from '@cadflow/contracts/shell';
-import { argsOf, exampleCall, fieldsOf, problemsByField, startingEntries } from './args-form.ts';
+import { argsOf, exampleCall, fieldsOf, givenProblems, problemsByField, startingEntries } from './args-form.ts';
 
 const command = (args: CommandDescription['args'], defaults?: CommandDescription['defaults']): CommandDescription => ({
   id: 'acme.edges.short',
@@ -45,6 +45,19 @@ describe('the arguments form', () => {
     const fields = fieldsOf(short) ?? [];
     expect(argsOf(fields, { ...startingEntries(fields), lengths: '0.31, 0.5,1.9, 2', under: ' ' })).toEqual({ lengths: [0.31, 0.5, 1.9, 2] });
     expect(argsOf(fields, { ...startingEntries(fields), lengths: '1', strict: false })).toEqual({ lengths: [1], strict: false });
+  });
+
+  it('asks a yes or no with no default as a choice, so it can be left out', () => {
+    const fields = fieldsOf(command({ type: 'object', properties: { flip: { type: 'boolean' } } })) ?? [];
+    expect(fields.map((f) => f.kind)).toEqual(['choice']);
+    expect(startingEntries(fields)).toEqual({});
+    expect([argsOf(fields, {}), argsOf(fields, { flip: 'true' }), argsOf(fields, { flip: 'false' })]).toEqual([{}, { flip: true }, { flip: false }]);
+  });
+
+  it("places only a refusal of what was given beside the boxes, not a bad answer's fields", () => {
+    const fields = [{ path: 'lengths', message: 'Invalid input' }];
+    expect(givenProblems({ code: 'invalid-args', fields })).toBe(fields);
+    expect(givenProblems({ code: 'invalid-result', fields })).toEqual([]);
   });
 
   it('sends what does not parse as typed, so cadflow is the one that refuses it', () => {
