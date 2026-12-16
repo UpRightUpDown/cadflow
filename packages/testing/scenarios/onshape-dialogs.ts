@@ -14,7 +14,7 @@ import { packagesTurnOff } from '@cadflow/contracts/package';
 import { join } from 'node:path';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
-import { press, typeText } from '../src/input.ts';
+import { move, press, typeText } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -69,10 +69,25 @@ try {
   assert.equal(heard.length, 1, `Heard ${heard.length} dialogs open, not one.`);
   assert.deepEqual([heard[0]!.feature, heard[0]!.isNew], ['extrude', true]);
   assert.ok(heard[0]!.parameters.includes('depth'), `Extrude's rows were not told: ${heard[0]!.parameters.join(', ')}`);
-  // A label by the pointer lays out cadflow's layer while the dialog is open. Then something of
-  // the layer's, over the whole page, stays under the dialog and over the rest of the page.
-  await evaluate("globalThis.label = cadflow.screen.show({ place: 'pointer' }, 'here'); return null;");
-  await until("cadflow's layer laid out", "return document.querySelector('[data-cadflow-screens]')?.style.zIndex || null;");
+  // A label by the pointer lays out cadflow's layer while the dialog is open, and the toolkit puts
+  // it in Onshape's page. Then something of the layer's, over the whole window, stays under the
+  // dialog and over the model. It stays until the end type's list has been used through it.
+  const dialogBox = (await evaluate(`
+    globalThis.label = cadflow.screen.show({ place: 'pointer' }, 'Acme label under the dialog');
+    const r = document.querySelector('#feature-dialog').getBoundingClientRect();
+    return { x: r.right - 40, y: r.top + 150 };`)) as { x: number; y: number };
+  // The pointer near the dialog's edge: the label below and right of it is half under the dialog.
+  await move(tab, dialogBox);
+  await until("cadflow's layer in Onshape's page", "return document.body.contains(document.querySelector('[data-cadflow-screens]')) || null;");
+  await drawn();
+  const theme = (await evaluate("return document.body.dataset.osTheme === 'dark' ? 'dark' : 'light';")) as 'light' | 'dark';
+  await app.screenshot(`under-dialog-${theme}`);
+  const other = theme === 'dark' ? 'light' : 'dark';
+  await evaluate(`document.body.dataset.osTheme = '${other}'; return null;`);
+  await drawn();
+  await app.screenshot(`under-dialog-${other}`);
+  await evaluate(`document.body.dataset.osTheme = '${theme}'; return null;`);
+  await drawn();
   const looks = (await evaluate(`
     globalThis.label.close();
     const dialog = document.querySelector('#feature-dialog');
@@ -80,28 +95,29 @@ try {
     const cover = document.createElement('div');
     Object.assign(cover.style, { position: 'fixed', inset: '0', pointerEvents: 'auto' });
     document.querySelector('[data-cadflow-screens]').append(cover);
+    globalThis.cover = cover;
     const box = dialog.getBoundingClientRect();
     const inDialog = dialog.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-    const overPage = document.elementFromPoint(innerWidth - 4, innerHeight - 4) === cover;
-    cover.remove();
+    const view = document.querySelector('canvas#canvas').getBoundingClientRect();
+    const overModel = document.elementFromPoint(view.left + view.width / 2, view.top + view.height / 2) === cover;
     const row = host.getBoundingClientRect();
     const depthLabel = dialog.querySelector('[data-parameter-id="depth"] .os-param-label');
     return {
       after: host.previousElementSibling?.getAttribute('data-parameter-id') ?? null,
       row: getComputedStyle(host).display === 'block' && row.width > 0 && row.left >= box.left && row.right <= box.right,
       inDialog,
-      overPage,
+      overModel,
       theme: host.getAttribute('data-theme'),
       onshape: document.body.dataset.osTheme === 'dark' ? 'dark' : 'light',
       color: depthLabel ? getComputedStyle(depthLabel).color : null,
-    };`)) as { after: string | null; row: boolean; inDialog: boolean; overPage: boolean; theme: string | null; onshape: string; color: string | null };
+    };`)) as { after: string | null; row: boolean; inDialog: boolean; overModel: boolean; theme: string | null; onshape: string; color: string | null };
   assert.equal(looks.after, 'depth', "Acme's row is not after Depth.");
   assert.ok(looks.row, "Acme's row is not a block across the dialog.");
   assert.ok(looks.inDialog, "cadflow's layer covers the dialog.");
-  assert.ok(looks.overPage, "cadflow's layer is under Onshape's page.");
+  assert.ok(looks.overModel, "cadflow's layer is under the model.");
   assert.equal(looks.theme, looks.onshape, "Acme's row is not in Onshape's theme.");
   assert.equal(looks.color, 'rgb(217, 119, 6)', ":--label did not color Extrude's labels.");
-  saw("Acme's row shows once across Extrude's dialog after Depth, in Onshape's theme, and colors its labels; cadflow's layer is under the dialog and over the rest of the page");
+  saw("Acme's row shows once across Extrude's dialog after Depth, in Onshape's theme, and colors its labels; cadflow's layer is under the dialog and over the model");
   await app.screenshot('row');
 
   // The person types into the row. The keys reach the row's box, not Onshape's shortcuts.
@@ -119,8 +135,9 @@ try {
 
   // The person picks Through all: Onshape redraws the rows, Depth goes, and the row stays.
   await press(tab, await spot('Blind', '#feature-dialog', '[data-cadflow-screen]'));
-  // Onshape's list of end types opens where it likes in the page.
+  // Onshape's list of end types opens where it likes in the page, over cadflow's layer.
   await press(tab, await spot('Through all', 'body', '[data-cadflow-screen]'));
+  await evaluate('globalThis.cover.remove(); return null;');
   await until('Depth to go from the dialog', `return !document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');`);
   const redrawn = (await evaluate(`return {
     rows: document.querySelectorAll('#feature-dialog [data-cadflow-screen]').length,
@@ -128,7 +145,7 @@ try {
     heard: globalThis.heard.length,
   };`)) as { rows: number; depth: boolean; heard: number };
   assert.deepEqual(redrawn, { rows: 1, depth: false, heard: 1 }, 'The row did not stay in the open dialog when Onshape redrew it.');
-  saw('clicking Through all redrew the rows without Depth, and the row stayed');
+  saw("the end type's list showed and took the click over cadflow's layer; clicking Through all redrew the rows without Depth, and the row stayed");
   // Solid to Thin: Onshape makes the rows anew, and the row comes back among them.
   await press(tab, await spot('Thin', '#feature-dialog', '[data-cadflow-screen]'));
   await until("Thin's rows", `return [...document.querySelectorAll('#feature-dialog .os-parameter-list-item')].some((row) => /thick/i.test(row.getAttribute('data-parameter-id')));`);

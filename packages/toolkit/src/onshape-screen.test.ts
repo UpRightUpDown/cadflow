@@ -354,3 +354,66 @@ describe("the screen beside the page's reader", () => {
     }
   });
 });
+
+// A page as Onshape draws a document: the body and the box the document sits in each fixed, so
+// each a stacking context, with cadflow's layer where page-dom.ts first puts it, last in the page.
+function stacked(document = true) {
+  type Box = { name: string; parentElement: Box | null; children: Box[]; style: Record<string, string>; append(child: Box): void; getAttribute(name: string): string | null; isConnected: boolean };
+  const box = (name: string, parent: Box | null, style: Record<string, string> = {}): Box => {
+    const made: Box = {
+      name,
+      parentElement: parent,
+      children: [],
+      style,
+      append(child) {
+        child.parentElement?.children.splice(child.parentElement.children.indexOf(child), 1);
+        child.parentElement = made;
+        made.children.push(child);
+      },
+      getAttribute: (attribute) => (attribute === 'data-cadflow-screens' && name === 'layer' ? '' : null),
+      isConnected: true,
+    };
+    parent?.children.push(made);
+    return made;
+  };
+  const html = box('html', null);
+  const body = box('body', html, { position: 'fixed' });
+  const content = box('content', body, { position: 'fixed' });
+  const view = box('view', content, { position: 'absolute' });
+  const area = box('area', view, { position: 'absolute' });
+  const layer = box('layer', html, { position: 'fixed' });
+  const style = (at: Box) => ({ position: 'static', zIndex: 'auto', opacity: '1', display: 'block', ...at.style });
+  const root = {
+    document: {
+      querySelector: (selector: string) => (selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null),
+      querySelectorAll: () => [],
+      body,
+      documentElement: html,
+    },
+    getComputedStyle: style,
+  };
+  return { html, content, view, layer, screen: onshapeScreen(root) };
+}
+
+describe('onshapeScreen.layer', () => {
+  it("puts cadflow's layer last in the stacking context the document is drawn in, with no z-index of its own", () => {
+    const { content, layer, screen } = stacked();
+    screen.layer();
+    expect(layer.parentElement).toBe(content);
+    expect(content.children.at(-1)).toBe(layer);
+    expect(layer.style.zIndex).toBeUndefined();
+  });
+
+  it('finds a stacking context made by more than a fixed position', () => {
+    const { view, layer, screen } = stacked();
+    view.style.transform = 'translateX(0px)';
+    screen.layer();
+    expect(layer.parentElement).toBe(view);
+  });
+
+  it('leaves the layer where it is on a page with no document', () => {
+    const { html, layer, screen } = stacked(false);
+    screen.layer();
+    expect(layer.parentElement).toBe(html);
+  });
+});

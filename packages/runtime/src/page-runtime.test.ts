@@ -23,7 +23,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   dialog: () => null,
   dialogPlace: () => false,
   dialogForget: () => {},
-  layer: () => 1001,
+  layer: () => {},
   ...more,
 });
 

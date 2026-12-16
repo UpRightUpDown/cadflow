@@ -15,11 +15,17 @@ function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLEle
 export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
   const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
   const stack = (style: Partial<CSSStyleDeclaration>) => make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
-  // One fixed layer over the page, made when the first host is, holding every slot.
+  // One fixed layer over the page, made when the first host is, holding every slot. The toolkit
+  // moves it to where it stacks in Onshape's page.
   let root: HTMLElement | null = null;
   const slots = {} as Record<Slot | 'view', HTMLElement>;
   function ensure(): void {
-    if (root?.isConnected) return;
+    // The toolkit moves the layer into Onshape's page, which can take it away with its own
+    // elements: it comes back to the end of the page, holding its hosts, until moved again.
+    if (root) {
+      if (!root.isConnected) document.documentElement.append(root);
+      return;
+    }
     root = box(document.createElement('div'), { position: 'fixed', inset: '0', pointerEvents: 'none', contain: 'layout style' });
     root.setAttribute('data-cadflow-screens', '');
     slots.side = box(make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }), { position: 'fixed' });
@@ -142,9 +148,9 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       element?.remove();
       hosts.delete(id);
     },
-    layout(view, top, layer) {
+    layout(view, top) {
       if (!root) return;
-      root.style.zIndex = layer === null ? '' : String(layer);
+      ensure();
       const area = view ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       Object.assign(slots.view.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` });
       slots.side.style.top = `${top}px`;

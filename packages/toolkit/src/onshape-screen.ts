@@ -60,8 +60,13 @@ export interface OnshapeScreen {
   dialogPlace(dialog: string, id: string, after: string | null): boolean;
   /** The host `dialogPlace` moved is gone: it is not put back. */
   dialogForget(id: string): void;
-  /** The z-index for cadflow's layer over the page: just under Onshape's feature dialogs, so one is never covered. */
-  layer(): number;
+  /**
+   * Puts cadflow's layer for packages' interfaces last in the stacking context Onshape draws the
+   * document in, with no z-index, so it covers what Onshape leaves at that context's base, the model
+   * among it, and nothing Onshape raises: dialogs, menus and popups stay over it. On a page with no
+   * document it stays where it is.
+   */
+  layer(): void;
 }
 
 export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
@@ -74,6 +79,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     parentElement: El | null;
     append(...nodes: El[]): void;
     remove(): void;
+    isConnected?: boolean;
     getAttribute(name: string): string | null;
     setAttribute(name: string, value: string): void;
     addEventListener(type: string, fn: (event: { key?: string; preventDefault(): void; stopPropagation(): void }) => void): void;
@@ -109,6 +115,35 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     if (found == null || typeof found !== 'object') throw new Missing('Not found.');
     return found as Any;
   };
+
+  const computed = (element: El) => (any.getComputedStyle as (element: El) => Record<string, string | undefined>)(element);
+  // The nearest ancestor that CSS draws as a stacking context of its own, or the page's root.
+  // Everything inside one stacks against the rest of the page as one, whatever its own z-index.
+  function stackingContext(element: El): El {
+    for (let at = element.parentElement; at && at !== doc.documentElement; at = at.parentElement) {
+      const style = computed(at);
+      const parent = at.parentElement ? computed(at.parentElement).display ?? '' : '';
+      const positioned = style.position !== 'static' || /flex|grid/.test(parent);
+      if (
+        style.position === 'fixed' ||
+        style.position === 'sticky' ||
+        (positioned && (style.zIndex ?? 'auto') !== 'auto') ||
+        Number(style.opacity ?? 1) < 1 ||
+        (style.mixBlendMode ?? 'normal') !== 'normal' ||
+        style.isolation === 'isolate' ||
+        ['transform', 'scale', 'rotate', 'translate', 'filter', 'backdropFilter', 'perspective', 'clipPath', 'maskImage', 'maskBorderSource'].some((name) => (style[name] ?? 'none') !== 'none') ||
+        /layout|paint|strict|content/.test(style.contain ?? '') ||
+        /size/.test(style.containerType ?? '') ||
+        /transform|opacity|filter|perspective|clip-path|mask|isolation|mix-blend-mode|contain/.test(style.willChange ?? '')
+      ) {
+        return at;
+      }
+    }
+    return doc.documentElement;
+  }
+  // cadflow's layer, which page-dom.ts makes, and the stacking context it went in for which area.
+  let layerElement: El | null = null;
+  let layerIn: { area: El; context: El } | null = null;
 
   // Each piece is one thing found in Onshape's page, with the shape it must have.
   const pieces: Record<string, Piece> = {
@@ -647,7 +682,13 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dialog: () => dialogs.current(),
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
     dialogForget: (id) => dialogs.forget(id),
-    layer: () => dialogs.level() - 1,
+    layer() {
+      const area = safely(() => use('documentArea') as El, null);
+      if (!layerElement?.isConnected) layerElement = doc.querySelector('[data-cadflow-screens]');
+      if (!area || !layerElement) return;
+      if (layerIn?.area !== area) layerIn = { area, context: stackingContext(area) };
+      if (layerElement.parentElement !== layerIn.context) layerIn.context.append(layerElement);
+    },
   };
 }
 
