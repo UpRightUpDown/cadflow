@@ -48,55 +48,62 @@ function setUp(options: { packaged?: boolean; platform?: string; testFeed?: stri
 }
 
 describe('Updates', () => {
-  it('offers an update it finds and downloads it only when asked', async () => {
-    const { updates, updater } = setUp();
+  it('downloads an update its own check finds, and then offers to restart', async () => {
+    const { updates, updater, states } = setUp();
     expect(await updates.check()).toBe('found');
     expect(updater.autoDownload).toBe(false);
-    expect(updater.downloadUpdate).not.toHaveBeenCalled();
-    expect(updates.state).toEqual({ state: 'available', version: '0.2.0', install: 'restart' });
-  });
-
-  it('shows the download in whole percents and then offers to restart', async () => {
-    const { updates, states } = setUp();
-    await updates.check();
-    await updates.download();
+    expect(updater.checks).toBe(1);
+    expect(updater.downloadUpdate).toHaveBeenCalledOnce();
     expect(states).toContainEqual({ state: 'downloading', version: '0.2.0', percent: 45 });
     expect(updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
   });
 
-  it('looks again before downloading, and downloads the newest version', async () => {
+  it('offers an update a check someone asked for finds, and downloads it only when asked', async () => {
+    const { updates, updater } = setUp();
+    expect(await updates.check({ asked: true })).toBe('found');
+    expect(updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(updates.state).toEqual({ state: 'available', version: '0.2.0', install: 'restart' });
+    await updates.download();
+    expect(updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
+  });
+
+  it('looks again before a download someone asks for, and downloads the newest version', async () => {
     const feed = { version: '0.2.0' };
     const { updates, updater } = setUp({ updater: fakeUpdater(feed) });
-    await updates.check();
+    await updates.check({ asked: true });
     feed.version = '0.3.0';
     await updates.download();
     expect(updater.checks).toBe(2);
     expect(updates.state).toEqual({ state: 'ready', version: '0.3.0', install: 'restart' });
   });
 
-  it('installs silently and starts cadflow again on restart, after looking once more', async () => {
+  it('installs silently and starts cadflow again on restart, without looking at the feed again', async () => {
     const { updates, updater } = setUp();
     await updates.check();
-    await updates.download();
     await updates.restart();
-    expect(updater.checks).toBe(3);
+    expect(updater.checks).toBe(1);
     expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 
-  it('downloads a newer version found at restart instead of installing the older one', async () => {
-    const feed = { version: '0.2.0' };
+  it('keeps a downloaded update through a check that finds nothing newer, and downloads a newer one', async () => {
+    const feed: { version: string | null } = { version: '0.2.0' };
     const { updates, updater } = setUp({ updater: fakeUpdater(feed) });
     await updates.check();
-    await updates.download();
+    feed.version = null;
+    await updates.check();
+    expect(updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
+    feed.version = '0.2.0';
+    await updates.check();
+    expect(updater.downloadUpdate).toHaveBeenCalledOnce();
     feed.version = '0.3.0';
-    await updates.restart();
-    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    await updates.check();
+    expect(updater.downloadUpdate).toHaveBeenCalledTimes(2);
     expect(updates.state).toEqual({ state: 'ready', version: '0.3.0', install: 'restart' });
   });
 
   it('runs one download or install at a time, however often it is asked', async () => {
     const { updates, updater } = setUp();
-    await updates.check();
+    await updates.check({ asked: true });
     await Promise.all([updates.download(), updates.download()]);
     expect(updater.downloadUpdate).toHaveBeenCalledOnce();
     await Promise.all([updates.restart(), updates.restart()]);
@@ -110,17 +117,6 @@ describe('Updates', () => {
     expect(updater.autoInstallOnAppQuit).toBe(false);
   });
 
-  it('installs nothing at restart when the feed no longer offers the downloaded version', async () => {
-    const feed: { version: string | null } = { version: '0.2.0' };
-    const { updates, updater } = setUp({ updater: fakeUpdater(feed) });
-    await updates.check();
-    await updates.download();
-    feed.version = null;
-    await updates.restart();
-    expect(updater.quitAndInstall).not.toHaveBeenCalled();
-    expect(updates.state).toEqual({ state: 'idle' });
-  });
-
   it('answers unavailable, not current, when this copy cannot update itself', async () => {
     expect(await setUp({ packaged: false }).updates.check({ asked: true })).toBe('unavailable');
     // electron-updater answers null where it cannot update this copy, such as an unpacked Linux build.
@@ -131,30 +127,32 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'idle' });
   });
 
-  it('says on the next start that an update did not install, and offers it again', async () => {
+  it('says on the next start that an update did not install, and downloads it again only when asked', async () => {
     const configDir = mkdtempSync(join(tmpdir(), 'cadflow-updates-'));
     const first = setUp({ configDir });
     await first.updates.check();
-    await first.updates.download();
     await first.updates.restart();
     // The installer did not run: cadflow starts again at the old version.
     const second = setUp({ configDir });
     expect(second.updates.state).toEqual({ state: 'failed', version: '0.2.0', failed: 'install' });
     expect(second.written).toContain('cadflow 0.2.0 did not install. cadflow 0.1.0 is still running.');
+    await second.updates.check();
+    expect(second.updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(second.updates.state).toEqual({ state: 'failed', version: '0.2.0', failed: 'install' });
     await second.updates.download();
     expect(second.updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
     // After an install that worked, cadflow starts at the new version and says nothing.
     const record = join(configDir, 'update-install.json');
-    writeFileSync(record, JSON.stringify({ to: '0.2.0' }));
+    writeFileSync(record, JSON.stringify({ from: '0.1.0', to: '0.2.0' }));
     const third = setUp({ configDir, version: '0.2.0' });
     expect(third.updates.state).toEqual({ state: 'idle' });
     expect(existsSync(record)).toBe(false);
     // A folder that stayed closed after its install, and starts later on a newer version, says nothing either.
-    writeFileSync(record, JSON.stringify({ to: '0.2.0' }));
+    writeFileSync(record, JSON.stringify({ from: '0.1.0', to: '0.2.0' }));
     expect(setUp({ configDir, version: '0.10.0' }).updates.state).toEqual({ state: 'idle' });
   });
 
-  it('offers the download again after it fails, and leaves no promise unhandled', async () => {
+  it('offers a download that failed again, and its own next check tries it again', async () => {
     const updater = fakeUpdater();
     updater.downloadUpdate.mockImplementationOnce(async () => {
       // electron-updater emits error, then rejects the download.
@@ -163,10 +161,9 @@ describe('Updates', () => {
     });
     const { updates, written } = setUp({ updater });
     await updates.check();
-    await updates.download();
     expect(updates.state).toEqual({ state: 'failed', version: '0.2.0', failed: 'download' });
     expect(written.filter((m) => m.includes('connection reset'))).toHaveLength(1);
-    await updates.download();
+    await updates.check();
     expect(updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
   });
 
@@ -189,12 +186,14 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'idle' });
   });
 
-  it('keeps an update on offer through later checks', async () => {
-    const { updates, updater } = setUp();
-    await updates.check();
-    expect(await updates.check()).toBe('found');
-    expect(updater.checks).toBe(1);
-    expect(updates.state.state).toBe('available');
+  it('keeps an update on offer on screen while it looks again', async () => {
+    const { updates, updater, states } = setUp();
+    await updates.check({ asked: true });
+    states.length = 0;
+    expect(await updates.check({ asked: true })).toBe('found');
+    expect(updater.checks).toBe(2);
+    expect(states).toEqual([]);
+    expect(updates.state).toEqual({ state: 'available', version: '0.2.0', install: 'restart' });
   });
 
   it('opens the release page on macOS, where an unsigned build cannot install an update', async () => {

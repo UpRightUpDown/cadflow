@@ -1,50 +1,42 @@
 ---
 title: "Updates"
-description: "How cadflow finds a new version of itself, how you download and install it, and how to choose when it looks."
+description: "How cadflow finds and downloads a new version of itself, how you install it, and how to turn the checks off."
 sidebar:
   order: 10
 ---
 
-cadflow looks for a new version of itself on GitHub, and of the packages you got from GitHub. It never downloads or installs a new version of itself until you ask.
+cadflow looks for a new version of itself on GitHub, and of the packages you got from GitHub. A new version of cadflow downloads by itself, and installs only when you restart to update.
 
 ## When cadflow looks
 
-The **Check for updates** setting, under **Updates** on the **Settings** screen, says when cadflow looks:
+cadflow looks soon after it starts, every hour while it runs, and soon after your computer wakes. If a check fails, cadflow tries once more two minutes later. A check that fails on its own goes only to the log.
 
-- **Automatic** looks soon after cadflow starts, every hour while it runs, and soon after your computer wakes.
-- **Check only at start** looks once, soon after cadflow starts.
-- **Check only when asked** looks only when you run **Check for updates**.
-- **Off** never looks, and turns off the **Check for updates** command too.
+To look now, run **Check for updates** from the palette. On macOS, it is also in the **cadflow** menu. If there is nothing new, cadflow says it is up to date. If the check fails, a warning button shows at the right end of the address bar. Click it to try again.
 
-To look now, run **Check for updates** from the palette. On macOS, it is also in the **cadflow** menu. If there is nothing new, cadflow says it is up to date.
-
-A check that fails on its own goes only to the log, and **Automatic** and **Check only at start** try once more a little later. A check you asked for that fails shows a warning button to try again.
+To stop cadflow looking by itself, turn off **Check for updates automatically** under **Updates** on the **Settings** screen. **Check for updates** still works.
 
 ## Install an update
 
-When cadflow finds a new version, a button with a dot shows at the right end of the address bar. Hold the pointer over it to see which version is out.
+When cadflow finds a new version, it downloads it. The update button shows at the right end of the address bar and fills a circle as the update downloads. When the download is done, the button has a dot and offers to restart. Hold the pointer over it to see which version it is.
 
-To install the update, do the following:
-
-{% steps %}
-1. Click the update button, or run **Download the update** from the palette. The button fills a circle as the update downloads.
-2. When the download is done, the button offers to restart. Click it, or run **Restart to update**.
-{% /steps %}
-
-cadflow closes, installs the update without asking anything more, and starts again. If **Reopen tabs at start** is on, your tabs come back as they were.
+To install the update, click the button, or run **Restart to update** from the palette. cadflow closes, installs the update without asking anything more, and starts again. If **Reopen tabs at start** is on, your tabs come back as they were.
 
 Quitting cadflow does not install a downloaded update. Only **Restart to update** does.
 
-Before downloading and again before installing, cadflow looks for a newer version, so it never installs one that is already out of date. Each download is checked against the hash its release gives, and refused if it does not match.
+A new version that **Check for updates** finds waits for you instead of downloading. Click the button, or run **Download the update**. cadflow looks at GitHub once more first, so it downloads the newest version. Each download is checked against the hash its release gives, and refused if it does not match.
 
 ## On macOS
 
-cadflow for macOS is not signed, and macOS installs only a signed update. So on macOS the update button says to get the new version from GitHub, and clicking it opens the release page. Download the `.dmg` there and install it as you did the first time, in [Install and sign in](/use/install/).
+cadflow for macOS is not signed, and macOS installs only a signed update. So on macOS cadflow downloads nothing, and the update button says to get the new version from GitHub. Clicking it opens the release page. Download the `.dmg` there and install it as you did the first time, in [Install and sign in](/use/install/).
 
 ## When an update fails
 
-If a download fails, or an update does not install, the update button turns to a warning that says so. Click it to try again. cadflow writes why it failed in the [log](/use/troubleshooting/#read-the-log).
+If a download fails, the update button turns to a warning that says so. Click it to try again, or wait for the next check, which tries again by itself.
+
+If an update does not install, cadflow says so with the same warning the next time it starts, and does not download that version again by itself. Click the button to download it again.
+
+cadflow writes why it failed in the [log](/use/troubleshooting/#read-the-log).
 
 ## Package updates
 
-cadflow looks for new versions of the packages you got from GitHub at the same times as it looks for its own, so **Off** stops both. [Packages](/use/packages/#updates) says how a package updates.
+cadflow looks for new versions of the packages you got from GitHub at the same times as it looks for its own, so turning off **Check for updates automatically** stops both. [Packages](/use/packages/#updates) says how a package updates.

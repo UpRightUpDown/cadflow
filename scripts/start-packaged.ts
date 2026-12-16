@@ -33,7 +33,7 @@ function startPackaged(dist: string): string[] {
     const run = mkdtempSync(join(tmpdir(), 'cadflow-packaged-'));
     const userFolder = join(run, 'user');
     mkdirSync(userFolder);
-    writeFileSync(join(userFolder, 'settings.json'), '{ "tabs.restore": false, "updates.mode": "off" }\n');
+    writeFileSync(join(userFolder, 'settings.json'), '{ "tabs.restore": false, "updates.automatic": false }\n');
     // A package whose host answers one command: the host is the app's executable run as Node,
     // reading its code from app.asar.
     const hello = join(run, 'hello');

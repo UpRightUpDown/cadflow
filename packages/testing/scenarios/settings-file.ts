@@ -31,7 +31,7 @@ try {
 
   // A mistake: a missing comma on line 3 and a value that does not fit on line 4.
   mark = await logMark(app.client);
-  writeFileSync(file, '{\n  "search.engine": "duckduckgo"\n  "tabs.restore": false,\n  "updates.mode": "sometimes"\n}\n');
+  writeFileSync(file, '{\n  "search.engine": "duckduckgo"\n  "tabs.restore": false,\n  "updates.automatic": "sometimes"\n}\n');
   const warning = await logLine(app.client, 'settings.json, line', mark);
   saw(`logged: ${warning.replaceAll('\n', ' | ')}`);
   const { problems } = await app.client.call(settingsList, {});
@@ -44,7 +44,7 @@ try {
   );
   assert.equal(await value('search.engine'), 'duckduckgo');
   assert.equal(await value('tabs.restore'), false);
-  assert.equal(await value('updates.mode'), 'automatic');
+  assert.equal(await value('updates.automatic'), true);
   await app.windowShot('settings-mistake-in-shell');
   await app.client.call(shellShow, { screen: 'settings' });
   await app.windowShot('settings-mistake-on-screen');
