@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { layout } from './layout.ts';
 import { defineOperation } from './operation.ts';
 
 export const tabId = z.number().int().positive().describe("The tab's id, from tabs.list");
@@ -7,12 +8,12 @@ export const tab = z.object({
   id: tabId,
   url: z.string(),
   title: z.string(),
-  active: z.boolean().describe('Whether this is the tab on screen'),
+  active: z.boolean().describe('Whether this is the active tab in the focused pane'),
   loading: z.boolean(),
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
   favicon: z.string().optional().describe("The address of the page's icon"),
-  window: z.literal(true).optional().describe("Set when a package's own tab is in a window of its own, out of the strip"),
+  window: z.literal(true).optional().describe("Set when a package's own tab is in a window of its own"),
 });
 export type Tab = z.infer<typeof tab>;
 
@@ -64,7 +65,7 @@ export const tabsClose = defineOperation({
 
 export const tabsScreenshot = defineOperation({
   name: 'tabs.screenshot',
-  description: 'Take a picture of a tab as it is on screen. Without an id, the tab on screen.',
+  description: 'Take a picture of a visible tab. Without an id, use the active tab.',
   access: 'read',
   args: z.object({ id: tabId.optional() }),
   result: screenshot,
@@ -73,11 +74,11 @@ export const tabsScreenshot = defineOperation({
 
 export const tabsMove = defineOperation({
   name: 'tabs.move',
-  description: 'Move a tab to a place in the tab strip, counted from 0.',
+  description: 'Move a tab to a position in tabs.list, counted from 0 across all spaces and panes. Tabs in their own windows come last and cannot move until they return to the main window.',
   access: 'act',
   args: z.object({ id: tabId, index: z.number().int().min(0).describe('Past the end means last') }),
   result: z.object({ tabs: z.array(tab) }),
-  errors: { ...tabNotFound, 'not-available': 'That tab is in a window of its own: move it back to the strip first.' },
+  errors: { ...tabNotFound, 'not-available': 'That tab is in a window of its own: move it back to the main window first.' },
 });
 
 export const tabsReopen = defineOperation({
@@ -92,11 +93,21 @@ export const tabsReopen = defineOperation({
 export const tabsNavigate = defineOperation({
   name: 'tabs.navigate',
   description:
-    'Go to what was typed in the address bar: an address, or words to search for. Without an id, the tab on screen.',
+    'Go to what was typed in the address bar: an address, or words to search for. Without an id, use the active tab.',
   access: 'act',
   args: z.object({ id: tabId.optional(), to: z.string().min(1).max(4000) }),
   result: z.object({ tab }),
   errors: { ...tabNotFound, ...noTab },
+});
+
+export const layoutGet = defineOperation({
+  name: 'layout.get',
+  description:
+    "Read how the tabs are laid out: the spaces, each space's panes and the splits between them, the pane in front and whether the sidebar shows. To change the layout, run a layout command with commands.run, such as layout.splitRight, which answers the layout after it.",
+  access: 'read',
+  args: z.object({}),
+  result: z.object({ layout }),
+  errors: {},
 });
 
 export const problem = z.object({

@@ -38,6 +38,8 @@ html[data-role="overlay"] body {
 @theme {
   --animate-tab-in: tab-in var(--duration-state) var(--ease-out);
   --animate-tab-out: tab-out var(--duration-press) var(--ease-out) forwards;
+  /* A menu the pointer opened grows from where it opened; one a key opened appears at once. */
+  --animate-menu-in: menu-in 150ms var(--ease-out);
   /* The tour: the page dims, and each step's card grows from the control it points at. */
   --animate-scrim-in: fade-in var(--duration-state) var(--ease-out);
   --animate-coach-in: coach-in var(--duration-overlay) var(--ease-out);
@@ -54,6 +56,13 @@ html[data-role="overlay"] body {
     to {
       opacity: 0;
       transform: scale(0.94);
+    }
+  }
+
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: scale(0.98);
     }
   }
 

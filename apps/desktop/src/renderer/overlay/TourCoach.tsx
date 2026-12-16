@@ -13,7 +13,7 @@ const pointed: Pointed[] = ['tabs', 'palette', 'keys', 'packages'];
 const says: Record<Pointed, { title: string; body: (key: (id: string, end: string) => ReactNode) => ReactNode; inScreen?: ReactNode }> = {
   tabs: {
     title: 'Pages open in tabs',
-    body: (key) => <>Keep a drawing or a reference page beside your model. Open a new tab with the + button{key('tabs.new', '.')}</>,
+    body: (key) => <>Keep a drawing or a reference page beside your model. Open one with New tab in the sidebar{key('tabs.new', '.')}</>,
   },
   palette: {
     title: 'Everything is in the palette',
@@ -35,9 +35,10 @@ const popoverWidth = 300;
 const edge = 12;
 
 /**
- * The first-run tour, drawn in the overlay. With no screen open it dims the page and points at the
- * control in the shell's rows above; with a screen open it waits as a card in the bottom
- * corner, out of the screen's way. Every button runs the tour's commands, as a key or outside control would.
+ * The first-run tour, drawn in the overlay. With no screen open it dims the pages and points at the
+ * control in the toolbar above them or the sidebar beside them; with a screen open it waits as a card
+ * in the bottom corner, out of the screen's way. Every button runs the tour's commands, as a key or
+ * outside control would.
  */
 export function TourCoach({ state, step }: { state: ShellState; step: TourStep }) {
   const docked = state.screen !== null;
@@ -99,7 +100,8 @@ function Scrim({ children }: { children: ReactNode }) {
   );
 }
 
-// Grows from the control it points at, below the shell's rows, with its arrow on the control's center.
+// Grows from the control it points at, with its arrow on the control's middle: below a control in the
+// toolbar, or beside one in the sidebar. The anchor is measured from the overlay's own top left.
 function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourStep; children: ReactNode }) {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
@@ -107,18 +109,24 @@ function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourSte
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+  const card = { role: 'dialog', 'aria-labelledby': 'tour-title', className: 'absolute animate-coach-in rounded-lg raised p-4' } as const;
+  const tip = 'absolute size-[11px] rotate-45 border-border bg-surface';
+  if (anchor.x + anchor.width <= 0) {
+    const middle = anchor.y + anchor.height / 2;
+    const top = Math.max(edge, middle - 24);
+    return (
+      <div key={step} {...card} style={{ left: edge, top, width: popoverWidth, transformOrigin: `-6px ${middle - top}px` }}>
+        <span aria-hidden className={cn(tip, '-left-[6px] -translate-y-1/2 border-b border-l')} style={{ top: middle - top }} />
+        {children}
+      </div>
+    );
+  }
   const center = anchor.x + anchor.width / 2;
   const left = Math.min(Math.max(edge, center - popoverWidth / 2), width - edge - popoverWidth);
   const arrow = Math.min(Math.max(16, center - left), popoverWidth - 16);
   return (
-    <div
-      key={step}
-      role="dialog"
-      aria-labelledby="tour-title"
-      className="absolute top-2.5 animate-coach-in rounded-lg raised p-4"
-      style={{ left, width: popoverWidth, transformOrigin: `${arrow}px -6px` }}
-    >
-      <span aria-hidden className="absolute -top-[6px] size-[11px] -translate-x-1/2 rotate-45 border-t border-l border-border bg-surface" style={{ left: arrow }} />
+    <div key={step} {...card} style={{ left, top: 10, width: popoverWidth, transformOrigin: `${arrow}px -6px` }}>
+      <span aria-hidden className={cn(tip, '-top-[6px] -translate-x-1/2 border-t border-l')} style={{ left: arrow }} />
       {children}
     </div>
   );

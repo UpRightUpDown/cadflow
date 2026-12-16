@@ -3,6 +3,7 @@ import { allows } from '@cadflow/contracts/operation';
 import type { JsonObject } from '@cadflow/contracts/page';
 import {
   appQuit,
+  layoutGet,
   logsRead,
   tabsClose,
   tabsList,
@@ -88,6 +89,7 @@ export function registerBrowserOperations(
   const { shell, log, quit, commands, settings, keymap, packages, installs, programs } = browser;
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
+  operations.handle(layoutGet, () => ({ layout: tabs().layoutState }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
   // The shell's buttons and outside control close, reopen, quit and add a package from a folder

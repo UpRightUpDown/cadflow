@@ -29,7 +29,7 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   tabs close <id>                         Close a tab
   tabs navigate <to> [--tab <id>]         Go to an address, or search for words, in the tab on
                                           screen or the one named
-  tabs move <id> <index>                  Move a tab to a place in the tab strip, from 0
+  tabs move <id> <index>                  Move a tab to a place in the tab list, from 0
   tabs reopen                             Open the tab closed last again
   screenshot --out <file> [--tab <id>]    Take a picture of a tab,
   screenshot --out <file> --window        or of the whole window
@@ -124,7 +124,7 @@ function entryLine(entry: PackageLogEntry): string {
 
 function index(text: string | undefined): number {
   const value = Number(text);
-  if (!text?.trim() || !Number.isInteger(value) || value < 0) throw new UsageError(`"${text ?? ''}" is not a place in the tab strip: count from 0.`);
+  if (!text?.trim() || !Number.isInteger(value) || value < 0) throw new UsageError(`"${text ?? ''}" is not a place in the tab list: count from 0.`);
   return value;
 }
 

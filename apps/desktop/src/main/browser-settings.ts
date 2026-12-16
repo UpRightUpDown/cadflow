@@ -6,7 +6,7 @@ export const browserSettings: SettingDefinition[] = [
   {
     id: 'tabs.restore',
     title: 'Reopen tabs at start',
-    description: 'Open the tabs you had when cadflow closed.',
+    description: 'Restore your spaces, panes and tabs when cadflow starts.',
     group: 'Tabs',
     type: 'boolean',
     default: true,
@@ -31,8 +31,8 @@ export const browserSettings: SettingDefinition[] = [
   },
   {
     id: 'shell.hidden',
-    title: 'Hide the tabs and address bar',
-    description: 'Give the page the whole window. The palette still opens with its key.',
+    title: 'Hide the toolbar and sidebar',
+    description: 'Give the panes the whole window. The palette still opens with its key.',
     group: 'Window',
     type: 'boolean',
     default: false,

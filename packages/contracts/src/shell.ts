@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
+import { layout } from './layout.ts';
 import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo, settingType } from './package.ts';
 import { topRowItem } from './page.ts';
@@ -82,9 +83,13 @@ export const tourSteps = ['welcome', 'tabs', 'palette', 'keys', 'packages', 'don
 const tourStep = z.enum(tourSteps);
 export type TourStep = z.infer<typeof tourStep>;
 
-/** Where the control a tour step points at sits across the window, in the shell's pixels. */
-export const tourAnchor = z.object({ step: tourStep, x: z.number(), width: z.number() });
+/** Where the control a tour step points at sits relative to the page area. */
+export const tourAnchor = z.object({ step: tourStep, x: z.number(), y: z.number(), width: z.number(), height: z.number() });
 export type TourAnchor = z.infer<typeof tourAnchor>;
+
+const pixel = z.int32().nonnegative();
+export const previewBounds = z.object({ x: pixel, y: pixel, width: pixel, height: pixel }).nullable();
+export type PreviewBounds = z.infer<typeof previewBounds>;
 
 const updateState = z.object({
   state: z.enum(['idle', 'checking', 'available', 'downloading', 'ready', 'failed']),
@@ -103,6 +108,7 @@ export const shellState = z.object({
   platform: z.string(),
   keyboardLayout: keyboardLayout.describe("What each key types in the person's layout, so the keys recorded are named as they are when they run"),
   tabs: z.array(tab),
+  layout,
   hidden: z.boolean().describe('The shell is hidden for a full-height view'),
   screen: screen.nullable(),
   search: z.string().describe('What the screen on show opened with in its search box'),
@@ -164,7 +170,7 @@ export const commandsRun = defineOperation({
     result: z.json().optional().describe('What the command gave back, if anything'),
     stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
   }),
-  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.', failed: 'The command ran and failed. The message says why.' },
+  errors: { ...commandNotFound, 'tab-not-found': 'No open tab has that id.', 'space-not-found': 'No space has that id.', 'node-not-found': 'No pane or split has that id.', 'invalid-args': 'The arguments do not fit the command.', 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.', failed: 'The command ran and failed. The message says why.' },
 });
 
 export const settingsList = defineOperation({
@@ -291,7 +297,7 @@ export const shellNotify = defineOperation({
 
 export const windowScreenshot = defineOperation({
   name: 'window.screenshot',
-  description: "Take a picture of the window as it is on screen: the shell and the tab on screen.",
+  description: 'Take a picture of the whole window, including the shell and every visible pane.',
   access: 'read',
   args: z.object({}),
   result: screenshot,

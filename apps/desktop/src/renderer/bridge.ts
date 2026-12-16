@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
-import { callAnswer, commandsRun, shellEvent, shellState, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { callAnswer, commandsRun, shellEvent, shellState, type PreviewBounds, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import type { JsonObject } from '@cadflow/contracts/page';
 
 interface Bridge {
   call(name: string, args: unknown): Promise<unknown>;
@@ -8,6 +9,7 @@ interface Bridge {
   onEvent(listener: (event: unknown) => void): () => void;
   setRecording(recording: boolean): void;
   setTourAnchor(anchor: TourAnchor | null): void;
+  preview(bounds: PreviewBounds): void;
 }
 
 declare global {
@@ -35,7 +37,7 @@ export async function call<D extends OperationDefinition>(definition: D, args: A
 }
 
 /** Runs a command by id, as its key would, and answers whether it ran: not if it failed, which the main process says, or a package stopped it. */
-export async function run(id: string, args?: Record<string, number>): Promise<boolean> {
+export async function run(id: string, args?: JsonObject): Promise<boolean> {
   return call(commandsRun, args ? { id, args } : { id }).then(
     (answer) => !answer.stoppedBy,
     () => false,

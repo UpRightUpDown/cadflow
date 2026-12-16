@@ -24,7 +24,7 @@
   --ring: #2f6fdf;
   --warning: #9a5b00;
 
-  /* The shell around the pages: the tab strip, and the toolbar the active tab joins. */
+  /* The sidebar and toolbar around the pages. */
   --chrome: #e3e6ea;
   --toolbar: #f7f8fa;
   --field: #e9ecef;

@@ -55,11 +55,32 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
   {
     label: 'View',
     // Stop what is running sits by Stop loading, where Safari keeps Stop.
-    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', 'app.stop', separator, 'bars.hide', 'bars.show', 'packages.resetPanels', { role: 'togglefullscreen' }],
+    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', 'app.stop', separator, 'layout.sidebar', 'bars.hide', 'bars.show', 'packages.resetPanels', { role: 'togglefullscreen' }],
   },
   {
     label: 'Go',
     entries: ['page.back', 'page.forward', 'address.focus', separator, 'tabs.next', 'tabs.previous', 'tabs.moveLeft', 'tabs.moveRight', separator, 'tabs.toWindow', 'tabs.toStrip'],
+  },
+  {
+    label: 'Layout',
+    entries: [
+      'layout.create',
+      'layout.remove',
+      'layout.nextSpace',
+      'layout.previousSpace',
+      separator,
+      'layout.splitRight',
+      'layout.splitDown',
+      'layout.merge',
+      'layout.nextPane',
+      'layout.previousPane',
+      separator,
+      'layout.zoom',
+      'layout.out',
+      separator,
+      'layout.reset',
+      'layout.balance',
+    ],
   },
   { label: 'Window', role: 'windowMenu', entries: [] },
   { label: 'Help', role: 'help', entries: ['tour.start', 'tour.next', 'tour.back', 'tour.end'] },

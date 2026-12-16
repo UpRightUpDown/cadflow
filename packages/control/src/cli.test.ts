@@ -137,7 +137,7 @@ describe('the cadflow command line', () => {
     expect((await cli('tabs', 'move', '1', '', '--user-folder', folder)).code).toBe(2);
     const { code, err } = await cli('tabs', 'move', '1', '--user-folder', folder);
     expect(code).toBe(2);
-    expect(err).toContain('is not a place in the tab strip');
+    expect(err).toContain('is not a place in the tab list');
   });
 
   it('says which package kept a tab or cadflow open, and exits with a failing code', async () => {

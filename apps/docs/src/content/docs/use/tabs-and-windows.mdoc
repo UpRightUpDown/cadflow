@@ -1,15 +1,48 @@
 ---
 title: "Tabs and windows"
-description: "Open, close and reopen tabs, go to an address or search, hide the tabs and address bar, and give a package's tab a window of its own."
+description: "Keep tabs together in a space, compare pages in panes, focus on one page and return to the same layout."
 sidebar:
   order: 3
 ---
 
-Each page you open in cadflow, an Onshape document or any other site, is a tab. This page covers the tabs, the address bar and cadflow's windows.
+Use a [space](/glossary/) for each project. For example, keep an assembly and its bearing dimensions in one space and a fixture drawing in another. Switching spaces leaves your pages open. All spaces share your sign-in.
+
+## Compare a model with a reference
+
+To keep the model in view while you switch between references, do the following.
+
+1. Open the model. Open a supplier page in a new tab.
+2. Drag the supplier tab from the sidebar to the right edge of the model. Release it when the right side lights up. You now have two panes.
+3. Drag the divider to give the model more room.
+4. Click the supplier page and open another tab for the drawing. Switch between the supplier page and the drawing in the sidebar. Only the right pane changes.
+
+To put the drawing below the supplier page, drag its tab to the bottom edge of that pane. To put the two back together, drop one tab in the middle of the other pane.
+
+To place a page beside the entire layout, drop its tab on the outer edge of the page area. To stack it with another group, drop it on that group's name in the sidebar. The little map beside each name shows which pane it controls.
+
+Double-click a divider to give both sides equal space. With the divider focused, use the arrow keys to move it. Hold Shift for larger steps or press Home or End to move it as far as it goes.
+
+Click a pane to direct the address bar and commands to its page. To split the active tab away from the others with the keyboard, run **Split right** or **Split down** from the [palette](/use/palette-and-keys/). If the pane holds just one tab, you get a new tab beside it.
+
+## Focus on one pane
+
+Click the model and choose **Zoom this pane** in the toolbar or press Ctrl+Shift+Enter (Cmd+Shift+Enter on macOS). The model fills the space and the sidebar hides. Choose **Show every pane** or press the same keys again to bring back the layout at the sizes you left it.
+
+To bring back just the nearest split, run **Zoom out one level** or press Ctrl+Shift+Backspace (Cmd+Shift+Backspace on macOS). To keep all the tabs but remove the splits, run **Stack every tab in one pane**.
+
+When the window gets too small to fit all the panes, cadflow keeps the focused pane in view. Widen the window to see the others again.
+
+## Switch projects
+
+Click the space name at the top of the sidebar and choose **New space**. Type a name and press Enter. To change it later, choose **Rename space** from the same menu or press F2 while the name has focus.
+
+Use that menu to switch spaces, or run **Previous space** or **Next space** from the palette. To move a tab, right-click it or focus it and press Shift+F10. Choose the destination space. The tab moves there and you stay in the current space.
+
+To put your work back together, run **Remove the space and keep its tabs**. The tabs move to the previous space and stay open. If you remove the first space, they move to the next one.
 
 ## Open a tab
 
-Click **New tab**, the + at the end of the tab strip, or press Ctrl+T (Cmd+T on macOS). The new tab opens the address in the **New tab page** setting, Onshape's documents page unless you change it, and puts the cursor in the address bar.
+Click **New tab** in the sidebar or press Ctrl+T (Cmd+T on macOS). The new tab opens the address in the **New tab page** setting, Onshape's documents page unless you change it, and puts the cursor in the address bar.
 
 To change where new tabs open, change **New tab page** under **Tabs** on the **Settings** screen. It takes an address that starts with `http://` or `https://`. If you use an Onshape Enterprise account, set it to your Enterprise address, such as `https://acme.onshape.com/documents`.
 
@@ -17,21 +50,21 @@ A link that a page opens in a new window, or one you middle-click, opens in a ne
 
 ## Switch and move tabs
 
-Click a tab to show it, or press Ctrl+Tab and Ctrl+Shift+Tab to go to the next or previous tab. To move a tab along the strip, drag it, or press Ctrl+Shift+PageUp and Ctrl+Shift+PageDown, the keys of **Move tab left** and **Move tab right**. These keys are the same on macOS.
+Click a tab in the sidebar to show it. Press Ctrl+Tab or Ctrl+Shift+Tab to go to the next or previous tab in the focused pane. To reorder a tab, drag it or press Ctrl+Shift+PageUp or Ctrl+Shift+PageDown. These keys are the same on macOS.
 
-When the tabs no longer fit, they shrink to their icons and then the strip scrolls. Turn the mouse wheel over the strip to scroll it. The tab on screen always stays in view.
+To give the panes more width while keeping the address bar, run **Show or hide the sidebar** or press Ctrl+B (Cmd+B on macOS).
 
 ## Close and reopen a tab
 
-To close a tab, click its **Close tab** button, middle-click the tab, or press Ctrl+W (Cmd+W on macOS). The tab on screen always shows its button, and another tab shows it while the pointer is over that tab. The tab to its right comes on screen, or the one to its left if there is none. A package can keep a tab open, as to ask you something first.
+To close a tab, click its **Close tab** button, middle-click the tab, or press Ctrl+W (Cmd+W on macOS). Closing the last tab in a pane gives the space back to its neighbor. A package can keep a tab open to ask you something first.
 
-When you close the last tab, the window stays open and says **No tabs are open**. Click **New tab** there to open one.
+When you close the last tab in a space, the window stays open. Click **New tab** to open one.
 
-To bring back the tab you closed last, run **Reopen closed tab** or press Ctrl+Shift+T (Cmd+Shift+T on macOS). Run it again for the one closed before that. cadflow remembers only the tabs closed since it started.
+To bring back the tab you closed last, run **Reopen closed tab** or press Ctrl+Shift+T (Cmd+Shift+T on macOS). If its pane still exists, the tab goes back there. Run the command again for the one closed before that. cadflow remembers only the tabs closed since it started.
 
 ## Pick up where you left off
 
-When **Reopen tabs at start** is on, under **Tabs** on the **Settings** screen, cadflow opens the tabs you had when it closed, with the same tab on screen. Only that tab loads at start. Each other tab loads when you first show it. cadflow saves your tabs each time they change, so they come back even if cadflow stopped suddenly.
+When **Reopen tabs at start** is on under **Settings > Tabs**, cadflow restores your spaces, panes and active tab. Tabs saved before you had spaces open together in one pane. Only visible pages load at start. Other tabs load when you first show them. A restart reopens each address. Save any work the page itself would lose on reload.
 
 The window comes back at the size and place it had, on any screen that is still there.
 
@@ -54,9 +87,9 @@ The buttons to the left of the address bar go **Back**, go **Forward** and **Rel
 | **Forward** | Alt+Right | Cmd+] |
 | **Reload page** | Ctrl+R or F5 | Cmd+R or F5 |
 
-## Hide the tabs and address bar
+## Hide the toolbar and sidebar
 
-To give the page the whole window, run **Hide the tabs and address bar** from the palette. To bring them back, run **Show the tabs and address bar**. The **Hide the tabs and address bar** setting, under **Window** on the **Settings** screen, does the same and keeps your choice for next time.
+To give the panes the whole window, run **Hide the toolbar and sidebar** from the palette. To bring them back, run **Show the toolbar and sidebar**. The **Hide the toolbar and sidebar** setting, under **Window** on the **Settings** screen, does the same and keeps your choice for next time.
 
 On Windows and Linux, a bare strip stays at the top for the window's own buttons, and to move the window by. On macOS, the page takes the whole window.
 
@@ -72,16 +105,16 @@ A page in a tab can go full screen, write to the clipboard and lock the pointer,
 
 cadflow has no download list. When a page downloads a file, such as an Onshape export, your system's Save dialog opens, and you choose where the file goes.
 
-cadflow adds no zoom, find in page, print or right-click menu of its own. Keys such as Ctrl+F and Ctrl+P go to the page, and Onshape's own right-click menus work as they do in a browser.
+Zooming a pane changes how much room it has. The page keeps its own scale. Keys such as Ctrl+F and Ctrl+P go to the page, and Onshape's own right-click menus work as they do in a browser.
 
 ## Give a package's tab its own window
 
-A package can open a tab of its own, such as a parts browser. To keep it beside Onshape, as on a second screen, show that tab and run **Move tab to its own window** from the palette. To put it back in the strip, run **Move tab back to the strip**.
+A package can open a tab of its own, such as a parts browser. To keep it beside Onshape, as on a second screen, show that tab and run **Move tab to its own window** from the palette. To put it back in a pane, run **Move tab back to the main window**.
 
 Until you move it back, the tab opens in its own window, where you left it, each time it opens. Only a package's own tab can have a window of its own. [Packages](/use/packages/#tabs-of-its-own) says more about those tabs.
 
 ## cadflow's window
 
-cadflow has one main window, which holds the tab strip. Starting cadflow while it runs brings that window to the front.
+cadflow has one main window for all your spaces. Starting cadflow while it runs brings that window to the front.
 
 On Windows and Linux, closing the window quits cadflow. On macOS, cadflow keeps running with its window closed, as Mac apps do. Click cadflow in the Dock, or choose **New tab** or **Show all commands** in the menu bar, to open the window again. Cmd+Q quits. From the palette, **Quit cadflow** quits on any system. On macOS, the **View** menu can also put the window in full screen.

@@ -13,6 +13,8 @@ export const channels = {
   recording: 'cadflow:recording',
   /** Shell to main: where the control the tour's step points at sits, so the overlay can point at it. */
   tourAnchor: 'cadflow:tour-anchor',
+  /** Shell to main: draw or clear the drop target over the native pages. */
+  preview: 'cadflow:preview',
   /** A tab to main: whether a package holds its keyboard and pointer now, so every key reaches the page, Esc among them. */
   holding: 'cadflow:holding',
   /** A tab to main: whether a step or one of Onshape's commands waits on Onshape in it now, so it stays awake out of sight. */

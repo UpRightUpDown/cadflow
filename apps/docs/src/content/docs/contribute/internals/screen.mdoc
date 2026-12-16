@@ -31,14 +31,14 @@ Gradients or gradient text, glows, purple or cyan on dark, cards inside cards, a
 ## The look
 
 - **Scene.** Someone models for hours at a desk, in Onshape's light or dark theme, often with several documents and reference pages open at once. cadflow's own screens sit around Onshape and must not compete with the model.
-- **Shape.** A plain browser: a tab strip on top and a toolbar below it with back, forward, reload and the address bar. Quiet like Helium; finished like Zen and Arc, with small motion where it tells you something happened.
-- **Color.** Cool tinted neutrals that sit beside Onshape's own grays, and one blue accent for primary actions, selection and focus. The tab strip is a shade darker than the toolbar, and the tab on screen takes the toolbar's color, so it reads as joined to the page. Light and dark follow the system.
+- **Shape.** One toolbar shares the title bar with the system's window controls. The sidebar groups tabs by pane. A pane gives its whole rectangle to the page so each split costs only the width of the divider.
+- **Color.** Cool tinted neutrals sit beside Onshape's own grays. One blue accent marks primary actions, selection, focus and where a tab will land. Light and dark follow the system.
 - **Type.** The system's interface font (Segoe UI, SF Pro) at 13 px, stepping by about 1.15: 11, 12, 13, 15, 17, 20 px. Tab titles are 12 px. The system's monospace font for ids and code only.
-- **Signature.** The tab strip is the window's title bar: its empty space moves the window and the system's own window buttons sit at its end.
+- **Signature.** Each group in the sidebar shows its pane's place in the layout. The address bar follows the focused pane.
 
 | Token | Light | Dark | For |
 |---|---|---|---|
-| `--chrome` | `#e3e6ea` | `#111214` | The tab strip and the window behind it |
+| `--chrome` | `#e3e6ea` | `#111214` | The sidebar and the window behind it |
 | `--toolbar` | `#f7f8fa` | `#1c1e21` | The toolbar and the tab on screen |
 | `--background` | `#f7f8fa` | `#1a1c1f` | The keys and settings screens |
 | `--surface` | `#ffffff` | `#222428` | Popovers, the palette, a focused address bar |
@@ -106,17 +106,19 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 ## Where things are drawn
 
-A tab's page is drawn over the window's own page, so the shell is two pages: the window's own draws the bars, and an overlay page above the tabs draws the palette, the keys and settings screens and the tour. The overlay is see-through, so the page shows behind the palette, and stays loaded so the palette opens at once.
+Each visible tab draws over the window's own page. The main process places the native pages and the shell places the dividers using the same calculation. Even a pixel of overlap puts part of a divider out of reach. The sidebar, toolbar and dividers belong to the window's page. A transparent overlay above the tabs draws the palette, the keys and settings screens, the tour and the drop target.
 
-While a change an outside program asked for waits, the window's own page draws a third row, the approval bar, and the tab's page moves down to make room. Hidden, the shell gives the page the whole window on macOS. On Windows and Linux a bare strip stays at the top for the window's buttons, because the system will not remove them and they would cover the top corner of the page, where Onshape keeps its own menu.
+While a change an outside program asked for waits, the approval bar moves all panes down to make room. Hiding the bars gives the panes the whole window on macOS. On Windows and Linux a bare strip stays at the top for the window's buttons so they cannot cover Onshape's menu.
 
 ## What shows
 
 | Shows by default | Waits one key, menu or setting away |
 |---|---|
-| The tabs, back, forward, reload and the address bar | The palette (one key, or the menu button) |
+| The current space and its tabs in the sidebar | Switch spaces, rename a space or move a tab to another space |
+| Back, forward, reload and the address of the active tab | The palette (one key, or the menu button) |
+| One pane until you split it | Split a pane, stack tabs, zoom into one pane or return to the full layout |
 | The system's window buttons | The keys and settings screens |
-| A round update button beside the menu when an update is found: download, its progress, restart, or try again | Hiding the tabs and address bar |
+| A round update button beside the menu when an update is found: download, its progress, restart, or try again | Hiding the toolbar and sidebar |
 | The first mistake in settings.json or keys.json, with its file and line | Every mistake, on the keys or settings screen |
 | A quiet mark while an outside program acts | Logs, ids and timings, which go to outside control only |
 | A bar under the address bar while a change a program asked for waits: who, where and what, with Refuse, Allow and Always allow here. It shows with the bars hidden too | Every line of the change, up to twenty with a count of the rest, and what each program may do, on the Programs screen |

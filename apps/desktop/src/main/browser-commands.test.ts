@@ -211,7 +211,7 @@ describe('registerBrowserCommands', () => {
     // Each keeps its operation's access, and no package's chain can stop it.
     const specs: { id: string; takes?: string; access?: string; unchained?: boolean }[] = [];
     registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
-    expect(specs.filter((spec) => spec.takes).map(({ id, access, unchained }) => [id, access, unchained])).toEqual([
+    expect(specs.filter((spec) => spec.takes && spec.id.startsWith('packages.')).map(({ id, access, unchained }) => [id, access, unchained])).toEqual([
       ['packages.turnOn', 'full', true],
       ['packages.turnOff', 'act', true],
       ['packages.reload', 'full', true],

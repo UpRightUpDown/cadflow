@@ -71,6 +71,18 @@ An answer carries `result`, or `error` with the operation's own error code in `e
 `cadflow quit`, or the `app.quit` operation, closes cadflow by its windows, the way a person would. Close it that way rather than ending its process, or it loses its session.
 {% /aside %}
 
+## Show a reference beside a model
+
+Call `layout.get` to find the current space and its focused pane. Use `tabs.list` to find the reference tab. The tab marked active receives commands. Other panes can show pages at the same time.
+
+For example, if the model is in pane 2 and the reference is tab 7 in the same space, put the reference on the right with the following command.
+
+```sh
+cadflow --user-folder /tmp/acme-run call commands.run '{"id":"layout.dock","args":{"tab":7,"target":2,"edge":"right"}}'
+```
+
+To keep the reference handy without dividing the space, use `center` in place of `right`. The two tabs then share a pane. Read the IDs again after a restart.
+
 ## Follow what happens
 
 `events.read` answers what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, and the place, the model and the selection changed. Each event has a `seq`. To follow them, pass the answer's `next` back as `after` with `wait` set, and the call waits until the next event comes. `names` keeps only the events you name. An outside program sees a command or a closing tab after it happens, and cannot stop or change it as a package can.

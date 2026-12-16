@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
+import { currentSpace, type Layout } from '@cadflow/contracts/layout';
+import { pageLayout } from '@cadflow/ui/layout';
 import type { BrowserWindow } from 'electron';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // A page that draws its first frame only after `blank` pictures, as a page just opened does.
 let blank = 0;
@@ -8,42 +10,84 @@ let nextPage = 1;
 const image = (empty: boolean) => ({ isEmpty: () => empty, getSize: () => ({ width: 10, height: 10 }), toPNG: () => Buffer.from('') });
 const made: FakeView[] = [];
 const views = made;
+// The page with the keyboard, and each page that took it, in turn. With `shellKeyboard`, the
+// shell's own page has it.
+let keyboard: FakeView | null = null;
+let shellKeyboard = false;
+const tookKeyboard: FakeView[] = [];
 class FakeView {
   visible = true;
   url = '';
+  loads = 0;
+  bounds: object | null = null;
+  // The views of the window it is in.
+  parent: FakeView[] | null = null;
   constructor(readonly options: { webPreferences: Record<string, unknown> }) {
     made.push(this);
   }
   webContents = Object.assign(new EventEmitter(), {
     id: nextPage++,
-    loadURL: async (url: string) => void (this.url = url),
-    setWindowOpenHandler: () => {},
+    loadURL: async (url: string) => {
+      this.loads++;
+      this.url = url;
+    },
+    setWindowOpenHandler: (handler: (details: { url: string; disposition: string }) => unknown) => void (this.opens = handler),
     isDestroyed: () => false,
     getURL: () => this.url,
     getTitle: () => '',
     isLoading: () => false,
     navigationHistory: { canGoBack: () => false, canGoForward: () => false },
-    focus: () => {},
+    // As in Chromium, a page that takes the keyboard says so at once.
+    focus: () => takeKeyboard(this),
+    isFocused: () => keyboard === this,
     close: () => {},
     capturePage: async () => image(blank-- > 0),
   });
+  opens?: (details: { url: string; disposition: string }) => unknown;
   setVisible(visible: boolean) {
+    if (!visible) passOn(this);
     this.visible = visible;
   }
-  setBounds() {}
+  setBounds(bounds: object) {
+    this.bounds = bounds;
+  }
 }
-vi.mock('electron', () => ({ WebContentsView: FakeView }));
+function takeKeyboard(view: FakeView) {
+  if (!view.visible || keyboard === view) return;
+  keyboard = view;
+  tookKeyboard.push(view);
+  view.webContents.emit('focus');
+}
+// As Chromium does, a page that hides or goes with the keyboard passes it to another page on screen.
+function passOn(view: FakeView) {
+  if (keyboard !== view) return;
+  keyboard = null;
+  view.parent?.find((other) => other !== view && other.visible)?.webContents.focus();
+}
+vi.mock('electron', () => ({ WebContentsView: FakeView, webContents: { getFocusedWebContents: () => (shellKeyboard ? {} : (keyboard?.webContents ?? null)) } }));
 const { Tabs, tabOf } = await import('./tabs.ts');
+
+const contentView = (children: FakeView[]) => ({
+  addChildView: (view: FakeView) => {
+    children.push(view);
+    view.parent = children;
+  },
+  removeChildView: (view: FakeView) => {
+    passOn(view);
+    children.splice(children.indexOf(view), 1);
+  },
+});
 
 let minimized = false;
 // The windows of their own that package tabs moved to, with the place each was asked for.
 const windows: (EventEmitter & { bounds?: object | string; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
 function packageWindow(bounds?: object) {
+  const children: FakeView[] = [];
   const window = Object.assign(new EventEmitter(), {
     bounds: bounds as object | string | undefined,
-    views: [] as unknown[],
+    views: children,
     destroyed: false,
-    contentView: { addChildView: (view: unknown) => window.views.push(view), removeChildView: (view: unknown) => window.views.splice(window.views.indexOf(view), 1) },
+    contentView: contentView(children),
     getContentBounds: () => ({ x: 5, y: 5, width: 400, height: 300 }),
     setContentBounds: (moved: object) => (window.bounds = moved),
     center: () => (window.bounds = 'middle'),
@@ -60,17 +104,28 @@ function packageWindow(bounds?: object) {
 }
 let screenForWindow = false;
 let mainFocused = false;
+let size = { width: 800, height: 600 };
+let shellHidden = false;
 let main: EventEmitter;
 function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
   const window = Object.assign(new EventEmitter(), {
-    contentView: { addChildView: () => {}, removeChildView: () => {} },
-    getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+    contentView: contentView([]),
+    getContentBounds: () => ({ x: 0, y: 0, ...size }),
     isMinimized: () => minimized,
     isFocused: () => mainFocused,
+    isDestroyed: () => false,
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
 }
+
+beforeEach(() => {
+  keyboard = null;
+  shellKeyboard = false;
+  mainFocused = false;
+  size = { width: 800, height: 600 };
+  shellHidden = false;
+});
 
 describe('Tabs.captureImage', () => {
   it('waits for a page just opened to draw its first frame', async () => {
@@ -163,7 +218,7 @@ describe("a package's tab", () => {
 describe("a package's tab in a window of its own", () => {
   const parts = 'cadflow-package://acme/tabs/parts.html';
 
-  it('leaves the strip for a window of its own and comes back, keeping its page', async () => {
+  it('leaves the layout for a window of its own and comes back, keeping its page', async () => {
     const strip = tabs();
     await strip.open('https://cad.onshape.com/');
     const tab = await strip.open(parts);
@@ -227,9 +282,9 @@ describe("a package's tab in a window of its own", () => {
     expect(windows.at(-1)!.bounds).toEqual(start);
   });
 
-  it('keeps a page moved back to the strip in the strip when a person takes over an unseen run', async () => {
+  it('keeps a page moved back to the layout there when a person takes over an unseen run', async () => {
     const strip = tabs();
-    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }, { url: parts, title: '', window: true }], 0, [{ page: parts, bounds: { x: 100, y: 100, width: 600, height: 500 } }]);
+    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }, { url: parts, title: '', window: true }], undefined, [{ page: parts, bounds: { x: 100, y: 100, width: 600, height: 500 } }]);
     strip.toStrip();
     strip.takeOver(new Map([[parts, { x: 100, y: 100, width: 600, height: 500 }]]));
     const id = strip.find(parts)!;
@@ -245,7 +300,7 @@ describe("a package's tab in a window of its own", () => {
     expect(strip.saved().places).toEqual([{ page: parts, bounds: { x: 5, y: 5, width: 400, height: 300 } }]);
   });
 
-  it('opens in the strip again once moved back', async () => {
+  it('opens in the layout again once moved back', async () => {
     const strip = tabs();
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
@@ -271,21 +326,34 @@ describe("a package's tab in a window of its own", () => {
     strip.toWindow(tab.id);
     const saved = strip.saved();
     expect(saved.tabs).toEqual([
-      { url: 'https://cad.onshape.com/', title: '' },
-      { url: parts, title: '', window: true, shown: parts },
+      { id: 1, url: 'https://cad.onshape.com/', title: '' },
+      { id: 2, url: parts, title: '', window: true, shown: parts },
     ]);
     expect(saved.places).toEqual([{ page: parts, bounds: { x: 5, y: 5, width: 400, height: 300 } }]);
     const again = tabs();
-    again.restore(saved.tabs, saved.active, saved.places);
+    again.restore(saved.tabs, saved.layout, saved.places);
     expect(again.count).toBe(1);
     expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
   });
 
   it('opens a page in a window of its own when its window stood on a screen that has gone', async () => {
     const strip = tabs();
-    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }], 0, [{ page: parts }]);
+    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }], undefined, [{ page: parts }]);
     const tab = await strip.show(parts);
     expect(strip.list().find((each) => each.id === tab.id)?.window).toBe(true);
+  });
+
+  it('comes back beside the tab the focused pane shows', async () => {
+    const strip = tabs();
+    const left = await strip.open('https://example.com/');
+    const right = await strip.open('https://example.org/');
+    strip.arrange({ type: 'splitRight' });
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    strip.switch(left.id);
+    strip.toStrip(tab.id);
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ kind: 'split', first: { tabs: [left.id, tab.id], active: tab.id }, second: { tabs: [right.id] } });
+    expect(strip.activeId).toBe(tab.id);
   });
 });
 
@@ -309,7 +377,7 @@ describe('a tab in a window of its own, asked for by id', () => {
     expect(strip.focusedId).toBe(page.id);
   });
 
-  it('is not the tab keys act on once the person picks a tab in the strip, with a screen open for its window', async () => {
+  it('is not the tab keys act on once the person picks a tab in this window, with a screen open for its window', async () => {
     const strip = tabs();
     const page = await strip.open('https://cad.onshape.com/');
     const other = await strip.open('https://cad.onshape.com/');
@@ -347,16 +415,20 @@ describe('a tab in a window of its own, asked for by id', () => {
     expect((await strip.reopen()).url).toBe(parts);
   });
 
-  it('cannot be moved in the strip', async () => {
+  it('cannot be moved or arranged in the layout', async () => {
     const strip = tabs();
-    await strip.open('https://cad.onshape.com/');
+    const page = await strip.open('https://cad.onshape.com/');
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
+    const before = strip.layoutState;
     expect(() => strip.move(tab.id, 0)).toThrow(expect.objectContaining({ code: 'not-available' }));
-    expect(strip.list().map((each) => each.id)).toHaveLength(2);
+    expect(() => strip.arrange({ type: 'dock', tab: tab.id, target: currentSpace(before).focus!, edge: 'right' })).toThrow(expect.objectContaining({ code: 'not-available' }));
+    expect(() => strip.arrange({ type: 'send', tab: tab.id, space: before.current })).toThrow(expect.objectContaining({ code: 'not-available' }));
+    expect(strip.layoutState).toBe(before);
+    expect(strip.list().map((each) => each.id)).toEqual([page.id, tab.id]);
   });
 
-  it('comes back to the strip to go to a web page', async () => {
+  it('comes back to the layout to go to a web page', async () => {
     const strip = tabs();
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
@@ -380,7 +452,7 @@ describe('a tab in a window of its own, asked for by id', () => {
 describe('Tabs.find', () => {
   const parts = 'cadflow-package://acme/tabs/parts.html';
 
-  it('finds the tab a package page shows in, in the strip or a window, and nothing once it closed', async () => {
+  it('finds the tab a package page shows in, in the layout or a window, and nothing once it closed', async () => {
     const strip = tabs();
     expect(strip.find(parts)).toBeUndefined();
     const tab = await strip.show(parts);
@@ -408,7 +480,7 @@ describe('Tabs.show with more than one tab of a package', () => {
 
   it('finds a restored tab whose address has a fragment, rather than open it twice', async () => {
     const strip = tabs();
-    strip.restore([{ url: `${parts}#details`, title: 'Parts' }], 0);
+    strip.restore([{ url: `${parts}#details`, title: 'Parts' }]);
     expect((await strip.show(parts)).url).toBe(`${parts}#details`);
     expect(strip.count).toBe(1);
   });
@@ -431,7 +503,7 @@ describe('Tabs.show with more than one tab of a package', () => {
     strip.toWindow(tab.id);
     const saved = strip.saved();
     const again = tabs();
-    again.restore(saved.tabs, saved.active, saved.places);
+    again.restore(saved.tabs, saved.layout, saved.places);
     const [restored] = again.list();
     again.toStrip(restored!.id);
     // The tab loads its page only once on screen, then follows a link.
@@ -470,14 +542,14 @@ describe('Tabs.show with more than one tab of a package', () => {
     await strip.show(parts);
     made.at(-1)!.url = report;
     const again = tabs();
-    again.restore(strip.saved().tabs, 0);
+    again.restore(strip.saved().tabs);
     expect((await again.show(parts)).url).toBe(report);
     expect(again.count).toBe(1);
   });
 });
 
 describe('Tabs.pageOf and tabOf', () => {
-  it("links a tab and its page both ways, the one on screen's without an id", async () => {
+  it("links a tab and its page both ways, the focused one's without an id", async () => {
     const strip = tabs();
     const first = await strip.open('https://example.com/');
     const second = await strip.open('https://example.org/');
@@ -488,7 +560,7 @@ describe('Tabs.pageOf and tabOf', () => {
   it('fails as not available when no tab is open, or the tab has no page yet', () => {
     const strip = tabs();
     expect(() => strip.pageOf()).toThrow(expect.objectContaining({ code: 'not-available' }));
-    strip.restore([{ url: 'https://example.com/', title: '' }, { url: 'https://example.org/', title: '' }], 0);
+    strip.restore([{ url: 'https://example.com/', title: '' }, { url: 'https://example.org/', title: '' }]);
     const unshown = strip.list()[1]!.id;
     expect(() => strip.pageOf(unshown)).toThrow(expect.objectContaining({ code: 'not-available', message: expect.stringContaining('switch to it first') }));
     expect(() => strip.pageOf(99)).toThrow(expect.objectContaining({ code: 'tab-not-found' }));
@@ -519,5 +591,215 @@ describe('Tabs.pageOf and tabOf', () => {
     const page = closed.pageOf(tab.id);
     await tabs().open('https://example.org/');
     expect(tabOf(page)).toBe(tab.id);
+  });
+});
+
+describe('Tabs in spaces and panes', () => {
+  // Tabs 1 and 2 stacked left of tab 3, with tab 1 in hand, and tab 4 in a space of its own.
+  const saved: Layout = {
+    spaces: [
+      { id: 1, name: 'Gearbox', root: { kind: 'split', id: 10, axis: 'x', ratio: 0.65, first: { kind: 'pane', id: 11, tabs: [1, 2], active: 1 }, second: { kind: 'pane', id: 12, tabs: [3], active: 3 } }, focus: 11, zoom: null },
+      { id: 2, name: 'Fixture', root: { kind: 'pane', id: 20, tabs: [4], active: 4 }, focus: 20, zoom: null },
+    ],
+    current: 1,
+    sidebar: true,
+  };
+  const four = [1, 2, 3, 4].map((id) => ({ id, url: `https://example.com/${id}`, title: `Tab ${id}` }));
+  const restored = () => {
+    const strip = tabs();
+    strip.restore(four, saved);
+    return strip;
+  };
+  const page = (strip: ReturnType<typeof tabs>, tab: number) => made.find((view) => view.webContents === strip.contentsOf(tab));
+  const laidOut = (strip: ReturnType<typeof tabs>) => pageLayout(strip.layoutState, { ...size, top: 0, hidden: shellHidden }).panes.map(({ tab, bounds }) => ({ tab, bounds }));
+
+  it('puts back the saved layout under the saved tab ids, loading only the pages on screen', async () => {
+    const before = made.length;
+    const strip = restored();
+    expect(strip.layoutState).toEqual(saved);
+    expect(made.slice(before).map((view) => view.url)).toEqual(['https://example.com/1', 'https://example.com/3']);
+    expect(strip.visiblePanes).toEqual(laidOut(strip));
+    for (const { tab, bounds } of strip.visiblePanes) expect(page(strip, tab)).toMatchObject({ visible: true, bounds });
+    // A page loads as its tab first comes on screen.
+    strip.arrange({ type: 'select', space: 2 });
+    expect(made.slice(before).map((view) => view.url)).toEqual(['https://example.com/1', 'https://example.com/3', 'https://example.com/4']);
+    expect([1, 3, 4].map((tab) => page(strip, tab)!.visible)).toEqual([false, false, true]);
+    // A new tab gets an id above the restored ones.
+    expect((await strip.open('https://example.com/5')).id).toBe(5);
+  });
+
+  it('keeps the saved title of a restored tab whose page has not loaded yet', () => {
+    const strip = restored();
+    expect(strip.list().slice(0, 3).map((tab) => tab.title)).toEqual(['Tab 1', 'Tab 2', 'Tab 3']);
+    expect(strip.saved().tabs.slice(0, 3).map((tab) => tab.title)).toEqual(['Tab 1', 'Tab 2', 'Tab 3']);
+  });
+
+  it('fits a saved layout to the tabs that came back, losing none', () => {
+    const strip = tabs();
+    // Tab 2 did not come back, and tab 9 is not in the layout; a tab without an id gets a new one.
+    strip.restore([four[0]!, four[2]!, four[3]!, { id: 9, url: 'https://example.com/9', title: '' }, { url: 'https://example.com/new', title: '' }], saved);
+    expect(strip.list().map((tab) => tab.id)).toEqual([1, 9, 10, 3, 4]);
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ first: { id: 11, tabs: [1, 9, 10], active: 1 } });
+  });
+
+  it('starts with one pane when the saved layout is missing, showing the first tab', () => {
+    const strip = tabs();
+    strip.restore(four);
+    expect(strip.layoutState.spaces).toHaveLength(1);
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ kind: 'pane', tabs: [1, 2, 3, 4], active: 1 });
+    expect(strip.visiblePanes.map(({ tab }) => tab)).toEqual([1]);
+  });
+
+  it('keeps each page as its tab moves between panes and spaces, without loading it again', () => {
+    const strip = restored();
+    const first = page(strip, 1)!;
+    const third = page(strip, 3)!;
+    strip.arrange({ type: 'dock', tab: 3, target: 11, edge: 'left' });
+    strip.arrange({ type: 'send', tab: 1, space: 2 });
+    strip.arrange({ type: 'select', space: 2 });
+    expect([page(strip, 1), page(strip, 3)]).toEqual([first, third]);
+    expect([first.loads, third.loads]).toEqual([1, 1]);
+    expect([first.visible, third.visible]).toEqual([true, false]);
+  });
+
+  it('gives the keyboard to the page the focused pane comes to show before the page that had it hides', () => {
+    mainFocused = true;
+    const strip = restored();
+    page(strip, 1)!.webContents.focus();
+    const from = tookKeyboard.length;
+    strip.arrange({ type: 'select', space: 2 });
+    // Not to tab 3's page on its way, which Chromium would pick were tab 1's page hidden first.
+    expect(tookKeyboard.slice(from)).toEqual([page(strip, 4)]);
+    expect(strip.layoutState.current).toBe(2);
+    strip.arrange({ type: 'select', space: 1 });
+    strip.arrange({ type: 'nextPane' });
+    expect(keyboard).toBe(page(strip, 3));
+    strip.arrange({ type: 'previousPane' });
+    strip.step(1);
+    expect(keyboard).toBe(page(strip, 2));
+  });
+
+  it('leaves the keyboard alone when it was not in a page, or the window is behind another', () => {
+    const strip = restored();
+    page(strip, 1)!.webContents.focus();
+    strip.arrange({ type: 'nextPane' });
+    expect(keyboard).toBe(page(strip, 1));
+    mainFocused = true;
+    keyboard = null;
+    shellKeyboard = true;
+    strip.arrange({ type: 'nextPane' });
+    expect(keyboard).toBeNull();
+  });
+
+  it('keeps to the pane closing picks while Chromium passes the keyboard on as a page goes', async () => {
+    mainFocused = true;
+    size = { width: 1200, height: 800 };
+    const strip = tabs();
+    const pane = (id: number, tab: number) => ({ kind: 'pane' as const, id, tabs: [tab], active: tab });
+    const root = { kind: 'split' as const, id: 10, axis: 'x' as const, ratio: 0.5, first: pane(11, 1), second: { kind: 'split' as const, id: 12, axis: 'x' as const, ratio: 0.5, first: pane(13, 3), second: pane(14, 5) } };
+    strip.restore([1, 3, 5].map((id) => ({ id, url: `https://example.com/${id}`, title: '' })), { spaces: [{ id: 1, name: 'Space 1', root, focus: 13, zoom: null }], current: 1, sidebar: true });
+    page(strip, 3)!.webContents.focus();
+    await strip.close(3);
+    // Chromium hands the keyboard to tab 1's page as tab 3's goes; the pane beside tab 3's still takes over.
+    expect(strip.activeId).toBe(5);
+    expect(keyboard).toBe(page(strip, 5));
+  });
+
+  it('makes a pane the focused one when the person clicks in its page, without moving the keyboard', () => {
+    mainFocused = true;
+    const strip = restored();
+    const from = tookKeyboard.length;
+    page(strip, 3)!.webContents.focus();
+    expect(strip.activeId).toBe(3);
+    expect(currentSpace(strip.layoutState).focus).toBe(12);
+    expect(tookKeyboard.slice(from)).toEqual([page(strip, 3)]);
+    // A page not on screen taking the keyboard moves no pane's focus.
+    strip.arrange({ type: 'select', space: 2 });
+    page(strip, 1)!.webContents.emit('focus');
+    expect(strip.layoutState.current).toBe(2);
+  });
+
+  it('gives the keyboard to the focused pane when the window comes forward with the keyboard nowhere', () => {
+    vi.useFakeTimers({ toFake: ['setImmediate'] });
+    try {
+      const strip = restored();
+      mainFocused = true;
+      shellKeyboard = true;
+      main.emit('focus');
+      vi.runAllTimers();
+      expect(keyboard).toBeNull();
+      shellKeyboard = false;
+      main.emit('focus');
+      vi.runAllTimers();
+      expect(keyboard).toBe(page(strip, 1));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pictures the page any pane shows, and refuses one its pane hides', async () => {
+    const strip = restored();
+    expect((await strip.captureImage(3)).isEmpty()).toBe(false);
+    await expect(strip.captureImage(2)).rejects.toMatchObject({ code: 'not-on-screen' });
+    strip.arrange({ type: 'select', space: 2 });
+    await expect(strip.captureImage(3)).rejects.toMatchObject({ code: 'not-on-screen' });
+  });
+
+  it('lays the pages out again as the window resizes and the bars hide, hiding a pane with no room', () => {
+    const strip = restored();
+    size = { width: 1200, height: 900 };
+    main.emit('resize');
+    expect(strip.visiblePanes).toEqual(laidOut(strip));
+    shellHidden = true;
+    strip.layout();
+    expect(strip.visiblePanes).toEqual(laidOut(strip));
+    expect(page(strip, 1)!.bounds).toEqual(strip.visiblePanes[0]!.bounds);
+    // Too narrow for both: only the focused pane shows.
+    size = { width: 300, height: 600 };
+    main.emit('resize');
+    expect(strip.visiblePanes.map(({ tab }) => tab)).toEqual([1]);
+    expect(page(strip, 3)!.visible).toBe(false);
+  });
+
+  it('refuses an action that names nothing, or cannot be taken, and changes nothing', () => {
+    const strip = restored();
+    const before = strip.layoutState;
+    expect(() => strip.arrange({ type: 'send', tab: 99, space: 2 })).toThrow(expect.objectContaining({ code: 'tab-not-found' }));
+    expect(() => strip.arrange({ type: 'select', space: 99 })).toThrow(expect.objectContaining({ code: 'space-not-found' }));
+    expect(() => strip.arrange({ type: 'resize', split: 10, ratio: 2 })).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+    expect(() => strip.arrange({ type: 'zoomed' } as never)).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+    expect(strip.layoutState).toBe(before);
+  });
+
+  it('opens a page’s new window beside it in its pane, on screen unless asked for in the background', () => {
+    const strip = restored();
+    const opener = page(strip, 3)!;
+    const open = (disposition: string) => {
+      const answer = opener.opens!({ url: 'https://example.com/opened', disposition }) as { createWindow: (options: object) => unknown };
+      answer.createWindow({ webPreferences: {} });
+      return tabOf(made.at(-1)!.webContents.id)!;
+    };
+    const behind = open('background-tab');
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ second: { tabs: [3, behind], active: 3 } });
+    expect(strip.activeId).toBe(1);
+    const shown = open('foreground-tab');
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ second: { tabs: [3, shown, behind], active: shown } });
+    expect(strip.activeId).toBe(shown);
+  });
+
+  it('reopens a closed tab at its place in its pane while the pane stands, else in the focused pane', async () => {
+    const strip = restored();
+    await strip.close(1);
+    const back = await strip.reopen();
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ first: { id: 11, tabs: [back.id, 2] } });
+    await strip.close(3);
+    const again = await strip.reopen();
+    expect(currentSpace(strip.layoutState).root).toMatchObject({ kind: 'pane', tabs: [back.id, 2, again.id] });
+  });
+
+  it('saves the layout with the tab ids, and the focused tab’s place for an older cadflow', () => {
+    const strip = restored();
+    strip.switch(3);
+    expect(strip.saved()).toMatchObject({ layout: strip.layoutState, active: 2 });
   });
 });

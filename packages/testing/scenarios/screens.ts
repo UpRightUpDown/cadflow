@@ -1,4 +1,4 @@
-// The shell and its screens in light and dark: the tab strip and toolbar, the palette, the keys
+// The shell and its screens in light and dark: the sidebar and toolbar, the palette, the keys
 // screen with a clash, and the settings screen with a changed setting.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

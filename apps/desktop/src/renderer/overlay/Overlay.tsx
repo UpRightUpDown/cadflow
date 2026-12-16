@@ -11,6 +11,8 @@ import { TourCoach } from './TourCoach.tsx';
 export function Overlay() {
   const state = useShellState();
   if (!state) return null;
+  // With no screen or tour, the main process shows this view only over a tab's drop target.
+  if (!state.screen && (!state.tour || state.hidden)) return <div className="h-full rounded-md border-2 border-primary bg-primary/25" />;
   return (
     <>
       {/* A screen under the docked tour scrolls its last rows clear of it (styles.css). */}
