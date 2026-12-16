@@ -210,7 +210,8 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
       },
       // What each kind of feature is, as the feature list's specs describe it: what a Part Studio
       // offers to add, and what a dialog or a change is built from. Each kit checks the part it uses
-      // as a piece of its own, so a part gone turns off only what uses it.
+      // as a piece of its own, so a part gone turns off only what uses it. Always the instance,
+      // never getSingleton(), which makes a second, empty manager.
       featureSpecs: {
         places: ['partStudio', 'assembly'],
         find: () => {
