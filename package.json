@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "npm run dev -w apps/desktop",
     "build": "npm run build -w apps/desktop",
+    "station": "npm start -w apps/station --",
     "docs:dev": "npm run dev -w apps/docs",
     "docs:build": "npm run build -w apps/docs",
     "scenario": "npm run build && node packages/testing/src/scenario.ts",

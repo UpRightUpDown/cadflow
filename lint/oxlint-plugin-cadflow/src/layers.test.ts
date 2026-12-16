@@ -30,6 +30,17 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/control'), '@cadflow/toolkit/onshape-address')).toMatch(/control may not/);
   });
 
+  it("keeps a paired program's client and the station out of cadflow's insides", () => {
+    expect(importProblem(file('apps/station'), '@cadflow/client/client')).toBeNull();
+    expect(importProblem(file('apps/station'), '@cadflow/ui/components/button')).toBeNull();
+    expect(importProblem(file('packages/client'), '@cadflow/contracts/control')).toBeNull();
+    expect(importProblem(file('apps/station'), '@cadflow/runtime/commands')).toMatch(/station may not/);
+    expect(importProblem(file('apps/station'), '@cadflow/control/client')).toMatch(/station may not/);
+    expect(importProblem(file('apps/station'), '@cadflow/desktop/src/main/tabs')).toMatch(/station may not/);
+    expect(importProblem(file('packages/client'), '@cadflow/runtime/operations')).toMatch(/client may not/);
+    expect(importProblem(file('packages/client'), '@cadflow/control/control-file')).toMatch(/client may not/);
+  });
+
   it('stops a layer reaching past its neighbor', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/toolkit/selection')).toMatch(/desktop may not/);
     expect(importProblem(file('packages/control'), '@cadflow/toolkit/selection')).toMatch(/control may not/);
