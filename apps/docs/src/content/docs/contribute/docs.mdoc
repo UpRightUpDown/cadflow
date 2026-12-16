@@ -70,3 +70,9 @@ A change to what a package can call or sees touches several places, and the chec
 | `npm run docs:dev` | Serves the site on your computer, to read a page as it will look |
 
 `npm run check:changed` runs `check:prose` every time, and `check:site` when anything under `apps/docs`, the design tokens or the icon changed. The docs workflow publishes the site on each push to `main` that changes it.
+
+## The site's svgo uses css-what 8.1
+
+Astro's svgo asks for a css-what older than 8.1, and every such css-what has advisories, so an override in the root `package.json` gives svgo a newer css-what and the css-select that matches it. The site sets no SVG optimizer, so its build never runs svgo, but `npm audit` reports what is installed.
+
+The override is keyed on `astro`, the docs workspace's own dependency. An override keyed on a package deeper under a workspace lasts only until the next `npm update`, as [Packaging overrides](/contribute/internals/release/#packaging-overrides) explains, but one keyed on the workspace's own dependency holds. Once svgo asks for css-what 8.1 itself, the override can go.
