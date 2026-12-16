@@ -38,6 +38,7 @@ export default command({
 })
 
 export const other = () => cadflow.commands.run('acme.edges.other')
+// Like acme.edges.other, a comment calls nothing.
 `;
 
 // A source project as the builder writes one, with what a developer's folder also holds.

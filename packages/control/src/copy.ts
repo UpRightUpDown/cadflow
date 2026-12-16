@@ -282,7 +282,8 @@ function namesOf(id: string, files: Map<string, Buffer>): { file: string; line: 
   for (const [file, data] of files) {
     if (file === 'package.json' || file === 'package-lock.json' || !isText(data)) continue;
     for (const [index, line] of data.toString('utf8').split('\n').entries()) {
-      if (named.test(line)) found.push({ file, line: index + 1, text: line.trim().slice(0, 120) });
+      // A comment calls nothing.
+      if (named.test(line) && !/^\s*(\/\/|\/\*|\*)/.test(line)) found.push({ file, line: index + 1, text: line.trim().slice(0, 120) });
     }
   }
   return found;
