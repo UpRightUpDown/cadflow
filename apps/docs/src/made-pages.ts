@@ -26,7 +26,8 @@ export function madePages(): AstroIntegration {
       },
       'astro:server:setup': ({ server, logger }) => {
         server.watcher.add(inputs);
-        // A file added to or removed from an input's folder counts too, such as a new guide.
+        // A file added to or removed from an input's folder counts too, such as a new guide. Vite
+        // watches only the site's own folders whole, so outside them only a known input counts.
         server.watcher.on('all', (event, file) => {
           const path = resolve(file);
           const input = event === 'change' ? inputs.includes(path) : inputs.some((one) => dirname(one) === dirname(path));
