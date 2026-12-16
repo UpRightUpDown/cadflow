@@ -253,8 +253,9 @@ function checkId(id: string, original: string, userFolder: string): void {
 // Writes a file inside root, refusing a path that a link inside root would take out of it.
 function writeInside(root: string, path: string, data: Buffer | null): void {
   const target = join(root, path);
+  // Checked before any folder is made, so a link cannot lead even a new folder outside.
+  if (!inside(real(root), real(dirname(target)))) throw new CopyError(`${path} would be written outside ${root}, through a link. Nothing past it was written.`);
   mkdirSync(dirname(target), { recursive: true });
-  if (!inside(realpathSync(root), realpathSync(dirname(target)))) throw new CopyError(`${path} would be written outside ${root}, through a link. Nothing past it was written.`);
   if (data === null) {
     rmSync(target, { force: true });
     return;
@@ -290,6 +291,12 @@ function namesOf(id: string, files: Map<string, Buffer>): { file: string; line: 
   return found;
 }
 
+// A package-lock.json as the package `id`'s, as npm install would write it.
+function renameLock(data: Buffer, id: string): Buffer {
+  const named = edit(data.toString('utf8'), ['name'], id);
+  const top = (parse(named) as { packages?: { ''?: object } } | undefined)?.packages?.[''];
+  return Buffer.from(top ? edit(named, ['packages', '', 'name'], id) : named);
+}
 
 function isText(data: Buffer): boolean {
   return !data.subarray(0, 8000).includes(0) && Buffer.from(data.toString('utf8'), 'utf8').equals(data);
@@ -329,14 +336,10 @@ export function copySource(options: { from: string; to: string; id: string; name
   // The copy's developer is whoever changes it; copiedFrom keeps who wrote the original.
   text = edit(text, ['author'], undefined);
   text = edit(text, ['cadflow', 'copiedFrom'], { id: originalId, version, developer, ...(license ? { license } : {}) });
-  const renamed = new Map([['package.json', Buffer.from(text)]]);
+  const renamed = new Map<string, Buffer>([['package.json', Buffer.from(text)]]);
   // The lockfile names the package too; npm install would rename it, but the copy starts right.
   const lock = files.get('package-lock.json');
-  if (lock) {
-    const named = edit(lock.toString('utf8'), ['name'], options.id);
-    const top = (parse(named) as { packages?: { ''?: object } } | undefined)?.packages?.[''];
-    renamed.set('package-lock.json', Buffer.from(top ? edit(named, ['packages', '', 'name'], options.id) : named));
-  }
+  if (lock) renamed.set('package-lock.json', renameLock(lock, options.id));
 
   mkdirSync(dirname(target), { recursive: true });
   // Written beside the target and renamed into place last, so a failure leaves no half copy.
@@ -467,6 +470,10 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   if (inside(source.root, root) || inside(root, source.root)) throw new CopyError(`${source.root} is the copy itself, or holds it. Name the original with --from.`);
   if (source.origin.id !== recorded.id) throw new CopyError(`${source.root} is ${source.origin.id}, but this is a copy of ${recorded.id}. Name the original with --from.`);
 
+  // A copy kept in git may be cloned from anyone's, so its state must not lead out of it.
+  for (const folder of ['', 'baseline', 'before', 'incoming']) {
+    if (!inside(root, real(join(root, stateFolder, folder)))) throw new CopyError(`${join(root, stateFolder, folder)} leads outside ${root}, through a link. Remove the link.`);
+  }
   const base = allFiles(join(root, stateFolder, 'baseline'));
   const mine = sourceFiles(root, read.project.source).files;
   const theirs = sourceFiles(source.root, source.project.source).files;
@@ -485,11 +492,13 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
     const diff = (x: Buffer | undefined) => (text ? unifiedDiff(b?.toString('utf8') ?? '', x?.toString('utf8') ?? '') : null);
     let kind: ChangeKind;
     // A file a review cannot show as text is never taken unseen: it may be code, as a .wasm is.
-    if (!text && !same(m, t)) {
+    if (!text && t !== undefined && !same(m, t)) {
       kind = 'conflict';
     } else if (same(m, b)) {
       kind = 'take';
-      results.set(path, t && m ? inEndingsOf(m, t) : (t ?? null));
+      // A lockfile the original adds names the original until it is the copy's.
+      const taken = path === 'package-lock.json' && t && !b && isText(t) ? renameLock(t, read.project.id) : t;
+      results.set(path, taken && m ? inEndingsOf(m, taken) : (taken ?? null));
     } else if (alike(path, m, t)) {
       kind = 'same';
     } else {
@@ -538,6 +547,9 @@ export interface MergeAnswer {
   conflicts: string[];
   /** The conflicts the original deleted, which have no version in incoming. */
   deleted: string[];
+  /** The conflicts that are not text, which are never taken unseen. */
+  notText: string[];
+  /** The files named resolved, kept as they are, with the original's change to them counted as taken. */
   resolved: string[];
   /** The original's version, newly recorded in package.json's cadflow.copiedFrom; null when it was already. */
   version: string | null;
@@ -556,7 +568,7 @@ export interface MergeAnswer {
  */
 export function applyMerge(copy: string, review: string, options: { from?: string; userFolder: string; resolved?: string[] }): MergeAnswer {
   const p = plan(copy, options);
-  if (p.review !== review) throw new CopyError(`The copy or the original changed since review ${review}. Nothing was written. Review again with: cadflow merge "${p.root}"`);
+  if (p.review !== review) throw new CopyError(`The copy or the original changed since review ${review}. Nothing was written. Review again with: cadflow merge "${p.root}"${options.from === undefined ? '' : ` --from "${options.from}"`}`);
   const conflicts = new Set(p.changes.filter((c) => c.kind === 'conflict').map((c) => c.path));
   const resolved = (options.resolved ?? []).map((path) => posix.normalize(path.replaceAll('\\', '/')));
   // A conflict you resolved by taking the original's file, or by undoing yours, is no conflict now.
@@ -574,28 +586,29 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   const mine = sourceFiles(p.root, readProject(p.root)!.project.source).files;
   const saved = [...writes.keys()].filter((path) => mine.has(path));
   if (saved.length > 0) rmSync(join(state, 'before'), { recursive: true, force: true });
-  for (const path of saved) writeInside(join(state, 'before'), path, mine.get(path)!);
+  for (const path of saved) writeInside(p.root, `${stateFolder}/before/${path}`, mine.get(path)!);
   rmSync(join(state, 'incoming'), { recursive: true, force: true });
   const incoming = open.filter((path) => p.theirs.has(path));
-  for (const path of incoming) writeInside(join(state, 'incoming'), path, p.theirs.get(path)!);
+  for (const path of incoming) writeInside(p.root, `${stateFolder}/incoming/${path}`, p.theirs.get(path)!);
   // The copy's files first, then the baseline: a failure between them leaves the baseline behind,
   // and the next review finds those files already alike.
   for (const [path, data] of writes) writeInside(p.root, path, data);
   for (const change of p.changes) {
     if (open.includes(change.path)) continue;
-    writeInside(join(state, 'baseline'), change.path, p.theirs.get(change.path) ?? null);
+    writeInside(p.root, `${stateFolder}/baseline/${change.path}`, p.theirs.get(change.path) ?? null);
   }
   const recorded = !open.includes('package.json') && p.version.copied !== p.version.now;
   if (recorded) {
     const text = readFileSync(join(p.root, 'package.json'), 'utf8');
     writeInside(p.root, 'package.json', Buffer.from(edit(text, ['cadflow', 'copiedFrom', 'version'], p.version.now)));
   }
-  if (options.from !== undefined) writeInside(state, 'copy.json', Buffer.from(json({ from: posixPath(relative(p.root, p.source.root)) || '.' })));
+  if (options.from !== undefined) writeInside(p.root, `${stateFolder}/copy.json`, Buffer.from(json({ from: posixPath(relative(p.root, p.source.root)) || '.' })));
   return {
     taken: [...writes.keys()],
     conflicts: open,
     deleted: open.filter((path) => !p.theirs.has(path)),
-    resolved: resolved.filter((path) => conflicts.has(path)),
+    notText: open.filter((path) => p.theirs.has(path) && p.changes.find((c) => c.path === path)!.theirs === null),
+    resolved,
     version: recorded ? p.version.now : null,
     before: saved.length > 0 ? join(state, 'before') : null,
     incoming: incoming.length > 0 ? join(state, 'incoming') : null,

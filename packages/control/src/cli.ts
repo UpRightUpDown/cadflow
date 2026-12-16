@@ -190,7 +190,7 @@ function theirsOf(c: MergeReview['changes'][number]): string {
 }
 
 // A merge review: what the original changed, beside what the developer changed.
-function mergeReview(shown: MergeReview, copy: string): string {
+function mergeReview(shown: MergeReview, copy: string, from: string | undefined): string {
   const { version, asks } = shown;
   if (shown.changes.length === 0 && version.copied === version.now) return `${shown.from} has no changes since you copied it or last merged.\n`;
   const lines = [
@@ -205,18 +205,19 @@ function mergeReview(shown: MergeReview, copy: string): string {
     if (c.yours) lines.push('', `--- ${c.path}, your change`, c.yours.trimEnd());
     lines.push('', `--- ${c.path}, the original's change`, theirsOf(c));
   }
-  lines.push('', `Review ${shown.review}. To take these changes: cadflow merge "${copy}" --apply ${shown.review}`, '');
+  lines.push('', `Review ${shown.review}. To take these changes: cadflow merge "${copy}"${from === undefined ? '' : ` --from "${from}"`} --apply ${shown.review}`, '');
   return lines.join('\n');
 }
 
 function merged(answer: MergeAnswer, copy: string): string {
-  const changed = answer.conflicts.filter((path) => !answer.deleted.includes(path));
+  const changed = answer.conflicts.filter((path) => !answer.deleted.includes(path) && !answer.notText.includes(path));
   return [
     answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}.${answer.before ? ` As they were before: ${answer.before}` : ''}`,
-    ...(answer.resolved.length > 0 ? [`Resolved, kept as yours: ${answer.resolved.join(', ')}`] : []),
+    ...(answer.resolved.length > 0 ? [`Kept as yours, with the original's change counted as taken: ${answer.resolved.join(', ')}`] : []),
     ...(answer.version ? [`Recorded the original's version, ${answer.version}, in cadflow.copiedFrom.`] : []),
     ...(changed.length > 0 ? [`Kept as yours, because you both changed them: ${changed.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
     ...(answer.deleted.length > 0 ? [`Kept as yours, though the original deleted them: ${answer.deleted.join(', ')}.`] : []),
+    ...(answer.notText.length > 0 ? [`Not taken, because they are not text: ${answer.notText.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
     ...(answer.conflicts.length > 0 ? ['Make each as you want it, then merge again with --resolved <file>.'] : []),
     `Read the result, then build it again to try it: cadflow build "${copy}"`,
     '',
@@ -473,7 +474,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       if (values.apply === undefined) {
         if (values.resolved) throw new UsageError('--resolved goes with --apply <review>.');
         const answer = reviewMerge(sub, { ...from, userFolder: folder });
-        print(answer, printable(mergeReview(answer, sub)));
+        print(answer, printable(mergeReview(answer, sub, values.from)));
       } else {
         const answer = applyMerge(sub, values.apply, { ...from, userFolder: folder, resolved: values.resolved ?? [] });
         print(answer, printable(merged(answer, sub)));

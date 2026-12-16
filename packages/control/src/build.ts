@@ -398,7 +398,7 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       ...(command.result ? { result: command.result } : {}),
       ...(Object.keys(command.defaults).length > 0 ? { defaults: command.defaults } : {}),
     }));
-    const keysLeftOut = project.copiedFrom ? found.filter(({ command }) => command.declaration.keys).map(({ command }) => `${project.id}.${command.declaration.id}`) : [];
+    const keysLeftOut = project.copiedFrom ? found.filter(({ command }) => command.declaration.keys?.length).map(({ command }) => `${project.id}.${command.declaration.id}`) : [];
     const inHost = commands.some((c) => c.places?.[0] === 'app');
     const inPage = commands.some((c) => c.places?.[0] !== 'app');
     const written = {

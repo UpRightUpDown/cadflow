@@ -99,7 +99,7 @@ If the original has moved, give its folder with `--from`. The merge refuses a fo
 
 ## Resolve a conflict
 
-A file in conflict stays as you had it, so your copy keeps building. The original's version of it is in `.cadflow-copy/incoming`, unless the original deleted it.
+A file in conflict stays as you had it. The original's version of it is in `.cadflow-copy/incoming`, unless the original deleted it. Other files the merge took may rely on the original's version, so build the copy to check.
 
 To resolve a conflict, do the following:
 
