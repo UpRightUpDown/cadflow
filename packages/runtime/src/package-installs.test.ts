@@ -400,9 +400,9 @@ describe('removing packages', () => {
     expect([...secrets.kept.keys()]).toEqual([]);
   });
 
-  it('removes nothing when its secrets cannot be cleared, so removing it again clears them', async () => {
+  it('keeps the package and its folder when its secrets cannot be cleared, so removing it again clears them', async () => {
     const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
-    const { packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
     settings.set('acme.notes.token', 'tk-1');
@@ -411,14 +411,16 @@ describe('removing packages', () => {
       throw new Error('The key store is locked.');
     };
     await expect(installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Acme notes is not removed: The key store is locked. Removing it again tries again.') });
-    expect(packages.entry('acme.notes')).toBeDefined();
+    expect(packages.info('acme.notes').on).toBe(true);
+    expect(existsSync(join(folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
+    expect(leftovers(folder)).toEqual([]);
     secrets.forget = forget;
     await installs.remove('acme.notes');
     expect(packages.entry('acme.notes')).toBeUndefined();
     expect([...secrets.kept.keys()]).toEqual([]);
   });
 
-  it('keeps the package when packages.json cannot be saved, so removing it again finishes', async () => {
+  it('keeps the package and its secrets when packages.json cannot be saved, so removing it again finishes', async () => {
     const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
     const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
     await installs.install('acme/notes');
@@ -428,11 +430,12 @@ describe('removing packages', () => {
     writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
     await expect(installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringMatching(/^Acme notes is not removed: .* Removing it again tries again\.$/) });
     expect(packages.entry('acme.notes')).toBeDefined();
-    expect([...secrets.kept.keys()]).toEqual([]);
+    expect([...secrets.kept.keys()]).toEqual(['acme.notes.token']);
     writeFileSync(join(folder, 'packages.json'), good);
     packages.load();
     await installs.remove('acme.notes');
     expect(packages.entry('acme.notes')).toBeUndefined();
+    expect([...secrets.kept.keys()]).toEqual([]);
   });
 
   it('clears a secret its folder no longer declares', async () => {
@@ -544,7 +547,7 @@ describe('council round 1', () => {
     expect(installs.waiting.map((p) => p.id)).toEqual(['acme.notes']);
   });
 
-  it("removes only the removed package's own settings", async () => {
+  it('clears a value under its id that no other listed package owns', async () => {
     const { folder, settings, installs } = await setUp(new Map([['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', settings: [{ id: 'acme.size', title: 'Size', type: 'text', default: 'a' }] }) } }]]));
     writeFileSync(join(folder, 'settings.json'), '{ "acme.notes.side": "right" }');
     settings.load();
@@ -553,7 +556,7 @@ describe('council round 1', () => {
     settings.set('acme.size', 'b');
     await installs.remove('acme');
     const text = readFileSync(join(folder, 'settings.json'), 'utf8');
-    expect(text).toContain('"acme.notes.side": "right"');
+    expect(text).not.toContain('acme.notes.side');
     expect(text).not.toContain('acme.size');
   });
 
@@ -681,16 +684,19 @@ describe('council round 3', () => {
     expect(set.renames()).toBe(renames);
   });
 
-  it('clears only settings that start with its own id, whatever its release record says', async () => {
+  it("clears every setting under its id, even with its manifest unreadable, and leaves another package's", async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
-    const record = join(set.folder, 'packages', 'acme.notes', 'cadflow-release.json');
-    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), settings: ['tabs.restore', 'globex.size'] }));
-    writeFileSync(join(set.folder, 'settings.json'), '{ "globex.size": 3 }');
+    // A package packages.json names, though its folder is gone, keeps the values under its id.
+    const json = JSON.parse(readFileSync(join(set.folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
+    writeFileSync(join(set.folder, 'packages.json'), JSON.stringify({ ...json, on: [...json.on, 'acme.notes.extra'] }));
+    writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right", "acme.notes.gone": 1, "acme.notes.extra.size": 2, "acme.notesy.view": 3, "globex.size": 4 }');
+    set.settings.load();
+    writeFileSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'), '{');
     set.packages.load();
     await set.installs.remove('acme.notes');
-    expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).toContain('globex.size');
+    expect(Object.keys(JSON.parse(readFileSync(join(set.folder, 'settings.json'), 'utf8')))).toEqual(['acme.notes.extra.size', 'acme.notesy.view', 'globex.size']);
   });
 
   it('keeps a version it could not put back at start, and leaves reading packages to the start', async () => {

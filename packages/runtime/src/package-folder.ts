@@ -18,8 +18,6 @@ const release = z.object({
   sha512: z.string().regex(/^[0-9a-f]{128}$/),
   // GitHub's id for the repository it came from: an update comes only from the same one.
   repositoryId: z.number().int().positive(),
-  // Every setting id any installed version declared, so removing the package clears them all.
-  settings: z.array(z.string()).default([]),
 });
 export type ReleaseRecord = z.infer<typeof release>;
 

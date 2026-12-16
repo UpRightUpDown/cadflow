@@ -211,36 +211,40 @@ export class PackageInstalls {
   remove(id: string): Promise<void> {
     return this.#serial(async () => {
       const entry = this.#packages.entry(id);
-      if (!entry && !this.#packages.list().some((p) => p.id === id)) throw new OperationError('package-not-found', `There is no package ${id} to remove.`);
+      const others = this.#packages.list().map((p) => p.id);
+      if (!entry && !others.includes(id)) throw new OperationError('package-not-found', `There is no package ${id} to remove.`);
       // Only a folder inside the packages folder is cadflow's to delete; any other is only forgotten.
       const ours = entry !== undefined && !entry.inPlace && resolve(dirname(entry.path)) === resolve(this.#packages.folder);
-      // Its settings: those it declares and those any version of it declared, each starting with its
-      // own id, as every id it declares must.
-      const owned = [...new Set([...(entry?.manifest?.settings.map((s) => s.id) ?? []), ...(entry?.release?.settings ?? [])])].filter((s) => s.startsWith(`${id}.`));
+      // Its settings are every id under its own, as every id a package declares must be, whatever
+      // its manifest says now; an id under another package's longer id is that package's.
+      const owned = (setting: string) => setting.startsWith(`${id}.`) && !others.some((other) => other !== id && setting.startsWith(`${other}.`));
       const name = entry?.manifest?.name ?? id;
-      // Its secrets and values go first, since a package installed later from anywhere can take its
-      // id. Whatever fails, the package stays installed, and removing it again finishes the job.
-      // packages.json and its folder change, and tabs and packages hear of it, only once it stands.
+      // What can be put back goes first: packages.json, then its folder, set aside. Its values and
+      // secrets are cleared last, before anyone can install a package with its id, and if either
+      // cannot be, the rest goes back and the package stays installed; removing it again finishes.
+      // Tabs and packages hear of it only once it stands.
       try {
-        this.#settings.forgetSecretsOf(id);
-        this.#settings.forget(owned);
         this.#packages.hold(() => {
           const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined);
-          if (!ours) return;
-          const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
+          const aside = ours ? join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`) : null;
           try {
-            mkdirSync(this.#staging, { recursive: true });
-            this.#move(entry.path, aside, 'its folder could not be moved');
+            if (aside) {
+              mkdirSync(this.#staging, { recursive: true });
+              this.#move(entry!.path, aside, 'its folder could not be moved');
+            }
+            this.#settings.forget(owned);
+            this.#settings.forgetSecretsOf(id);
           } catch (error) {
-            // It goes back as it was: on and allowed outside as before.
+            // It goes back as it was: its folder in place, on and allowed outside as before.
             try {
+              if (aside && existsSync(aside)) this.#move(aside, entry!.path, 'its folder could not be put back');
               this.#packages.restore(id, was);
             } catch (back) {
               throw new Error(`${reason(error)} It is off, and could not be turned back on: ${reason(back)}`, { cause: back });
             }
             throw error;
           }
-          this.#clear(aside);
+          if (aside) this.#clear(aside);
         });
       } catch (error) {
         throw new OperationError('not-saved', `${name} is not removed: ${reason(error)} Removing it again tries again.`, { cause: error });
@@ -450,8 +454,7 @@ export class PackageInstalls {
 
   #record(waiting: Waiting): void {
     const { repo, tag, sha512 } = waiting.release!;
-    const settings = [...new Set([...(this.#packages.entry(waiting.id)?.release?.settings ?? []), ...waiting.entry.manifest!.settings.map((s) => s.id)])];
-    writeRecord(waiting.staged!, { repo, tag, sha512, settings, repositoryId: waiting.repositoryId! });
+    writeRecord(waiting.staged!, { repo, tag, sha512, repositoryId: waiting.repositoryId! });
   }
 
   // A new package's folder goes into the packages folder by one rename, under its id, or its id

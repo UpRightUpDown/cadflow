@@ -79,7 +79,7 @@ export const packagesRemove = defineOperation({
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({}),
-  errors: { ...packageNotFound, 'not-saved': 'Its secrets, its settings, packages.json or its folder could not be changed. The package stays installed, its settings and secrets may be cleared, and removing it again tries again.' },
+  errors: { ...packageNotFound, 'not-saved': 'packages.json, its folder, its settings or its secrets could not be changed. The package stays installed with its secrets, its settings may be cleared, and removing it again tries again.' },
 });
 
 export const packagesSearch = defineOperation({

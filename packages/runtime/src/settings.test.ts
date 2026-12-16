@@ -175,7 +175,7 @@ describe('Settings', () => {
     expect(settings.problems.map((p) => p.message)).toEqual(['cadflow has no setting named tabs.such.', 'cadflow has no setting named acme.views.veiw.']);
   });
 
-  it("forgets every value of the settings it is given, and only those", () => {
+  it("forgets every value of the settings it picks, and only those", () => {
     const { settings, path } = settingsIn(`{
   // mine
   "acme.notes.view": "top",
@@ -184,7 +184,7 @@ describe('Settings', () => {
   "acme.notes.view": "front",
   "acme.notes.old": 2
 }`);
-    settings.forget(['acme.notes.view', 'acme.notes.old']);
+    settings.forget((id) => id.startsWith('acme.notes.'));
     expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'acme.notesy.view': 1, 'tabs.restore': false });
     expect(settings.get('tabs.restore')).toBe(false);
   });

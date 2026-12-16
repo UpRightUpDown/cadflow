@@ -157,15 +157,12 @@ export class Settings {
     };
   }
 
-  /**
-   * Removes the values of these settings from the file, every copy, as removing a package does.
-   * Only ids a package declares are given: another package's id can start with the same words.
-   */
-  forget(ids: readonly string[]): void {
+  /** Removes the values of the settings it picks from the file, every copy, as removing a package does. */
+  forget(picks: (id: string) => boolean): void {
     const held = (text: string | null) =>
       (this.#file.parse(text).root?.children ?? []).flatMap((property) => {
         const id = property.children?.[0]?.value;
-        return typeof id === 'string' && ids.includes(id) ? [id] : [];
+        return typeof id === 'string' && picks(id) ? [id] : [];
       });
     // A file that holds none of them stays as it is, even one with a mistake in it, or none at all.
     if (held(this.#file.readText()).length === 0) return;
