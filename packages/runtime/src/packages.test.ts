@@ -2103,6 +2103,25 @@ describe("a package's typed command", () => {
     await expect(canceled).rejects.toMatchObject({ code: 'canceled', message: 'Shop: Stopped before the first change.' });
   });
 
+  it("tells its packages only an answer it may give, when the chain replaced the command's", async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'listening', listeners: ['command.running', 'command.finished'].map((name) => ({ name, filter: null })) });
+    const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    const chain = tab.last('chain')!;
+    packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: [0.31] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'none short' });
+    await expect(ran).rejects.toMatchObject({ code: 'invalid-result' });
+    expect(tab.last('event')).toMatchObject({ name: 'command.finished', event: { command: 'shop.short', error: { code: 'invalid-result' } } });
+    expect(tab.last('event')!.event).not.toHaveProperty('result');
+  });
+
   it('does not run a version that came back while its chain ran', async () => {
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
     const tab = page(packages, 1);
