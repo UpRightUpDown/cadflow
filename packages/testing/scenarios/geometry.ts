@@ -122,14 +122,10 @@ try {
 
   // In an Assembly, the read says it works only in a Part Studio.
   await client.call(tabsOpen, { url: app.assembly });
-  // The Assembly takes a moment to show; until then the Part Studio may still answer.
-  const code = await poll('the Assembly to answer wrong-place', async () => {
-    const answered = await call('cadflow.partStudio.geometry', { ids: [] }).then(
-      () => undefined,
-      (error: { code?: unknown }) => error.code,
-    );
-    return answered === 'wrong-place' ? answered : undefined;
-  }, 20_000);
+  const code = await call('cadflow.partStudio.geometry', { ids: [] }).then(
+    () => undefined,
+    (error: { code?: unknown }) => error.code,
+  );
   assert.equal(code, 'wrong-place');
   saw('in an Assembly: wrong-place');
 } finally {
