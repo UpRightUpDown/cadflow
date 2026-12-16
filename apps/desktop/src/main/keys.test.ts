@@ -139,7 +139,7 @@ describe('KeyInput', () => {
     expect(ran).toEqual(['tabs.new', 'tabs.new']);
   });
 
-  it('reads the layout as the keys screen starts recording, and tells the shell each time it has read it', async () => {
+  it('reads the layout as the keys screen starts recording, and tells the shell when it has changed', async () => {
     let layout: Record<string, string> = { KeyW: 'z' };
     const read = vi.fn<() => Promise<unknown>>(() => Promise.resolve(layout));
     const told = vi.fn<() => void>();
