@@ -97,7 +97,7 @@ cadflow logs every error your page code lets through, under your package's id, w
 
 An error names the place in your own source, such as `src/count.ts:3:11`, when the page code has a source map. cadflow reads the map named by the page code's last `sourceMappingURL` comment: written into the page code, or a file inside the package folder. Without a map, it names the place in the page code.
 
-When something fails, you see one short notice that names the package. The details go to both logs: what failed, where, and the event or arguments it was given.
+When something fails, you see one short notice that names the package. The details go to both logs: what failed and where. The package log also has the event or arguments it was handling, for a program with full access, such as `cadflow dev --follow`. cadflow's log has the event or a function's arguments, but never a command's, since a key's saved values may be among them.
 
 If the page code throws as it starts, cadflow turns the package off in that tab, and the person sees a message naming it. It runs on in the tabs where it started. If the manifest has a mistake, cadflow uses the package nowhere. `packages.list` gives its state, `failed` when it failed in any tab or `invalid` for a mistake, and the problem, with the file and line:
 

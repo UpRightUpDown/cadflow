@@ -183,7 +183,11 @@ export function registerBrowserOperations(
   });
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
   operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
-  operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
+  operations.handle(packagesLog, async ({ id, ...args }, caller) => {
+    const read = await packages.log(id, args);
+    // What a failure was given may be a key's preset, which only full access sees.
+    return caller.access === 'full' ? read : { ...read, entries: read.entries.map(({ values: _values, ...entry }) => entry) };
+  });
   operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
   // Every tab's page is known to packages from the moment it has one; one that is not is not tested.
   operations.handle(toolkitChecks, ({ id }) => packages.pages.checks(tabs().pageOf(id)) ?? { place: 'none' as const, tested: false, checks: [] });

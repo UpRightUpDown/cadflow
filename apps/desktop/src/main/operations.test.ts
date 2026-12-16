@@ -8,6 +8,7 @@ import { commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { packagesLog } from '@cadflow/contracts/package-dev';
 import { registerBrowserOperations } from './operations.ts';
 
 // Pictures need Electron, which these tests never reach; loading the real one would fetch its binary.
@@ -147,5 +148,14 @@ describe('key presets', () => {
     await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: {} }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
     await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { text: 'x'.repeat(5000) } }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
     expect(keymap.bindings).toEqual([]);
+  });
+
+  it("gives what a failure was given, such as a key's preset, only to a caller with full access", async () => {
+    const entry = { seq: 0, time: '2026-12-16T00:00:00.000Z', package: 'acme', kind: 'command', name: 'acme.find', ms: 1, error: { message: 'No edges.' }, values: { under: '0.5 mm' } };
+    const { operations } = setUp({ packages: { pages: {}, log: async () => ({ entries: [entry], next: 0 }) } });
+    const read = (await operations.call(packagesLog.name, { id: 'acme' }, { access: 'read', via: 'outside' })) as { entries: object[] };
+    expect(JSON.stringify(read.entries)).not.toContain('0.5 mm');
+    expect(read.entries[0]).toMatchObject({ name: 'acme.find', error: { message: 'No edges.' } });
+    expect(await operations.call(packagesLog.name, { id: 'acme' }, outside)).toMatchObject({ entries: [{ values: { under: '0.5 mm' } }] });
   });
 });

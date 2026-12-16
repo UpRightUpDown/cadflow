@@ -26,7 +26,7 @@ const packageLogEntry = z.object({
     })
     .optional()
     .describe('What failed, if it did. For a call, the error the package got back'),
-  values: z.json().optional().describe('On a failure: the event, or the arguments, it was handling. Long values are cut short'),
+  values: z.json().optional().describe('On a failure: the event, or the arguments, it was handling. Long values are cut short. Only a caller with full access gets it'),
 });
 export type PackageLogEntry = z.infer<typeof packageLogEntry>;
 

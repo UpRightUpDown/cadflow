@@ -708,11 +708,12 @@ describe('Packages', () => {
       expect(packages.notice?.text).toBe('Acme views: x is not defined');
     });
 
-    it("writes a command that failed with a code of its own to cadflow's log, with where and what it was given", () => {
+    it("writes a command that failed with a code of its own to cadflow's log, with where but not its arguments", () => {
       const { packages, tab, logged } = listening([]);
       const revision = tab.last('packages')!.packages[0]!.revision;
       packages.pages.receive(1, { type: 'trace', entries: [{ package: 'acme.views', revision, kind: 'command', name: 'acme.views.count', ms: 1, error: { code: 'no-items', message: 'Nothing selected.' }, values: { parts: 2 } }] });
-      expect(logged).toContain('acme.views: Nothing selected, in acme.views.count. It was given: {"parts":2}');
+      // A key's preset may be among a command's arguments, and a program that may only read reads this log.
+      expect(logged).toContain('acme.views: Nothing selected, in acme.views.count.');
     });
 
     it('tells every listening tab when a document opens in a tab and when it leaves', () => {
