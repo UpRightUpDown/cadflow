@@ -60,7 +60,8 @@ export async function makeBranch(client: ControlClient, url: string, name: strin
 
 /**
  * Deletes a branch makeBranch made, from the workspace `url` names, by its id or by the name it was
- * made with. cadflow deletes no workspace a tab has open, so the run's tabs on it close first.
+ * made with. cadflow deletes no workspace a tab has open, so the run's tabs on it close first: by
+ * name, only the tab that made it can have it open, and that tab closes itself.
  */
 export async function deleteBranch(client: ControlClient, url: string, workspace: string): Promise<void> {
   for (const tab of (await client.call(tabsList, {})).tabs) {

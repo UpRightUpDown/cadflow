@@ -225,11 +225,11 @@ export function documentKit(world: PageWorld): void {
 
   // Onshape answers every workspace at once, as a list; deleted ones it lists by another call.
   // Each says whether Onshape lets it be deleted: Main never is.
-  async function workspacesOf(documentId: unknown, name: string): Promise<{ id: string; name: string; canDelete: boolean }[]> {
+  async function workspacesOf(documentId: unknown, name: string): Promise<{ id: string; name: string; canDelete: boolean | null }[]> {
     const answer = await served(() => call(use('workspaceList'), 'query', { documentId, offset: 0 }), "this document's workspaces");
     const shaped = Array.isArray(answer) && answer.every((workspace: Any) => typeof workspace?.id === 'string' && typeof workspace.name === 'string');
     if (!shaped) throw fail('not-available', `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.`);
-    return (answer as Any[]).map((workspace) => ({ id: workspace.id as string, name: workspace.name as string, canDelete: workspace.canDelete === true }));
+    return (answer as Any[]).map((workspace) => ({ id: workspace.id as string, name: workspace.name as string, canDelete: typeof workspace.canDelete === 'boolean' ? (workspace.canDelete as boolean) : null }));
   }
 
   // The document's workspaces, when the one `from` asked in is still among them: `from` is the
@@ -341,11 +341,13 @@ export function documentKit(world: PageWorld): void {
     if (workspace === asked.get('workspaceId')) throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
     // Onshape's list says which workspaces it lets be deleted, as its panel offers Delete: never Main.
     // One it does not mark as deletable is left alone.
-    if (!workspaces.find((w) => w.id === workspace)!.canDelete) throw fail('not-allowed', `Onshape does not let ${args.workspace} be deleted: Main never can be.`);
+    const target = workspaces.find((w) => w.id === workspace)!;
+    if (target.canDelete === null) throw fail('not-available', "document.deleteWorkspace is off: Onshape's list of workspaces does not say which may be deleted. Onshape itself is fine.");
+    if (!target.canDelete) throw fail('not-allowed', `Onshape does not let you delete ${target.name}. It never lets Main be deleted.`);
     // The runtime reads the workspaces cadflow's tabs have open, now, right before the delete.
     const kept = typeof args.keep === 'function' ? ((await (args.keep as () => Promise<unknown>)()) as unknown) : null;
     if (!Array.isArray(kept)) throw fail('not-available', 'cadflow could not tell which workspaces its other tabs have open, so it deletes none.');
-    if (kept.includes(workspace)) throw fail('wrong-place', `${args.workspace} is open in another cadflow tab: close it there before you delete it.`);
+    if (kept.includes(workspace)) throw fail('wrong-place', `${target.name} is open in another cadflow tab: close it there before you delete it.`);
     if (moved()) throw fail('wrong-place', movedAway);
     await served(() => call(use('branching'), 'delete', { documentId, workspaceId: workspace }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
     return undefined;

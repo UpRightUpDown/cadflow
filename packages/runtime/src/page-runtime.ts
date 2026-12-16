@@ -1137,15 +1137,18 @@ export function startPage(host: PageHost): void {
           const open = await workspacesOpen();
           return alive(pkg) ? open : null;
         };
-        // The person is asked about the workspace by its name and id, and the id they saw is the one deleted.
-        const what = async () => {
-          const listed = await toolkit!.call('document.workspaces', {});
-          const found = 'value' in listed && Array.isArray(listed.value) ? (listed.value as { id: string; name: string }[]).filter((w) => w.id === given.workspace || w.name === given.workspace) : [];
-          if (found.length !== 1) return described(name, given);
-          given = { ...given, workspace: found[0]!.id };
-          return [`Delete the workspace ${found[0]!.name} (${found[0]!.id})`];
-        };
-        return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, { ...given, keep }) : off(pkg.name)), what);
+        const send = () => (alive(pkg) ? toolkit!.call(name, { ...given, keep }) : off(pkg.name));
+        if (asking.length === 0) return gatedTurn(given, send);
+        // The person is asked about one workspace by its id and name, and the id they saw is the one
+        // deleted; one that cannot be named so is refused without asking.
+        return Promise.resolve(toolkit.call('document.workspaces', {})).then((listed): ToolkitAnswer | Promise<ToolkitAnswer> => {
+          if ('error' in listed) return listed;
+          const found = Array.isArray(listed.value) ? (listed.value as { id: string; name: string }[]).filter((w) => w.id === given.workspace || w.name === given.workspace) : [];
+          if (found.length !== 1) return { error: { code: 'not-found', message: `This document has ${found.length === 0 ? 'no workspace' : 'several workspaces'} named ${String(given.workspace)}: give one of its workspaces' ids, as document.workspaces answers them.` } };
+          const [{ id, name: called }] = found as [{ id: string; name: string }];
+          given = { ...given, workspace: id };
+          return gatedTurn(given, send, () => [`Delete the workspace ${id}, ${called.slice(0, 200)}`]);
+        });
       }
       const send = () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name));
       // A call that does not wait its turn, as an import that can take minutes, holds up nothing after it.

@@ -426,7 +426,7 @@ describe('document.deleteWorkspace', () => {
     const away = page({ listed });
     away.open(workspaces[1]!);
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[1] })).toEqual({
-      error: { code: 'not-allowed', message: 'Onshape does not let Main be deleted: Main never can be.' },
+      error: { code: 'not-allowed', message: 'Onshape does not let you delete Main. It never lets Main be deleted.' },
     });
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toEqual({
       error: { code: 'wrong-place', message: 'Try is open in another cadflow tab: close it there before you delete it.' },
@@ -438,11 +438,13 @@ describe('document.deleteWorkspace', () => {
 
   it("deletes nothing Onshape does not mark as deletable, or when it cannot tell what the other tabs keep", async () => {
     const unnamed = page({ listed: [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design' }] });
-    expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-available' } });
+    const kept = page({ listed: [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: false }] });
+    expect(await call(kept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-allowed' } });
     const unkept = page();
     expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: undefined })).toMatchObject({ error: { code: 'not-available' } });
     expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: async () => null })).toMatchObject({ error: { code: 'not-available' } });
-    expect([...unnamed.deleted, ...unkept.deleted]).toEqual([]);
+    expect([...unnamed.deleted, ...kept.deleted, ...unkept.deleted]).toEqual([]);
   });
 
   it("gives Onshape's refusal", async () => {

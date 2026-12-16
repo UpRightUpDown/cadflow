@@ -2087,12 +2087,16 @@ describe('changes for outside programs', () => {
     const page = tab({ element: () => 'e1', workspace: () => 'w1', call: call as OnshapePage['call'] });
     await page.send(packages([]));
     await page.send({ type: 'call', call: 1, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Try' }, outside: ['p1'] });
-    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Delete the workspace Try (bbbbbbbbbbbbbbbbbbbbbbbb)'] })]));
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Delete the workspace bbbbbbbbbbbbbbbbbbbbbbbb, Try'] })]));
     expect(deleted).toEqual([]);
     await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
     await vi.waitFor(() => expect(page.of('workspacesOpen')).toHaveLength(1));
     await page.send({ type: 'workspacesOpen', call: page.of('workspacesOpen')[0]!.call, workspaces: [] });
     await vi.waitFor(() => expect(deleted).toEqual([{ workspace: 'bbbbbbbbbbbbbbbbbbbbbbbb', keep: [] }]));
+    // One it cannot name as a single workspace, or whose list cannot be read, is refused without asking.
+    await page.send({ type: 'call', call: 2, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Nowhere' }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 2, code: 'not-found' })]));
+    expect(page.of('ask')).toHaveLength(1);
   });
 
   it('sends nothing when the person refuses, and answers refused with their reason', async () => {
