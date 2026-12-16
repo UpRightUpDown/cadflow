@@ -66,7 +66,7 @@ export class Station {
       case 'tool':
         return this.#set({ tool: request.id && this.#state.tools?.some((t) => t.description.id === request.id) ? request.id : null });
       case 'run':
-        return this.#run(request.args);
+        return this.#run(request);
       case 'cancel':
         return this.#cancel();
     }
@@ -154,7 +154,18 @@ export class Station {
     }
   }
 
+  // Reads the tabs and tools again. A read that fails, as when the chosen tab closes while it runs,
+  // is said and left: the next event reads them again.
   async #refresh(connection: Connection): Promise<void> {
+    try {
+      await this.#read(connection);
+    } catch (error) {
+      if (closed(error)) throw error;
+      this.#set({ note: `The station could not read cadflow's tabs and tools: ${message(error)}` });
+    }
+  }
+
+  async #read(connection: Connection): Promise<void> {
     const { tabs } = await connection.call(tabsList, {});
     if (this.#connection !== connection) return;
     const target = this.#state.target;
@@ -169,8 +180,10 @@ export class Station {
   async #choose(target: Target | null): Promise<void> {
     const connection = this.#connection;
     if (!connection) return;
-    if (typeof target === 'number' && !this.#state.tabs?.some((t) => t.id === target)) return;
     this.#chosen++;
+    if (typeof target === 'number' && !this.#state.tabs?.some((t) => t.id === target)) {
+      return this.#set({ target: null, targetNote: 'That tab closed. Choose another to inspect.', tools: null, tool: null });
+    }
     this.#set({ target, targetNote: null, tools: null, tool: null });
     if (target !== null) await this.#readTools(connection, target).catch((error: unknown) => closed(error) || this.#set({ note: `The station could not read the tools: ${message(error)}` }));
   }
@@ -195,11 +208,14 @@ export class Station {
     this.#set({ tools, tool: tools.some((t) => t.description.id === this.#state.tool) ? this.#state.tool : null });
   }
 
-  async #run(args: Record<string, Json>): Promise<void> {
+  // Runs only what the person saw: the tool and target the window asked with must still be chosen.
+  async #run(asked: { tool: string; target: Target; args: Record<string, Json> }): Promise<void> {
     const connection = this.#connection;
     const { target, run: last } = this.#state;
     const tool = this.#state.tools?.find((t) => t.description.id === this.#state.tool);
     if (!connection || target === null || !tool || (last && going(last.status))) return;
+    if (asked.tool !== tool.description.id || asked.target !== target) return this.#set({ note: 'What you chose changed before the run began, so nothing ran. Check the tool and target, then run it again.' });
+    const { args } = asked;
     const { id, title } = tool.description;
     const view = {};
     this.#current = view;
@@ -257,6 +273,7 @@ export class Station {
 
 function seen(run: RunInfo): Partial<RunView> {
   return {
+    id: run.id,
     status: run.status,
     result: run.result,
     stoppedBy: run.stoppedBy,

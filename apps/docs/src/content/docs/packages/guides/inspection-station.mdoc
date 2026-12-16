@@ -47,11 +47,11 @@ Select a tool, fill in its arguments and click its **Run** button. The station s
 
 The station checks nothing itself. cadflow checks the arguments before the command runs. When they do not fit, the run fails and the station shows what cadflow says of each field under that field. When cadflow refuses a command for another reason, such as the wrong kind of tab, the station shows cadflow's message and its error code. [The manifest reference](/packages/reference/manifest/) says how a command declares its arguments.
 
-While a command runs, click **Cancel run** to ask cadflow to cancel it. cadflow cancels a command only before its code starts.
+The station runs one command at a time. While a command runs, click **Cancel run** to ask cadflow to cancel it. cadflow cancels a command only before its code starts.
 
 ## When contact ends during a run
 
-If contact with cadflow ends while a command runs, the station shows **Outcome unknown**. The new pairing is a different program, so it cannot ask cadflow how that run ended. Check the model in cadflow before you run the command again.
+If contact with cadflow ends while a command runs, the station shows the command with **Outcome unknown**, beside the button to pair again. The new pairing is a different program, so it cannot ask cadflow how that run ended. Check the model in cadflow before you run the command again.
 
 ## Build a program like it
 

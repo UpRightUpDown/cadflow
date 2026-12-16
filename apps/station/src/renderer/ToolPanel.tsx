@@ -7,7 +7,7 @@ import { NumberField } from '@cadflow/ui/components/number-field';
 import { Input } from '@cadflow/ui/components/input';
 import { Switch } from '@cadflow/ui/components/switch';
 import { Textarea } from '@cadflow/ui/components/textarea';
-import type { Json, RunView, StationState, Tool } from '../shared/state.ts';
+import type { Json, RunView, StationState, Target, Tool } from '../shared/state.ts';
 import { argsOf, fieldsOf, problemsByField, startingEntries, type Entries, type Field } from './args-form.ts';
 import { ResultView } from './ResultView.tsx';
 
@@ -29,22 +29,25 @@ export function ToolPanel({ state }: { state: StationState }) {
           <span className="font-mono">{description.id}</span>
         </p>
       </div>
-      <ArgsForm key={`${description.id}@${state.target}`} tool={tool} run={run} />
+      <ArgsForm key={`${description.id}@${state.target}`} tool={tool} target={state.target} run={run} elsewhere={run === null && state.run && going(state.run) ? state.run : null} />
       {run && <RunStatus run={run} />}
     </div>
   );
 }
 
-function ArgsForm({ tool, run }: { tool: Tool; run: RunView | null }) {
+const going = (run: RunView) => run.status === 'starting' || run.status === 'running';
+
+function ArgsForm({ tool, target, run, elsewhere }: { tool: Tool; target: Target; run: RunView | null; elsewhere: RunView | null }) {
   const { description } = tool;
   const fields = fieldsOf(description);
   const [entries, setEntries] = useState<Entries>(() => (fields ? startingEntries(fields) : {}));
   const [text, setText] = useState('{}');
   const [mistake, setMistake] = useState<string | null>(null);
-  const going = run?.status === 'starting' || run?.status === 'running';
+  const running = run !== null && going(run);
   const problems = problemsByField(fields ?? [], run?.error?.fields ?? []);
   const submit = () => {
-    if (fields) return void ask({ type: 'run', args: argsOf(fields, entries) });
+    const send = (args: Record<string, Json>) => void ask({ type: 'run', tool: description.id, target, args });
+    if (fields) return send(argsOf(fields, entries));
     let args: unknown;
     try {
       args = JSON.parse(text);
@@ -53,7 +56,7 @@ function ArgsForm({ tool, run }: { tool: Tool; run: RunView | null }) {
     }
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return setMistake('Write the arguments as an object, such as { "under": 2 }.');
     setMistake(null);
-    void ask({ type: 'run', args: args as Record<string, Json> });
+    send(args as Record<string, Json>);
   };
   return (
     <form
@@ -82,15 +85,17 @@ function ArgsForm({ tool, run }: { tool: Tool; run: RunView | null }) {
         ))
       )}
       <div className="flex gap-2">
-        <Button type="submit" disabled={description.person || going}>
+        <Button type="submit" disabled={description.person || running || elsewhere !== null}>
           Run {description.title}
         </Button>
-        {going && (
+        {/* cadflow can cancel a run once it has said which run it is. */}
+        {running && run.id !== undefined && (
           <Button variant="outline" onClick={() => void ask({ type: 'cancel' })}>
             Cancel run
           </Button>
         )}
       </div>
+      {elsewhere && <p className="text-xs text-muted-foreground">{elsewhere.title} is still running. The station runs one tool at a time.</p>}
       {description.person ? (
         <p className="text-xs text-muted-foreground">Only you run this, from its key or the palette in cadflow.</p>
       ) : (
@@ -175,7 +180,7 @@ const said: Record<RunView['status'], string> = {
   unknown: 'Outcome unknown',
 };
 
-function RunStatus({ run }: { run: RunView }) {
+export function RunStatus({ run }: { run: RunView }) {
   return (
     <section aria-label="Last run" className="flex flex-col gap-2 border-t border-border pt-4">
       <p role="status" className="text-sm font-medium text-foreground">

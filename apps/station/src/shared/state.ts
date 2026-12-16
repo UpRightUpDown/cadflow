@@ -34,6 +34,8 @@ export interface RunView {
   command: string;
   title: string;
   target: Target;
+  /** cadflow's id for it, once runs.start answers. */
+  id?: string | undefined;
   status: 'starting' | 'running' | 'done' | 'stopped' | 'failed' | 'canceled' | 'not-run' | 'unknown';
   result?: Json | undefined;
   stoppedBy?: string | undefined;
@@ -58,12 +60,14 @@ export interface StationState {
   run: RunView | null;
 }
 
+const target = z.union([z.number().int().positive(), z.literal('cadflow')]);
+
 /** What the window asks the main process for. Checked in the main process, as anything from a page is. */
 export const stationRequest = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pair') }),
-  z.object({ type: z.literal('target'), target: z.union([z.number().int().positive(), z.literal('cadflow')]).nullable() }),
+  z.object({ type: z.literal('target'), target: target.nullable() }),
   z.object({ type: z.literal('tool'), id: z.string().min(1).max(200).nullable() }),
-  z.object({ type: z.literal('run'), args: z.record(z.string(), z.json()) }),
+  z.object({ type: z.literal('run'), tool: z.string().min(1).max(200), target, args: z.record(z.string(), z.json()) }),
   z.object({ type: z.literal('cancel') }),
 ]);
 export type StationRequest = z.infer<typeof stationRequest>;

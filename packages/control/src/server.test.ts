@@ -371,12 +371,16 @@ describe('the control server', () => {
       expect(shouted).toEqual([]);
     });
 
-    it('unpairs a program paired for one connection once that connection closes', async () => {
+    it('gives a program paired for one connection that one connection, and unpairs it when it closes', async () => {
       const started = await start();
       const { token, program } = await paired(started, 'read', 'read', 'connection');
       expect(program.lasts).toBe('connection');
       const client = await ControlClient.connectTo({ port: started.file.port, token });
       expect(await client.call(echo, { text: 'hi' })).toEqual({ text: 'hi' });
+      // Its one connection is the only way in: no second socket, and no MCP, which holds none.
+      expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(409);
+      const mcp = await fetch(`http://127.0.0.1:${started.file.port}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' });
+      expect(mcp.status).toBe(403);
       const unpaired = new Promise<void>((resolve) => started.programs.subscribe(() => started.programs.list().length === 0 && resolve()));
       await client.close();
       await unpaired;

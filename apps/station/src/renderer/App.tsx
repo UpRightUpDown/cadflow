@@ -5,7 +5,7 @@ import { Empty } from '@cadflow/ui/components/empty';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Notice } from '@cadflow/ui/components/notice';
 import type { StationState, Target } from '../shared/state.ts';
-import { ToolPanel } from './ToolPanel.tsx';
+import { RunStatus, ToolPanel } from './ToolPanel.tsx';
 
 const ask = window.station.request;
 
@@ -53,11 +53,19 @@ function Body({ state }: { state: StationState }) {
       {note}
     </Notice>
   );
+  // A run whose outcome was lost with contact stays in view until the person pairs and looks again.
+  const lostRun = state.run?.status === 'unknown' && (
+    <div className="mt-4 w-full max-w-md text-left">
+      <p className="text-sm font-medium text-foreground">{state.run.title}</p>
+      <RunStatus run={state.run} />
+    </div>
+  );
   if (contact.kind === 'not-running') {
     return (
       <Centered>
         <Empty heading="cadflow is not running" line={`Start cadflow on ${state.folder}. The station sees it as soon as it starts.`} />
         {noteLine}
+        {lostRun}
       </Centered>
     );
   }
@@ -79,6 +87,7 @@ function Body({ state }: { state: StationState }) {
           }
         />
         {noteLine}
+        {lostRun}
       </Centered>
     );
   }

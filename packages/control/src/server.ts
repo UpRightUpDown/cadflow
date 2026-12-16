@@ -71,15 +71,16 @@ export async function startControlServer(options: {
   const pairing = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   pairing.on('connection', (socket) => servePair(socket, programs, log));
   const held = new Map<WebSocket, { caller: Caller; token: string }>();
+  // A program paired for one connection gets exactly one: JSON-RPC only, one socket at a time, and
+  // unpaired when it closes, so its pairing ends when that connection does.
+  const oneConnection = (caller: Caller) => caller.program !== undefined && programs.list().find((p) => p.id === caller.program)?.lasts === 'connection';
+  const connected = (caller: Caller) => [...held.values()].some((h) => h.caller.program === caller.program);
   sockets.on('connection', (socket: WebSocket, caller: Caller, token: string) => {
     if (caller.program) {
       held.set(socket, { caller, token });
       socket.once('close', () => {
         held.delete(socket);
-        // A program paired for one connection is unpaired once it has none open.
-        const program = caller.program!;
-        if (programs.list().find((p) => p.id === program)?.lasts !== 'connection') return;
-        if (![...held.values()].some((h) => h.caller.program === program)) unpair(programs, program, log);
+        if (oneConnection(caller)) unpair(programs, caller.program!, log);
       });
     }
     serveRpc(socket, operations, caller, token, programs, log);
@@ -92,6 +93,7 @@ export async function startControlServer(options: {
       return reply(response, ...caller);
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
+    if (oneConnection(caller)) return reply(response, 403, 'A program paired for one connection uses that JSON-RPC connection only.');
     // The answer has gone out once the response closes, finished or cut.
     const sent = new Promise((resolve) => response.once('close', resolve));
     void answering(sent, () => serveMcp(request, response, operations, caller, programs, log));
@@ -101,7 +103,13 @@ export async function startControlServer(options: {
     const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
     // Asking to pair needs no token; it still refuses a web page.
     const caller = path === '/pair' ? (request.headers.origin === undefined ? null : ([403, 'Requests from web pages are refused.'] as [number, string])) : admit(request);
-    const refused = Array.isArray(caller) ? caller : path === '/rpc' || path === '/pair' ? null : ([404, 'Not found.'] as [number, string]);
+    const refused = Array.isArray(caller)
+      ? caller
+      : path !== '/rpc' && path !== '/pair'
+        ? ([404, 'Not found.'] as [number, string])
+        : caller !== null && oneConnection(caller) && connected(caller)
+          ? ([409, 'This program is paired for one connection, and it is open.'] as [number, string])
+          : null;
     if (refused) {
       log('warn', `Refused a connection: ${refused[1]}`);
       socket.end(`HTTP/1.1 ${refused[0]} ${refused[1]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
