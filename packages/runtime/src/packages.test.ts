@@ -2886,7 +2886,7 @@ describe('proposals', () => {
     const id = idOf(await propose());
     packages.turnOff('acme.rounds');
     packages.turnOn('acme.rounds');
-    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'Acme rounds is off or broken now.' });
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'Acme rounds went off or broke since it was proposed.' });
     expect(packages.proposals.discard(id, undefined)).toMatchObject({ state: 'discarded', reason: 'You discarded it.' });
   });
 

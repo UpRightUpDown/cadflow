@@ -72,6 +72,9 @@ export class Proposals {
     if (at !== -1) throw new OperationError('invalid-args', `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.`);
     const now = await this.#observe(made.page, true);
     if (!sameModel(before, now)) throw new OperationError('stale', 'The model changed while cadflow checked the edges. Propose it again.');
+    // The package may have gone off or been read again during the reads, after sync() last ran.
+    const still = this.#world.running(made.package);
+    if (still?.revision !== pkg.revision) throw new OperationError('off', `${made.package} stopped while cadflow checked the edges.`);
     const when = new Date().toISOString();
     const proposal: Proposal = {
       id: randomUUID(),
@@ -160,7 +163,7 @@ export class Proposals {
   #packageChange(k: Kept): string | null {
     const { package: was } = k.proposal;
     const pkg = this.#world.running(was.id);
-    if (!pkg) return `${was.name} is off or broken now.`;
+    if (!pkg) return `${was.name} went off or broke since it was proposed.`;
     if (pkg.version !== was.version) return `${was.name} changed to version ${pkg.version}.`;
     if (pkg.revision !== k.revision) return `${was.name} was read again since.`;
     return null;
@@ -174,15 +177,15 @@ export class Proposals {
   }
 
   /**
-   * The model the page shows. A package proposing hears the toolkit's own refusal, as from any read;
-   * for the operations, any failure is `not-available`, the one code they declare for it.
+   * The model the page shows. A package proposing hears the toolkit's own refusal, as from any read.
+   * The operations hear `failed` when the tab did not answer in time, and `not-available` for the rest.
    */
   async #observe(page: number, keepCode = false): Promise<Observation> {
     let answer: unknown;
     try {
       answer = await this.#world.read(page, 'cadflow.model.observation', {});
     } catch (error) {
-      if (keepCode) throw error;
+      if (keepCode || (error instanceof OperationError && error.code === 'failed')) throw error;
       const message = error instanceof Error ? error.message : String(error);
       throw new OperationError('not-available', `cadflow could not read the model in the proposal's tab: ${message}`);
     }
