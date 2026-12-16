@@ -5,9 +5,10 @@
 // screen. Moved to a window of its own, it leaves the strip, comes back in its window after a
 // restart, goes back to the strip, and its close command closes it. Moved to a window again and
 // started with the package off, it does not come back; turned on, its command opens it in its
-// window; turning the package off closes it, in its window or in the strip.
+// window; turning the package off closes it, in its window or in the strip, and so does the
+// package breaking or its folder going.
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
@@ -138,6 +139,27 @@ try {
   assert.deepEqual((await tabs(client)).map((tab) => tab.id), others);
   await third.windowShot('package-off');
   saw('in the strip, its tab closed with the package and the other tabs stayed');
+
+  // A package that breaks stops, and so does one whose folder goes: each takes its tab with it.
+  const folder = join(third.userFolder, 'packages', 'acme.parts');
+  const manifest = join(folder, 'manifest.json');
+  const working = readFileSync(manifest, 'utf8');
+  const shown = () => poll('the parts browser to open', () => client.call(commandsRun, { id: 'acme.parts.browser.show' }), 20_000);
+  const closed = (why: string) => poll(`the parts browser to close as ${why}`, async () => (await browserTabs(client)).length === 0, 20_000);
+  await client.call(packagesTurnOn, { id: 'acme.parts' });
+  await shown();
+  assert.equal((await browserTabs(client)).length, 1);
+  writeFileSync(manifest, '{ "id": "acme.parts" }');
+  await closed('its manifest breaks');
+  await third.windowShot('package-broken');
+  saw('its manifest broken, the package stopped and its tab closed');
+  writeFileSync(manifest, working);
+  await shown();
+  assert.equal((await browserTabs(client)).length, 1);
+  rmSync(folder, { recursive: true });
+  await closed('its folder goes');
+  await third.windowShot('package-removed');
+  saw('its folder removed, the package stopped and its tab closed');
 } finally {
   await third.quit();
 }

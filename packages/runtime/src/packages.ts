@@ -179,10 +179,17 @@ export class Packages {
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
   /** Where packages' own tabs open and close, by the address of their page. The desktop app sets it. */
-  ownTabs: { show: (url: string) => Promise<unknown>; close: (url: string) => Promise<void>; isOpen: (url: string) => boolean } = {
+  ownTabs: {
+    show: (url: string) => Promise<unknown>;
+    close: (url: string) => Promise<void>;
+    isOpen: (url: string) => boolean;
+    /** Closes every tab of a package that stopped running, without asking its pages. */
+    closeAll: (id: string) => void;
+  } = {
     show: () => Promise.reject(new OperationError('not-available', 'Tabs cannot open here.')),
     close: async () => {},
     isOpen: () => false,
+    closeAll: () => {},
   };
 
   /** Why the last update check refused a package's update, as packages.list shows it. */
@@ -951,6 +958,7 @@ ${code}
         p.removeCommands = null;
       }
     }
+    const was = this.#active;
     this.#active = this.#activeSet();
     this.#restartDependents();
     for (const id of this.#on) {
@@ -967,6 +975,8 @@ ${code}
       ),
     );
     this.pages.sync();
+    // A package that stopped, turned off, broken or removed, takes its own tabs with it.
+    for (const id of was) if (!this.#active.has(id)) this.ownTabs.closeAll(id);
   }
 
   // A secret is read only with cadflow.secrets.get, in host code, so it goes to no tab or host with the rest.
