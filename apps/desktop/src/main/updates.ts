@@ -121,7 +121,8 @@ export class Updates {
     const updater = await this.#load();
     if (!updater) return 'unavailable';
     const before = this.state;
-    const offered = before.state === 'available' || before.state === 'ready' || before.failed === 'install';
+    // An update on offer stays on screen while cadflow looks again.
+    const offered = before.version !== undefined;
     if (!offered) this.#set({ state: 'checking' });
     try {
       const version = await this.#look(updater);
@@ -136,14 +137,17 @@ export class Updates {
         this.#set({ state: 'idle' });
         return 'current';
       }
-      if (offered && before.version === version) return 'found';
-      this.#log.write('info', 'updates', `cadflow ${version} is out.${this.#installsItself ? '' : ' Its release page has the download.'}`);
-      this.#set({ state: 'available', version, install: this.#installsItself ? 'restart' : 'download' });
-      if (!asked && this.#installsItself) await this.#act(() => this.#fetch(updater, version));
+      if (!offered || before.version !== version) {
+        this.#log.write('info', 'updates', `cadflow ${version} is out.${this.#installsItself ? '' : ' Its release page has the download.'}`);
+        this.#set({ state: 'available', version, install: this.#installsItself ? 'restart' : 'download' });
+      }
+      // A check of cadflow's own downloads what is on offer, but not an update that did not install.
+      const { state, failed } = this.state;
+      if (!asked && this.#installsItself && (state === 'available' || failed === 'download')) await this.#act(() => this.#fetch(updater, version));
       return 'found';
     } catch (error) {
       this.#log.write('warn', 'updates', `The update check failed: ${firstLine(error)}`);
-      this.#set(asked ? { state: 'failed', failed: 'check' } : before);
+      if (this.state.state === 'checking') this.#set(asked ? { state: 'failed', failed: 'check' } : before);
       return 'failed';
     }
   }
@@ -184,7 +188,7 @@ export class Updates {
     const path = this.#recordPath();
     try {
       const { from, to } = installRecord.parse(JSON.parse(readFileSync(path, 'utf8')));
-      if (from !== this.#version || to === from) return;
+      if (from !== this.#version) return;
       this.#log.write('warn', 'updates', `cadflow ${to} did not install. cadflow ${from} is still running.`);
       this.state = { state: 'failed', version: to, failed: 'install' };
     } catch {

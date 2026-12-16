@@ -159,11 +159,13 @@ describe('Updates', () => {
       updater.emit('error', new Error('connection reset'));
       throw new Error('connection reset');
     });
-    const { updates, written } = setUp({ updater });
+    const { updates, written, states } = setUp({ updater });
     await updates.check();
     expect(updates.state).toEqual({ state: 'failed', version: '0.2.0', failed: 'download' });
     expect(written.filter((m) => m.includes('connection reset'))).toHaveLength(1);
+    states.length = 0;
     await updates.check();
+    expect(states[0]?.state).toBe('downloading');
     expect(updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
   });
 
@@ -184,6 +186,15 @@ describe('Updates', () => {
     const { updates } = setUp({ updater: fakeUpdater({ version: null }) });
     expect(await updates.check({ asked: true })).toBe('current');
     expect(updates.state).toEqual({ state: 'idle' });
+  });
+
+  it('downloads at its own next check an update that a check someone asked for offered', async () => {
+    const { updates, updater } = setUp();
+    await updates.check({ asked: true });
+    expect(updater.downloadUpdate).not.toHaveBeenCalled();
+    await updates.check();
+    expect(updater.downloadUpdate).toHaveBeenCalledOnce();
+    expect(updates.state).toEqual({ state: 'ready', version: '0.2.0', install: 'restart' });
   });
 
   it('keeps an update on offer on screen while it looks again', async () => {

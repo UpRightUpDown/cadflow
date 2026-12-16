@@ -11,7 +11,7 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
-import { logLine } from '../src/logs.ts';
+import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
 import { serveSite } from '../src/site.ts';
 
@@ -66,8 +66,9 @@ try {
   saw(`${await logLine(app.client, 'download of cadflow 9.9.9 failed', -1)}`);
   assert.equal(await available('updates.download'), true);
   await app.windowShot('download-failed');
+  const mark = await logMark(app.client);
   const downloading = app.client.call(commandsRun, { id: 'updates.download' });
-  await logLine(app.client, 'Downloading cadflow', -1);
+  await logLine(app.client, 'Downloading cadflow', mark);
   // Part of the way through, so the button shows progress.
   await poll('part of the download', async () => served >= installer.length / 2, 10_000);
   await app.windowShot('downloading');
