@@ -1421,7 +1421,8 @@ export interface Commands {
    * runs in, whichever is on screen. From host code and your own tab it runs in the tab `tab` names,
    * or else the document in the focused pane of cadflow's main window: while your own tab is the
    * one in that pane there is none, even with a document on screen in another pane, and the call
-   * fails with `not-available`.
+   * fails with `not-available`. A command that works anywhere takes no tab and runs in its
+   * package's host. Packages hear of it in the active tab, wherever your code runs.
    *
    * Use a command for an action, something the person could ask for themselves. To ask another
    * package for data, call one of its functions with `functions.call`.
@@ -1430,12 +1431,19 @@ export interface Commands {
    * @throws not-needed The command is another package's, and your manifest's `needs` does not list it.
    * @throws protected The command is one no package may run: cadflow's own, or one only the person runs.
    * @throws package-off The package the command belongs to is off, or went off before it ran.
-   * @throws cycle The command is already running there for a package's call, as when commands run each other in a loop.
+   * @throws cycle Your package's earlier call of the command from the same tab, or from your host, is still running, as when commands run each other in a loop.
    * @throws revoked Your package was turned off or reloaded before the command ran.
-   * @throws invalid-args The arguments do not fit the command. The message names each that is wrong.
+   * @throws invalid-args The arguments do not fit the command, or `tab` is not a tab's id or was given from page code. The message names each that is wrong.
    * @throws missing-args The command needs arguments you did not give. The message names each.
    * @throws invalid-result The command's code answered something its manifest does not allow.
-   * @throws not-available The command does not work where it would run.
+   * @throws wrong-place The command does not work in the tab it would run in. The message names where it works.
+   * @throws not-in-tab You named a tab for a command that works anywhere.
+   * @throws not-available There is no tab for it to run in, or its package's host is off.
+   * @throws target-changed The tab loaded again, or moved to another element, while the command waited to run.
+   * @throws command-changed The command changed while it waited to run, as when its package reloads.
+   * @throws refused You refused a change it would make for an outside program.
+   * @throws canceled A package stopped the change the command made.
+   * @throws off From page code: your package was turned off or stopped while it waited.
    * @throws failed The command's code failed. The message says why.
    * @example
    * // The manifest: "needs": [{ "id": "acme.edges", "commands": ["acme.edges.short"] }]
@@ -1545,7 +1553,7 @@ export interface CommandEvent {
   args: { [key: string]: Json };
   /** Who asked for it at first. */
   source: CommandSource;
-  /** The package whose code ran it with `commands.run`, for whoever `source` names. */
+  /** The package whose code ran it with `commands.run`. `source` is then `outside` while the package works for a paired program, and otherwise `shell`. */
   package?: string;
 }
 
@@ -1557,7 +1565,7 @@ export interface CommandFinishedEvent {
   args: { [key: string]: Json };
   /** Who asked for it at first. */
   source: CommandSource;
-  /** The package whose code ran it with `commands.run`, for whoever `source` names. */
+  /** The package whose code ran it with `commands.run`. `source` is then `outside` while the package works for a paired program, and otherwise `shell`. */
   package?: string;
   /** What it answered, if it answered anything. */
   result?: Json;

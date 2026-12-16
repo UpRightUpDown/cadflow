@@ -1,16 +1,20 @@
 // One package runs another's command, with no Onshape sign-in. Initech inspect's manifest lists
 // Acme edges' Find short edges in its needs, and the Packages screen shows that line before it is
-// turned on, in light and dark. Its host code runs the command for an outside program: the answer
-// comes back checked, Acme edges' code hears who ran it, and command.finished names both the
-// program and the package. A command the manifest does not list, arguments Acme edges' manifest
+// turned on, in light and dark. Its host code runs the command for a paired program: the answer
+// comes back checked, Acme edges' code hears who ran it, and command.finished says it was outside
+// work and names the package. A command the manifest does not list, arguments Acme edges' manifest
 // does not allow, and Acme edges turned off are each refused with their own code.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { eventsRead } from '@cadflow/contracts/events';
 import { logsRead } from '@cadflow/contracts/operations';
 import { packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
+import { programsList } from '@cadflow/contracts/programs';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
-import { findPage, waitFor } from '../src/devtools.ts';
+import { main } from '@cadflow/control/cli';
+import { ControlClient } from '@cadflow/control/client';
+import { readControlFile } from '@cadflow/control/control-file';
+import { findPage, pressButton, waitFor } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
@@ -19,9 +23,10 @@ const lengths = [0.31, 0.5, 1.9, 2];
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ env: { CADFLOW_THEME: theme }, packages: ['acme.edges', 'initech.inspect'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' } });
-  const { client } = app;
+  const { client, userFolder } = app;
   const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
-  const inspect = (args: object) => client.call(commandsRun, { id: 'initech.inspect.edges', args: args as never });
+  let program: ControlClient | undefined;
+  const inspect = (args: object) => (program ?? client).call(commandsRun, { id: 'initech.inspect.edges', args: args as never });
   try {
     const listed = (await client.call(packagesList, {})).packages.find((p) => p.id === 'initech.inspect');
     assert.ok(listed?.reaches.includes(line), JSON.stringify(listed?.reaches));
@@ -33,13 +38,19 @@ for (const theme of ['light', 'dark'] as const) {
 
     await client.call(packagesTurnOn, { id: 'acme.edges' });
     await client.call(packagesTurnOn, { id: 'initech.inspect' });
+    const token: string[] = [];
+    const pairing = main(['pair', 'Edge script', '--access', 'act', '--user-folder', userFolder], { out: (t) => token.push(t), err: () => {} });
+    await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
+    await pressButton(overlay, 'Pair');
+    assert.equal(await pairing, 0);
+    program = await ControlClient.connectTo({ port: readControlFile(userFolder)!.port, token: token.join('').trim() });
     let after = (await client.call(eventsRead, {})).next;
     const logged = (await client.call(logsRead, {})).next;
 
     assert.deepEqual(await inspect({ lengths }), { result: { result: [0.31, 0.5, 1.9] } });
-    console.log('  Initech inspect ran Find short edges with the default limit of 2 mm and got 3 edges back');
+    console.log('  for a paired program, Initech inspect ran Find short edges with the default limit of 2 mm and got 3 edges back');
     const finished: { command: string; source: string; package?: string }[] = [];
-    while (!finished.some((event) => event.command === 'acme.edges.short')) {
+    for (let reads = 0; reads < 20 && !finished.some((event) => event.command === 'acme.edges.short'); reads++) {
       const read = await client.call(eventsRead, { after, names: ['command.finished'], wait: true });
       after = read.next;
       finished.push(...read.events.map((event) => event.data as never));
@@ -58,6 +69,7 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual(await inspect({ lengths }), { result: { code: 'package-off' } });
     console.log('  with Acme edges turned off, Initech inspect still runs and hears package-off');
   } finally {
+    await program?.close();
     overlay.close();
     await app.quit();
   }

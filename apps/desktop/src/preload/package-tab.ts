@@ -37,7 +37,10 @@ contextBridge.executeInMainWorld({
     const api = {
       settings: Object.freeze({ get: (id: string) => thrown(bridge.setting(String(id))) }),
       functions: Object.freeze({ call: async (id: string, args: object = {}) => thrown(await bridge.ask({ type: 'call', function: String(id), args: args as Record<string, never> })) }),
-      commands: Object.freeze({ run: async (id: string, args: object = {}) => thrown(await bridge.ask({ type: 'command', id: String(id), args: args as Record<string, never> })) }),
+      commands: Object.freeze({
+        run: async (id: string, args: object = {}, options: { tab?: number } = {}) =>
+          thrown(await bridge.ask({ type: 'command', id: String(id), args: args as Record<string, never>, ...(options?.tab === undefined ? {} : { tab: options.tab }) })),
+      }),
       notify: (text: string) => void bridge.ask({ type: 'notify', text: String(text) }),
       log: (...parts: unknown[]) => void bridge.ask({ type: 'log', level: 'info', text: words(parts) }),
     };

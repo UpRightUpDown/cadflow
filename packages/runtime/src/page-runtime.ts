@@ -417,7 +417,10 @@ const bootstrap = `(() => {
     }),
     commands: Object.freeze({
       handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); },
-      run: (id, args) => Promise.resolve().then(() => raw.runCommand(String(id), args === undefined ? {} : args)).then(unwrap),
+      run: (id, args, options) => Promise.resolve().then(() => {
+        if (options !== undefined && options !== null && options.tab !== undefined) throw Object.assign(new TypeError('Page code runs a command in its own tab, so it takes no tab.'), { code: 'invalid-args' });
+        return raw.runCommand(String(id), args === undefined ? {} : args);
+      }).then(unwrap),
     }),
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),

@@ -758,7 +758,7 @@ export class Packages {
       case 'call':
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
-        return this.#runFor(id, call.id, call.args as JsonObject, {});
+        return this.#runFor(id, call.id, call.args as JsonObject, call.tab === undefined ? {} : { tab: call.tab });
       case 'notify':
         this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
         return {};
@@ -1005,7 +1005,10 @@ ${code}
         p.removeCommands = null;
       }
     }
+    const was = this.#active;
     this.#active = this.#activeSet();
+    // Code that ran before a package stopped is not the code that runs once it is on again.
+    for (const p of next) if (was.has(p.id) && !this.#active.has(p.id)) p.revision = ++this.#revision;
     this.#restartDependents();
     for (const id of this.#on) {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
@@ -1115,16 +1118,17 @@ ${code}
     const p = this.#find(caller);
     const m = p?.entry.manifest;
     if (!p || !m || !this.#active.has(caller)) return failure('revoked', `${m?.name ?? caller} is not running, so it cannot run ${id}.`);
+    const revision = p.revision;
+    const callee = this.describeCommand(id);
+    // cadflow's own commands, and those only the person runs or that no package may stand between, stay theirs.
+    if (callee && (!callee.package || callee.person || !callee.chained)) return failure('protected', `${callee.title} is not a command a package may run.`);
     const own = ownCommands(m).some((c) => c.id === id);
     const need = m.needs.find((n) => n.commands?.includes(id));
     if (!own && !need) {
       if (id.startsWith(`${caller}.`)) return failure('command-not-found', `${m.name} declares no command ${id}.`);
       return failure('not-needed', `${m.name} does not list ${id} in its manifest's needs, so it cannot run it.`);
     }
-    const callee = this.describeCommand(id);
-    if (!callee) return failure('package-off', `No package in your packages folder offers ${id}, so ${m.name} cannot run it.`);
-    // cadflow's own commands, and those only the person runs or that no package may stand between, stay theirs.
-    if (!callee.package || callee.person || !callee.chained) return failure('protected', `${callee.title} is not a command a package may run.`);
+    if (!callee?.package) return failure('package-off', `No package in your packages folder offers ${id}, so ${m.name} cannot run it.`);
     // The person agreed to the package the manifest names, not to another whose id starts the same.
     if (need && callee.package.id !== need.id) return failure('not-needed', `${id} is ${callee.package.name}'s, not ${need.id}'s as ${m.name}'s manifest says, so it cannot run it.`);
     if (callee.unavailable?.code === 'package-off') return failure('package-off', callee.unavailable.message);
@@ -1132,21 +1136,25 @@ ${code}
     const tab = 'page' in at ? (inTab ? this.#tabOf(at.page) : undefined) : at.tab;
     // Page code runs it in its own tab, never in whichever is on screen.
     if ('page' in at && inTab && tab === undefined) return failure('not-available', `${callee.title} cannot run: the tab ${m.name} asked from has closed.`);
-    const where = inTab ? `page ${'page' in at ? at.page : at.tab === undefined ? this.pages.activeId() : this.#pageOf(at.tab)}` : 'host';
-    const running = `${id} ${where}`;
+    // Keyed by who asks and from where, so other packages and other tabs run it meanwhile, while a
+    // loop, which asks again from the same place, stops: needs never loop, so the keys are finite.
+    // shortcut: the same package asking twice at once from one place is refused too; a page's
+    // calls cannot be traced back to the handler that made them, so it cannot tell the two apart.
+    const running = `${id} ${caller} ${'page' in at ? `page ${at.page}` : 'host'}`;
     if (this.#packageRuns.has(running)) {
-      return failure('cycle', `${callee.title} is already running there for a package's call. It does not start again until that ends, so commands that run each other cannot loop.`);
+      return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each tab and from its host, so commands that run each other cannot loop.`);
     }
     this.#packageRuns.add(running);
     try {
       const { value, stoppedBy } = await this.#commands.run(id, {
         args,
+        // A program's work stays the program's; the rest is the person's, as the shell's.
         source: programsNow().length > 0 ? 'outside' : 'shell',
         package: caller,
         ...(tab === undefined ? {} : { tab }),
         // The caller may run it only while it runs as the person saw it: turned off or reloaded since, it does not.
         starting: () => {
-          if (this.#find(caller) !== p || !this.#active.has(caller)) throw new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`);
+          if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller)) throw new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`);
         },
       });
       return { value: { ...(value === undefined ? {} : { result: value }), ...(stoppedBy ? { stoppedBy } : {}) } };

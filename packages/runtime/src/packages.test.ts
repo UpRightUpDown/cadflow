@@ -1734,7 +1734,9 @@ describe('Packages with tabs of their own', () => {
     packages.turnOn('acme.tabs');
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {} })).toEqual({ value: { result: 'opened' } });
     expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
-    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'tabs.new', args: {} })).toMatchObject({ error: { code: 'not-needed' } });
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'tabs.new', args: {} })).toMatchObject({ error: { code: 'protected' } });
+    // The tab it names reaches the command, which runs anywhere, so it says it takes none.
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {}, tab: 101 })).toMatchObject({ error: { code: 'not-in-tab' } });
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.none', args: {} })).toMatchObject({ error: { code: 'command-not-found' } });
     expect(ranOther).toBe(false);
   });
@@ -2340,10 +2342,10 @@ describe("a package running another package's command", () => {
       { id: 'shop.other', title: 'Other', places: ['partStudio'] },
     ],
   };
-  const scout = { id: 'scout', name: 'Scout', version: '1.0.0', developer: 'Scout', page: 'page.js', needs: [{ id: 'shop', optional: true, commands: ['shop.short', 'shop.secret', 'shop.gone'] }] };
+  const scout = { id: 'scout', name: 'Scout', version: '1.0.0', developer: 'Scout', page: 'page.js', needs: [{ id: 'shop', optional: true, commands: ['shop.short', 'shop.gone'] }, { id: 'acme.other', optional: true }] };
 
   // Shop and Scout run in two tabs; the second is on screen.
-  function running(packagesJson = '{ "on": ["shop", "scout", "acme.views"] }') {
+  function running(packagesJson = '{ "on": ["acme.other", "shop", "scout", "acme.views"] }') {
     const set = setUp({ packagesJson, more: { shop, scout } });
     const finished: { command: string; source: string; package?: string; error?: { code: string } }[] = [];
     set.commands.onFinished((event) => finished.push(event));
@@ -2356,11 +2358,12 @@ describe("a package running another package's command", () => {
       set.packages.pages.receive(index + 1, { type: 'place', place: 'partStudio' });
     }
     const revision = (id: string) => tabs[0]!.last('packages')!.packages.find((p) => p.id === id)!.revision;
-    // Scout's page code in the first tab asks for a command, unless another package's does.
-    const ask = (call: number, command: string, args: Record<string, unknown> = {}, more: { outside?: string[]; revision?: number; from?: string } = {}) => {
+    // Scout's page code in the first tab asks for a command, unless another package's or tab's does.
+    const ask = (call: number, command: string, args: Record<string, unknown> = {}, more: { outside?: string[]; revision?: number; from?: string; page?: number } = {}) => {
       const from = more.from ?? 'scout';
-      set.packages.pages.receive(1, { type: 'commandCall', call, package: from, revision: more.revision ?? revision(from), command, args: args as never, ...(more.outside ? { outside: more.outside } : {}) });
-      return tabs[0]!.answer(call);
+      const at = more.page ?? 1;
+      set.packages.pages.receive(at, { type: 'commandCall', call, package: from, revision: more.revision ?? revision(from), command, args: args as never, ...(more.outside ? { outside: more.outside } : {}) });
+      return tabs[at - 1]!.answer(call);
     };
     const runs = () => tabs[0]!.sent.filter((m): m is Extract<MainToPage, { type: 'run' }> => m.type === 'run');
     return { ...set, tabs, ask, runs, revision, finished, show: (tab: number) => (active = tab) };
@@ -2403,23 +2406,44 @@ describe("a package running another package's command", () => {
     expect(await vi.waitUntil(() => runs()[0])).toMatchObject({ command: 'shop.other', from: 'shop' });
     expect(await ask(2, 'acme.views.turn')).toMatchObject({ error: { code: 'not-needed' } });
     expect(await ask(3, 'shop.gone')).toMatchObject({ error: { code: 'package-off' } });
-    commands.register({ id: 'shop.secret', title: 'Read the secret', package: 'shop', person: true, run: () => 'secret' });
-    expect(await ask(4, 'shop.secret')).toMatchObject({ error: { code: 'protected' } });
+    // cadflow's own, which no manifest can list.
+    commands.register({ id: 'tabs.new', title: 'New tab', run: () => {} });
+    expect(await ask(4, 'tabs.new')).toMatchObject({ error: { code: 'protected' } });
     // Scout runs without Shop, which it needs only if it is there.
     expect(await running('{ "on": ["scout"] }').ask(1, 'shop.short', { under: 2 })).toMatchObject({ error: { code: 'package-off' } });
   });
 
-  it('refuses one that is already running there for a package, so commands that run each other cannot loop', async () => {
-    const { ask, runs, packages } = running();
+  it('refuses a package asking again from where its call still runs, as a loop does, but runs it meanwhile for another package or tab', async () => {
+    const { ask, runs, tabs, packages } = running();
     const first = ask(1, 'shop.short', { under: 2 });
     const run = await vi.waitUntil(() => runs()[0]);
-    // As when a handler in its chain, or its own code, asks for it again.
+    // As when its own code, or its handler in the command's chain, asks for it again.
     expect(await ask(2, 'shop.short', { under: 2 })).toMatchObject({ error: { code: 'cycle' } });
+    const byShop = ask(3, 'shop.short', { under: 1 }, { from: 'shop' });
+    const inTab2 = ask(4, 'shop.short', { under: 1 }, { page: 2 });
+    packages.pages.receive(1, { type: 'result', call: (await vi.waitUntil(() => runs()[1])).call, value: [0.5] });
+    const second = await vi.waitUntil(() => tabs[1]!.last('run'));
+    packages.pages.receive(2, { type: 'result', call: second.call, value: [0.7] });
+    expect([await byShop, await inTab2]).toMatchObject([{ value: { result: [0.5] } }, { value: { result: [0.7] } }]);
     packages.pages.receive(1, { type: 'result', call: run.call, value: [] });
-    await first;
-    const again = ask(3, 'shop.short', { under: 2 });
-    packages.pages.receive(1, { type: 'result', call: (await vi.waitUntil(() => runs()[1])).call, value: [1] });
+    expect(await first).toMatchObject({ value: { result: [] } });
+    // Once it ended, it runs again.
+    const again = ask(5, 'shop.short', { under: 2 });
+    packages.pages.receive(1, { type: 'result', call: (await vi.waitUntil(() => runs()[2])).call, value: [1] });
     expect(await again).toMatchObject({ value: { result: [1] } });
+  });
+
+  it('refuses a caller that started again, as a package it needs reloaded, or was turned off and on, while the command waited on its chain', async () => {
+    for (const restart of [(p: Packages) => p.reload('acme.other'), (p: Packages) => (p.turnOff('scout'), p.turnOn('scout'))]) {
+      const { ask, tabs, packages } = running();
+      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
+      void ask(1, 'shop.short', { under: 2 });
+      const chain = await vi.waitUntil(() => tabs[0]!.last('chain'));
+      restart(packages);
+      packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+      expect(await vi.waitUntil(() => tabs[0]!.last('proceeded'))).toMatchObject({ chain: chain.chain, error: { code: 'revoked' } });
+      expect(tabs[0]!.sent.filter((m) => m.type === 'run')).toEqual([]);
+    }
   });
 
   it('refuses code since replaced, and a caller turned off while the command waited on its chain', async () => {

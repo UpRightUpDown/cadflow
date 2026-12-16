@@ -428,7 +428,12 @@ export class Hosts {
           return answer;
         });
       case 'command':
-        return this.#answer(running, message.call, () => this.#runFor(id, message.command, message.args, message.tab));
+        return this.#answer(running, message.call, async () => {
+          const begun = performance.now();
+          const answer = await this.#runFor(id, message.command, message.args, message.tab);
+          this.#logEntry({ package: id, kind: 'call', name: message.command, ms: Math.round((performance.now() - begun) * 100) / 100, ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}) });
+          return answer;
+        });
       case 'service':
         return this.#answer(running, message.call, () => this.#serve(id, message.request));
       case 'pick':

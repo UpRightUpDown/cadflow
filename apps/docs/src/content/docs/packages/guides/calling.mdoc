@@ -114,7 +114,7 @@ else cadflow.log('Acme turned to', result);
 
 Before the person turns your package on, the **Packages** screen lists each command it runs among what it asks for. A release that runs a command the installed version did not waits for the person to agree before it updates.
 
-The command runs as it would from the palette. Its arguments and its answer are checked against acme's manifest, packages in its chain can change or stop it, and it runs only where it works. From page code it runs in the tab your code runs in, even when another tab is on screen. From host code it runs in the tab you name with `{ tab }`, or else the tab on screen. A command that a package stops does not fail: `stoppedBy` names the package, and `result` holds its answer. Acme's code learns who ran it from its handler's second argument:
+The command runs as it would from the palette. Its arguments and its answer are checked against acme's manifest, packages in its chain can change or stop it, and it runs only where it works. A command for an Onshape document runs in a tab. From page code it runs in the tab your code runs in, even when another tab is on screen. From host code and your own tab it runs in the tab you name with `{ tab }`, or else the tab on screen. A command that works anywhere runs in its package's host and takes no tab, and the packages in its chain hear of it in the tab on screen. A command that a package stops does not fail: `stoppedBy` names the package, and `result` holds its answer. Acme's code learns who ran it from its handler's second argument:
 
 ```ts
 cadflow.commands.handle('acme.turn', async (args, info) => {
@@ -124,9 +124,9 @@ cadflow.commands.handle('acme.turn', async (args, info) => {
 });
 ```
 
-Your own commands need no listing: `commands.run` runs them the same way. cadflow refuses a command no package may run, such as one of cadflow's own, with `protected`, and one that is already running in that tab for a package's call with `cycle`, so commands that run each other cannot loop. The reference lists every code under [`cadflow.commands.run`](/packages/reference/cadflow/#cadflowcommandsrun).
+Your own commands need no listing: `commands.run` runs them the same way. cadflow refuses a command no package may run, such as one of cadflow's own, with `protected`, and one your package asked for again from the same tab, or from its host, while its first call still runs, with `cycle`, so commands that run each other cannot loop. The reference lists every code under [`cadflow.commands.run`](/packages/reference/cadflow/#cadflowcommandsrun).
 
-When an outside program's call runs your code, the command runs for that program too, so the person's choices about what programs may change apply to it.
+When a paired program's call runs your code, the command runs for that program too, so the person's choices about what programs may change apply to it.
 
 ## Required and optional packages
 

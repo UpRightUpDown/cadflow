@@ -435,7 +435,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancelable: z.boolean() }),
   z.object({ op: z.literal('progressEnd'), task: id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
-  z.object({ op: z.literal('command'), id, command: z.string(), args: z.unknown(), tab: z.number().int().optional() }),
+  z.object({ op: z.literal('command'), id, command: z.string(), args: z.unknown(), tab: z.unknown().optional() }),
   z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
@@ -550,7 +550,9 @@ export function startHost(port: HostPort): void {
       case 'command': {
         const args = m.args;
         if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', commandArgsNotAnObject)));
-        return toMain(m.id, (call) => ({ type: 'command', call, command: m.command, args: args as never, ...(m.tab === undefined ? {} : { tab: m.tab }) }));
+        const tab = m.tab;
+        if (tab !== undefined && !Number.isSafeInteger(tab)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give tab as a tab's id, such as one tabs.list answers.")));
+        return toMain(m.id, (call) => ({ type: 'command', call, command: m.command, args: args as never, ...(tab === undefined ? {} : { tab: tab as number }) }));
       }
       // The main process shows the dialog and keeps the path: the host's own process may not reach it.
       case 'files.pick': {

@@ -54,7 +54,7 @@ export interface CommandEvent {
   args: JsonObject;
   /** Who asked for it at first: a key, the shell, or outside programs, as the work that ran it was for. */
   source: CommandSource;
-  /** The package whose code ran it with cadflow.commands.run, for whoever `source` names. */
+  /** The package whose code ran it with cadflow.commands.run. `source` is then `outside` while the package works for a paired program, and otherwise `shell`. */
   package?: string;
 }
 

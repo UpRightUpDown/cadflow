@@ -1033,6 +1033,12 @@ describe('startPage', () => {
       expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'globex.b' }, { type: 'result', call: 2, value: 'the person' }]);
     });
 
+    it('refuses a tab from page code, which runs a command in its own tab', async () => {
+      const { page, out } = await from(codeOf("cadflow.commands.run('acme.a.go', {}, { tab: 101 })"));
+      expect(out).toEqual({ code: 'invalid-args', message: 'Page code runs a command in its own tab, so it takes no tab.' });
+      expect(page.of('commandCall')).toEqual([]);
+    });
+
     it("calls a host function through the main process, which checks and answers it", async () => {
       const page = tab();
       const hostFunction = { id: 'acme.a.parts', description: 'Answers the parts.', errors: {}, host: true };

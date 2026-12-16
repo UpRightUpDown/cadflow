@@ -169,6 +169,11 @@ describe('host code', () => {
     expect(await h.next((m) => m.type === 'result' && m.call === 50)).toMatchObject({ value: 'globex' });
     expect(await h.run()).toEqual({ value: 'the person' });
   });
+
+  it('refuses a tab that is not a tab id before asking cadflow', async () => {
+    const h = host(go("const codes = []; for (const tab of [1.5, null, '101']) { try { await cadflow.commands.run('globex.short', {}, { tab }); } catch (e) { codes.push(e.code); } } return codes;"));
+    expect(await h.call()).toEqual({ value: ['invalid-args', 'invalid-args', 'invalid-args'] });
+  });
 });
 
 describe('what host code can reach', () => {
