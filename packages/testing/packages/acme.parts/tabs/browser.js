@@ -47,7 +47,18 @@ async function tryTheNetwork() {
   }
 }
 
+// The synchronous get is for page code and host code: in a tab it refuses, and says so in the log.
+function tryGet() {
+  try {
+    cadflow.settings.get('acme.parts.folder');
+    cadflow.log('acme.parts browser: settings.get answered');
+  } catch (error) {
+    cadflow.log(`acme.parts browser: settings.get refused with ${error.code}: ${error.message}`);
+  }
+}
+
 void showFolder();
+tryGet();
 void show();
 void tryTheNetwork();
 // The page's own inline script would leave a mark if it ran: the tab refuses scripts written in the page.

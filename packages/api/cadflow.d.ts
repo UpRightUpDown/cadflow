@@ -1414,7 +1414,7 @@ export interface Settings {
    * only its own settings. In your own tab, read it with `cadflow.settings.read`.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
-   * @throws not-available The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
+   * @throws not-available You called it in your package's own tab, or the setting is a secret, which only `cadflow.secrets.get` reads, in host code.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const view = cadflow.settings.get('acme.view');
@@ -1427,7 +1427,7 @@ export interface Settings {
    * @places tab
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws package-off Your package stopped while the tab was open.
-   * @throws not-available The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
+   * @throws not-available You called it outside your package's own tab, or the setting is a secret, which only `cadflow.secrets.get` reads, in host code.
    * @example
    * const view = await cadflow.settings.read('acme.view');
    * cadflow.log(`The view to turn to is ${view}.`);
@@ -1436,10 +1436,10 @@ export interface Settings {
   /**
    * Changes one of your settings, as the person would on the **Settings** screen, and answers the
    * value saved. It is saved to `settings.json` and the **Settings** screen shows it. Once this
-   * answers, `settings.get` reads the new value in every tab and your host, and every tab hears
-   * `setting.changed`. A
-   * folder setting gives your host that folder, so only the person chooses one. A secret is set
-   * with `cadflow.secrets.set`.
+   * answers, `settings.get` reads the new value in every Onshape document tab and your host,
+   * `settings.read` reads it in your own tab, and every tab hears `setting.changed`. A folder
+   * setting gives your host that folder, so only the person chooses one. A secret is set with
+   * `cadflow.secrets.set`.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws invalid-value The value is not one the setting takes.

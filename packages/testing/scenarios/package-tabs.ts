@@ -1,10 +1,10 @@
 // A package's own tab, with no Onshape sign-in. Acme parts opens its parts browser by its show
 // command, which the palette offers: a page from its folder, in a tab beside the others, that reads the
-// parts list through its host function and its folder setting. The page's network request and the
-// script written inside it are refused. With the folder setting changed, the reloaded tab reads the
-// new folder. Running the command again brings the same tab back on
-// screen. Moved to a window of its own, it leaves the strip, comes back in its window after a
-// restart, goes back to the strip, and its close command closes it. Moved to a window again and
+// parts list through its host function and its folder setting. The page's network request, the
+// script written inside it and settings.get, which a tab replaces with settings.read, are refused.
+// With the folder setting changed, the reloaded tab reads the new folder. Running the command again
+// brings the same tab back on screen. Moved to a window of its own, it leaves the strip, comes back
+// in its window after a restart, goes back to the strip, and its close command closes it. Moved to a window again and
 // started with the package off, it does not come back; turned on, its command opens it in its
 // window; turning the package off closes it, in its window or in the strip, and so does the
 // package breaking or its folder going.
@@ -56,6 +56,9 @@ try {
   const network = await logLine(client, 'acme.parts browser: the network', mark);
   assert.match(network, /refused/);
   saw(`${network}`);
+  const get = await logLine(client, 'acme.parts browser: settings.get', mark);
+  assert.match(get, /refused with not-available: .*cadflow\.settings\.read/);
+  saw(`${get}`);
   const inline = await logLine(client, 'acme.parts browser: the inline script', mark);
   assert.match(inline, /did not run/);
   saw(`${inline}`);
