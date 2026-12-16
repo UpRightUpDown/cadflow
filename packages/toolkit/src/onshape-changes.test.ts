@@ -233,7 +233,7 @@ const specFor = (type: string, namespace = '') => {
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
-function studio(options: { undoUnshown?: boolean; configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
+function studio(options: { undoUnshown?: boolean; editsUnshown?: boolean; configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -346,7 +346,8 @@ function studio(options: { undoUnshown?: boolean; configLag?: number; listLag?: 
     entries.splice(at, entries.length - at, { description, after, parts, config });
     publish(parts);
     at = entries.length;
-    show();
+    // An edit the undo list shows whose model never arrives: Onshape's version of it stays where it was.
+    show(!options.editsUnshown);
   };
   // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
   const failure = (list: Feature[], f: Feature) => {
@@ -1955,6 +1956,14 @@ describe('onshapeChanges', () => {
     expect(Date.now() - started).toBeLessThan(2500);
     expect(fast.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('40 mm');
   });
+
+  it("takes back a change the undo list shows but the model never does, rather than leave it and say it was not made", async () => {
+    const page = studio({ editsUnshown: true, listLag: 3000 });
+    const changes = onshapeChanges(page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: 'Change 1: Onshape made the change, but did not show it in time.' } });
+    expect(page.lists.undoStrings).toEqual([]);
+  }, 15_000);
 
   it("says so when Onshape's model never shows the undo of a refused step, rather than answer that nothing is left", async () => {
     const page = studio({ undoUnshown: true });

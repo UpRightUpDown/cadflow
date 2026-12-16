@@ -680,8 +680,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       places: ['partStudio'],
       needs: ['activeElement', 'featureList', 'sketchGeometry'],
       run: (args) => {
+        // A name that is no sketch is refused at once, before any wait.
+        const isSketch = () => {
+          const node = featureNode(args.id);
+          if (get(node, 'isSketch') !== true) throw new RangeError(`${String(args.id)} is not a sketch. Give the name or id of a sketch, as partStudio.features gives them.`);
+          return node;
+        };
+        isSketch();
         // As drawnStudio waits, through the pieces a sketch needs: the view draws this tab at its
         // version now, with nothing left to load. A view that has not drawn it yet is waited for too.
+        // With a feature open for editing the view draws its preview, never the model's version,
+        // so then what the view draws is read, as for the selection.
         const elementId = get(use('activeElement'), 'elementId');
         const viewer = use('viewer') as { hasPendingBodiesToLoad?: () => boolean };
         const current = () => {
@@ -689,12 +698,12 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           if (get(element, 'elementId') !== elementId) throw fail('failed', 'The tab on screen changed while cadflow read the sketch.');
           const studio = (use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | null } | null }).getManager()?.displayedPartStudio;
           const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-          return studio != null && studio.id === elementId && studio.microversionIdAndConfiguration?.microversion?.theId === version && viewer.hasPendingBodiesToLoad?.() !== true;
+          if (studio == null || studio.id !== elementId) return false;
+          return Boolean(get(element, 'idEditingFeature')) || (studio.microversionIdAndConfiguration?.microversion?.theId === version && viewer.hasPendingBodiesToLoad?.() !== true);
         };
         return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
-        const node = featureNode(args.id);
+        const node = isSketch();
         const id = String(get(node, 'featureId'));
-        if (get(node, 'isSketch') !== true) throw new RangeError(`${String(args.id)} is not a sketch. Give the name or id of a sketch, as partStudio.features gives them.`);
         const sketch = get(node, 'featureMsg') as { entities?: Msg[]; constraints?: Msg[] } | undefined;
         const m = (get(node, 'computedDataMsg') as { planeMatrix?: Record<string, number> } | undefined)?.planeMatrix;
         if (!Array.isArray(sketch?.entities) || !Array.isArray(sketch.constraints)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');

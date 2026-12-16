@@ -776,6 +776,10 @@ describe('onshapePage', () => {
     Object.assign(studio, { sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } });
     setTimeout(() => Object.assign(studio, { microversionIdAndConfiguration: { microversion: { theId: 'm2' } }, sketchComponent }), 30);
     expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { entities: expect.arrayContaining([{ line: 'a', from: [10, 0], to: [20, 5], construction: false }]) } });
+    // With a feature open for editing the view draws its preview, for good: it is read as drawn.
+    Object.assign(element.attributes, { microversionId: { theId: 'preview' }, idEditingFeature: 'F9' });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
+    Object.assign(element.attributes, { microversionId: { theId: 'm2' }, idEditingFeature: '' });
     expect(await toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
     // A sketch the 3D view does not draw, such as one below the rollback bar, has no place to read.
     // A tilted plane's axes keep Onshape's precision, so origin + a * x + b * y lands on the point.

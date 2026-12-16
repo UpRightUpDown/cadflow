@@ -2375,7 +2375,8 @@ export interface PartStudioTools {
   /**
    * Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where
    * Onshape solved them to, and its constraints and dimensions. cadflow reads where they are as the
-   * 3D view drew them, and waits for the view to show the model as it is now.
+   * 3D view drew them, and waits for the view to show the model as it is now. With a feature open
+   * for editing in Onshape, the view shows its preview, and cadflow reads that as drawn.
    * @places partStudio
    * @throws not-found The Part Studio has no feature by that name or id, or several by that name. The message lists them.
    * @throws invalid-args The feature is not a sketch.

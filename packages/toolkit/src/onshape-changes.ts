@@ -4066,9 +4066,13 @@ export function changesKit(world: PageWorld): void {
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
-          // The undo list alone counts once the model's version has moved too, so a read right after sees the change.
+          // The undo list alone counts once the model's version has moved too, so a read right after
+          // sees the change. One the undo list shows but the model never does is the step's to take back.
         } else if (!(await until(async () => (await looks()) || (evidence() && modelVersion() !== versionBefore), 2000))) {
-          throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+          if (!evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+          made.push(started.description);
+          madeBy.push(pending);
+          throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
         }
         made.push(started.description);
         madeBy.push(pending);
