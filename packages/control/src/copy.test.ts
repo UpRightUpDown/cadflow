@@ -274,7 +274,7 @@ describe('building a copy', () => {
     const from = join(temp('original'), 'shop');
     await createProject(from, 'shop');
     write(from, { 'src/index.ts': readFileSync(join(from, 'src/index.ts'), 'utf8').replace("places: ['app'],", "places: ['app'],\n  keys: ['Alt+Shift+U'],") });
-    const original = await buildPackage(from, { tsc });
+    const built = await buildPackage(from, { tsc });
     const before = tree(from);
 
     const to = join(temp('work'), 'mine');
@@ -282,7 +282,7 @@ describe('building a copy', () => {
     write(to, { 'src/index.ts': readFileSync(join(to, 'src/index.ts'), 'utf8').replace('value < under', 'value <= under') });
     const copy = await buildPackage(to, { tsc });
 
-    expect(original.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['shop.under', ['Alt+Shift+U']]]);
+    expect(built.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['shop.under', ['Alt+Shift+U']]]);
     expect(copy.manifest).toMatchObject({ id: 'mine', name: 'Shop (copy)' });
     expect(copy.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['mine.under', undefined]]);
     expect(tree(from)).toEqual(before);

@@ -416,7 +416,7 @@ describe('copy and merge', () => {
     const to = join(mkdtempSync(join(tmpdir(), 'cadflow-work-')), 'mine');
     const copied = await cli('copy', from, to, '--id', 'mine', '--user-folder', userFolder);
     expect(copied.code).toBe(0);
-    expect(copied.out).toContain(`Copied acme 1.0.0 by Acme to ${to}, as mine ("acme (copy)")`);
+    expect(copied.out).toContain(`Copied acme 1.0.0 by Acme to ${to}, as mine ("Acme (copy)")`);
     expect(copied.out).toContain('nothing in it ran');
     expect(copied.out).toContain('License: none given');
     expect(copied.out).toContain('npm install runs the scripts');
