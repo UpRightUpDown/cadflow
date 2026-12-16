@@ -1140,7 +1140,7 @@ ${code}
     // loop, which asks again from the same place, stops: needs never loop, so the keys are finite.
     // shortcut: the same package asking twice at once from one place is refused too; a page's
     // calls cannot be traced back to the handler that made them, so it cannot tell the two apart.
-    // A package's own tab handles no command, so a loop never passes through it: it has no key.
+    // No handler runs in a package's own tab, so commands running each other never pass through it: it has no key.
     const running = 'page' in at ? `${id} ${caller} page ${at.page}` : at.from === 'host' ? `${id} ${caller} host ${at.tab ?? 'on screen'}` : undefined;
     if (running !== undefined && this.#packageRuns.has(running)) {
       return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`);
