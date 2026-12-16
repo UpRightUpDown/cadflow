@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildPackage, createProject } from './build.ts';
 import { applyMerge, copySource, reviewMerge } from './copy.ts';
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `cadflow-${name}-`));
@@ -248,7 +250,7 @@ describe('merging the original into a copy', () => {
   it('refuses a folder that is not the original, or not a copy', () => {
     const { userFolder, to } = copied();
     const other = temp('other');
-    write(other, { 'package.json': '{"name":"shop","cadflow":{}}' });
+    write(other, { 'package.json': '{"name":"shop","version":"1.0.0","cadflow":{}}' });
     expect(() => reviewMerge(to, { from: other, userFolder })).toThrow(/is shop, but this is a copy of acme\.edges/);
     expect(() => reviewMerge(other, { userFolder })).toThrow(/not a copy made by cadflow copy/);
   });
@@ -261,5 +263,28 @@ describe('merging the original into a copy', () => {
     const { review } = reviewMerge(to, { userFolder });
     expect(() => applyMerge(to, review, { userFolder })).toThrow(/outside .* through a link/);
     expect(readdirSync(outside)).toEqual([]);
+  });
+});
+
+describe('building a copy', () => {
+  // The repo's own TypeScript stands in for the one a project installs.
+  const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc');
+
+  it('builds a package of its own beside the original: its own ids, and none of the original\'s keys', async () => {
+    const from = join(temp('original'), 'shop');
+    await createProject(from, 'shop');
+    write(from, { 'src/index.ts': readFileSync(join(from, 'src/index.ts'), 'utf8').replace("places: ['app'],", "places: ['app'],\n  keys: ['Alt+Shift+U'],") });
+    const original = await buildPackage(from, { tsc });
+    const before = tree(from);
+
+    const to = join(temp('work'), 'mine');
+    copySource({ from, to, id: 'mine', userFolder: temp('user') });
+    write(to, { 'src/index.ts': readFileSync(join(to, 'src/index.ts'), 'utf8').replace('value < under', 'value <= under') });
+    const copy = await buildPackage(to, { tsc });
+
+    expect(original.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['shop.under', ['Alt+Shift+U']]]);
+    expect(copy.manifest).toMatchObject({ id: 'mine', name: 'Shop (copy)' });
+    expect(copy.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['mine.under', undefined]]);
+    expect(tree(from)).toEqual(before);
   });
 });

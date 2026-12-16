@@ -49,12 +49,14 @@ const sourceJson = z.object({
         .default('src/index.ts')
         .transform((path) => posix.normalize(path)),
       asks: z.unknown().optional(),
+      // Written by cadflow copy: the package this one was copied from.
+      copiedFrom: z.object({ id: packageId, version: z.string(), developer: z.string(), license: z.string().optional() }).strict().optional(),
     })
     .strict(),
 });
 
 /** A source project's identity and settings, read from its package.json without running anything. */
-interface SourceProject {
+export interface SourceProject {
   id: string;
   name: string;
   version: string;
@@ -62,6 +64,7 @@ interface SourceProject {
   description: string;
   source: string;
   asks?: unknown;
+  copiedFrom?: { id: string; version: string; developer: string; license?: string };
 }
 
 /** Whether a folder is a source project: its package.json has a `cadflow` field. */
@@ -76,7 +79,7 @@ export function isSourceProject(folder: string): boolean {
 const titleOf = (id: string) => id.replaceAll(/[.-]/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 /** Reads a source project's package.json. Throws a BuildError naming what is wrong. */
-function readSourceProject(folder: string): SourceProject {
+export function readSourceProject(folder: string): SourceProject {
   let json: unknown;
   try {
     json = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
@@ -88,7 +91,7 @@ function readSourceProject(folder: string): SourceProject {
   const { name, displayName, version, description, cadflow } = parsed.data;
   const developer = typeof parsed.data.author === 'object' ? parsed.data.author.name : parsed.data.author;
   const shown = displayName ?? titleOf(name);
-  return { id: name, name: shown, version, developer: developer || shown, description: description ?? '', source: cadflow.source, ...(cadflow.asks === undefined ? {} : { asks: cadflow.asks }) };
+  return { id: name, name: shown, version, developer: developer || shown, description: description ?? '', source: cadflow.source, ...(cadflow.asks === undefined ? {} : { asks: cadflow.asks }), ...(cadflow.copiedFrom ? { copiedFrom: cadflow.copiedFrom } : {}) };
 }
 
 /**
@@ -387,7 +390,8 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       id: `${project.id}.${command.declaration.id}`,
       title: command.declaration.title,
       ...(command.declaration.places ? { places: command.declaration.places } : {}),
-      ...(command.declaration.keys ? { keys: command.declaration.keys } : {}),
+      // A copy suggests no keys: a later suggestion of the same keys wins, so it would take its original's.
+      ...(command.declaration.keys && !project.copiedFrom ? { keys: command.declaration.keys } : {}),
       args: command.args satisfies ValueType,
       ...(command.result ? { result: command.result } : {}),
       ...(Object.keys(command.defaults).length > 0 ? { defaults: command.defaults } : {}),

@@ -5,6 +5,7 @@ import { applyEdits, modify, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { readPackage, readPackages, releaseRecord } from '@cadflow/runtime/package-folder';
+import { BuildError, isSourceProject, readSourceProject, type SourceProject } from './build.ts';
 import { mergeJson, mergeText, unifiedDiff } from './three-way.ts';
 
 // Copies a TypeScript source project into a package of the developer's own, under a new id, and
@@ -30,21 +31,6 @@ const dataFile = /\.(json|jsonc|txt|env|ya?ml|ini|toml|cfg|conf|properties|xml)$
 const mostFiles = 2000;
 const mostBytes = 20 * 1024 * 1024;
 
-const author = z.union([z.string(), z.object({ name: z.string() }).loose()]);
-const copiedFrom = z.object({ id: z.string(), version: z.string(), developer: z.string(), license: z.string().optional() }).strict();
-// shortcut: reads package.json itself until the builder's readSourceProject lands; use that then.
-const project = z
-  .object({
-    name: packageId,
-    version: z.string().default('0.0.0'),
-    displayName: z.string().optional(),
-    author: author.optional(),
-    license: z.string().optional(),
-    cadflow: z.object({ source: z.string().default('src/index.ts'), asks: manifestSchema.shape.asks, copiedFrom: copiedFrom.optional() }).loose(),
-  })
-  .loose();
-type Project = z.infer<typeof project>;
-
 const copyState = z.object({ from: z.string().min(1) }).strict();
 
 /** Who made a package and under what license, as the copy records it. */
@@ -58,7 +44,7 @@ interface Origin {
 
 interface Source {
   root: string;
-  project: Project;
+  project: SourceProject;
   text: string;
   origin: Origin;
 }
@@ -79,32 +65,21 @@ function real(path: string): string {
   return parent === full ? full : join(real(parent), basename(full));
 }
 
-function originOf(p: Project): Origin {
-  const developer = p.author === undefined ? p.name : typeof p.author === 'string' ? p.author : p.author.name;
-  return { id: p.name, name: p.displayName ?? p.name, version: p.version, developer, license: p.license ?? null };
-}
-
-// A package.json that marks a TypeScript source project, or null when the folder is not one.
-function readProject(root: string): { project: Project; text: string } | null {
-  let text: string;
+// A package.json that marks a TypeScript source project, read as the build reads it, or null
+// when the folder is not one. The license is npm's field, which the build does not read.
+function readProject(root: string): { project: SourceProject; text: string; origin: Origin } | null {
+  if (!isSourceProject(root)) return null;
+  let project: SourceProject;
   try {
-    text = readFileSync(join(root, 'package.json'), 'utf8');
-  } catch {
-    return null;
+    project = readSourceProject(root);
+  } catch (error) {
+    if (error instanceof BuildError) throw new CopyError(`${join(root, 'package.json')}: ${error.problems.map((p) => p.message).join('; ')}`);
+    throw error;
   }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw new CopyError(`${join(root, 'package.json')} is not JSON a build can read. Fix it first.`);
-  }
-  if (typeof value !== 'object' || value === null || !('cadflow' in value)) return null;
-  const parsed = project.safeParse(value);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]!;
-    throw new CopyError(`${join(root, 'package.json')}: ${issue.path.join('.') || 'the file'}: ${issue.message}`);
-  }
-  return { project: parsed.data, text };
+  const text = readFileSync(join(root, 'package.json'), 'utf8');
+  const license = (JSON.parse(text) as { license?: unknown }).license;
+  const { id, name, version, developer } = project;
+  return { project, text, origin: { id, name, version, developer, license: typeof license === 'string' ? license : null } };
 }
 
 // What a built package's commands take and give, for a developer who wants to write their own.
@@ -125,7 +100,7 @@ function readSource(folder: string, userFolder: string): Source {
   }
   if (existsSync(join(root, releaseRecord))) throw new CopyError(`${root} is a package installed from a release: built code, not source. Copy from the developer's source folder.`);
   const read = readProject(root);
-  if (read) return { root, ...read, origin: originOf(read.project) };
+  if (read) return { root, ...read };
   const built = readPackage(root, root, root);
   if (built.manifest) {
     throw new CopyError(
@@ -270,7 +245,9 @@ const formatting = { formattingOptions: { insertSpaces: true, tabSize: 2 } };
 const edit = (text: string, path: (string | number)[], value: unknown) => applyEdits(text, modify(text, path, value, formatting));
 
 /** The kinds of access a package.json's cadflow.asks asks for, one string each. */
-function askKinds(asks: Project['cadflow']['asks']): string[] {
+function askKinds(given: unknown): string[] {
+  const parsed = manifestSchema.shape.asks.safeParse(given);
+  const asks = parsed.success ? parsed.data : undefined;
   if (!asks) return [];
   return [...(asks.data ? ['data'] : []), ...asks.network.map((host) => `network:${host}`), ...(asks.onshape ? ['onshape'] : []), ...asks.programs.map((p) => `program:${p}`)];
 }
@@ -319,7 +296,7 @@ export function copySource(options: { from: string; to: string; id: string; name
   if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0)) throw new CopyError(`${target} already exists and is not an empty folder. Nothing was copied.`);
   checkId(options.id, source.origin.id, options.userFolder);
 
-  const { files, skipped } = sourceFiles(source.root, source.project.cadflow.source);
+  const { files, skipped } = sourceFiles(source.root, source.project.source);
   const name = options.name ?? `${source.origin.name} (copy)`;
   const { id: originalId, version, developer, license } = source.origin;
   let text = edit(source.text, ['name'], options.id);
@@ -350,7 +327,7 @@ export function copySource(options: { from: string; to: string; id: string; name
     files: [...files.keys()],
     skipped,
     commands: built ? built.commands.map((c) => ({ from: c.id, to: `${options.id}${c.id.slice(originalId.length)}`, title: c.title })) : null,
-    asks: askKinds(source.project.cadflow.asks),
+    asks: askKinds(source.project.asks),
     names: namesOf(originalId, files),
   };
 }
@@ -397,7 +374,7 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
       return null;
     }
   })();
-  const recorded = read?.project.cadflow.copiedFrom;
+  const recorded = read?.project.copiedFrom;
   if (!read || !recorded || stateText === null) throw new CopyError(`${root} is not a copy made by cadflow copy: it has no ${stateFolder}/copy.json or no cadflow.copiedFrom in package.json.`);
   const state = copyState.safeParse((() => {
     try {
@@ -413,8 +390,8 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   if (source.origin.id !== recorded.id) throw new CopyError(`${source.root} is ${source.origin.id}, but this is a copy of ${recorded.id}. Name the original with --from.`);
 
   const base = allFiles(join(root, stateFolder, 'baseline'));
-  const mine = sourceFiles(root, read.project.cadflow.source).files;
-  const theirs = sourceFiles(source.root, source.project.cadflow.source).files;
+  const mine = sourceFiles(root, read.project.source).files;
+  const theirs = sourceFiles(source.root, source.project.source).files;
   const changes: FileChange[] = [];
   const yoursOnly: string[] = [];
   const results = new Map<string, Buffer | null>();
@@ -442,8 +419,8 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
     }
     changes.push({ path, kind, yours: kind === 'take' ? '' : diff(m), theirs: diff(t) });
   }
-  const before = askKinds(readProjectText(base.get('package.json'))?.cadflow.asks);
-  const after = askKinds(source.project.cadflow.asks);
+  const before = askKinds(asksIn(base.get('package.json')));
+  const after = askKinds(source.project.asks);
   return {
     review: createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 12),
     from: source.root,
@@ -458,14 +435,12 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   };
 }
 
-// The baseline's package.json, as the original had it when last taken.
-function readProjectText(data: Buffer | undefined): Project | null {
-  if (!data) return null;
+// What the baseline's package.json, as the original had it when last taken, asks for.
+function asksIn(data: Buffer | undefined): unknown {
   try {
-    const parsed = project.safeParse(JSON.parse(data.toString('utf8')));
-    return parsed.success ? parsed.data : null;
+    return data && (JSON.parse(data.toString('utf8')) as { cadflow?: { asks?: unknown } }).cadflow?.asks;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -505,7 +480,7 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   }
   const state = join(p.root, stateFolder);
   for (const folder of ['before', 'incoming']) rmSync(join(state, folder), { recursive: true, force: true });
-  const mine = sourceFiles(p.root, readProject(p.root)!.project.cadflow.source).files;
+  const mine = sourceFiles(p.root, readProject(p.root)!.project.source).files;
   for (const path of p.results.keys()) {
     const was = mine.get(path);
     if (was) writeInside(join(state, 'before'), path, was);
