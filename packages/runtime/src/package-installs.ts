@@ -504,17 +504,20 @@ export class PackageInstalls {
   }
 
   // Deletes a folder set aside once the work it was set aside for is done. A mark beside it says so
-  // first, so a folder that cannot be deleted yet is never put back; the next start deletes both.
+  // first, so a folder that cannot be deleted yet, or whose deleting stopped part way, is never put
+  // back; the next start deletes what is left.
   #clear(path: string): void {
+    const mark = `${path}${done}`;
+    try {
+      writeFileSync(mark, '');
+    } catch (error) {
+      this.#log('error', 'packages', `${path} could not be marked as done: ${String(error)}`);
+    }
     try {
       rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      rmSync(mark, { force: true });
     } catch (error) {
       this.#log('warn', 'packages', `${path} could not be deleted yet, and is deleted when cadflow next starts: ${String(error)}`);
-      try {
-        writeFileSync(`${path}${done}`, '');
-      } catch (mark) {
-        this.#log('error', 'packages', `${path} could not be marked as done: ${String(mark)}`);
-      }
     }
   }
 
