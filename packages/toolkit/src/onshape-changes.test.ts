@@ -1396,7 +1396,7 @@ describe('onshapeChanges', () => {
     page.now().find((f) => f.featureId === value.refs.block)!.namespace = studio2;
     page.now().find((f) => f.featureType === 'assignVariable')!.namespace = studio2;
     page.sent.length = 0;
-    expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no feature of type hexShaft') } });
+    expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape has no feature of its own of type hexShaft.') } });
     expect(await run([{ edit: value.refs.block, parameters: { depth: '5 mm' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is a custom feature') } });
     // A custom feature of the same type as Onshape's Variable feature is no Variable feature.
     expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toMatchObject({ error: { code: 'not-found' } });
@@ -2564,7 +2564,7 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const tries = [
-      [{ add: { type: 'loft' } }, 'This Part Studio has no feature of type loft.'],
+      [{ add: { type: 'loft' } }, 'Onshape has no feature of its own of type loft.'],
       [{ add: { type: 'extrude', parameters: { length: '1 mm' } } }, 'extrude has no parameter length. Its parameters are entities, endBound, depth, oppositeDirection, operationType.'],
       [{ add: { type: 'extrude', parameters: { endBound: 'FAR' } } }, "extrude's endBound has no option named FAR. Its options are Blind, Through all.", 'not-found'],
       [{ add: { type: 'extrude', parameters: { depth: true } } }, "extrude's depth takes an expression with its unit, such as '25 mm'."],

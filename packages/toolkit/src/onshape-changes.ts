@@ -1002,7 +1002,7 @@ export function changesKit(world: PageWorld): void {
     const specs = use('featureSpecLookup');
     const specFor = (type: string) => {
       const spec = call(specs, 'getFeatureSpec', type, '') as Any | null;
-      if (!spec || !has(spec, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet.`);
+      if (!spec || !has(spec, 'getBTFeatureSpec')) throw new RangeError(`Onshape has no feature of its own of type ${type}. A change adds Onshape's own features only, such as extrude or fillet.`);
       return spec;
     };
     // A feature or folder by the ref an earlier change in the step gave it, its id, or its name.
