@@ -28,7 +28,7 @@ const fn = (id: string, errors: Record<string, string> = {}): Manifest['function
 
 const answers = "cadflow.functions.handle('acme.go', (args) => args.n * 2); cadflow.commands.handle('acme.run', () => 'ran');";
 
-type Pick = (asked: { package: string; save: boolean; title: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
+type Pick = (asked: { package: string; id: string; save: boolean; title: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
 
 function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never>; pick?: Pick } = {}) {
   const made: Fake[] = [];
@@ -264,7 +264,7 @@ describe('Hosts', () => {
       const { h } = hosts({}, { pick: async (request) => (asked.push(request), part) });
       h.sync([spec(tryIt("const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }); return [file.name, await cadflow.files.read(file)];"))]);
       expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ value: ['bracket.csv', 'bolt,2'] });
-      expect(asked).toEqual([{ package: 'Acme', save: false, title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }]);
+      expect(asked).toEqual([{ package: 'Acme', id: 'acme', save: false, title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }]);
     });
 
     it('answers null when the person cancels the dialog', async () => {

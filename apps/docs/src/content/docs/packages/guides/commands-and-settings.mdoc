@@ -63,7 +63,7 @@ cadflow.commands.handle('acme.count', async () => {
 
 A command runs in the tab on screen. If no tab is on screen, or the tab is not one of the command's places, the command does not run and outside control gets `not-available`.
 
-A command in page code has 60 seconds to answer. If the handler has not returned by then, the command fails with `failed`, and the message says it did not finish within 60 seconds. cadflow does not stop the handler, and drops what it returns later. Time the person spends deciding on an outside program's change does not count. Time spent waiting on a pick or a question counts, which is a bug: until it is fixed, a command that waits on the person for more than 60 seconds fails.
+A command in page code has 60 seconds to answer. If the handler has not returned by then, the command fails with `failed`, and the message says it did not finish within 60 seconds. cadflow does not stop the handler, and drops what it returns later. Time spent waiting on the person does not count. That is while your package holds the keyboard and pointer, as `screen.pick`, `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while the person decides on an outside program's change. A handler that waits that long on anything else still fails.
 
 ## Add a setting
 

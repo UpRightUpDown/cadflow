@@ -268,6 +268,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
   // A change asked about that can no longer happen, as when its step ended: the person is not asked.
   z.object({ type: z.literal('unask'), ask: z.number().int() }),
+  // The package that holds the keyboard and pointer in this tab, as for a pick or a question, or null once none does.
+  z.object({ type: z.literal('input'), package: packageField.nullable() }),
   // The panels of a package open in this tab, after each one opens or closes.
   z.object({ type: z.literal('panels'), package: packageField, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.

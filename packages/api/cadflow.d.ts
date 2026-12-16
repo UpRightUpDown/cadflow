@@ -1406,10 +1406,11 @@ export interface Commands {
    * as changed by any package on the way, or an empty object. What the code returns, as JSON, is
    * the command's answer to outside control. If it throws, the command fails with the error's
    * message. A command in page code that has not answered within 60 seconds fails too: cadflow
-   * does not stop its code, and drops what it returns later. Time the person spends deciding on
-   * an outside program's change does not count. Time spent waiting on `screen.pick` or
-   * `screen.ask` counts, which is a bug. Handing over the same id again
-   * replaces the code. A command that is not in the manifest never runs.
+   * does not stop its code, and drops what it returns later. Time spent waiting on the person
+   * does not count: while your package holds the keyboard and pointer, as `screen.pick`,
+   * `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while
+   * the person decides on an outside program's change. Handing over the same id again replaces
+   * the code. A command that is not in the manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
    * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.

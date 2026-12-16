@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PackageRequest, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
@@ -1142,7 +1142,7 @@ describe('Packages with hosts', () => {
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
-  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }', picks: (folder: string) => string = () => '') {
+  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }', picks: (folder: string) => string | Promise<string> = () => '') {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
     for (const [name, manifest, host] of [['parts', parts, partsHost], ['stock', stock, "cadflow.functions.handle('acme.stock.count', () => 12);"], ['reader', reader, '']] as const) {
       mkdirSync(join(folder, 'packages', name), { recursive: true });
@@ -1415,6 +1415,31 @@ describe('Packages with hosts', () => {
     await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('your user folder') });
     pick = () => outside;
     expect(await packages.callFunction('acme.parts.read', { file: 'pick' })).toEqual({ result: 'bolt,9' });
+  });
+
+  it("lets a page command wait as long as the person takes in its host's file dialog", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const outside = join(mkdtempSync(join(tmpdir(), 'cadflow-picked-')), 'bolts.csv');
+      writeFileSync(outside, 'bolt,9');
+      let choose: (path: string) => void = () => {};
+      const { packages } = withHosts(undefined, () => new Promise((resolve) => (choose = resolve)));
+      const tab = page(packages, 1);
+      packages.pages.receive(1, { type: 'hello' });
+      let done = false;
+      const run = packages.pages.run('acme.parts', 'acme.parts.save', {}, 1).finally(() => (done = true));
+      run.catch(() => {});
+      // Its page code saves through its host, which asks the person where.
+      packages.pages.receive(1, { type: 'hostCall', call: 1, package: 'acme.parts', function: 'acme.parts.read', args: { file: 'pick' } });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(done).toBe(false);
+      choose(outside);
+      expect(await tab.answer(1)).toEqual({ type: 'answer', call: 1, value: 'bolt,9' });
+      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'saved' });
+      expect(await run).toBe('saved');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses a new file picked to save behind a folder link into the user folder', async () => {
@@ -1779,6 +1804,69 @@ describe('changes outside programs ask for', () => {
     packages.pages.receive(1, { type: 'ask', ask: 2, programs: ['p1'], what: ['Undo'] });
     packages.pages.detach(1);
     expect(signals[1]?.aborted).toBe(true);
+  });
+});
+
+describe('time a command waits on the person', () => {
+  const failure = (call: Promise<unknown>) => call.then((value) => ({ value }), (error: unknown) => error);
+  const settled = async (outcome: Promise<unknown>) => {
+    let done = false;
+    void outcome.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    return done;
+  };
+  const ready = (packages: Packages) => {
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    return tab;
+  };
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('lets a command wait as long as the person takes on a pick or question its package asks, then answer', async () => {
+    const { packages } = setUp();
+    const tab = ready(packages);
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await settled(run)).toBe(false);
+    packages.pages.receive(1, { type: 'input', package: null });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'Replace bolts' });
+    expect(await run).toEqual({ value: 'Replace bolts' });
+  });
+
+  it('gives a command only the time it had left once the person answered', async () => {
+    const { packages } = setUp();
+    ready(packages);
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    await vi.advanceTimersByTimeAsync(10_000);
+    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
+    await vi.advanceTimersByTimeAsync(120_000);
+    packages.pages.receive(1, { type: 'input', package: null });
+    await vi.advanceTimersByTimeAsync(49_000);
+    expect(await settled(run)).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+  });
+
+  it('still fails a command that hangs on its own at 60 seconds, also while another package holds the keyboard and pointer', async () => {
+    const { packages } = setUp();
+    ready(packages);
+    const hung = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    packages.pages.receive(1, { type: 'input', package: 'acme.other' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await hung).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+  });
+
+  it('forgets what a tab held once it loads again', async () => {
+    const { packages } = setUp();
+    ready(packages);
+    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
+    packages.pages.receive(1, { type: 'hello' });
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await run).toMatchObject({ code: 'failed' });
   });
 });
 
