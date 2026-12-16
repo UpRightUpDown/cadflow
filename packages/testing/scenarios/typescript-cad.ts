@@ -170,9 +170,11 @@ try {
   const noEdges = await fromPalette();
   assert.deepEqual([noEdges.source, noEdges.error?.code], ['shell', 'missing-args']);
   console.log(`  the palette with only a face selected: ${noEdges.error?.code}: ${noEdges.error?.message}`);
-  // The person reads why, in cadflow's notice.
-  await waitFor('the notice', () => overlay.read<boolean>(`document.body.innerText.includes('Select edges, then run it again.')`));
+  // The person reads why, in the shell's notice.
+  const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
+  await waitFor('the notice', () => shell.read<boolean>(`document.body.innerText.includes('Select edges, then run it again.')`), 10_000);
   await app.windowShot('ts-short-edges-palette-no-edges');
+  shell.close();
   await call('cadflow.selection.set', { ids: [e031.id, e05.id, e19.id, e2.id, face.id] });
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   const picked = await fromPalette();
