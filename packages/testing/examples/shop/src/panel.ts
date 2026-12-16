@@ -10,6 +10,9 @@ export async function read(): Promise<Found> {
   return { ...got, under, short: findShort(got.edges, under) };
 }
 
+// In an Assembly the same edge shows in each instance of its part, so its path tells them apart.
+const named = (edge: Edge<'length'>) => [...(edge.path ?? []), edge.id].join(' / ');
+
 function drawFound(found: Found) {
   const h = cadflow.screen.React.createElement;
   const { edges, short, skipped, under } = found;
@@ -22,7 +25,7 @@ function drawFound(found: Found) {
     { className: 'flex flex-col gap-2' },
     h('p', { role: 'status' }, counted),
     short.length > 0 &&
-      h('ul', { className: 'flex flex-col gap-1', 'aria-label': 'Short edges' }, ...short.map((edge) => h('li', { key: edge.id, className: 'flex justify-between gap-2' }, h('span', { className: 'font-mono' }, edge.id), h('span', { className: 'tabular-nums' }, `${edge.length}`)))),
+      h('ul', { className: 'flex flex-col gap-1', 'aria-label': 'Short edges' }, ...short.map((edge) => h('li', { key: named(edge), className: 'flex justify-between gap-2' }, h('span', { className: 'font-mono' }, named(edge)), h('span', { className: 'tabular-nums' }, `${edge.length}`)))),
     others,
   );
 }

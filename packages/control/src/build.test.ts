@@ -191,12 +191,12 @@ export default command({
     const mm = (value: number) => ({ value, unit: 'mm' });
     const read = (lengths: number[], more: object = {}) => ({ observation, edges: lengths.map((value, n) => ({ edge: { id: `E${n}` }, length: mm(value) })), complete: true, skipped: [], ...more });
     // What the page offers the built code: real lengths, and reads that answer what a test says.
-    function page(answers: { selected?: object; named?: object } = {}) {
+    function page(answers: { selected?: object; named?: object; items?: object[]; shown?: object } = {}) {
       const asked: unknown[] = [];
       const cadflow = {
         lengths: new Script(lengthsCode).runInNewContext({}),
-        selection: { edgeLengths: async () => answers.selected ?? read([0.31, 0.5, 1.9, 2]) },
-        model: { edgeLengths: async (edges: unknown, options: unknown) => (asked.push({ edges, options }), answers.named ?? read([0.31, 2])) },
+        selection: { edgeLengths: async () => (asked.push('measured the selection'), answers.selected ?? read([0.31, 0.5, 1.9, 2])), items: async () => answers.items ?? [] },
+        model: { edgeLengths: async (edges: unknown, options: unknown) => (asked.push({ edges, options }), answers.named ?? read([0.31, 2])), observation: async () => answers.shown ?? observation },
       };
       return { cadflow, asked };
     }
@@ -230,7 +230,25 @@ export default command({
       // Inches and millimeters compare as lengths: 2 mm is 0.0787401574803 in.
       expect(plain(await run({ under: '0.0787401574803 in' }))).toHaveLength(3);
       expect(plain(await run({ under: '2 mm', edges: [{ id: 'A' }, { id: 'B' }], observation }))).toEqual([{ id: 'E0', length: mm(0.31) }]);
-      expect(asked).toEqual([{ edges: [{ id: 'A' }, { id: 'B' }], options: { observation } }]);
+      expect(asked).toEqual(['measured the selection', 'measured the selection', 'measured the selection', { edges: [{ id: 'A' }, { id: 'B' }], options: { observation } }]);
+    });
+
+    it('takes edges without their lengths as they are selected or named, measuring none, so no read limit applies', async () => {
+      const folder = await project(`import { command, edgeList, pick } from 'cadflow';
+
+export default command({ id: 'count', title: 'Count edges', input: { edges: pick(edgeList()) }, run: ({ edges }) => edges });
+`);
+      await buildPackage(folder, { tsc });
+      const code = readFileSync(join(folder, 'dist', 'page.js'), 'utf8');
+      const many = Array.from({ length: 150 }, (_, n) => ({ kind: 'edge', id: `E${n}`, curve: 'line' }));
+      const { cadflow, asked } = page({ items: [...many, { kind: 'face', id: 'F1', surface: 'plane' }] });
+      expect(plain(await handed(code, 'page.js', cadflow).get('shop.count')!({}))).toHaveLength(150);
+      expect(plain(await handed(code, 'page.js', cadflow).get('shop.count')!({ edges: [{ id: 'A' }], observation }))).toEqual([{ id: 'A' }]);
+      expect(asked).toEqual([]);
+      const refusal = (shown: object) => Promise.resolve(handed(code, 'page.js', page({ shown }).cadflow).get('shop.count')!({ edges: [{ id: 'A' }], observation })).then(() => null, (e: { code?: string }) => e.code);
+      expect(await refusal({ ...observation, elementId: 'e9' })).toBe('wrong-target');
+      expect(await refusal({ ...observation, configuration: 'size=2' })).toBe('stale');
+      expect(await refusal({ ...observation, microversion: 'm2' })).toBe('stale');
     });
 
     it('leaves a field named observation to a command that does not pick', async () => {
@@ -251,6 +269,10 @@ export default command({ id: 'note', title: 'Note', input: { observation: text()
       const unmeasured = read([0.31], { complete: false, edges: [{ edge: { id: 'E0' }, length: mm(0.31) }, { edge: { id: 'F1' }, error: { code: 'not-an-edge', message: 'F1 is a face.' } }, { edge: { id: 'E9' }, error: { code: 'limit', message: 'Past the 100 edges one read measures.' } }] });
       let run = handed(code, 'page.js', page({ selected: unmeasured }).cadflow).get('shop.short-edges')!;
       expect(await refusal(run, { under: '2 mm' })).toEqual({ code: 'incomplete', message: 'cadflow could not measure 2 of 3 edges: F1: F1 is a face. E9: Past the 100 edges one read measures.' });
+      // Past a few edges, the message counts the rest rather than naming each.
+      const past = Array.from({ length: 8 }, (_, n) => ({ edge: { id: `L${n}` }, error: { code: 'limit', message: 'Past the limit.' } }));
+      run = handed(code, 'page.js', page({ selected: read([], { complete: false, edges: past }) }).cadflow).get('shop.short-edges')!;
+      expect((await refusal(run, { under: '2 mm' }))?.message).toBe(`cadflow could not measure 8 of 8 edges: ${[0, 1, 2, 3, 4].map((n) => `L${n}: Past the limit.`).join(' ')} And 3 more.`);
       run = handed(code, 'page.js', page({ selected: read([], { skipped: [{ id: 'F1', kind: 'face' }] }) }).cadflow).get('shop.short-edges')!;
       expect(await refusal(run, { under: '2 mm' })).toEqual({ code: 'missing-args', message: 'Find short edges needs edges: none of what is selected is an edge. Select edges, then run it again.' });
       // An outside program's empty list is an answer, not a missing one.
@@ -304,8 +326,8 @@ export default command({
         screen: { panel: (id: string, draw: () => unknown, options: { onClose: () => void }) => (panels.set(id, { draw, onClose: options.onClose }), { render: () => {} }) },
       }).get('shop.round')!;
       expect(plain(await run({ radius: '1 mm', edges: [{ id: 'A' }, { id: 'B' }], observation }))).toEqual({ proposal: 'p1' });
-      // The edges as measured against the observation, and that observation, so the proposal is pinned to it.
-      expect(plain(proposed)).toEqual([{ edges: ['E0', 'E1'], radius: { value: 1, unit: 'mm' }, observation }]);
+      // The edges as named, unmeasured, and the observation they were named in, so the proposal is pinned to it.
+      expect(plain(proposed)).toEqual([{ edges: ['A', 'B'], radius: { value: 1, unit: 'mm' }, observation }]);
       const shown = panels.get('shop.short')!;
       expect(shown.draw()).toBe('stopped');
       expect(lives).toEqual([{ started: 1, stopped: 0, state: { status: 'stopped' } }]);
@@ -377,6 +399,7 @@ export const here = command({ id: 'here', title: 'Here', input: { edges: pick(ed
         ['input: { box: object({ inner: object({ edges: edgeList() }) }) }', 'box holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.'],
         ['input: { a: pick(edgeList()), b: pick(edgeList()) }', 'A command picks one list of edges.'],
         ["places: ['app'], proposes: ['fillet']", 'A command in the app place cannot propose: a proposal is made in the tab whose model it reads.'],
+        ["places: ['assembly'], proposes: ['fillet']", 'A command that proposes a fillet works in a Part Studio: a fillet is proposed in one.'],
       ];
       for (const [declared, message] of refusals) {
         writeFileSync(join(folder, 'src', 'index.ts'), `import { command, edgeList, list, object, pick, positiveLength } from 'cadflow';

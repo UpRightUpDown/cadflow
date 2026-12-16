@@ -2867,6 +2867,8 @@ describe('proposals', () => {
     expect(await ask(901, model)).toMatchObject({ value: { state: 'proposed', target: { microversion: 'm1' } } });
     world.shown.microversion = 'm2';
     expect(await ask(902, model)).toMatchObject({ error: { code: 'stale', message: 'The model changed since the observation the edges were named in. Read it again.' } });
+    // Another configuration of the same tab is the same target, changed.
+    expect(await ask(905, { ...model, microversion: 'm2', configuration: 'size=2' })).toMatchObject({ error: { code: 'stale' } });
     expect(await ask(903, { ...model, microversion: 'm2', elementId: 'e9' })).toMatchObject({ error: { code: 'wrong-target', message: 'The tab on screen is not the one the observation is of: The tab shows another tab of the document now.' } });
     // With an Assembly on screen, the Part Studio the edges were named in is the wrong target.
     Object.assign(world.shown, { place: 'assembly', elementId: 'e9' });
