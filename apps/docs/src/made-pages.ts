@@ -3,7 +3,7 @@
 // scripts/docs.ts. The site makes them before it builds or serves, into folders git ignores, and
 // `astro dev` makes them again when a file they are made from changes.
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
 
@@ -26,10 +26,14 @@ export function madePages(): AstroIntegration {
       },
       'astro:server:setup': ({ server, logger }) => {
         server.watcher.add(inputs);
-        server.watcher.on('change', (file) => {
-          if (!inputs.includes(resolve(file))) return;
+        // A file added to or removed from an input's folder counts too, such as a new guide.
+        server.watcher.on('all', (event, file) => {
+          const path = resolve(file);
+          const input = event === 'change' ? inputs.includes(path) : inputs.some((one) => dirname(one) === dirname(path));
+          if (!input) return;
           try {
             inputs = make();
+            server.watcher.add(inputs);
           } catch (error) {
             logger.error((error as Error).message);
           }

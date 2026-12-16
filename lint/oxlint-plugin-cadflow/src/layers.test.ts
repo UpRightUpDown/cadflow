@@ -14,7 +14,6 @@ describe('importProblem', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/control/server')).toBeNull();
     expect(importProblem(file('packages/control'), '@cadflow/runtime/commands')).toBeNull();
     expect(importProblem(file('packages/testing'), '@cadflow/control/client')).toBeNull();
-    expect(importProblem(file('apps/desktop'), '@cadflow/api/cadflow.d.ts?raw')).toBeNull();
   });
 
   it('stops a layer reaching up', () => {
@@ -42,7 +41,8 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/runtime'), '../../control')).toMatch(/by its package name/);
   });
 
-  it('keeps the app out of the docs site, which only the build scripts read', () => {
+  it('keeps the app out of the api and the docs site, which only the build scripts read', () => {
+    expect(importProblem(file('apps/desktop'), '@cadflow/api/cadflow.d.ts?raw')).toMatch(/desktop may not import from api/);
     expect(importProblem(file('apps/desktop'), '../../docs/src/plain-markdown')).toMatch(/by its package name/);
     expect(importProblem(file('apps/desktop'), '@cadflow/docs/plain-markdown')).toMatch(/desktop may not import from docs/);
     expect(importProblem(file('apps/docs'), '@cadflow/ui/tokens.css?raw')).toBeNull();
