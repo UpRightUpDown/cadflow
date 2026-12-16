@@ -950,18 +950,31 @@ describe('onshapePage', () => {
       expect(seen).toEqual([{ over: 'JDC' }, { over: null }]);
     });
 
-    it('tells of each change to the model: an edit, a configuration switch, and a change elsewhere in the document', async () => {
+    it('tells of each change to the model once: an edit, a configuration switch, and a change elsewhere in the document', async () => {
       const { root, element, model, changes, documentChanges } = page();
       const seen: unknown[] = [];
+      // Past the moment the watch gathers one change in.
+      const settled = () => vi.advanceTimersByTimeAsync(100);
       const stop = onshapePage(root).watch('model', (data) => seen.push(data));
+      const bulk = () => {
+        for (const fn of changes.get('change:bulkModelUpdate') ?? []) fn();
+      };
+      // An edit, as Onshape tells it: the tab's version, its model and the document's version.
       element.edited();
-      await later();
-      for (const fn of changes.get('change:bulkModelUpdate') ?? []) fn();
-      await later();
+      bulk();
       model.edited();
-      await later();
-      stop?.();
+      await settled();
+      expect(seen).toHaveLength(1);
+      // A configuration switch, then a change in another tab.
+      bulk();
+      await settled();
+      model.edited();
+      await settled();
       expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }, { elementId: 'e1' }]);
+      element.edited();
+      stop?.();
+      await settled();
+      expect(seen).toHaveLength(3);
       expect([...changes.values(), ...documentChanges.values()].every((heard) => heard.size === 0)).toBe(true);
     });
 

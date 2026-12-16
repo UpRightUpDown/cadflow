@@ -714,10 +714,12 @@ export function documentKit(world: PageWorld): void {
   }
   const observationOf = (value: unknown): Observation => {
     const o = value as Partial<Record<keyof Observation, unknown>> | null;
-    const text = (v: unknown) => typeof v === 'string';
-    if (typeof o !== 'object' || o === null || !text(o.documentId) || !text(o.workspaceId) || !text(o.elementId) || !text(o.configuration) || !text(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
+    const id = (v: unknown) => typeof v === 'string' && v !== '' && v.length <= 200;
+    if (typeof o !== 'object' || o === null || !id(o.documentId) || !id(o.workspaceId) || !id(o.elementId) || typeof o.configuration !== 'string' || !id(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
       throw new RangeError('Give the observation as model.observation answers it.');
-    return o as Observation;
+    // Only what is observed comes back in the answer, never what else the caller added.
+    const { documentId, workspaceId, elementId, place, configuration, microversion } = o as Observation;
+    return { documentId, workspaceId, elementId, place, configuration, microversion };
   };
 
   // A read measures at most this many edges, within this long; the rest answer `limit`, so a big
@@ -728,6 +730,8 @@ export function documentKit(world: PageWorld): void {
   const refsOf = (value: unknown): EdgeRef[] => {
     const named = (v: unknown) => typeof v === 'string' && v !== '';
     if (!Array.isArray(value)) throw new RangeError('Give the edges as a list, each as { id } or, in an Assembly, { path, id }.');
+    // Edges past what one read measures each still answer `limit`, so the list itself is bounded too.
+    if (value.length > 10_000) throw new RangeError('Give at most 10,000 edges; one read measures the first 100.');
     return value.map((given) => {
       const { id, path } = (given ?? {}) as { id?: unknown; path?: unknown };
       if (!named(id) || (path !== undefined && (!Array.isArray(path) || path.length === 0 || !path.every(named)))) throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');

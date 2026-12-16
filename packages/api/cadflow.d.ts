@@ -3429,7 +3429,7 @@ export interface ModelTools {
    * tab, a changed model or another configuration in its place. Without one, it reads the model
    * on screen as you call.
    * @places partStudio, assembly
-   * @throws invalid-args An edge is not an `EdgeRef`, or the observation is not one `observation` answers.
+   * @throws invalid-args An edge is not an `EdgeRef`, there are more than 10,000, or the observation is not one `observation` answers.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it shows a version.
    * @throws stale The model changed, or another configuration showed, since the observation, or before the read finished. Read again.
    * @throws wrong-target The tab on screen is not the one the observation is of, or another showed before the read finished.

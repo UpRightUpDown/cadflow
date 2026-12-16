@@ -1173,18 +1173,26 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           const element = use('modelVersion') as Emitter;
           const document = use('documentModel') as Emitter;
           const elementId = String(get(element, 'elementId'));
+          // One edit fires several of these, a moment apart: they make one change.
+          let gathering: ReturnType<typeof setTimeout> | undefined;
           const changed = () => {
-            last = undefined;
-            tell({ elementId });
+            gathering ??= setTimeout(() => {
+              gathering = undefined;
+              last = undefined;
+              tell({ elementId });
+            }, 50);
           };
           // The tab's own edits and undos, a configuration switch, which Onshape loads as a new model
           // without a new microversion, and a change to another tab, which this one may use, as an
           // Assembly uses its Part Studios: what moves the observation a read of the model names.
           const heard: [Emitter, string][] = [[element, 'change:microversionId'], [element, 'change:bulkModelUpdate'], [document, 'change:microversionId']];
+          // Both are checked first, so a watch never starts half heard and cannot be stopped.
+          if (!heard.every(([emitter]) => typeof emitter?.on === 'function' && typeof emitter.off === 'function')) return null;
           for (const [emitter, event] of heard) emitter.on(event, changed);
           return () => {
             watching = false;
             for (const [emitter, event] of heard) emitter.off(event, changed);
+            clearTimeout(gathering);
           };
         }
         if (kind === 'dialog') {
