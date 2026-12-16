@@ -46,7 +46,7 @@ const notFound = {
 
 export const runsStart = defineOperation({
   name: 'runs.start',
-  description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a requestId, with the start of cadflow it is for, to ask again after losing the answer: the same id with the same command, arguments and tab answers the run it started, and after cadflow starts again it is refused. cadflow remembers your latest ${runLimits.requestIds} request ids; an older one is forgotten, and asking with it runs the command again. At most ${runLimits.running} of your runs can be starting or running at once.`,
+  description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a request id, with the start of cadflow it is for, to ask again after losing the answer: the same id with the same command, arguments and tab answers the run it started, and after cadflow starts again it is refused. cadflow remembers your latest ${runLimits.requestIds} request ids; an older one is forgotten, and asking with it runs the command again. At most ${runLimits.running} of your runs can be starting or running at once.`,
   access: 'act',
   args: z.object({
     id: z.string().describe("The command's id"),
@@ -61,8 +61,8 @@ export const runsStart = defineOperation({
     'tab-not-found': 'No open tab has that id.',
     'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
     'not-allowed': 'The command needs more access than you have, or only the person can run it.',
-    'request-conflict': 'You used that requestId for a different command, arguments or tab.',
-    'request-expired': "You used that requestId for a run cadflow no longer keeps. What it did is not known: check before asking again with a new requestId.",
+    'request-conflict': 'You used that request id for a different command, arguments or tab.',
+    'request-expired': "You used that request id for a run cadflow no longer keeps. What it did is not known: check before asking again with a new request id.",
     restarted: 'cadflow has started again since the start you named, and keeps nothing from before. What an earlier request did is not known: check before asking again.',
     'too-many-runs': `You have ${runLimits.running} runs starting or running. Wait for one to finish.`,
   },
