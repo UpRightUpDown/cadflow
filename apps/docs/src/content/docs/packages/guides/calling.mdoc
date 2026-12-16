@@ -159,7 +159,7 @@ An outside program can call a package's function with `functions.call`, in the t
 cadflow call functions.call '{"id":"acme.features","args":{"failing":true}}'
 ```
 
-The answer has `result`, or `error` with one of the function's own error codes. cadflow's own errors, such as `not-allowed` or `invalid-args`, end the call. The function's code gets `outside` as its caller.
+`packages.docs` gives each function's arguments, answer and errors. The answer has `result`, or `error` with one of the function's own error codes. cadflow's own errors, such as `not-allowed` or `invalid-args`, end the call. The function's code gets `outside` as its caller.
 
 A package you allowed is heard too: `events.read` gives the events its manifest declares, by their ids. An after-event comes when your code sends it, and a before-event once its handlers let it go ahead, with what they changed:
 

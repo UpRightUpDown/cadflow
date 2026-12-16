@@ -748,7 +748,7 @@ export const packagesDocs = defineOperation({
 export const functionsCall = defineOperation({
   name: 'functions.call',
   description:
-    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab on screen. A host function runs in the package's host and needs no tab. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
+    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab on screen. A host function runs in the package's host and needs no tab. packages.docs gives each package function's arguments, answer and errors. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
   access: 'act',
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
