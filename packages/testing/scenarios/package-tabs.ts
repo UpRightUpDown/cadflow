@@ -156,7 +156,7 @@ try {
   writeFileSync(manifest, working);
   await shown();
   assert.equal((await browserTabs(client)).length, 1);
-  rmSync(folder, { recursive: true });
+  rmSync(folder, { recursive: true, maxRetries: 5, retryDelay: 50 });
   await closed('its folder goes');
   await third.windowShot('package-removed');
   saw('its folder removed, the package stopped and its tab closed');

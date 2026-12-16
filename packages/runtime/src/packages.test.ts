@@ -434,6 +434,15 @@ describe('Packages', () => {
     expect(closed).toEqual(['acme.views', 'acme.views', 'acme.other']);
   });
 
+  it('closes the tabs of a package that stops because a package it requires stopped', () => {
+    const report = { id: 'initech.report', name: 'Initech report', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.views' }] };
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views", "initech.report"] }', more: { report } });
+    const closed: string[] = [];
+    packages.ownTabs = { ...packages.ownTabs, closeAll: (id) => closed.push(id) };
+    packages.turnOff('acme.views');
+    expect(closed.sort()).toEqual(['acme.views', 'initech.report']);
+  });
+
   it("offers a command only where its place matches the tab on screen, and runs it there with the page's answer", async () => {
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
