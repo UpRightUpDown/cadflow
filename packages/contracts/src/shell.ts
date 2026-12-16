@@ -265,7 +265,7 @@ export const commandsRun = defineOperation({
     canceled: "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
     stale: 'The model changed, or another configuration showed, since the observation the command was given, or while it read. Read the model again.',
     'wrong-target': 'The active tab is not the one the observation is of, or another tab became active while the command read. cadflow reads nothing in its place.',
-    incomplete: 'cadflow could not measure every edge the command was to read, so it did not run. The message names each edge and why.',
+    incomplete: 'cadflow could not measure every edge the command was to read, so it did not run. The message names the first few edges and why, and counts the rest.',
     'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
     refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
     failed: 'The command ran and failed. The message says why.',

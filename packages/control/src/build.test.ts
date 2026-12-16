@@ -249,6 +249,19 @@ export default command({ id: 'count', title: 'Count edges', input: { edges: pick
       expect(await refusal({ ...observation, elementId: 'e9' })).toBe('wrong-target');
       expect(await refusal({ ...observation, configuration: 'size=2' })).toBe('stale');
       expect(await refusal({ ...observation, microversion: 'm2' })).toBe('stale');
+      // A tab that shows a version is no longer the one named.
+      const version = { ...page().cadflow, model: { observation: () => Promise.reject(Object.assign(new Error('Not a workspace.'), { code: 'wrong-place' })) } };
+      expect(await Promise.resolve(handed(code, 'page.js', version).get('shop.count')!({ edges: [{ id: 'A' }], observation })).then(() => null, (e: { code?: string }) => e.code)).toBe('wrong-target');
+      // While the selection is read, another tab or workspace showing is the wrong target, and an edit is stale.
+      const during = async (after: object) => {
+        const seen = [observation, after];
+        const cadflow = { ...page({ items: many }).cadflow, model: { observation: async () => seen.shift() } };
+        return Promise.resolve(handed(code, 'page.js', cadflow).get('shop.count')!({})).then(() => null, (e: { code?: string }) => e.code);
+      };
+      expect(await during({ ...observation, elementId: 'e9' })).toBe('wrong-target');
+      expect(await during({ ...observation, workspaceId: 'w2' })).toBe('wrong-target');
+      expect(await during({ ...observation, microversion: 'm2' })).toBe('stale');
+      expect(await during(observation)).toBeNull();
     });
 
     it('leaves a field named observation to a command that does not pick', async () => {
@@ -408,6 +421,12 @@ export const here = command({ id: 'here', title: 'Here', ${declared}, run: () =>
 `);
         expect({ declared, problems: await problems(folder) }).toEqual({ declared, problems: [expect.objectContaining({ file: 'src/index.ts', line: 3, message })] });
       }
+      // Any Onshape document includes Part Studios, so a fillet may be proposed there.
+      writeFileSync(join(folder, 'src', 'index.ts'), `import { command } from 'cadflow';
+
+export const here = command({ id: 'here', title: 'Here', places: ['onshape'], proposes: ['fillet'], run: () => null });
+`);
+      expect((await buildPackage(folder, { tsc })).manifest.commands).toMatchObject([{ places: ['onshape'] }]);
       // An answer may hold an edge list anywhere.
       writeFileSync(join(folder, 'src', 'index.ts'), `import { command, edgeList, integer, object, pick } from 'cadflow';
 

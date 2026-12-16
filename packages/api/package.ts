@@ -251,16 +251,30 @@ const shown = 5;
 
 // Edges taken without their lengths are found, never measured, so they are not held to what one
 // Measure read takes: the selection in the model observed, or the edges named, in the model named.
-async function located(edges: EdgeRef[] | undefined, named: Observation | undefined): Promise<EdgesRead<EdgeRef>> {
-  const now = await cadflow.model.observation();
-  if (named) {
-    if (named.documentId !== now.documentId || named.workspaceId !== now.workspaceId || named.elementId !== now.elementId) refuse('wrong-target', 'The tab on screen is not the one these edges were read in, so cadflow takes nothing else in its place.');
-    if (named.microversion !== now.microversion || named.configuration !== now.configuration) refuse('stale', 'The model changed, or another configuration shows, since these edges were read. Read them again.');
+// The same rule as the measured read: another tab is the wrong target, and the same tab changed is stale.
+async function stillShows(was: Observation): Promise<void> {
+  let now: Observation;
+  try {
+    now = await cadflow.model.observation();
+  } catch (error) {
+    // A tab that is no longer a Part Studio or an Assembly in a workspace is another tab.
+    if ((error as { code?: string }).code === 'wrong-place') refuse('wrong-target', 'The tab on screen is no longer the one these edges were read in, so cadflow takes nothing else in its place.');
+    throw error;
   }
-  if (edges !== undefined) return { edges, observation: named ?? now, skipped: [] };
+  if (now.documentId !== was.documentId || now.workspaceId !== was.workspaceId || now.elementId !== was.elementId) refuse('wrong-target', 'The tab on screen is not the one these edges were read in, so cadflow takes nothing else in its place.');
+  if (now.microversion !== was.microversion || now.configuration !== was.configuration) refuse('stale', 'The model changed, or another configuration shows, since these edges were read. Read them again.');
+}
+
+async function located(edges: EdgeRef[] | undefined, named: Observation | undefined): Promise<EdgesRead<EdgeRef>> {
+  if (edges !== undefined && named) {
+    await stillShows(named);
+    return { edges, observation: named, skipped: [] };
+  }
+  const now = await cadflow.model.observation();
+  if (edges !== undefined) return { edges, observation: now, skipped: [] };
   const items = (await cadflow.selection.items()) as { kind: string; id: string; path?: string[] }[];
-  const after = await cadflow.model.observation();
-  if (after.microversion !== now.microversion || after.configuration !== now.configuration || after.elementId !== now.elementId) refuse('stale', 'The model changed while cadflow read the selection. Run it again.');
+  // The selection belongs to the model observed only if nothing changed while it was read.
+  await stillShows(now);
   return {
     edges: items.filter((item) => item.kind === 'edge').map(({ id, path }) => (path ? { id, path } : { id })),
     observation: now,
@@ -284,7 +298,7 @@ export function edgeList<const M extends 'length' | undefined = undefined>(measu
       // A notice is one line: the first few reasons, and how many more.
       const named = failed.length > shown ? [...failed.slice(0, shown), `And ${failed.length - shown} more.`] : failed;
       if (failed.length > 0) refuse('incomplete', `cadflow could not measure ${failed.length} of ${got.edges.length} edges: ${named.join(' ')}`);
-      const measured = got.edges.map((e) => ({ ...e.edge, ...(measure === 'length' && 'length' in e ? { length: new Length(e.length) } : {}) }) as Edge<M>);
+      const measured = got.edges.map((e) => ({ ...e.edge, ...('length' in e ? { length: new Length(e.length) } : {}) }) as Edge<M>);
       return { edges: measured, observation: got.observation, skipped: 'skipped' in got ? (got as SelectedEdgeLengths).skipped : [] };
     },
   };
@@ -292,8 +306,9 @@ export function edgeList<const M extends 'length' | undefined = undefined>(measu
 
 /**
  * Edges a command takes. A key or the palette picks the selection as the command runs; an outside
- * program names the edges, with the observation they were read against. Either way cadflow
- * measures them, and `run` gets each one measured. A command that picks also takes `observation`.
+ * program names the edges, with the observation they were read against. With `edgeList('length')`,
+ * cadflow measures them and `run` gets each one measured; with `edgeList()`, it checks the
+ * observation and measures none. A command that picks also takes `observation`.
  * @example
  * input: { edges: pick(edgeList('length')) }
  */
@@ -367,7 +382,8 @@ export class Command {
     if ((declaration.places as readonly string[] | undefined)?.includes('app') && (declaration.proposes ?? []).length > 0) {
       throw new Error('A command in the app place cannot propose: a proposal is made in the tab whose model it reads.');
     }
-    if ((declaration.proposes ?? []).includes('fillet') && declaration.places && !(declaration.places as readonly string[]).includes('partStudio')) {
+    // Any Onshape document includes Part Studios.
+    if ((declaration.proposes ?? []).includes('fillet') && declaration.places && !(declaration.places as readonly string[]).some((place) => place === 'partStudio' || place === 'onshape')) {
       throw new Error('A command that proposes a fillet works in a Part Studio: a fillet is proposed in one.');
     }
     const args = objectType(input);
