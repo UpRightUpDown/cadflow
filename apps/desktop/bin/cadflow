@@ -1,8 +1,13 @@
 #!/bin/sh
-# The `cadflow` command line of an installed cadflow on macOS and Linux. Put this folder on your PATH,
-# or link this file from a folder that is. It runs cadflow's own executable as Node on the command
-# line it carries, and `cadflow launch` starts that same cadflow.
-self=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+# The `cadflow` command line of an installed cadflow on macOS and Linux. The command "Put the cadflow
+# command line on your PATH" links this file from a folder on your PATH. It runs cadflow's own
+# executable as Node on the command line it carries, and `cadflow launch` starts that same cadflow.
+# Follows the link to this file with plain readlink, as older macOS has no readlink -f.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
 resources=$(cd "$(dirname "$self")/.." && pwd)
 # macOS keeps the executable in Contents/MacOS; Linux keeps it beside the resources folder.
 contents=$(dirname "$resources")

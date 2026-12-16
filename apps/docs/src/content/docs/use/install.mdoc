@@ -15,12 +15,12 @@ The installers are not signed, so your system warns you about cadflow the first 
 
 {% tabs %}
 {% tabitem label="Windows" %}
-Download `cadflow-<version>-setup.exe` and run it. The installer asks nothing: it installs cadflow for your Windows account and puts the `cadflow` command line on your PATH. If your computer's policy stops it changing your PATH, it tells you so, and you [add the folder yourself](/use/command-line/#put-it-on-your-path).
+Download `cadflow-<version>-setup.exe` and run it. The installer asks nothing: it installs cadflow for your Windows account. To use the `cadflow` command line too, [put it on your PATH](/use/command-line/#put-it-on-your-path).
 
 Because the installer is not signed, Windows SmartScreen warns you once, when you first install, that it does not recognize the app. Choose to run it anyway.
 {% /tabitem %}
 {% tabitem label="macOS" %}
-Download the `.dmg` file, open it, and drag cadflow to your Applications folder.
+Download the `.dmg` file, open it, and drag cadflow to your Applications folder. To use the `cadflow` command line too, [put it on your PATH](/use/command-line/#put-it-on-your-path).
 
 Because cadflow is not signed with an Apple Developer ID, macOS will not open it the first time. Open **System Settings > Privacy & Security**, find the message about cadflow and click **Open Anyway**.
 
@@ -33,8 +33,6 @@ Download the `.AppImage` file, make it executable and run it:
 chmod +x cadflow-*.AppImage
 ./cadflow-*.AppImage
 ```
-
-To use the `cadflow` command line as well, unpack the AppImage instead, as [The command line](/use/command-line/#put-it-on-your-path) says.
 {% /tabitem %}
 {% /tabs %}
 
@@ -78,13 +76,13 @@ Uninstalling cadflow leaves your [user folder](/use/user-folder/) and cadflow's 
 
 {% tabs %}
 {% tabitem label="Windows" %}
-cadflow installs for your Windows account only. Uninstall it from **Settings > Apps > Installed apps**, as any app. Uninstalling also takes `cadflow` off your PATH.
+cadflow installs for your Windows account only. Uninstall it from **Settings > Apps > Installed apps**, as any app. If you put the command line on your PATH, run **Take the cadflow command line off your PATH** first, because uninstalling leaves it there.
 {% /tabitem %}
 {% tabitem label="macOS" %}
-Drag cadflow from your Applications folder to the Bin. If you added its command line to your PATH, delete that line from `~/.zshrc`.
+If you put the command line on your PATH, run **Take the cadflow command line off your PATH** first. Then drag cadflow from your Applications folder to the Bin.
 {% /tabitem %}
 {% tabitem label="Linux" %}
-Delete the `.AppImage` file, or the unpacked copy if you made one. If you added the command line to your PATH, delete that line from `~/.bashrc`.
+Delete the `.AppImage` file.
 {% /tabitem %}
 {% /tabs %}
 

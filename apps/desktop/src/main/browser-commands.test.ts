@@ -22,6 +22,18 @@ describe('registerBrowserCommands', () => {
     expect(commands.available('app.forgetOnshapeLogin')).toBe(false);
   });
 
+  it('puts the command line on the PATH and takes it off, says what it did, and needs full access', async () => {
+    const commands = new Commands();
+    const said: string[] = [];
+    const commandLine = { add: async () => 'on', remove: async () => 'off' };
+    registerBrowserCommands(commands, { commandLine, say: (text: string) => said.push(text) } as unknown as Browser);
+    expect(await commands.run('app.addToPath', { source: 'shell' })).toEqual({ value: 'on' });
+    expect(await commands.run('app.removeFromPath', { source: 'outside' })).toEqual({ value: 'off' });
+    expect(said).toEqual(['on', 'off']);
+    expect(commands.access('app.addToPath')).toBe('full');
+    expect(commands.access('app.removeFromPath')).toBe('full');
+  });
+
   describe('answering outside programs', () => {
     // Two changes wait, and two Onshape tabs are open; a package's handler hangs on every command it
     // hears, and would point the person's answer elsewhere.
