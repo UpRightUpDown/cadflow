@@ -62,33 +62,6 @@ Add the topic `cadflow-package` to your repository, in its **About** settings on
 
 A private repository works for the people who can read it on GitHub: cadflow installs, finds and updates it when the person's GitHub CLI, `gh`, is signed in to such an account. For anyone else, cadflow answers that the repository has no release.
 
-## Which cadflow your package needs
-
-cadflow has one version of the package API, its own, and keeps no old behavior for old packages. Nothing in the manifest names the oldest cadflow a package runs on, and code cannot ask which version it runs in. So a package built for a newer cadflow meets an older one like this:
-
-- A manifest field the older cadflow does not know makes the manifest a mistake there: the package shows as `invalid`, and the problem names the field.
-- A function the older cadflow does not have is `undefined`, and so is a whole area of `cadflow` it does not have. Calling one throws a `TypeError`.
-- An event the older cadflow does not have makes `cadflow.events.on` throw `unknown-event`.
-
-To run on both, leave out new manifest fields until the cadflow people use has them, and check for a new function or event before you use it:
-
-```ts
-if (typeof cadflow.view.fit === 'function') {
-  await cadflow.view.fit();
-} else {
-  cadflow.notify('Update cadflow to fit the view.');
-}
-
-try {
-  cadflow.events.on('dialog.opened', (event) => cadflow.log(`${event.feature} opened.`));
-} catch (error) {
-  if (error instanceof Error && 'code' in error && error.code === 'unknown-event') cadflow.log('This cadflow has no dialog.opened event.');
-  else throw error;
-}
-```
-
-[API changes](/packages/changes/) lists what each release of cadflow added and changed.
-
 ## How people get it
 
 A person pastes your repository's address on the **Packages** screen, finds it by searching, or an outside program runs `cadflow install acme-co/acme`. cadflow shows your package's name, developer, what it adds and what it asks for, and installs it only when the person agrees.
@@ -105,27 +78,11 @@ cadflow follows your repository by GitHub's id for it, so renaming or transferri
 
 The person's values live in their `settings.json` under each setting's id. A setting that keeps its id keeps its value through every update. A value that no longer fits the setting, such as a choice you removed, gives way to the default.
 
-To rename a setting, give the new one the old id in `was`, and cadflow moves the person's value across once, if it fits:
-
-```json setting
-{
-  "id": "acme.side",
-  "was": "acme.view",
-  "title": "Side to turn to",
-  "type": "choice",
-  "options": [
-    { "value": "isometric", "label": "Isometric" },
-    { "value": "top", "label": "Top" }
-  ],
-  "default": "isometric"
-}
-```
-
-A setting you drop leaves the person's value in their `settings.json`.
+A setting with a new id starts at its default. A setting you drop or rename leaves the person's value under the old id in their `settings.json`, where cadflow names it as a setting it does not have.
 
 ## What removing a package leaves
 
-When someone removes your package, cadflow turns it off and deletes its folder. The person chooses whether the values of its settings go too. Values they keep apply again if the package comes back. Its secrets are always cleared. Its host's data folder, `data/acme` in the user folder, stays. A package loaded from a folder in place, as `cadflow install ./dist` and dev mode load one, is only forgotten: cadflow leaves the folder as it is.
+When someone removes your package, cadflow clears the values of its settings and its secrets, turns it off and deletes its folder. Its host's data folder, `data/acme` in the user folder, stays. A package loaded from a folder in place, as `cadflow install ./dist` and dev mode load one, is only forgotten: cadflow leaves the folder as it is.
 
 ## Try a release before you publish it
 

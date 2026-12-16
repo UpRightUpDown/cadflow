@@ -64,12 +64,7 @@ An update comes only from the repository you installed the package from. If that
 
 ## Remove a package
 
-To remove a package, click the bin beside it on the **Packages** screen, then click one of these:
-
-- **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again.
-- **Remove with its settings** takes the rest too.
-
-Its secrets, such as an API key, are cleared either way. A package you added from a folder is only forgotten: cadflow never deletes your folder.
+To remove a package, click the bin beside it on the **Packages** screen, then click **Remove**. cadflow deletes its folder from the packages folder and clears the values you set for its settings and its secrets, such as an API key. A package you added from a folder is only forgotten: cadflow never deletes your folder.
 
 ## When a package changes your model
 
@@ -147,7 +142,6 @@ The file can hold these other entries:
 
 - **`"outside"`** lists the packages whose functions outside programs can call, as in `"outside": ["acme.views"]`.
 - **`"folders"`** lists the folders you added, which cadflow loads where they are, by their full path.
-- **`"kept"`** lists, for each package you removed, the settings whose values stay in `settings.json`, so removing it later with its settings clears them.
 
 Editing this file by hand has the same effect as the switches. cadflow applies a saved change within a second.
 

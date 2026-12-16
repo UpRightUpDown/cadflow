@@ -93,15 +93,5 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       kept = next;
       return ids;
     },
-    // Still sealed: the value is never opened to give it its new id.
-    move: (from, to) => {
-      writable();
-      const entry = Object.hasOwn(kept, from) ? kept[from] : undefined;
-      if (!entry) return;
-      const next = { ...kept, [to]: entry };
-      delete next[from];
-      writeWhole(path, JSON.stringify(next));
-      kept = next;
-    },
   };
 }

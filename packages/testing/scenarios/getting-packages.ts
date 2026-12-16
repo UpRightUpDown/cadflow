@@ -1,8 +1,8 @@
 // Getting and updating packages, with no Onshape sign-in, against a server on this computer that
 // answers like GitHub: install from a repository after a review, from the command line and from a
-// folder; an update that asks for nothing new applies by itself on the schedule and keeps a renamed
-// setting's value; one that asks for more waits; a broken release changes nothing; removing keeps
-// the settings or clears them.
+// folder; an update that asks for nothing new applies by itself on the schedule and keeps the
+// setting's value; one that asks for more waits; a broken release changes nothing; removing clears
+// the package's settings.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,9 +32,8 @@ const notes = (version: string, settings: object[], extra: object = {}) =>
     settings,
     ...extra,
   });
-const side = (id: string, was?: string) => ({
-  id,
-  ...(was ? { was } : {}),
+const side = {
+  id: 'acme.notes.side',
   title: 'Side for notes',
   type: 'choice',
   options: [
@@ -42,13 +41,13 @@ const side = (id: string, was?: string) => ({
     { value: 'right', label: 'Right' },
   ],
   default: 'left',
-});
+};
 const page = 'cadflow.commands.handle("acme.notes.add", () => cadflow.notify("A note"));\ncadflow.commands.handle("acme.notes.clear", () => 0);\n';
 const tidy = (version: string, extra: object = {}) =>
   JSON.stringify({ id: 'acme.tidy', name: 'Acme tidy', version, developer: 'Acme', description: 'Tidies names.', settings: [{ id: 'acme.tidy.prefix', title: 'Prefix', type: 'text', default: 'Part' }], ...extra });
 
 const releases = await serveReleases();
-releases.set('acme/notes', { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', [side('acme.notes.side')]), 'page.js': page } });
+releases.set('acme/notes', { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', [side]), 'page.js': page } });
 releases.set('acme/tidy', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0.0') } });
 releases.set('acme/broken', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0.0', { id: 'acme.broken', settings: [] }) }, fault: 'hash' });
 
@@ -85,17 +84,15 @@ try {
   await client.call(packagesInstall, { from: 'https://github.com/acme/tidy' });
   await client.call(packagesAgree, { id: 'acme.tidy' });
 
-  // A release that renames the setting and asks for nothing new applies by itself, at the check
-  // cadflow makes 30 seconds after it starts, and the value follows the rename.
-  releases.set('acme/notes', { tag: 'v1.1.0', files: { 'manifest.json': notes('1.1.0', [side('acme.notes.edge', 'acme.notes.side')]), 'page.js': page } });
+  // A release that asks for nothing new applies by itself, at the check cadflow makes 30 seconds
+  // after it starts, and the setting keeps its value.
+  releases.set('acme/notes', { tag: 'v1.1.0', files: { 'manifest.json': notes('1.1.0', [side]), 'page.js': page } });
   assert.ok(Date.now() - started < 25_000, 'The install took so long that the check at start may have passed.');
   const mark = await logMark(client);
   console.log(`  ${await logLine(client, 'Updated Acme notes to 1.1.0', mark)} (${Math.round((Date.now() - started) / 1000)} s after start)`);
   assert.equal((await info('acme.notes'))?.version, '1.1.0');
-  const settingsText = readFileSync(join(app.userFolder, 'settings.json'), 'utf8');
-  assert.match(settingsText, /"acme\.notes\.edge": "right"/);
-  assert.doesNotMatch(settingsText, /acme\.notes\.side/);
-  console.log('  acme.notes.edge is right after the update');
+  assert.match(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /"acme\.notes\.side": "right"/);
+  console.log('  acme.notes.side is still right after the update');
 
   // A release that asks for more waits, and the Packages screen says so.
   releases.set('acme/tidy', { tag: 'v2.0.0', files: { 'manifest.json': tidy('2.0.0', { page: 'page.js' }), 'page.js': 'cadflow.log("tidy");\n' } });
@@ -110,7 +107,7 @@ try {
   // A broken release changes nothing, byte for byte; a broken first release installs nothing.
   for (const fault of ['hash', 'truncated', 'no-archive'] as const) {
     const before = snapshot(packagesFolder);
-    releases.set('acme/notes', { tag: `v1.2.0-${fault}`, files: { 'manifest.json': notes('1.2.0', [side('acme.notes.edge')]), 'page.js': page }, fault });
+    releases.set('acme/notes', { tag: `v1.2.0-${fault}`, files: { 'manifest.json': notes('1.2.0', [side]), 'page.js': page }, fault });
     const result = await client.call(packagesCheckUpdates, {});
     assert.deepEqual([result.updated, result.failed.map((f) => f.id)], [[], ['acme.notes']]);
     assert.deepEqual(snapshot(packagesFolder), before);
@@ -131,16 +128,16 @@ try {
   const found = await client.call(packagesSearch, { words: 'notes' });
   assert.deepEqual(found.results.map((r) => [r.repo, r.installed]), [['acme/notes', true], ['acme/tidy', true], ['acme/broken', false]]);
 
-  // Removing keeps the settings, or with the second choice clears them.
-  await client.call(packagesRemove, { id: 'acme.notes', settings: false });
+  // Removing takes the package's settings with it.
+  await client.call(packagesRemove, { id: 'acme.notes' });
   assert.equal(existsSync(join(packagesFolder, 'acme.notes')), false);
-  assert.match(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /"acme\.notes\.edge": "right"/);
-  await client.call(packagesRemove, { id: 'globex.local', settings: true });
+  assert.doesNotMatch(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /acme\.notes/);
+  await client.call(packagesRemove, { id: 'globex.local' });
   assert.equal(existsSync(join(mine, 'manifest.json')), true);
   await client.call(settingsSet, { id: 'acme.tidy.prefix', value: 'Bracket' });
-  await client.call(packagesRemove, { id: 'acme.tidy', settings: true });
+  await client.call(packagesRemove, { id: 'acme.tidy' });
   assert.doesNotMatch(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /acme\.tidy/);
-  console.log('  removed: acme.notes kept its setting, acme.tidy took its own, globex.local left its folder');
+  console.log('  removed: acme.notes and acme.tidy took their settings, globex.local left its folder');
   await app.windowShot('after-remove');
 } finally {
   await app.quit();

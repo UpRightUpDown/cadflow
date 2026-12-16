@@ -1,10 +1,9 @@
 // An update comes only from the repository a package was installed from, by GitHub's repository
 // id, against a server on this computer that answers like GitHub. The same id updates; another
 // repository at the same address is refused, says so on the Packages screen, and changes nothing on
-// disk; a renamed repository, whose old address redirects, updates; and a package installed before
-// ids were recorded gets its id at its next check.
+// disk; and a renamed repository, whose old address redirects, updates.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList } from '@cadflow/contracts/package';
@@ -20,7 +19,6 @@ const release = (id: string, name: string, version: string) => ({ tag: `v${versi
 const releases = await serveReleases();
 releases.set('acme/notes', release('acme.notes', 'Acme notes', '1.0.0'));
 releases.set('acme/tidy', release('acme.tidy', 'Acme tidy', '1.0.0'));
-releases.set('acme/older', release('acme.older', 'Acme older', '1.0.0'));
 
 // Updates are checked here by hand, so the check cadflow makes by itself is off.
 const app = await launchApp({
@@ -34,7 +32,7 @@ const packagesFolder = join(app.userFolder, 'packages');
 
 try {
   await client.call(tabsOpen, { url: 'https://example.com/' });
-  for (const repo of ['acme/notes', 'acme/tidy', 'acme/older']) {
+  for (const repo of ['acme/notes', 'acme/tidy']) {
     const waiting = (await client.call(packagesInstall, { from: repo })).package;
     await client.call(packagesAgree, { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) });
   }
@@ -81,16 +79,6 @@ try {
   assert.match((await info('acme.tidy'))?.refused ?? '', /repository at acme\/tidy is no longer the one/);
   assert.deepEqual(snapshot(packagesFolder), tidyBefore);
   console.log('  address taken: acme.tidy 1.2.0 under acme/neat refused while acme/tidy holds another repository');
-
-  // No recorded id, as for a package installed before ids were recorded: the next check records it.
-  const { repositoryId, ...older } = recordOf('acme.older');
-  writeFileSync(join(packagesFolder, 'acme.older', 'cadflow-release.json'), JSON.stringify(older));
-  // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing records the id before a check, so there is nothing to wait for.
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal(recordOf('acme.older').repositoryId, undefined);
-  await client.call(packagesCheckUpdates, {});
-  assert.equal(recordOf('acme.older').repositoryId, repositoryId);
-  console.log(`  no recorded id: acme.older recorded ${String(repositoryId)} at its next check`);
 } finally {
   await app.quit();
   await releases.close();

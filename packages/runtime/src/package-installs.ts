@@ -148,9 +148,7 @@ export class PackageInstalls {
   #installAndTurnOn(waiting: Waiting): void {
     // What can stop it turning on is checked before anything is placed.
     this.#packages.checkTurnOn(waiting.entry.manifest!);
-    // Until the install stands, no tab starts the package and its renamed settings keep their old
-    // ids, so taking it back leaves settings.json alone. Once it stands, the values carry and tabs
-    // start it with them.
+    // Until the install stands, no tab starts the package.
     this.#packages.installing = waiting.id;
     let placed: string | null = null;
     let added = false;
@@ -180,7 +178,6 @@ export class PackageInstalls {
     } finally {
       this.#packages.installing = null;
     }
-    this.#settings.carry(waiting.entry.manifest!.settings.map((s) => s.id));
     this.#packages.load();
     this.#waiting.delete(waiting.id);
   }
@@ -208,70 +205,51 @@ export class PackageInstalls {
   }
 
   /**
-   * Removes a package: off, and its folder gone from the packages folder; a folder the person picked
-   * is only forgotten. Its settings' values stay unless `settings` is true.
+   * Removes a package with its settings and secrets: off, its values and secrets cleared, and its
+   * folder gone from the packages folder; a folder the person picked is only forgotten.
    */
-  remove(id: string, settings: boolean): Promise<void> {
+  remove(id: string): Promise<void> {
     return this.#serial(async () => {
       const entry = this.#packages.entry(id);
       if (!entry && !this.#packages.list().some((p) => p.id === id)) throw new OperationError('package-not-found', `There is no package ${id} to remove.`);
       // Only a folder inside the packages folder is cadflow's to delete; any other is only forgotten.
       const ours = entry !== undefined && !entry.inPlace && resolve(dirname(entry.path)) === resolve(this.#packages.folder);
-      // Its settings: those it declares, those any version of it declared, and those kept from an
-      // earlier removal, each starting with its own id, as every id it declares must.
-      const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
+      // Its settings: those it declares and those any version of it declared, each starting with its
+      // own id, as every id it declares must.
+      const owned = [...new Set([...(entry?.manifest?.settings.map((s) => s.id) ?? []), ...(entry?.release?.settings ?? [])])].filter((s) => s.startsWith(`${id}.`));
       const name = entry?.manifest?.name ?? id;
-      // Its secrets go first, even when its settings stay: they were given to this package, and one
-      // installed later from anywhere can take its id. If they cannot, nothing else moves, so
-      // removing it again clears them.
-      let cleared: boolean;
+      // Its secrets and values go first, since a package installed later from anywhere can take its
+      // id. Whatever fails, the package stays installed, and removing it again finishes the job.
+      // Tabs and packages hear of it only once it stands, so a removal undone changes nothing else.
       try {
-        cleared = this.#settings.forgetSecretsOf(id);
-      } catch (error) {
-        throw new OperationError('not-saved', `${name} was not removed, since its secrets could not be checked or cleared: ${(error as Error).message} Removing it again tries again.`);
-      }
-      // packages.json next, in one save: off, forgotten, and the ids of its settings kept. If that
-      // fails, nothing but its secrets has moved; if the folder then cannot move, the package goes
-      // back on. Tabs and packages hear of it only once it stands, so a removal undone changes nothing
-      // else. Whatever fails, the person hears that its secrets are gone.
-      try {
+        this.#settings.forgetSecretsOf(id);
+        this.#settings.forget(owned);
         this.#packages.hold(() => {
-          const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
+          const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined);
           if (!ours) return;
           const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
           try {
             mkdirSync(this.#staging, { recursive: true });
-            this.#move(entry.path, aside, `${name} could not be removed`);
+            this.#move(entry.path, aside, 'its folder could not be moved');
           } catch (error) {
-            const why = error instanceof OperationError ? error.message.replace(/ Nothing changed\.$/, '') : `${name} could not be removed: ${(error as Error).message}.`;
-            // It goes back as it was: on and allowed outside as before. Removing it again retries.
+            // It goes back as it was: on and allowed outside as before.
             try {
               this.#packages.restore(id, was);
             } catch (back) {
-              throw new OperationError('not-saved', `${why} It is off, and could not be turned back on: ${(back as Error).message}`);
+              throw new Error(`${reason(error)} It is off, and could not be turned back on: ${reason(back)}`, { cause: error });
             }
-            throw new OperationError('not-saved', `${why} ${cleared ? 'Only its secrets are cleared' : 'Nothing changed'}${settings ? ', and its settings stay' : ''}.`);
+            throw error;
           }
           this.#clear(aside);
         });
       } catch (error) {
-        if (!cleared || !(error instanceof Error) || /secrets are cleared/i.test(error.message)) throw error;
-        throw new OperationError(error instanceof OperationError ? error.code : 'not-saved', `${error.message} ${name} is not removed, but its secrets are cleared.`, { cause: error });
+        throw new OperationError('not-saved', `${name} is not removed: ${reason(error)} Removing it again tries again.`, { cause: error });
       } finally {
         this.#onChange();
       }
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       this.#refused.delete(id);
-      if (settings) {
-        try {
-          this.#settings.forget(owned);
-        } catch (error) {
-          throw new OperationError('not-saved', `${entry?.manifest?.name ?? id} is removed, but its settings could not be: ${(error as Error).message} Their ids stay in packages.json, so removing it with its settings later clears them.`);
-        }
-        // Cleared: their ids need not be kept.
-        this.#packages.forget(id, undefined, null);
-      }
-      this.#log('info', 'packages', `Removed ${entry?.manifest?.name ?? id}${settings ? ' and its settings' : ''}.`);
+      this.#log('info', 'packages', `Removed ${name}.`);
     });
   }
 
@@ -295,16 +273,7 @@ export class PackageInstalls {
         if (!installed || entry.inPlace || !entry.manifest) continue;
         const refused = this.#refused.get(id);
         try {
-          // A package installed before cadflow recorded repository ids takes this check on trust,
-          // once: the id read now is recorded, and every later update must come from it.
-          let known = installed.repositoryId;
-          const trusted = known === undefined;
-          if (known === undefined) {
-            known = await this.#github.repositoryId(installed.repo);
-            writeRecord(entry.path, { ...installed, repositoryId: known });
-            this.#packages.load();
-            this.#log('info', 'packages', `Recorded GitHub's id for ${installed.repo}, where ${entry.manifest.name} updates from.`);
-          }
+          const known = installed.repositoryId;
           // The release is read by the repository's id, never by its address.
           let release: Release | null;
           try {
@@ -324,7 +293,7 @@ export class PackageInstalls {
           }
           // Before every update, the address must still hold the repository the package came from.
           // A rename or a transfer keeps the id, and GitHub redirects the old address to it.
-          if (!trusted && (await this.#github.repositoryId(installed.repo)) !== known) throw this.#refuse(id, entry.manifest.name, installed.repo);
+          if ((await this.#github.repositoryId(installed.repo)) !== known) throw this.#refuse(id, entry.manifest.name, installed.repo);
           this.#refused.delete(id);
           const next = await this.#stage(release);
           try {
@@ -481,8 +450,8 @@ export class PackageInstalls {
 
   #record(waiting: Waiting): void {
     const { repo, tag, sha512 } = waiting.release!;
-    const settings = [...new Set([...(this.#packages.entry(waiting.id)?.release?.settings ?? []), ...declared(waiting.entry.manifest!.settings)])];
-    writeRecord(waiting.staged!, { repo, tag, sha512, settings, ...(waiting.repositoryId ? { repositoryId: waiting.repositoryId } : {}) });
+    const settings = [...new Set([...(this.#packages.entry(waiting.id)?.release?.settings ?? []), ...waiting.entry.manifest!.settings.map((s) => s.id)])];
+    writeRecord(waiting.staged!, { repo, tag, sha512, settings, repositoryId: waiting.repositoryId! });
   }
 
   // A new package's folder goes into the packages folder by one rename, under its id, or its id
@@ -607,7 +576,7 @@ function writeRecord(folder: string, record: ReleaseRecord): void {
   writeWhole(join(folder, releaseRecord), `${JSON.stringify(record, null, 2)}\n`);
 }
 
-// A package's own setting ids and the old ids they carry values from.
-const declared = (settings: readonly { id: string; was?: string | undefined }[]) => settings.flatMap((s) => [s.id, ...(s.was ? [s.was] : [])]);
+// A failure's own words, without the "Nothing changed." a move adds, which a removal cannot promise.
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/ Nothing changed\.$/, '');
 
 const pause = new Int32Array(new SharedArrayBuffer(4));

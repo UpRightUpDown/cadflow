@@ -22,9 +22,9 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
   // A refused update says so in the row's own notice, so its error is not shown twice.
   const update = () => void (item.update && call(packagesAgree, { id: item.id, review: item.update.review }).then(done, (failure: unknown) => (failure instanceof CallError && failure.code === 'other-repository' ? done() : failed(failure))));
-  // Removing asks once, with the second choice of removing the settings too.
+  // Removing asks once.
   const [removing, setRemoving] = useState(false);
-  const remove = (settings: boolean) => void call(packagesRemove, { id: item.id, settings }).then(done, failed);
+  const remove = () => void call(packagesRemove, { id: item.id }).then(done, failed);
   const from = sourceText(item);
   const why = { failed: 'Turned off after an error.', waiting: 'Not running.' }[item.state as string] ?? 'Cannot be used.';
   // The packages it requires, by name, and whether each is here to turn on.
@@ -89,13 +89,10 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">
-              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}Its settings stay, in case you install it again{item.settings.some((s) => s.secret) ? ', but its secrets are cleared' : ''}.
+              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}{item.settings.some((s) => s.secret) ? 'Its settings and secrets are cleared.' : item.settings.length > 0 ? 'Its settings are cleared.' : ''}
             </p>
-            <Button size="sm" variant="outline" onClick={() => remove(false)}>
+            <Button size="sm" variant="outline" onClick={remove}>
               Remove
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => remove(true)}>
-              Remove with its settings
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setRemoving(false)}>
               Cancel

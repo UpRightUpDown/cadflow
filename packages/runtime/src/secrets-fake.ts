@@ -20,12 +20,5 @@ export function memorySecrets(works = true): SecretStore & { kept: Map<string, {
       for (const id of ids) kept.delete(id);
       return ids;
     },
-    move(from, to) {
-      if (!works) throw new Error('This system has no key store.');
-      const entry = kept.get(from);
-      if (!entry) return;
-      kept.delete(from);
-      kept.set(to, entry);
-    },
   };
 }
