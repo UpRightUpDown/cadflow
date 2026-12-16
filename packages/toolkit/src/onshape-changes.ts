@@ -187,7 +187,7 @@ export function changesKit(world: PageWorld): void {
       const partList = call(use('documentController'), 'getActivePartListController');
       if (partList == null) throw new Missing('The part list was not found.');
       if (!has(partList, 'createRenameMessage') || !has((partList as Any).partListModel, 'getPartsArray')) throw shapeless();
-      if (!Array.isArray((partList as Any).partListModel.getPartsArray())) throw shapeless();
+      if (!Array.isArray((partList as { partListModel: { getPartsArray(): unknown } }).partListModel.getPartsArray())) throw shapeless();
       return partList;
     },
     // The material dialog's own service builds a material of the package's own, so it is sent exactly
