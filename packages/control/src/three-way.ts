@@ -131,6 +131,8 @@ export function mergeJson(base: string, mine: string, theirs: string): string | 
 }
 
 const context = 3;
+// A range in a hunk's header. An empty side starts at the line before it, as diff -u writes a new file's -0,0.
+const at = (from: number, count: number) => `${count === 0 ? from : from + 1},${count}`;
 const line = (mark: string, text: string) => `${mark}${text.replace(/\r?\n$/, '')}`;
 
 /** The changes from before to after as a unified diff, with three lines of context, or '' when equal. */
@@ -149,7 +151,7 @@ export function unifiedDiff(before: string, after: string): string {
     const aTo = Math.min(a.length, last.aEnd + context);
     const bFrom = first.bStart - (first.aStart - aFrom);
     const bTo = last.bEnd + (aTo - last.aEnd);
-    out.push(`@@ -${aFrom + 1},${aTo - aFrom} +${bFrom + 1},${bTo - bFrom} @@`);
+    out.push(`@@ -${at(aFrom, aTo - aFrom)} +${at(bFrom, bTo - bFrom)} @@`);
     let i = aFrom;
     for (const h of group) {
       for (; i < h.aStart; i++) out.push(line(' ', a[i]!));

@@ -63,6 +63,10 @@ describe('unifiedDiff', () => {
     expect(unifiedDiff(before, after)).toBe(['@@ -2,7 +2,7 @@', ' 2', ' 3', ' 4', '-5', '+five', ' 6', ' 7', ' 8', ''].join('\n'));
   });
 
+  it('starts a new file at line 0', () => {
+    expect(unifiedDiff('', 'a\n')).toBe('@@ -0,0 +1,1 @@\n+a\n');
+  });
+
   it('is empty when nothing changed', () => {
     expect(unifiedDiff('a\n', 'a\n')).toBe('');
   });

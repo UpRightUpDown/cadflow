@@ -194,7 +194,7 @@ function mergeReview(shown: MergeReview, copy: string): string {
 
 function merged(answer: MergeAnswer, copy: string): string {
   return [
-    `Took ${answer.taken.length} files. As they were before: ${answer.before}`,
+    answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}. As they were before: ${answer.before}`,
     ...(answer.resolved.length > 0 ? [`Resolved, kept as yours: ${answer.resolved.join(', ')}`] : []),
     ...(answer.conflicts.length > 0
       ? [
