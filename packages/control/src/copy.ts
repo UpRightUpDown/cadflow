@@ -143,8 +143,10 @@ interface Skipped {
 }
 
 /**
- * The files of a source project that make up its source: the folder its entry file is in, and the
- * project's own files beside it. Links are never followed, and hidden files and credentials stay.
+ * The files of a source project that make up its source: the folder its entry file is in, the
+ * project's own files beside it, and what else the build may read, which is every TypeScript file
+ * and the tsconfigs the project's tsconfigs extend. Links are never followed, and hidden files and
+ * credentials stay.
  */
 function sourceFiles(root: string, entry: string): { files: Map<string, Buffer>; skipped: Skipped[] } {
   const normal = posix.normalize(entry.replaceAll('\\', '/'));
@@ -152,29 +154,56 @@ function sourceFiles(root: string, entry: string): { files: Map<string, Buffer>;
   const top = normal.includes('/') ? normal.split('/')[0]! : null;
   const files = new Map<string, Buffer>();
   const skipped: Skipped[] = [];
+  // Files of the project outside its source, which a tsconfig may still extend.
+  const outside = new Set<string>();
   let bytes = 0;
+  const take = (path: string) => {
+    const data = readFileSync(join(root, path));
+    bytes += data.length;
+    if (files.size >= mostFiles || bytes > mostBytes) throw new CopyError(`${root} holds more than ${mostFiles} files or 20 MB of source. That is more than a package's source; copy a smaller folder.`);
+    files.set(path, data);
+  };
   const walk = (dir: string, rel: string, secret: boolean) => {
     for (const item of readdirSync(dir, { withFileTypes: true }).toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = rel ? `${rel}/${item.name}` : item.name;
       if (generated.has(item.name)) continue;
-      const atTop = rel === '';
       if (item.isSymbolicLink()) skipped.push({ path, why: 'a link, which is not followed' });
-      // An entry file at the top makes the whole project its source.
-      else if (atTop && item.isDirectory() && top !== null && item.name !== top) skipped.push({ path: `${path}/`, why: 'not part of the source' });
-      else if (atTop && item.isFile() && !projectFiles.test(item.name) && !(top === null && /\.(ts|tsx|mts)$/.test(item.name))) skipped.push({ path, why: 'not part of the source' });
       else if (item.name.startsWith('.') && item.name !== '.gitignore') skipped.push({ path, why: 'hidden' });
-      else if (item.isFile() && (keyFile.test(item.name) || (dataFile.test(item.name) && (secret || credentialName.test(item.name))))) skipped.push({ path, why: 'looks like a credential' });
       else if (item.isDirectory()) walk(join(dir, item.name), path, secret || credentialName.test(item.name));
-      else if (item.isFile()) {
-        const data = readFileSync(join(dir, item.name));
-        bytes += data.length;
-        if (files.size >= mostFiles || bytes > mostBytes) throw new CopyError(`${root} holds more than ${mostFiles} files or 20 MB of source. That is more than a package's source; copy a smaller folder.`);
-        files.set(path, data);
-      }
+      else if (!item.isFile()) continue;
+      else if (keyFile.test(item.name) || (dataFile.test(item.name) && (secret || credentialName.test(item.name)))) skipped.push({ path, why: 'looks like a credential' });
+      else if (rel === '' ? projectFiles.test(item.name) : top === null || path.startsWith(`${top}/`)) take(path);
+      // The build compiles any of the project's TypeScript its tsconfig includes, wherever it is.
+      else if (/\.(ts|tsx|mts|cts)$|^tsconfig[^/]*\.json$/i.test(item.name)) take(path);
+      else outside.add(path);
     }
   };
   walk(root, '', false);
-  return { files, skipped };
+  const pending = [...files.keys()].filter((path) => /(^|\/)tsconfig[^/]*\.json$/i.test(path));
+  while (pending.length > 0) {
+    const path = pending.pop()!;
+    const extended = (parse(files.get(path)!.toString('utf8')) as { extends?: unknown } | undefined)?.extends;
+    for (const name of [extended].flat()) {
+      if (typeof name !== 'string' || !name.startsWith('.')) continue;
+      const target = posix.normalize(posix.join(posix.dirname(path), name));
+      const found = [target, `${target}.json`].find((file) => outside.has(file));
+      if (found === undefined) continue;
+      outside.delete(found);
+      take(found);
+      pending.push(found);
+    }
+  }
+  // A folder beside the source with nothing of it is named once, not file by file.
+  const left = (path: string) => {
+    const folder = path.split('/')[0]!;
+    return path.includes('/') && folder !== top && ![...files.keys()].some((file) => file.startsWith(`${folder}/`)) ? `${folder}/` : path;
+  };
+  const shown = new Map<string, Skipped>();
+  for (const s of [...skipped, ...[...outside].map((path) => ({ path, why: 'not part of the source' }))]) {
+    const path = top === null ? s.path : left(s.path);
+    shown.set(path, path === s.path ? s : { path, why: 'not part of the source' });
+  }
+  return { files, skipped: [...shown.values()].toSorted((a, b) => (a.path < b.path ? -1 : 1)) };
 }
 
 // A copy kept in git may be cloned from anyone's, so its merge state may hold no link at all,
@@ -362,9 +391,9 @@ export function copySource(options: { from: string; to: string; id: string; name
   try {
     for (const [path, data] of files) writeInside(temp, path, renamed.get(path) ?? data);
     const state = join(temp, stateFolder);
-    // Git keeps the baseline, so a clone can still merge, but not the past and incoming versions.
-    // A build reads only the source folder.
-    writeInside(state, '.gitignore', Buffer.from('before/\nincoming/\n'));
+    // Git keeps the baseline, so a clone can still merge, but not the past and incoming versions or
+    // where the original is on this computer: a clone names it with --from.
+    writeInside(state, '.gitignore', Buffer.from('before/\nincoming/\ncopy.json\n'));
     writeInside(state, 'copy.json', Buffer.from(json({ from: posixPath(relative(target, source.root)) || '.' })));
     for (const [path, data] of files) writeInside(join(state, 'baseline'), path, data);
     if (existsSync(target)) rmdirSync(target);
@@ -400,6 +429,12 @@ interface FileChange {
   kind: ChangeKind;
   /** What the original did to the file since the copy. */
   original: 'added' | 'changed' | 'deleted';
+  /**
+   * Why a conflict is one when it is not that you both changed the same lines: you deleted the file,
+   * something that is not your source is at its path, or another file's path differs from it only in
+   * case, which is one file on Windows and macOS.
+   */
+  why?: 'you-deleted' | 'in-the-way' | 'case';
   /** Your change since the copy, and the original's, as unified diffs; null for a file that is not text. */
   yours: string | null;
   theirs: string | null;
@@ -453,6 +488,19 @@ function alike(path: string, a: Buffer | undefined, b: Buffer | undefined): bool
   return x !== undefined && isDeepStrictEqual(x, y);
 }
 
+// Whether anything is at a path: a file, a folder, or a link, even one to nothing.
+function occupied(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
+// Deletions first, so a file named in another case is not deleted after it is written.
+const deletionsFirst = <T>(entries: [string, T | null][]) => entries.toSorted(([, a], [, b]) => Number(a !== null) - Number(b !== null));
+
 // A file taken whole is written in the line endings of yours.
 function inEndingsOf(mine: Buffer, data: Buffer): Buffer {
   if (!isText(mine) || !isText(data)) return data;
@@ -472,16 +520,20 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
     }
   })();
   const recorded = read?.project.copiedFrom;
-  if (!read || !recorded || stateText === null) throw new CopyError(`${root} is not a copy made by cadflow copy: it has no ${stateFolder}/copy.json or no cadflow.copiedFrom in package.json.`);
-  const state = copyState.safeParse((() => {
-    try {
-      return JSON.parse(stateText);
-    } catch {
-      return null;
-    }
-  })());
-  if (!state.success) throw new CopyError(`${join(root, stateFolder, 'copy.json')} is not as cadflow copy wrote it. Name the original with --from.`);
-  const from = options.from === undefined ? resolve(root, state.data.from) : resolve(options.from);
+  if (!read || !recorded || !existsSync(join(root, stateFolder, 'baseline'))) throw new CopyError(`${root} is not a copy made by cadflow copy: it has no ${stateFolder}/baseline or no cadflow.copiedFrom in package.json.`);
+  const recordedFrom = () => {
+    if (stateText === null) throw new CopyError(`${root} does not say where the original is on this computer, as a clone of a copy does not. Name the original with --from.`);
+    const state = copyState.safeParse((() => {
+      try {
+        return JSON.parse(stateText);
+      } catch {
+        return null;
+      }
+    })());
+    if (!state.success) throw new CopyError(`${join(root, stateFolder, 'copy.json')} is not as cadflow copy wrote it. Name the original with --from.`);
+    return resolve(root, state.data.from);
+  };
+  const from = options.from === undefined ? recordedFrom() : resolve(options.from);
   const source = readSource(from, options.userFolder);
   if (inside(source.root, root) || inside(root, source.root)) throw new CopyError(`${source.root} is the copy itself, or holds it. Name the original with --from.`);
   if (source.origin.id !== recorded.id) throw new CopyError(`${source.root} is ${source.origin.id}, but this is a copy of ${recorded.id}. Name the original with --from.`);
@@ -493,19 +545,26 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   const yoursOnly: string[] = [];
   const results = new Map<string, Buffer | null>();
   const parts: string[] = [source.root];
-  for (const path of [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted()) {
+  const paths = [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted();
+  for (const path of paths) {
     const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
-    parts.push(`${path}:${hash(b)}:${hash(m)}:${hash(t)}`);
     if (alike(path, t, b)) {
       if (!alike(path, m, b)) yoursOnly.push(path);
+      parts.push(`${path}:${hash(b)}:${hash(m)}:${hash(t)}`);
       continue;
     }
     const text = [b, m, t].every((x) => x === undefined || isText(x));
     const diff = (x: Buffer | undefined) => (text ? unifiedDiff(b?.toString('utf8') ?? '', x?.toString('utf8') ?? '') : null);
     let kind: ChangeKind;
-    // A file a review cannot show as text is never taken unseen: it may be code, as a .wasm is.
-    if (!text && t !== undefined && !same(m, t)) {
+    let why: FileChange['why'];
+    if (paths.some((other) => other !== path && other.toLowerCase() === path.toLowerCase())) {
+      [kind, why] = ['conflict', 'case'];
+    } else if (!text && t !== undefined && !same(m, t)) {
+      // A file a review cannot show as text is never taken unseen: it may be code, as a .wasm is.
       kind = 'conflict';
+    } else if (same(m, b) && m === undefined && t !== undefined && occupied(join(root, path))) {
+      // A file outside your source, or a link, that a take would write over with no way back.
+      [kind, why] = ['conflict', 'in-the-way'];
     } else if (same(m, b)) {
       kind = 'take';
       // A lockfile the original adds names the original until it is the copy's.
@@ -518,10 +577,13 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
       const merge = own ? (...texts: [string, string, string]) => mergeJson(...texts, own) : mergeText;
       const merged = text && m && t ? merge(b?.toString('utf8') ?? '', m.toString('utf8'), t.toString('utf8')) : null;
       kind = merged === null ? 'conflict' : 'merge';
+      if (merged === null && m === undefined) why = 'you-deleted';
       if (merged !== null && !Buffer.from(merged).equals(m!)) results.set(path, Buffer.from(merged));
     }
+    // The kind counts too: what is in the way of a take can change without any file changing.
+    parts.push(`${path}:${hash(b)}:${hash(m)}:${hash(t)}:${kind}`);
     const original = b === undefined ? 'added' : t === undefined ? 'deleted' : 'changed';
-    changes.push({ path, kind, original, yours: kind === 'take' ? '' : diff(m), theirs: diff(t) });
+    changes.push({ path, kind, original, ...(why ? { why } : {}), yours: kind === 'take' ? '' : diff(m), theirs: diff(t) });
   }
   const before = askKinds(asksIn(base.get('package.json')));
   const after = askKinds(source.project.asks);
@@ -594,21 +656,19 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
     if (!inside(p.root, real(join(p.root, path)))) throw new CopyError(`${path} would be written outside ${p.root}, through a link. Nothing was written.`);
   }
   const state = join(p.root, stateFolder);
-  // A merge that changes none of your files, such as one that only resolves, keeps the last one's way back.
-  const mine = sourceFiles(p.root, readProject(p.root)!.project.source).files;
-  const saved = [...writes.keys()].filter((path) => mine.has(path));
+  // Kept from the disk, so whatever a merge writes over has a way back. A merge that changes none
+  // of your files, such as one that only resolves, keeps the last one's.
+  const saved = [...writes.keys()].filter((path) => lstatSync(join(p.root, path), { throwIfNoEntry: false })?.isFile());
   if (saved.length > 0) rmSync(join(state, 'before'), { recursive: true, force: true });
-  for (const path of saved) writeInside(p.root, `${stateFolder}/before/${path}`, mine.get(path)!);
+  for (const path of saved) writeInside(p.root, `${stateFolder}/before/${path}`, readFileSync(join(p.root, path)));
   rmSync(join(state, 'incoming'), { recursive: true, force: true });
   const incoming = open.filter((path) => p.theirs.has(path));
   for (const path of incoming) writeInside(p.root, `${stateFolder}/incoming/${path}`, p.theirs.get(path)!);
   // The copy's files first, then the baseline: a failure between them leaves the baseline behind,
   // and the next review finds those files already alike.
-  for (const [path, data] of writes) writeInside(p.root, path, data);
-  for (const change of p.changes) {
-    if (open.includes(change.path)) continue;
-    writeInside(p.root, `${stateFolder}/baseline/${change.path}`, p.theirs.get(change.path) ?? null);
-  }
+  for (const [path, data] of deletionsFirst([...writes])) writeInside(p.root, path, data);
+  const baseline = p.changes.filter((c) => !open.includes(c.path)).map((c): [string, Buffer | null] => [c.path, p.theirs.get(c.path) ?? null]);
+  for (const [path, data] of deletionsFirst(baseline)) writeInside(p.root, `${stateFolder}/baseline/${path}`, data);
   const recorded = !open.includes('package.json') && p.version.copied !== p.version.now;
   if (recorded) {
     const text = readFileSync(join(p.root, 'package.json'), 'utf8');

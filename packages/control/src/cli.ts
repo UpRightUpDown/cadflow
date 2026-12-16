@@ -177,6 +177,9 @@ const kinds = {
 // Why a change is what it is, in the developer's words.
 function kindOf(c: MergeReview['changes'][number]): string {
   if (c.kind !== 'conflict') return kinds[c.kind];
+  if (c.why === 'case') return 'another file has this name in another case, which is one file on Windows and macOS: it stays as it is';
+  if (c.why === 'in-the-way') return 'the original added it, and something not part of your source is there: it stays as it is';
+  if (c.why === 'you-deleted') return 'you deleted it, and the original changed it: it stays deleted';
   if (c.original === 'deleted') return 'the original deleted it, and you changed it: it stays yours';
   if (c.theirs === null) return 'not text, so it cannot be shown or merged: it stays yours';
   return kinds.conflict;

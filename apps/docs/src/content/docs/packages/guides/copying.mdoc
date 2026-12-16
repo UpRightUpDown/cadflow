@@ -33,16 +33,20 @@ The id must be new. `cadflow copy` refuses the original's id, the id of a packag
 
 ## What the copy holds
 
-The copy holds the original's source folder, the folder `cadflow.source` names, and the project files beside it. When `cadflow.source` names a file at the top of the project, every folder counts as source. The project files are `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, and the README, license, notice and changelog. It leaves behind:
+The copy holds the original's source folder, the folder `cadflow.source` names, and the project files beside it. When `cadflow.source` names a file at the top of the project, every folder counts as source. The project files are `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, and the README, license, notice and changelog.
+
+The copy also holds what else the build may read: every TypeScript file of the project, wherever it is, and its TypeScript settings: `tsconfig.json` and the files it extends. So code the source imports from another folder, such as `lib/limit.ts`, comes with it.
+
+It leaves behind:
 
 - `dist`, `.cadflow` and `node_modules`, which a build and `npm install` make again.
 - Hidden files, such as `.env`, key files such as `id_rsa`, and data files named like a credential, such as `secrets.json`, or in a folder named like one, such as `auth/session.json`. Code in such a folder is copied.
 - Links. A link is never followed, so the copy cannot pick up files from elsewhere on your computer.
-- Every other file and folder at the top of the project.
+- Every other file of the project.
 
 In `package.json`, the copy gets its new `name` and `displayName`, and loses the original's `author`, so the Packages screen does not name the original's developer for code they did not write. `cadflow.copiedFrom` records the original's id, version, developer and license. `package-lock.json` gets the new name too.
 
-`.cadflow-copy` holds where the original is and the original's files as you copied them, so a later merge can tell your changes from the original's. Keep it in git with the rest of the copy, so a clone of the copy can still merge. A build never reads it.
+`.cadflow-copy` holds where the original is and the original's files as you copied them, so a later merge can tell your changes from the original's. Keep it in git with the rest of the copy, so a clone of the copy can still merge. Git leaves out where the original is, which is a folder on your computer, so a clone names the original with `--from`. A build never reads `.cadflow-copy`.
 
 ## What the copy does not get
 
@@ -81,7 +85,7 @@ It lists each file the original changed:
 | `take` | The original changed it and you did not. The merge takes the original's file. |
 | `merge` | You both changed it, in different lines. The merge keeps your lines and takes the original's. In `package.json`, the lines are its fields. |
 | `same` | You both made the same change. |
-| `conflict` | You both changed the same lines, or lines next to each other, or you changed a file the original deleted. The merge leaves your file as it is. A changed file that is not text is a conflict too, so you never take code you could not read. |
+| `conflict` | You both changed the same lines, or lines next to each other, or one of you deleted a file the other changed. The merge leaves your file as it is. A changed file that is not text is a conflict too, so you never take code you could not read. So is a file the original adds where your copy has something the merge does not count as your source, and a file whose name differs from another's only in case, which Windows and macOS treat as one file. |
 
 In `package.json`, the copy's `name`, `displayName`, `version`, `author` and `cadflow.copiedFrom` are its own, as are the name and version in `package-lock.json`, so the merge never changes them. The review shows the original's version change on its first line, and the merge records it in `cadflow.copiedFrom`.
 

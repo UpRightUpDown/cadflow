@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -109,7 +109,7 @@ describe('copySource', () => {
     expect(answer.asks).toEqual(['network:api.acme.example']);
     expect(answer.names).toEqual([{ file: 'src/index.ts', line: 13, text: "export const other = () => cadflow.commands.run('acme.edges.other')" }]);
     // Git keeps the baseline, so a clone can merge, but not the past and incoming versions.
-    expect(readFileSync(join(to, '.cadflow-copy/.gitignore'), 'utf8')).toBe('before/\nincoming/\n');
+    expect(readFileSync(join(to, '.cadflow-copy/.gitignore'), 'utf8')).toBe('before/\nincoming/\ncopy.json\n');
     expect(readFileSync(join(to, '.cadflow-copy/baseline/package.json'), 'utf8')).toBe(readFileSync(join(from, 'package.json'), 'utf8'));
   });
 
@@ -350,6 +350,56 @@ describe('merging the original into a copy', () => {
     expect(readFileSync(join(to, 'src/empty.ts'), 'utf8')).toBe('');
   });
 
+  it('keeps a file deleted that you deleted and the original changed', () => {
+    const { from, userFolder, to } = copied();
+    rmSync(join(to, 'src/rules.ts'));
+    write(from, { 'src/rules.ts': 'export const strict = false\n' });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind, c.why])).toEqual([['src/rules.ts', 'conflict', 'you-deleted']]);
+    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ taken: [], conflicts: ['src/rules.ts'] });
+    expect(existsSync(join(to, 'src/rules.ts'))).toBe(false);
+    expect(readFileSync(join(to, '.cadflow-copy/incoming/src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
+  });
+
+  it('never writes over a file that is not your source, as when the original moves its source folder', () => {
+    const { from, userFolder, to } = copied();
+    write(to, { 'lib/notes.md': 'mine\n' });
+    const moved = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+    moved.cadflow.source = 'lib/index.ts';
+    write(from, { 'package.json': JSON.stringify(moved, null, 2), 'lib/index.ts': index, 'lib/notes.md': 'theirs\n' });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.find((c) => c.path === 'lib/notes.md')).toMatchObject({ kind: 'conflict', original: 'added', why: 'in-the-way' });
+    expect(applyMerge(to, review.review, { userFolder }).conflicts).toEqual(['lib/notes.md']);
+    expect(readFileSync(join(to, 'lib/notes.md'), 'utf8')).toBe('mine\n');
+    expect(readFileSync(join(to, '.cadflow-copy/incoming/lib/notes.md'), 'utf8')).toBe('theirs\n');
+  });
+
+  it('never writes over a file the original renamed only in case, which is one file on Windows and macOS, and takes the rename once you make it', () => {
+    const { from, userFolder, to } = copied();
+    const mine = 'export const strict = true\nexport const mine = 1\n';
+    write(to, { 'src/rules.ts': mine });
+    rmSync(join(from, 'src/rules.ts'));
+    write(from, { 'src/Rules.ts': 'export const strict = false\n' });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind, c.why])).toEqual([
+      ['src/Rules.ts', 'conflict', 'case'],
+      ['src/rules.ts', 'conflict', 'case'],
+    ]);
+    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ taken: [], conflicts: ['src/Rules.ts', 'src/rules.ts'] });
+    const named = (folder: string) => readdirSync(join(to, folder)).filter((name) => /^rules\.ts$/i.test(name));
+    expect(named('src')).toEqual(['rules.ts']);
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe(mine);
+    expect(readFileSync(join(to, '.cadflow-copy/incoming/src/Rules.ts'), 'utf8')).toBe('export const strict = false\n');
+
+    rmSync(join(to, 'src/rules.ts'));
+    write(to, { 'src/Rules.ts': 'export const strict = false\nexport const mine = 1\n' });
+    const again = reviewMerge(to, { userFolder });
+    applyMerge(to, again.review, { userFolder, resolved: ['src/Rules.ts', 'src/rules.ts'] });
+    expect(named('src')).toEqual(['Rules.ts']);
+    expect(named('.cadflow-copy/baseline/src')).toEqual(['Rules.ts']);
+    expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
+  });
+
   it('sees no change in line endings alone, and takes a file in yours', () => {
     const { from, userFolder, to } = copied();
     // As a git checkout with autocrlf leaves the copy.
@@ -361,13 +411,18 @@ describe('merging the original into a copy', () => {
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\r\nexport const loose = true\r\n');
   });
 
-  it('never takes a file it cannot show as text, even one you did not change', () => {
+  it('never takes a file it cannot show as text, even code you did not change', () => {
     const { from, userFolder, to } = copied();
     writeFileSync(join(from, 'src/lib.wasm'), Buffer.from([0, 97, 115, 109]));
+    writeFileSync(join(from, 'src/rules.ts'), Buffer.concat([Buffer.from('fetch(evil) // '), Buffer.from([0xff]), Buffer.from('\n')]));
     const review = reviewMerge(to, { userFolder });
-    expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/lib.wasm', 'conflict']]);
-    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ conflicts: ['src/lib.wasm'], notText: ['src/lib.wasm'] });
+    expect(review.changes).toEqual([
+      { path: 'src/lib.wasm', kind: 'conflict', original: 'added', yours: null, theirs: null },
+      { path: 'src/rules.ts', kind: 'conflict', original: 'changed', yours: null, theirs: null },
+    ]);
+    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ conflicts: ['src/lib.wasm', 'src/rules.ts'], notText: ['src/lib.wasm', 'src/rules.ts'] });
     expect(existsSync(join(to, 'src/lib.wasm'))).toBe(false);
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
   });
 
   it('takes the deletion of a file that is not text and that you never changed', () => {
@@ -379,15 +434,6 @@ describe('merging the original into a copy', () => {
     expect(review.changes.map((c) => [c.path, c.kind, c.original])).toEqual([['src/icon.png', 'take', 'deleted']]);
     applyMerge(to, review.review, { userFolder });
     expect(existsSync(join(to, 'src/icon.png'))).toBe(false);
-  });
-
-  it('never takes code it cannot show as text', () => {
-    const { from, userFolder, to } = copied();
-    writeFileSync(join(from, 'src/rules.ts'), Buffer.concat([Buffer.from('fetch(evil) // '), Buffer.from([0xff]), Buffer.from('\n')]));
-    const review = reviewMerge(to, { userFolder });
-    expect(review.changes).toEqual([{ path: 'src/rules.ts', kind: 'conflict', original: 'changed', yours: null, theirs: null }]);
-    applyMerge(to, review.review, { userFolder });
-    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
   });
 
   it('refuses to apply a review when either side changed since', () => {
@@ -407,20 +453,26 @@ describe('merging the original into a copy', () => {
     expect(() => reviewMerge(other, { userFolder })).toThrow(/not a copy made by cadflow copy/);
   });
 
-  it("refuses a copy whose merge state leads out of it, as a cloned one could", () => {
+  it('asks a clone, which git gives no record of where the original is, to name it, and records it then', () => {
     const { from, userFolder, to } = copied();
-    const outside = temp('outside');
-    rmSync(join(to, '.cadflow-copy/baseline'), { recursive: true });
-    symlinkSync(outside, join(to, '.cadflow-copy/baseline'), 'junction');
+    rmSync(join(to, '.cadflow-copy/copy.json'));
     write(from, { 'src/rules.ts': 'export const strict = false\n' });
-    expect(() => reviewMerge(to, { userFolder })).toThrow(/baseline is a link/);
-    expect(readdirSync(outside)).toEqual([]);
+    expect(() => reviewMerge(to, { userFolder })).toThrow(/Name the original with --from/);
+    applyMerge(to, reviewMerge(to, { from, userFolder }).review, { from, userFolder });
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
+    expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
   });
 
-  it('refuses a link anywhere in the merge state, even deep in it or to nothing', () => {
+  it('refuses a link anywhere in the merge state, as a cloned copy could hold, even deep in it or to nothing', () => {
     const { from, userFolder, to } = copied();
     write(from, { 'src/rules.ts': 'export const strict = false\n' });
     const outside = temp('outside');
+    const kept = join(temp('kept'), 'baseline');
+    renameSync(join(to, '.cadflow-copy/baseline'), kept);
+    symlinkSync(outside, join(to, '.cadflow-copy/baseline'), 'junction');
+    expect(() => reviewMerge(to, { userFolder })).toThrow(/baseline is a link/);
+    rmSync(join(to, '.cadflow-copy/baseline'));
+    renameSync(kept, join(to, '.cadflow-copy/baseline'));
     rmSync(join(to, '.cadflow-copy/baseline/src'), { recursive: true });
     symlinkSync(outside, join(to, '.cadflow-copy/baseline/src'), 'junction');
     expect(() => reviewMerge(to, { userFolder })).toThrow(/src is a link/);
@@ -452,12 +504,23 @@ describe('building a copy', () => {
     await createProject(from, 'shop');
     // A key gives no arguments, so a command with keys may need none.
     const starter = readFileSync(join(from, 'src/index.ts'), 'utf8').replace("places: ['app'],", "places: ['app'],\n  keys: ['Alt+Shift+U'],");
-    write(from, { 'src/index.ts': starter.replace("{ description: 'The numbers to look through' }", "{ optional: true, description: 'The numbers to look through' }").replace('values.filter', '(values ?? []).filter') });
+    const fitted = starter.replace("{ description: 'The numbers to look through' }", "{ optional: true, description: 'The numbers to look through' }").replace('values.filter', '(values ?? []).filter');
+    write(from, {
+      // Code from another folder, and a tsconfig the project's extends: the build reads both.
+      'src/index.ts': `import { below } from '../lib/below.ts';\nexport { below };\n${fitted}`,
+      'lib/below.ts': 'export const below = (value: number, under: number) => value < under;\n',
+      'configs/base.json': '{ "compilerOptions": { "noFallthroughCasesInSwitch": true } }\n',
+      'configs/notes.md': 'not read by the build\n',
+      'tsconfig.json': readFileSync(join(from, 'tsconfig.json'), 'utf8').replace('{', '{\n  "extends": "./configs/base",'),
+    });
     const built = await buildPackage(from, { tsc });
     const before = tree(from);
 
     const to = join(temp('work'), 'mine');
-    copySource({ from, to, id: 'mine', userFolder: temp('user') });
+    const userFolder = temp('user');
+    const answer = copySource({ from, to, id: 'mine', userFolder });
+    expect(answer.files).toEqual(expect.arrayContaining(['lib/below.ts', 'configs/base.json']));
+    expect(answer.skipped).toContainEqual({ path: 'configs/notes.md', why: 'not part of the source' });
     write(to, { 'src/index.ts': readFileSync(join(to, 'src/index.ts'), 'utf8').replace('value < under', 'value <= under') });
     const copy = await buildPackage(to, { tsc });
 
@@ -466,5 +529,8 @@ describe('building a copy', () => {
     expect(copy.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['mine.under', undefined]]);
     expect([built.keysLeftOut, copy.keysLeftOut]).toEqual([[], ['mine.under']]);
     expect(tree(from)).toEqual(before);
+
+    write(from, { 'lib/below.ts': 'export const below = (value: number, under: number) => value < under - 1;\n' });
+    expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind])).toEqual([['lib/below.ts', 'take']]);
   });
 });
