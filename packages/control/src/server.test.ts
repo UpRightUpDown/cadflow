@@ -67,11 +67,11 @@ function upgradeStatus(port: number, headers: Record<string, string>): Promise<n
 }
 
 // Asks to pair over /pair and approves it as the person would, at the access given.
-async function paired(started: Awaited<ReturnType<typeof start>>, access: 'read' | 'act' | 'full', give = access) {
+async function paired(started: Awaited<ReturnType<typeof start>>, access: 'read' | 'act' | 'full', give = access, lasts?: 'connection') {
   const asked = new Promise<void>((resolve) => {
     const stop = started.programs.subscribe(() => started.programs.waiting && (stop(), resolve()));
   });
-  const answer = askToPair(started.file.port, { name: 'Test program', access });
+  const answer = askToPair(started.file.port, { name: 'Test program', access, ...(lasts ? { lasts } : {}) });
   await asked;
   const program = started.programs.approve(give);
   const given = await answer;
@@ -279,6 +279,15 @@ describe('the control server', () => {
     expect(existsSync(join(userFolder, 'control.json'))).toBe(false);
   });
 
+  it('leaves its port alone in port.json, without the token, for as long as the control file', async () => {
+    const { server, userFolder, file } = await start();
+    const text = readFileSync(join(userFolder, 'port.json'), 'utf8');
+    expect(JSON.parse(text)).toEqual({ port: file.port });
+    expect(text).not.toContain(file.token);
+    await server.close();
+    expect(existsSync(join(userFolder, 'port.json'))).toBe(false);
+  });
+
   describe('pairing', () => {
     it('gives a program the person approves its own token, at the access they chose', async () => {
       const started = await start();
@@ -360,6 +369,41 @@ describe('the control server', () => {
       socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'test.slow', params: { text: 'after' } }));
       await new Promise((resolve) => socket.on('close', resolve));
       expect(shouted).toEqual([]);
+    });
+
+    it('unpairs a program paired for one connection once that connection closes', async () => {
+      const started = await start();
+      const { token, program } = await paired(started, 'read', 'read', 'connection');
+      expect(program.lasts).toBe('connection');
+      const client = await ControlClient.connectTo({ port: started.file.port, token });
+      expect(await client.call(echo, { text: 'hi' })).toEqual({ text: 'hi' });
+      const unpaired = new Promise<void>((resolve) => started.programs.subscribe(() => started.programs.list().length === 0 && resolve()));
+      await client.close();
+      await unpaired;
+      expect(JSON.parse(readFileSync(join(started.userFolder, 'programs.json'), 'utf8'))).toEqual({ programs: [] });
+      expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(401);
+    });
+
+    it('keeps a program paired for good when another of its connections closes', async () => {
+      const started = await start();
+      const { token } = await paired(started, 'read');
+      const client = await ControlClient.connectTo({ port: started.file.port, token });
+      await client.close();
+      expect(started.programs.list()).toHaveLength(1);
+      expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(101);
+    });
+
+    it('unpairs a program paired for one connection that a cadflow before it left behind', async () => {
+      const started = await start();
+      const { token } = await paired(started, 'read', 'read', 'connection');
+      const kept = await paired(started, 'read');
+      await started.server.close();
+      // As after a crash: the program never connected, so nothing unpaired it.
+      const programs = new Programs(started.userFolder);
+      const server = await startControlServer({ operations: started.operations, userFolder: started.userFolder, programs, log: () => {} });
+      running.push(server);
+      expect(programs.find(token)).toBeNull();
+      expect(programs.find(kept.token)).not.toBeNull();
     });
 
     it('answers a program the person turns away', async () => {

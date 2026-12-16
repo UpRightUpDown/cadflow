@@ -48,6 +48,15 @@ describe('Programs', () => {
     expect(await answer).toMatchObject({ approved: true, access: 'read' });
   });
 
+  it('shows the person a program that asks to pair for one connection, and keeps that with it', async () => {
+    const programs = new Programs(folder());
+    const answer = programs.ask({ name: 'Inspection station', access: 'act', lasts: 'connection' });
+    expect(programs.waiting).toEqual({ name: 'Inspection station', access: 'act', lasts: 'connection' });
+    programs.approve();
+    await answer;
+    expect(programs.list()[0]?.lasts).toBe('connection');
+  });
+
   it('keeps pairings across starts without keeping the tokens', async () => {
     const userFolder = folder();
     const { token } = await pair(new Programs(userFolder));

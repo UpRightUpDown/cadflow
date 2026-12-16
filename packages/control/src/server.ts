@@ -74,7 +74,13 @@ export async function startControlServer(options: {
   sockets.on('connection', (socket: WebSocket, caller: Caller, token: string) => {
     if (caller.program) {
       held.set(socket, { caller, token });
-      socket.once('close', () => held.delete(socket));
+      socket.once('close', () => {
+        held.delete(socket);
+        // A program paired for one connection is unpaired once it has none open.
+        const program = caller.program!;
+        if (programs.list().find((p) => p.id === program)?.lasts !== 'connection') return;
+        if (![...held.values()].some((h) => h.caller.program === program)) unpair(programs, program, log);
+      });
     }
     serveRpc(socket, operations, caller, token, programs, log);
   });
@@ -111,6 +117,9 @@ export async function startControlServer(options: {
     void live.client.close();
     throw new Error(`Another cadflow already serves the user folder ${userFolder}.`);
   }
+  // A program paired for one connection that the last cadflow left paired, as after a crash or
+  // one that never connected, has no connection now.
+  for (const program of programs.list()) if (program.lasts === 'connection') unpair(programs, program.id, log);
 
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
@@ -157,6 +166,15 @@ function stillPaired(caller: Caller, token: string | undefined, programs: Progra
   if (caller.program === undefined) return true;
   const now = token === undefined ? null : programs.find(token);
   return now?.id === caller.program && now.access === caller.access;
+}
+
+function unpair(programs: Programs, id: string, log: Log): void {
+  try {
+    programs.revoke(id);
+  } catch (error) {
+    // Not saved, it is still unpaired until cadflow closes, and taken out of the file later.
+    if (error instanceof OperationError && error.code === 'not-saved') log('warn', error.message);
+  }
 }
 
 function bearer(request: IncomingMessage): string | undefined {

@@ -41,6 +41,7 @@ function Asking({ waiting }: { waiting: PairingInfo }) {
       <h3 className="text-sm font-semibold text-foreground">{waiting.name} asks to pair</h3>
       <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">
         A program on this computer wants its own way in to cadflow. Only pair it if you just started it yourself.
+        {waiting.lasts === 'connection' && ' It asks for one connection: cadflow unpairs it when it disconnects.'}
       </p>
       <div className="mt-2 flex items-center gap-3">
         <label htmlFor="pair-access" className="text-xs text-muted-foreground">
@@ -153,7 +154,7 @@ function ProgramRow({ program }: { program: ProgramInfo }) {
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">{what[program.access]}</p>
         <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-          Paired {when(program.paired)} · {program.lastActed ? `last acted ${when(program.lastActed)}` : 'has not acted yet'}
+          Paired {when(program.paired)}{program.lasts === 'connection' ? ' until it disconnects' : ''} · {program.lastActed ? `last acted ${when(program.lastActed)}` : 'has not acted yet'}
         </p>
         {program.access === 'act' && <ChangesChoice program={program} />}
         {revoking && (
@@ -191,7 +192,7 @@ export function ProgramsScreen({ state }: { state: ShellState }) {
   return (
     <Screen title="Programs" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'programs')}>
       {state.approval && <Waiting approval={state.approval} />}
-      {state.pairing && <Asking key={`${state.pairing.name}:${state.pairing.access}`} waiting={state.pairing} />}
+      {state.pairing && <Asking key={`${state.pairing.name}:${state.pairing.access}:${state.pairing.lasts ?? ''}`} waiting={state.pairing} />}
       {state.programs.length === 0 && !state.pairing && (
         <Empty heading="No programs are paired" line="A program asks to pair, or you run cadflow pair, and it waits here for you to let it in." />
       )}

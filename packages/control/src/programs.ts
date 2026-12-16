@@ -23,6 +23,7 @@ const saved = z.object({
   // A program paired before it could be asked about asks, as a new one does.
   changes: z.enum(['read', 'ask', 'allow']).default('ask'),
   documents: z.array(z.object({ id: z.string(), name: z.string(), changes: z.enum(['read', 'ask', 'allow']) })).default([]),
+  lasts: z.literal('connection').optional(),
 });
 type Saved = z.infer<typeof saved>;
 
@@ -208,6 +209,7 @@ export class Programs {
       lastActed: null,
       changes: 'ask',
       documents: [],
+      ...(waiting.ask.lasts ? { lasts: waiting.ask.lasts } : {}),
     };
     try {
       this.#save([...this.#programs, program]);
