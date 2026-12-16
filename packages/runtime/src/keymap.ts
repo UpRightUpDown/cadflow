@@ -68,7 +68,8 @@ export class Keymap {
         const { command, ...rest } = parsed.data;
         this.#entries.push({ ...rest, ...(typeof command === 'string' ? { command } : { command: command.id, args: command.args }), line: lineOf(node.offset), index });
       } else {
-        const isPreset = typeof value === 'object' && value !== null && typeof (value as { command?: unknown }).command === 'object';
+        const command = typeof value === 'object' && value !== null ? (value as { command?: unknown }).command : undefined;
+        const isPreset = typeof command === 'object' && command !== null && !preset.safeParse(command).success;
         problems.push({
           file: this.#file.name,
           line: lineOf(node.offset),
@@ -138,6 +139,7 @@ export class Keymap {
    */
   change(command: string, from: string, to: string | undefined, source: 'you' | 'cadflow', row?: Row, args?: JsonObject | null): void {
     if (to === undefined && args === undefined) throw new OperationError('invalid-args', 'Give new keys, a new preset or both.');
+    if (source === 'cadflow' && to === undefined && args === null) throw new OperationError('invalid-args', 'A suggested binding has no preset to take away.');
     const chords = to === undefined ? undefined : parseKeys(to, this.#platform);
     if (chords === null) throw new OperationError('invalid-keys', `"${to}" is not a key cadflow knows.`);
     if (args) this.#canHavePreset(command);
@@ -175,6 +177,7 @@ export class Keymap {
   }
 
   #canHavePreset(command: string): void {
+    if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
     if (!this.#commands.fromPackage(command)) {
       throw new OperationError('cannot-take-args', `${command} is one of cadflow's own commands, which cannot have a preset.`);
     }

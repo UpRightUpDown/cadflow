@@ -138,11 +138,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs || binding.runsInText ? '' : 'line-through opacity-60'} />
                           {binding.inText && <span className="whitespace-nowrap text-xs text-muted-foreground">also in text boxes</span>}
-                          {binding.args && (
-                            <Tooltip label={presetText(binding.args)} side="top">
-                              <span tabIndex={0} className="whitespace-nowrap rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">with a preset</span>
-                            </Tooltip>
-                          )}
+                          {binding.args && <span className="whitespace-nowrap text-xs text-muted-foreground">with a preset</span>}
                           <span className="ml-auto flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: binding })}>
                               Change
@@ -157,6 +153,8 @@ export function KeysScreen({ state }: { state: ShellState }) {
                             )}
                           </span>
                         </div>
+                        {/* Wrapped in full, since a preset can be long and is read nowhere else on screen. */}
+                        {binding.args && <p className="text-xs wrap-anywhere text-muted-foreground">{presetText(binding.args)}</p>}
                         <Clash binding={binding} state={state} />
                         {refused?.id === idOf(binding) && (
                           <Notice tone="error">{refused.message}</Notice>

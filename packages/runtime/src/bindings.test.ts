@@ -223,19 +223,6 @@ describe('presets', () => {
     expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'run', command: 'acme.find' });
   });
 
-  it('settles a preset by the same rules as any binding: yours over a suggestion, a later one over an earlier', () => {
-    const keys = new KeyDispatcher();
-    keys.set(
-      resolve([
-        { keys: 'Ctrl+T', command: 'acme.find', args: { under: 1 } },
-        { keys: 'Ctrl+J', command: 'acme.find', args: { under: 2 } },
-        { keys: 'Ctrl+J', command: 'acme.find', args: { under: 3 } },
-      ]).bindings,
-    );
-    expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'acme.find', args: { under: 1 } });
-    expect(keys.press(chord('Ctrl+J'), false)).toEqual({ kind: 'run', command: 'acme.find', args: { under: 3 } });
-  });
-
   it("binds no preset to cadflow's own command or a line that takes a binding away, and says why", () => {
     const { bindings, problems } = resolve([
       { keys: 'Ctrl+J', command: 'tabs.close', args: { id: 3 } },

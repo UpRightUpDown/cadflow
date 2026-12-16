@@ -293,7 +293,7 @@ export const keysChange = defineOperation({
     row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, ...personOnly, ...noPreset, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
+  errors: { ...keysErrors, ...personOnly, ...noPreset, ...commandNotFound, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
 });
 
 export const shellShow = defineOperation({

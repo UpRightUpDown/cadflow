@@ -173,6 +173,8 @@ describe('Keymap presets', () => {
     const before = readFileSync(path, 'utf8');
     expect(() => keymap.add('Ctrl+J', 'keys.open', false, { id: 'x' })).toThrow(expect.objectContaining({ code: 'cannot-take-args' }));
     expect(() => keymap.change('tabs.new', 'Ctrl+T', undefined, 'cadflow', undefined, { a: 1 })).toThrow(expect.objectContaining({ code: 'cannot-take-args' }));
+    expect(() => keymap.change('acme.gone', 'Ctrl+T', 'Ctrl+K', 'you', undefined, { a: 1 })).toThrow(expect.objectContaining({ code: 'command-not-found' }));
+    expect(() => keymap.change('tabs.new', 'Ctrl+T', undefined, 'cadflow', undefined, null)).toThrow(expect.objectContaining({ code: 'invalid-args' }));
     expect(readFileSync(path, 'utf8')).toBe(before);
   });
 
@@ -209,11 +211,15 @@ describe('Keymap presets', () => {
   });
 
   it('skips a preset it cannot read and names its line', () => {
-    const { keymap } = withPackage('[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": {} } },\n  { "keys": "Ctrl+K", "command": { "id": "acme.find", "args": 5 } }\n]');
+    const { keymap } = withPackage(
+      '[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": {} } },\n  { "keys": "Ctrl+K", "command": { "id": "acme.find", "args": 5 } },\n  { "keys": "Ctrl+L", "command": { "id": "acme.find", "args": { "a": 1 } }, "inText": "yes" }\n]',
+    );
     expect(keymap.bindings.some((b) => b.source === 'you')).toBe(false);
+    const presetHelp = 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.';
     expect(keymap.problems.map((p) => [p.line, p.message])).toEqual([
-      [2, 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.'],
-      [3, 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.'],
+      [2, presetHelp],
+      [3, presetHelp],
+      [4, 'Each entry needs "keys" and "command", such as { "keys": "Ctrl+T", "command": "tabs.new" }.'],
     ]);
   });
 

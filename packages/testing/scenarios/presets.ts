@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eventsRead } from '@cadflow/contracts/events';
-import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
+import { packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { packagesDev } from '@cadflow/contracts/package-install';
 import { programsList } from '@cadflow/contracts/programs';
 import { commandsList, keysAdd, keysChange, keysList, keysRemove, shellShow } from '@cadflow/contracts/shell';
@@ -126,27 +126,27 @@ for (const theme of ['light', 'dark'] as const) {
     // The palette, the menu and the Packages screen show only the command's own keys.
     const info = (await client.call(commandsList, {})).commands.find((c) => c.id === 'acme.presets.say');
     assert.deepEqual(info?.keys, ['Alt+Shift+Y']);
-    console.log(`  ${theme}: commands.list shows only Alt+Shift+Y for the command, not the preset's key`);
+    const packaged = (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.presets')?.commands.find((c) => c.id === 'acme.presets.say');
+    assert.deepEqual(packaged?.keys, ['Alt+Shift+Y']);
+    console.log(`  ${theme}: commands.list and packages.list show only Alt+Shift+Y for the command, not the preset's key`);
 
+    // A long preset wraps in full under its keys, as a short one shows on one line.
+    const note = 'Check every edge of the top plate against the drawing, including the chamfers on the mounting holes and the slot for the cable, then report the shortest edges first.';
+    await client.call(keysAdd, { keys: 'Ctrl+Alt+L', command: 'acme.presets.say', args: { note } });
     await client.call(shellShow, { screen: 'keys', search: 'Say what' });
-    await waitFor('the preset mark', () => overlay.read<boolean>(`document.body.innerText.includes('with a preset')`));
-    // Tab from the search box reaches the mark, whose tooltip opens on keyboard focus.
-    for (let tabs = 0; tabs < 12 && !(await overlay.read<boolean>(`document.activeElement?.textContent === 'with a preset'`)); tabs++) {
-      for (const type of ['rawKeyDown', 'keyUp']) await overlay.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    }
-    await waitFor('the preset values', () =>
+    const values = (text: string) =>
       overlay.read<boolean>(`(() => {
-        const tip = document.querySelector('[role="tooltip"]');
-        // Its box, not the label read to a screen reader, once it has faded in.
-        const shown = tip?.parentElement;
-        return tip?.textContent === 'under: "0.5 mm", strict: true' && !!shown && getComputedStyle(shown).opacity === '1' && document.activeElement?.textContent === 'with a preset';
-      })()`),
-    );
-    // Two frames, so the window's picture has the tooltip drawn.
-    await overlay.read(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+        const line = [...document.querySelectorAll('p')].find((p) => p.textContent === ${JSON.stringify(text)});
+        return !!line && line.scrollWidth <= line.clientWidth && line.getBoundingClientRect().height > 0;
+      })()`);
+    await waitFor('the short preset', () => values('under: "0.5 mm", strict: true'));
+    await waitFor('the long preset, whole and wrapped', () => values(`note: ${JSON.stringify(note)}`));
+    assert.ok(await overlay.read<boolean>(`document.body.innerText.includes('with a preset')`));
     await app.windowShot('keys-screen-preset');
     await client.call(shellShow, { screen: null });
-    console.log(`  ${theme}: the Keys screen marks the binding "with a preset" and shows its values on focus`);
+    const long = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+L')!;
+    await client.call(keysRemove, { keys: 'Ctrl+Alt+L', command: 'acme.presets.say', source: 'you', row: { entry: long.entry!, inText: false, args: long.args! } });
+    console.log(`  ${theme}: the Keys screen marks each preset and shows its values under its keys, a long one wrapped in full`);
 
     // cadflow's own commands, such as turning a package off, cannot have a preset.
     assert.equal(await refusal(client.call(keysAdd, { keys: 'Ctrl+Alt+K', command: 'packages.turnOff', args: { id: 'acme.presets' } })), 'cannot-take-args');
