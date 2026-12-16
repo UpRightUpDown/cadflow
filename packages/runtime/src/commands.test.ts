@@ -268,10 +268,12 @@ describe('a typed command', () => {
   it('hands a package listening for the answer only one that was checked', async () => {
     const commands = new Commands();
     const told: unknown[] = [];
-    commands.register({ ...short, run: () => ['short'] });
+    commands.register({ ...short, run });
+    // A handler replaces the command's good answer with one its manifest does not allow.
     commands.setChain(async (event, final, { settle }) => {
+      await final(event);
       try {
-        const outcome = settle({ value: await final(event) });
+        const outcome = settle({ value: ['short'] });
         told.push(outcome.value);
         return outcome;
       } catch (error) {
