@@ -53,6 +53,10 @@ const shared = { optional: true };
 // @ts-expect-error options shared through a variable may still leave the field out
 command({ id: 'shared', title: 'Shared', input: { label: text(shared) }, run: ({ label }) => label.length });
 
+const flag = Math.random() > 0.5;
+// @ts-expect-error options chosen at run time may still leave the field out
+command({ id: 'either', title: 'Either', input: { label: text(flag ? { optional: true } : {}) }, run: ({ label }) => label.length });
+
 // A pick is always there for run, measured, and a positive length is a Length.
 const measured = edgeList('length');
 export const short = command({

@@ -43,7 +43,8 @@ type Flat<T> = { -readonly [K in keyof T]: T[K] } & {};
 
 /** The arguments `run` gets for a command's input fields. */
 export type ArgsOf<F extends Fields> = Flat<
-  { [K in keyof F as F[K] extends Field<unknown, true> ? never : K]: ValueOf<F[K]> } & { [K in keyof F as F[K] extends Field<unknown, true> ? K : never]?: ValueOf<F[K]> }
+  // Only a field that is surely there is required: options chosen at run time make Field<T, boolean>.
+  { [K in keyof F as F[K] extends Field<unknown, false> ? K : never]: ValueOf<F[K]> } & { [K in keyof F as F[K] extends Field<unknown, false> ? never : K]?: ValueOf<F[K]> }
 >;
 
 interface Described {
