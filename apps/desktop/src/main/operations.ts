@@ -123,12 +123,16 @@ export function registerBrowserOperations(
     return stoppedBy ? { stoppedBy } : {};
   });
 
-  operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
-  operations.handle(commandsRun, async ({ id, args }, caller) => {
+  const openTab = (id: number | undefined) => {
+    if (id !== undefined && !tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
+  };
+  operations.handle(commandsList, ({ tab }) => (openTab(tab), { commands: commands.list(keymap.bindings, tab) }));
+  operations.handle(commandsRun, async ({ id, args, tab }, caller) => {
     // A command that does what an operation does needs that operation's access, however it is asked.
     const needed = commands.access(id);
     if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
+    openTab(tab);
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
       if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;

@@ -5,7 +5,7 @@ import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
-import { documentIdOf, isOnshapeDocument } from '@cadflow/toolkit/onshape-address';
+import { documentIdOf, isOnshapeDocument, placeOf } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
@@ -23,6 +23,13 @@ interface PageLink {
   send(message: MainToPage): void;
   /** Loads the page again: the only way to stop code a package started in it. */
   reload(): void;
+}
+
+/** Where a command asked for in a page acts, as `target` took it. */
+export interface PageTarget {
+  page: number;
+  load: number;
+  place: string | null;
 }
 
 interface PageState {
@@ -283,11 +290,12 @@ export class PackagePages {
   }
 
   /**
-   * Runs a command through its chain in the tab on screen, where its packages' handlers are, then
-   * tells that tab it finished. With no handler there, or `unchained`, the command just runs.
+   * Runs a command through its chain in the tab it was asked for in, the tab on screen unless
+   * named, where its packages' handlers are, then tells that tab it finished. With no handler
+   * there, or `unchained`, the command just runs.
    */
-  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained = false): Promise<Outcome> {
-    const page = this.#activePage();
+  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained = false, pageId?: number): Promise<Outcome> {
+    const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
       const args = (changed as { args?: unknown } | null)?.args;
@@ -784,18 +792,18 @@ export class PackagePages {
     this.#onChange();
   }
 
-  /** Whether a package's command can run in the tab on screen. */
-  canRun(pkg: string, places: readonly Place[]): boolean {
-    const page = this.#activePage();
+  /** Whether a package's command can run in a page, the tab on screen unless named. */
+  canRun(pkg: string, places: readonly Place[], pageId?: number): boolean {
+    const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     if (!page || !isOnshapeDocument(page.link.url())) return false;
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
     if (revision === undefined || page.started.get(pkg) !== revision) return false;
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
   }
 
-  /** Whether a package's panel is open in the tab on screen. */
-  panelOpen(pkg: string, id: string): boolean {
-    return this.#activePage()?.panels.get(pkg)?.has(id) ?? false;
+  /** Whether a package's panel is open in a page, the tab on screen unless named. */
+  panelOpen(pkg: string, id: string, pageId?: number): boolean {
+    return (pageId === undefined ? this.#activePage() : this.#pages.get(pageId))?.panels.get(pkg)?.has(id) ?? false;
   }
 
   /** What the packages started in the tab on screen show in the shell's top row, in the person's order. */
@@ -841,11 +849,27 @@ export class PackagePages {
   }
 
   /**
-   * Runs a package's command and answers what it gave back: in the page it was asked for in, or
-   * the tab on screen.
+   * Where a command asked for now acts, in a page, the tab on screen unless named: the page, which
+   * load of it, and where in Onshape it is. Null when there is no such page.
    */
-  run(pkg: string, command: string, args: JsonObject, pageId: number | null = this.activeId()): Promise<unknown> {
-    return this.#ask(pageId, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
+  target(pageId: number | null = this.activeId()): PageTarget | null {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
+    return page ? { page: page.link.id, load: page.generation, place: placeOf(page.link.url()) } : null;
+  }
+
+  /**
+   * Runs a package's command and answers what it gave back: in the page it was asked for in, or
+   * the tab on screen. Given where it was asked for, it runs only if the page is still there: a
+   * page that loaded again or moved to another element would be a different target, so it refuses.
+   */
+  run(pkg: string, command: string, args: JsonObject, at: number | PageTarget | null = this.activeId()): Promise<unknown> {
+    if (at !== null && typeof at === 'object') {
+      const page = this.#pages.get(at.page);
+      if (page && (page.generation !== at.load || placeOf(page.link.url()) !== at.place)) {
+        return Promise.reject(new OperationError('target-changed', `The tab ${page.generation !== at.load ? 'loaded again' : 'moved to another page'} after the command was asked for, so it did not run there.`));
+      }
+    }
+    return this.#ask(at !== null && typeof at === 'object' ? at.page : at, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
   }
 
   /**

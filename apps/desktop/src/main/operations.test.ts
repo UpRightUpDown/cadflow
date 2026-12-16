@@ -4,7 +4,7 @@ import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-in
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
+import { commandsList, commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
@@ -74,6 +74,18 @@ describe('registerBrowserOperations', () => {
       },
     });
     await expect(operations.call(commandsRun.name, { id: 'acme.change' }, outside)).rejects.toMatchObject({ code: 'refused' });
+  });
+
+  it('runs a command in the tab named, refusing a tab that is not open before any chain hears of it', async () => {
+    const chained: unknown[] = [];
+    const { commands, operations } = setUp({ shell: () => ({ tabs: { list: () => [{ id: 4 }] } }), keymap: { bindings: [] } });
+    commands.setChain(async (event, final, { tab }) => (chained.push(tab), { value: await final(event) }));
+    commands.register({ id: 'acme.turn', title: 'Turn', inTab: true, available: ({ tab }) => tab === 4, capture: ({ tab }) => tab, run: (_args, tab) => ({ tab }) });
+    expect(await operations.call(commandsRun.name, { id: 'acme.turn', tab: 4 }, outside)).toEqual({ result: { tab: 4 } });
+    await expect(operations.call(commandsRun.name, { id: 'acme.turn', tab: 5 }, outside)).rejects.toMatchObject({ code: 'tab-not-found' });
+    await expect(operations.call(commandsList.name, { tab: 5 }, outside)).rejects.toMatchObject({ code: 'tab-not-found' });
+    expect(await operations.call(commandsList.name, { tab: 4 }, outside)).toEqual({ commands: [expect.objectContaining({ id: 'acme.turn', available: true })] });
+    expect(chained).toEqual([4]);
   });
 
   describe('packages.dev', () => {

@@ -571,6 +571,51 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
     });
 
+    it('runs a command in the tab named, and its chain there, whichever tab is on screen', async () => {
+      const { commands, packages, tab } = listening(['command.running']);
+      const shown = page(packages, 2);
+      packages.pages.receive(2, { type: 'hello' });
+      packages.pages.setActive(() => 2);
+      const available = (at?: number) => commands.list([], at).find((c) => c.id === 'acme.views.turn')?.available;
+      // Not started in the tab on screen, but in the tab named.
+      expect([available(), available(1)]).toEqual([false, true]);
+      const ran = commands.run('acme.views.turn', { source: 'outside', tab: 1 });
+      const chain = tab.last('chain')!;
+      packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+      expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
+      expect(shown.sent.some((m) => m.type === 'chain' || m.type === 'run')).toBe(false);
+      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+      await settle();
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'turned' });
+      await expect(ran).resolves.toEqual({ value: 'turned' });
+      // Not where the person is either, with no tab on screen: never another tab.
+      packages.pages.setActive(() => null);
+      expect(available(1)).toBe(true);
+      await expect(commands.run('acme.views.turn', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
+      await expect(commands.run('acme.views.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({ code: 'not-available' });
+    });
+
+    it("refuses to run a command's code where its tab moved to another element, or loaded again, after it was asked for", async () => {
+      const { commands, packages, tab } = listening(['command.running']);
+      const runs = () => tab.sent.filter((m) => m.type === 'run').length;
+      const moved = commands.run('acme.views.turn', { source: 'key' });
+      const chain = tab.last('chain')!;
+      tab.go(doc.replace(/e\/[0-9a-f]+$/, `e/${'b'.repeat(24)}`));
+      packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+      await settle();
+      expect(runs()).toBe(0);
+      // The handler's next threw, and the chain fails with it.
+      expect(tab.last('proceeded')).toMatchObject({ error: { code: 'target-changed' } });
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, error: { code: 'target-changed', message: 'moved' } });
+      await expect(moved).rejects.toMatchObject({ code: 'target-changed' });
+      // Named, and the tab loads again while its chain runs: the chain gives up, and the command does not run there.
+      tab.go(doc);
+      const reloaded = commands.run('acme.views.turn', { source: 'outside', tab: 1 });
+      tab.load(doc);
+      await expect(reloaded).rejects.toMatchObject({ code: 'target-changed', message: expect.stringContaining('loaded again') });
+      expect(runs()).toBe(0);
+    });
+
     it('runs a command that manages packages with no command.running chain, and still tells the tab it finished', async () => {
       const { commands, tab } = listening(['command.running', 'command.finished']);
       commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: () => 'off' });

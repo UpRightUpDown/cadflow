@@ -8,7 +8,7 @@ import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
-import type { Commands } from './commands.ts';
+import type { Asked, Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
@@ -20,7 +20,7 @@ import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog, type Located } from './package-log.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
-import { PackagePages, type Asker } from './package-pages.ts';
+import { PackagePages, type Asker, type PageTarget } from './package-pages.ts';
 import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
@@ -261,8 +261,8 @@ export class Packages {
         if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
-    // Every command runs through its chain in the tab on screen.
-    options.commands.setChain((event, final, unchained) => this.pages.command(event, final, unchained));
+    // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
+    options.commands.setChain((event, final, { unchained, tab }) => this.pages.command(event, final, unchained, tab));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.
@@ -1145,9 +1145,10 @@ ${code}
             ...(c.places.includes('app')
               ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)) }
               : {
-                  available: () => this.pages.canRun(p.id, c.places),
-                  capture: () => this.pages.activeId(),
-                  run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+                  inTab: true,
+                  available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, tab),
+                  capture: ({ tab }: Asked) => this.pages.target(tab),
+                  run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
                 }),
           }),
         );
@@ -1160,9 +1161,10 @@ ${code}
             title: c.title,
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
-            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(p.id, c.panel) === c.open,
-            capture: () => this.pages.activeId(),
-            run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+            inTab: true,
+            available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], tab) && this.pages.panelOpen(p.id, c.panel, tab) === c.open,
+            capture: ({ tab }: Asked) => this.pages.target(tab),
+            run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
           }),
         );
       }

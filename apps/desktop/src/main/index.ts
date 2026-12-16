@@ -32,6 +32,7 @@ import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
+import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
@@ -516,6 +517,7 @@ packages.ownTabs = {
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
 };
 registerBrowserOperations(operations, browser);
+registerRuns(operations, { commands, programs, log, tabOpen: (tab) => shell?.tabs.list().some((t) => t.id === tab) ?? false });
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
 operations.handle(shellNotify, ({ text }) => {

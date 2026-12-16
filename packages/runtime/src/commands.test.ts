@@ -47,6 +47,34 @@ describe('Commands', () => {
     expect(await commands.run('tabs.close', { source: 'key' })).toEqual({ value: { closed: 1 } });
   });
 
+  it('runs a command that acts in a tab in the tab named, with its chain there, and refuses a tab to one that does not', async () => {
+    const commands = new Commands();
+    const chained: (number | undefined)[] = [];
+    commands.setChain(async (event, final, { tab }) => (chained.push(tab), { value: await final(event) }));
+    commands.register({ id: 'acme.turn', title: 'Turn', inTab: true, available: ({ tab }) => tab !== 3, capture: ({ tab }) => tab ?? 1, run: (_args, tab) => ({ turned: tab }) });
+    commands.register({ id: 'app.quit', title: 'Quit', run: () => 'quit' });
+    expect(await commands.run('acme.turn', { source: 'outside', tab: 2 })).toEqual({ value: { turned: 2 } });
+    expect(await commands.run('acme.turn', { source: 'outside' })).toEqual({ value: { turned: 1 } });
+    expect(chained).toEqual([2, undefined]);
+    await expect(commands.run('acme.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({ code: 'not-available', message: 'Turn cannot run in that tab now.' });
+    await expect(commands.run('app.quit', { source: 'outside', tab: 2 })).rejects.toMatchObject({ code: 'not-in-tab' });
+    expect(commands.list([], 3).map((c) => c.available)).toEqual([false, false]);
+    expect(commands.list([], 2).map((c) => c.available)).toEqual([true, false]);
+    expect(commands.list([]).map((c) => c.available)).toEqual([true, true]);
+  });
+
+  it("asks whoever started a command, just before its own code starts, whether it still may, after its chain", async () => {
+    const commands = new Commands();
+    const order: string[] = [];
+    commands.setChain(async (event, final) => (order.push('chain'), { value: await final(event) }));
+    commands.register({ id: 'acme.turn', title: 'Turn', run: () => order.push('ran') });
+    await commands.run('acme.turn', { source: 'outside', starting: () => order.push('starting') });
+    expect(order).toEqual(['chain', 'starting', 'ran']);
+    const refused = commands.run('acme.turn', { source: 'outside', starting: () => { throw new OperationError('canceled', 'Canceled.'); } });
+    await expect(refused).rejects.toMatchObject({ code: 'canceled' });
+    expect(order.filter((step) => step === 'ran')).toHaveLength(1);
+  });
+
   it('says each command that ran, was stopped or failed, with who asked, and nothing it was given or gave back', async () => {
     const commands = new Commands();
     const finished: unknown[] = [];
@@ -104,7 +132,7 @@ describe('Commands', () => {
     commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: (args) => turnedOff.push(args.id) });
     commands.register({ id: 'tabs.new', title: 'New tab', run: () => {} });
     const told: [string, boolean][] = [];
-    commands.setChain(async (event, final, unchained) => (told.push([event.command, unchained]), { value: await final(event) }));
+    commands.setChain(async (event, final, { unchained }) => (told.push([event.command, unchained]), { value: await final(event) }));
     expect(await commands.run('packages.turnOff', { args: { id: 'acme.views' }, source: 'shell' })).toEqual({ value: 1 });
     await commands.run('tabs.new', { source: 'shell' });
     expect(turnedOff).toEqual(['acme.views']);
