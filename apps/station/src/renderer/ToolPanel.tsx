@@ -19,7 +19,8 @@ export function ToolPanel({ state }: { state: StationState }) {
   if (state.target === null) return <Empty heading="Choose what to inspect" line="The station runs tools only in the target you choose, never in the tab that happens to be on screen." />;
   if (!tool) return <Empty heading="Choose a tool" line="Pick one of the tools to see what it takes and run it." />;
   const { description } = tool;
-  const run = state.run?.command === description.id && state.run.target === state.target ? state.run : null;
+  // A run lost with contact shows apart from the tools, so it is never taken for this tool's run here.
+  const run = state.run?.command === description.id && state.run.target === state.target && state.run.status !== 'unknown' ? state.run : null;
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <div>

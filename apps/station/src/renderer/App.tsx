@@ -53,7 +53,8 @@ function Body({ state }: { state: StationState }) {
       {note}
     </Notice>
   );
-  // A run whose outcome was lost with contact stays in view until the person pairs and looks again.
+  // A run whose outcome was lost with contact stays in view, apart from any tab (a tab id may name
+  // another page after cadflow restarts), until the person runs something else.
   const lostRun = state.run?.status === 'unknown' && (
     <div className="mt-4 w-full max-w-md text-left">
       <p className="text-sm font-medium text-foreground">{state.run.title}</p>
@@ -99,6 +100,7 @@ function Body({ state }: { state: StationState }) {
       </nav>
       <section aria-label="Tool" className="min-w-0 p-4">
         {noteLine}
+        {lostRun}
         <ToolPanel state={state} />
       </section>
     </div>
@@ -129,9 +131,12 @@ function TargetPicker({ state }: { state: StationState }) {
   // through each earlier pick as its answer came. The main process sets a target only when the person
   // picks one, and clears it when the tab closes or contact ends, so a clear is all the list follows.
   const [picked, setPicked] = useState(String(state.target ?? ''));
-  const [answered, setAnswered] = useState(state.target);
-  if (state.target !== answered) {
-    setAnswered(state.target);
+  // An answer is the target with its note, so a pick of a tab that just closed, which leaves no target
+  // as before but says why, clears the list too.
+  const answer = `${state.target}:${state.targetNote}`;
+  const [answered, setAnswered] = useState(answer);
+  if (answer !== answered) {
+    setAnswered(answer);
     if (state.target === null) setPicked('');
   }
   return (

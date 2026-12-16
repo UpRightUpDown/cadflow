@@ -155,7 +155,7 @@ export class Station {
   }
 
   // Reads the tabs and tools again. A read that fails, as when the chosen tab closes while it runs,
-  // is said and left: the next event reads them again.
+  // is said until the next event reads them again. A note lasts until the next thing that works.
   async #refresh(connection: Connection): Promise<void> {
     try {
       await this.#read(connection);
@@ -175,17 +175,26 @@ export class Station {
     }
     this.#set({ tabs });
     if (target !== null) await this.#readTools(connection, target);
+    this.#set({ note: null });
   }
 
   async #choose(target: Target | null): Promise<void> {
     const connection = this.#connection;
     if (!connection) return;
-    this.#chosen++;
+    const chosen = ++this.#chosen;
     if (typeof target === 'number' && !this.#state.tabs?.some((t) => t.id === target)) {
-      return this.#set({ target: null, targetNote: 'That tab closed. Choose another to inspect.', tools: null, tool: null });
+      return this.#set({ target: null, targetNote: 'That tab closed. Choose another to inspect.', tools: null, tool: null, note: null });
     }
-    this.#set({ target, targetNote: null, tools: null, tool: null });
-    if (target !== null) await this.#readTools(connection, target).catch((error: unknown) => closed(error) || this.#set({ note: `The station could not read the tools: ${message(error)}` }));
+    this.#set({ target, targetNote: null, tools: null, tool: null, note: null });
+    if (target === null) return;
+    try {
+      await this.#readTools(connection, target);
+    } catch (error) {
+      // Said only while it is still the person's choice, and the choice is undone so nothing waits on it.
+      if (closed(error) || chosen !== this.#chosen) return;
+      this.#chosen++;
+      this.#set({ target: null, targetNote: `cadflow could not list the tools there: ${message(error)} Choose it again to retry.`, tools: null, tool: null });
+    }
   }
 
   // The packages' commands that run in the target: a tab's own, or, for cadflow itself, those in
@@ -216,6 +225,7 @@ export class Station {
     if (!connection || target === null || !tool || (last && going(last.status))) return;
     if (asked.tool !== tool.description.id || asked.target !== target) return this.#set({ note: 'What you chose changed before the run began, so nothing ran. Check the tool and target, then run it again.' });
     const { args } = asked;
+    this.#set({ note: null });
     const { id, title } = tool.description;
     const view = {};
     this.#current = view;
