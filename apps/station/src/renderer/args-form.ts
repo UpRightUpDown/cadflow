@@ -9,6 +9,7 @@ export interface Field {
   name: string;
   kind: FieldKind;
   type: ValueType;
+  /** Whether the person must fill it: the command requires it and has no default for it. */
   required: boolean;
   fallback: string | number | boolean | undefined;
 }
@@ -32,7 +33,11 @@ export function fieldsOf(command: CommandDescription): Field[] | null {
   const args = command.args;
   if (!args || args.type !== 'object') return null;
   const required = new Set(args.required ?? []);
-  return Object.entries(args.properties ?? {}).map(([name, type]) => ({ name, kind: kindOf(type), type, required: required.has(name), fallback: command.defaults?.[name] }));
+  // A field with a default may be left empty even when the command requires it: cadflow fills it in.
+  return Object.entries(args.properties ?? {}).map(([name, type]) => {
+    const fallback = command.defaults?.[name];
+    return { name, kind: kindOf(type), type, required: required.has(name) && fallback === undefined, fallback };
+  });
 }
 
 /** A switch starts at its default; every box starts empty, so a default stays cadflow's to fill. */

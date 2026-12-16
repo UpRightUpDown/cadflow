@@ -1,7 +1,8 @@
 // The inspection station, a separate app, pairs with a real cadflow for one connection and asks
-// for an explicit tab. The person turns it away once, then pairs it; unpairing it and quitting
-// cadflow end its contact, it says so, and it pairs again once cadflow is back. Closing it
-// unpairs it. In light and dark.
+// for an explicit target. The person turns it away once, then pairs it. It runs a typed tool in
+// cadflow itself, shows the fields cadflow refuses, and shows a tool refused in a tab it does not
+// fit. Unpairing it and quitting cadflow end its contact, it says so, and it pairs again once
+// cadflow is back. Closing it unpairs it. In light and dark.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { programsList, programsRevoke } from '@cadflow/contracts/programs';
 import { keepPicture } from '../src/evidence.ts';
-import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, pressButton, pressHidden, waitFor, type Page } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
 
 const root = join(import.meta.dirname, '../../..');
@@ -44,19 +45,30 @@ async function picture(page: Page, name: string, theme: string) {
   keepPicture(file);
 }
 
-// Picks a tab the way a person does from the keyboard: focus the list, then a key.
-async function chooseTab(page: Page, title: string) {
+// Picks a target the way a person does from the keyboard: focus the list, then a key.
+async function chooseTarget(page: Page, title: string) {
   const index = await page.read<number>(`[...document.querySelectorAll('#target option')].findIndex((o) => o.textContent.startsWith(${JSON.stringify(title)}))`);
   assert.ok(index > 0, `The station lists ${title}.`);
   await page.read(`document.getElementById('target').focus()`);
-  for (let i = await page.read<number>(`document.getElementById('target').selectedIndex`); i < index; i++) {
-    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  const from = await page.read<number>(`document.getElementById('target').selectedIndex`);
+  const key = index > from ? { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 } : { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 };
+  for (let i = 0; i < Math.abs(index - from); i++) {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   }
 }
 
+// Presses the tool whose name starts with `title`, which may say it is not here now.
+const pressTool = (page: Page, title: string) => pressHidden(page, `//nav//button[starts-with(normalize-space(.), ${JSON.stringify(title)})]`);
+
+// Types into a box as a person does: put the caret in it, select what is there, type over it.
+async function typeInto(page: Page, id: string, text: string) {
+  await page.read(`(() => { const box = document.getElementById(${JSON.stringify(id)}); box.focus(); box.select(); })()`);
+  await page.send('Input.insertText', { text });
+}
+
 for (const theme of ['light', 'dark'] as const) {
-  let app = await launchApp({ packages: ['acme.views'], env: { CADFLOW_THEME: theme } });
+  let app = await launchApp({ packages: ['acme.views', 'acme.edges'], env: { CADFLOW_THEME: theme } });
   const { userFolder, run } = app;
   const station = startStation(userFolder, theme);
   let overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
@@ -85,14 +97,37 @@ for (const theme of ['light', 'dark'] as const) {
     const [paired] = (await app.client.call(programsList, {})).programs;
     assert.equal(paired?.lasts, 'connection');
 
-    // A tab is on screen, but the station waits for the person to choose one.
-    await shows(page, 'Choose a tab to inspect');
+    // A tab is on screen, but the station waits for the person to choose a target.
+    await shows(page, 'Choose what to inspect');
     assert.equal(await page.read<string>(`document.getElementById('target').value`), '');
-    await picture(page, 'station-choose-a-tab', theme);
-    await chooseTab(page, 'Example Domain');
+    await picture(page, 'station-choose-a-target', theme);
+
+    // A tool that needs no tab runs in cadflow itself, with cadflow filling the defaults left empty.
+    await chooseTarget(page, 'cadflow itself');
+    await pressTool(page, 'Find short edges');
+    await shows(page, 'Left empty, it is 2.');
+    await typeInto(page, 'arg-lengths', '0.31, 0.5, 1.9, 2');
+    await pressButton(page, 'Run Find short edges');
+    await shows(page, 'Done');
+    assert.deepEqual(await page.read<string[]>(`[...document.querySelectorAll('[aria-label="Result"] li')].map((li) => li.textContent)`), ['0.31', '0.5', '1.9']);
+    await picture(page, 'station-run-done', theme);
+
+    // What cadflow refuses shows under the field it names, and nothing ran.
+    await typeInto(page, 'arg-lengths', '1, two');
+    await pressButton(page, 'Run Find short edges');
+    await shows(page, 'cadflow did not run it');
+    assert.equal(await page.read<string>(`document.getElementById('arg-lengths').getAttribute('aria-invalid')`), 'true');
+    assert.match(await page.read<string>(`document.getElementById('arg-lengths-error').textContent`), /^1: /);
+    await picture(page, 'station-invalid-args', theme);
+
+    // In a tab that is not a Part Studio, a Part Studio tool is listed as not here, and cadflow refuses it.
+    await chooseTarget(page, 'Example Domain');
     assert.equal(await page.read<string>(`document.getElementById('target').value`), String(tab.id));
     await shows(page, 'Turn to the chosen view');
-    await picture(page, 'station-tools', theme);
+    await pressTool(page, 'Count the selected edges');
+    await pressButton(page, 'Run Count the selected edges');
+    await shows(page, '(wrong-place)');
+    await picture(page, 'station-refused', theme);
 
     // The person unpairs it in cadflow: its contact ends at once, and it says so.
     await app.client.call(programsRevoke, { id: paired!.id });
@@ -118,13 +153,13 @@ for (const theme of ['light', 'dark'] as const) {
     await pressButton(overlay, 'Pair');
     await shows(page, 'Paired with cadflow');
     // Tab ids from before the restart may name other pages now, so nothing stays chosen.
-    await shows(page, 'Choose a tab to inspect');
+    await shows(page, 'Choose what to inspect');
 
     // Closing the station by its window ends its connection, and cadflow unpairs it.
     void page.read('window.close()').catch(() => {});
     assert.equal(await station.exited, 0);
     await waitFor('cadflow to unpair the closed station', async () => (await app.client.call(programsList, {})).programs.length === 0);
-    console.log(`  ${theme}: turned away, paired for one connection, explicit tab, lost contact on unpair and quit, paired again, unpaired on close`);
+    console.log(`  ${theme}: turned away, paired for one connection, ran a typed tool in cadflow, field errors, a refusal in a tab, lost contact on unpair and quit, paired again, unpaired on close`);
   } finally {
     page.close();
     overlay.close();

@@ -24,7 +24,7 @@ const short = command(
       units: { type: 'string', enum: ['mm', 'in'] },
       shape: { type: 'object', properties: { r: { type: 'number' } } },
     },
-    required: ['lengths'],
+    required: ['lengths', 'under'],
   },
   { under: 2, strict: true },
 );
