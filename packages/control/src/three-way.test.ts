@@ -34,6 +34,11 @@ describe('mergeText', () => {
     expect(mergeText('a\r\nb\r\nc\r\nd', 'A\r\nb\r\nc\r\nd', 'a\r\nb\r\nc\r\nD')).toBe('A\r\nb\r\nc\r\nD');
   });
 
+  it('merges across line endings a checkout changed, in your file\'s endings', () => {
+    expect(mergeText('a\r\nb\r\nc\r\nd\r\n', 'A\r\nb\r\nc\r\nd\r\n', 'a\nb\nc\nD\n')).toBe('A\r\nb\r\nc\r\nD\r\n');
+    expect(mergeText('a\nb\nc\nd\n', 'A\nb\nc\nd\n', 'a\r\nb\r\nc\r\nD\r\n')).toBe('A\nb\nc\nD\n');
+  });
+
   it('merges files with no base, as when both sides add the same file, only when they agree', () => {
     expect(mergeText('', 'x\n', 'x\n')).toBe('x\n');
     expect(mergeText('', 'x\n', 'y\n')).toBeNull();
@@ -47,6 +52,18 @@ describe('mergeJson', () => {
     const mine = '{\n  "name": "mine",\n  "version": "1.0.0",\n  "cadflow": { "source": "src/index.ts" }\n}\n';
     const theirs = '{\n  "name": "acme",\n  "version": "1.1.0",\n  "cadflow": { "source": "src/index.ts", "asks": { "data": true } }\n}\n';
     expect(JSON.parse(mergeJson(base, mine, theirs)!)).toEqual({ name: 'mine', version: '1.1.0', cadflow: { source: 'src/index.ts', asks: { data: true } } });
+  });
+
+  it('leaves the keys that are yours, whatever either side did to them', () => {
+    const mine = base.replace('1.0.0', '5.0.0');
+    const theirs = base.replace('1.0.0', '1.1.0').replace('"src/index.ts"', '"src/main.ts"');
+    expect(JSON.parse(mergeJson(base, mine, theirs, [['version']])!)).toMatchObject({ version: '5.0.0', cadflow: { source: 'src/main.ts' } });
+    expect(mergeJson(base, base, theirs, [['version']])).not.toContain('1.1.0');
+  });
+
+  it('writes what it adds in your line endings', () => {
+    const theirs = base.replace('"version": "1.0.0",', '"version": "1.0.0",\n  "license": "MIT",');
+    expect(mergeJson(base, base.replaceAll('\n', '\r\n'), theirs)).not.toMatch(/[^\r]\n/);
   });
 
   it('refuses a key both changed differently', () => {

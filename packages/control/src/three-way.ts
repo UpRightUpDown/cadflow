@@ -14,6 +14,8 @@ interface Hunk {
 
 // Each line keeps its ending, so a merge writes back exactly what each side wrote.
 const split = (text: string): string[] => (text === '' ? [] : text.split(/(?<=\n)/));
+// Lines are compared without their endings, so a checkout that turned LF into CRLF changes nothing.
+const keys = (lines: string[]): string[] => lines.map((l) => l.replace(/\r?\n$/, ''));
 
 // The most lines a longest-common-subsequence table may cover, about 16 MB.
 const largestTable = 4_000_000;
@@ -70,7 +72,8 @@ function diff(a: string[], b: string[]): Hunk[] {
 export function mergeText(base: string, mine: string, theirs: string): string | null {
   const b = split(base);
   const sides = [split(mine), split(theirs)] as const;
-  const hunks = [...diff(b, sides[0]).map((h) => ({ ...h, side: 0 as const })), ...diff(b, sides[1]).map((h) => ({ ...h, side: 1 as const }))].toSorted(
+  const [bKeys, mKeys, tKeys] = [keys(b), keys(sides[0]), keys(sides[1])];
+  const hunks = [...diff(bKeys, mKeys).map((h) => ({ ...h, side: 0 as const })), ...diff(bKeys, tKeys).map((h) => ({ ...h, side: 1 as const }))].toSorted(
     (x, y) => x.aStart - y.aStart || x.aEnd - y.aEnd,
   );
   const out: string[] = [];
@@ -92,12 +95,15 @@ export function mergeText(base: string, mine: string, theirs: string): string | 
       return sides[side].slice(own[0]!.bStart - (own[0]!.aStart - start), own.at(-1)!.bEnd + (end - own.at(-1)!.aEnd));
     });
     const [m, t] = versions;
-    if (m && t && m.join('') !== t.join('')) return null;
+    if (m && t && keys(m).join('\n') !== keys(t).join('\n')) return null;
     out.push(...b.slice(at, start), ...(m ?? t)!);
     at = end;
   }
   out.push(...b.slice(at));
-  return out.join('');
+  // Written in your file's line endings, whichever side each line came from.
+  const merged = out.join('');
+  if (mine.includes('\r\n')) return merged.replaceAll(/\r?\n/g, '\r\n');
+  return mine.includes('\n') ? merged.replaceAll('\r\n', '\n') : merged;
 }
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -105,10 +111,11 @@ const isObject = (value: Json | undefined): value is { [key: string]: Json } => 
 
 /**
  * Merges two changed versions of a JSON file, such as package.json, by key rather than by line, so
- * a copy's new name and the original's new version on the next line both go in. The original's
- * changes are written into your text, which keeps its layout. Null on a key both changed differently.
+ * your new script and the original's new dependency on the next line both go in. The original's
+ * changes are written into your text, which keeps its layout. The keys at the paths in `own` stay
+ * yours, whatever the original did to them. Null on a key both changed differently.
  */
-export function mergeJson(base: string, mine: string, theirs: string): string | null {
+export function mergeJson(base: string, mine: string, theirs: string, own: string[][] = []): string | null {
   let values: [Json, Json, Json];
   try {
     values = [JSON.parse(base || '{}'), JSON.parse(mine), JSON.parse(theirs)];
@@ -119,6 +126,7 @@ export function mergeJson(base: string, mine: string, theirs: string): string | 
   const walk = (path: string[], b: { [key: string]: Json }, m: { [key: string]: Json }, t: { [key: string]: Json }): boolean => {
     for (const key of new Set([...Object.keys(b), ...Object.keys(m), ...Object.keys(t)])) {
       const [bv, mv, tv] = [b[key], m[key], t[key]];
+      if (own.some((o) => isDeepStrictEqual(o, [...path, key]))) continue;
       if (isDeepStrictEqual(tv, bv) || isDeepStrictEqual(mv, tv)) continue;
       if (isDeepStrictEqual(mv, bv)) edits.push({ path: [...path, key], value: tv });
       else if (!(isObject(bv) && isObject(mv) && isObject(tv) && walk([...path, key], bv, mv, tv))) return false;
@@ -127,7 +135,8 @@ export function mergeJson(base: string, mine: string, theirs: string): string | 
   };
   const [b, m, t] = values;
   if (!isObject(b) || !isObject(m) || !isObject(t) || !walk([], b, m, t)) return null;
-  return edits.reduce((text, { path, value }) => applyEdits(text, modify(text, path, value, { formattingOptions: { insertSpaces: true, tabSize: 2 } })), mine);
+  const formattingOptions = { insertSpaces: true, tabSize: 2, eol: mine.includes('\r\n') ? '\r\n' : '\n' };
+  return edits.reduce((text, { path, value }) => applyEdits(text, modify(text, path, value, { formattingOptions })), mine);
 }
 
 const context = 3;
@@ -148,7 +157,7 @@ export function printable(text: string): string {
 export function unifiedDiff(before: string, after: string): string {
   const a = split(before);
   const b = split(after);
-  const hunks = diff(a, b);
+  const hunks = diff(keys(a), keys(b));
   const out: string[] = [];
   for (let k = 0; k < hunks.length; ) {
     // Hunks closer than twice the context share one block, as diff -u prints them.

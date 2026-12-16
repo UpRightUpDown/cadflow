@@ -369,6 +369,8 @@ async function declarations(linked: Linked, source: string): Promise<{ command: 
 export interface Built {
   manifest: Manifest;
   files: string[];
+  /** The commands whose suggested keys were left out, because the project is a copy. */
+  keysLeftOut: string[];
 }
 
 const outputs = ['page.js', 'page.js.map', 'host.js', 'host.js.map'];
@@ -396,6 +398,7 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       ...(command.result ? { result: command.result } : {}),
       ...(Object.keys(command.defaults).length > 0 ? { defaults: command.defaults } : {}),
     }));
+    const keysLeftOut = project.copiedFrom ? found.filter(({ command }) => command.declaration.keys).map(({ command }) => `${project.id}.${command.declaration.id}`) : [];
     const inHost = commands.some((c) => c.places?.[0] === 'app');
     const inPage = commands.some((c) => c.places?.[0] !== 'app');
     const written = {
@@ -432,7 +435,7 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
     for (const name of outputs) if (!(name in files)) rmSync(join(dist, name), { force: true });
     // The manifest last, so cadflow, which watches it, reads it with its code in place.
     for (const name of [...Object.keys(files).filter((n) => n !== 'manifest.json'), 'manifest.json']) writeFileSync(join(dist, name), files[name]!);
-    return { manifest: checked.data, files: Object.keys(files).toSorted() };
+    return { manifest: checked.data, files: Object.keys(files).toSorted(), keysLeftOut };
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

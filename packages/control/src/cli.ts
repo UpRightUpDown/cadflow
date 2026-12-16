@@ -174,6 +174,21 @@ const kinds = {
   conflict: 'you both changed the same lines: it stays yours',
 };
 
+// Why a change is what it is, in the developer's words.
+function kindOf(c: MergeReview['changes'][number]): string {
+  if (c.kind !== 'conflict') return kinds[c.kind];
+  if (c.original === 'deleted') return 'the original deleted it, and you changed it: it stays yours';
+  if (c.theirs === null) return 'not text, so it cannot be shown or merged: it stays yours';
+  return kinds.conflict;
+}
+
+// The original's change to a file as a diff, or what it did when a diff shows nothing.
+function theirsOf(c: MergeReview['changes'][number]): string {
+  if (c.original === 'deleted') return '(deleted)';
+  if (c.theirs === null) return '(not text)';
+  return c.theirs.trimEnd() || (c.original === 'added' ? '(new, empty)' : '(only its line endings changed)');
+}
+
 // A merge review: what the original changed, beside what the developer changed.
 function mergeReview(shown: MergeReview, copy: string): string {
   if (shown.changes.length === 0) return `${shown.from} has no changes since you copied it or last merged.\n`;
@@ -182,27 +197,26 @@ function mergeReview(shown: MergeReview, copy: string): string {
     `Changes in the original at ${shown.from}${version.copied === version.now ? '' : `, ${version.copied} -> ${version.now}`}:`,
     ...(asks.added.length > 0 ? [`It asks for more: ${asks.added.join(' ')}`] : []),
     ...(asks.removed.length > 0 ? [`It asks for less: ${asks.removed.join(' ')}`] : []),
-    ...shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kinds[c.kind]}`),
+    ...shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kindOf(c)}`),
+    ...(shown.yoursOnly.length > 0 ? [`Only you changed these, so they stay as they are: ${shown.yoursOnly.join(', ')}`] : []),
   ];
   for (const c of shown.changes) {
     if (c.kind === 'same') continue;
     if (c.yours) lines.push('', `--- ${c.path}, your change`, c.yours.trimEnd());
-    lines.push('', `--- ${c.path}, the original's change`, c.theirs === null ? '(not text)' : c.theirs.trimEnd() || '(deleted)');
+    lines.push('', `--- ${c.path}, the original's change`, theirsOf(c));
   }
   lines.push('', `Review ${shown.review}. To take these changes: cadflow merge "${copy}" --apply ${shown.review}`, '');
   return lines.join('\n');
 }
 
 function merged(answer: MergeAnswer, copy: string): string {
+  const changed = answer.conflicts.filter((path) => !answer.deleted.includes(path));
   return [
-    answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}. As they were before: ${answer.before}`,
+    answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}.${answer.before ? ` As they were before: ${answer.before}` : ''}`,
     ...(answer.resolved.length > 0 ? [`Resolved, kept as yours: ${answer.resolved.join(', ')}`] : []),
-    ...(answer.conflicts.length > 0
-      ? [
-          `Kept as yours, because you both changed the same lines: ${answer.conflicts.join(', ')}`,
-          `The original's versions are in ${answer.incoming}. Bring in what you want, then merge again with --resolved <file>.`,
-        ]
-      : []),
+    ...(changed.length > 0 ? [`Kept as yours, because you both changed them: ${changed.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
+    ...(answer.deleted.length > 0 ? [`Kept as yours, though the original deleted them: ${answer.deleted.join(', ')}.`] : []),
+    ...(answer.conflicts.length > 0 ? ['Make each as you want it, then merge again with --resolved <file>.'] : []),
     `Read the result, then build it again to try it: cadflow build "${copy}"`,
     '',
   ].join('\n');
@@ -278,8 +292,9 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
 // A build's outcome as the command line prints it. A failed build leaves the last good one in dist.
 async function built(build: Promise<Built>, io: Output, json: boolean): Promise<boolean> {
   try {
-    const { manifest, files } = await build;
-    io.out(json ? `${JSON.stringify({ manifest, files })}\n` : `Built ${manifest.id} ${manifest.version}: ${manifest.commands.map((c) => c.id).join(', ')}\n`);
+    const { manifest, files, keysLeftOut } = await build;
+    const leftOut = keysLeftOut.length > 0 ? `Left out the suggested keys of ${keysLeftOut.join(', ')}: a copy suggests none, so it never takes its original's. Bind them on the Keys screen.\n` : '';
+    io.out(json ? `${JSON.stringify({ manifest, files, keysLeftOut })}\n` : `Built ${manifest.id} ${manifest.version}: ${manifest.commands.map((c) => c.id).join(', ')}\n${leftOut}`);
     return true;
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;

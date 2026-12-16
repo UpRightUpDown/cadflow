@@ -134,7 +134,7 @@ export interface CommandDeclaration<F extends Fields, R> {
   title: string;
   /** Where it works. Without it, any Onshape document. `app` goes alone, since it runs in host code and the rest in page code. */
   places?: readonly ['app'] | readonly Exclude<CommandPlace, 'app'>[];
-  /** Suggested keys, such as `Alt+Shift+D`. The person can change them. */
+  /** Suggested keys, such as `Alt+Shift+D`. The person can change them. A copy made with `cadflow copy` suggests none. */
   keys?: readonly string[];
   /** What it takes, by name. */
   input?: F;

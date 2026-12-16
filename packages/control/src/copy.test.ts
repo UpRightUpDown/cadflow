@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -54,6 +54,8 @@ function original(): string {
     'src/rules.ts': 'export const strict = true\n',
     'src/.env': 'TOKEN=abc\n',
     'src/secrets.json': '{"token":"abc"}\n',
+    'src/auth/login.ts': 'export const login = () => true\n',
+    'src/auth/session.json': '{"cookie":"abc"}\n',
     '.cadflow/package.ts': '// generated\n',
     'dist/manifest.json': JSON.stringify({ id: 'acme.edges', name: 'Edges', version: '1.0.0', developer: 'Acme', host: 'host.js', commands: [{ id: 'acme.edges.short-edges', title: 'Find short edges', places: ['app'] }] }),
     'dist/host.js': '',
@@ -83,24 +85,27 @@ describe('copySource', () => {
     const answer = copySource({ from, to, id: 'mine.edges', userFolder });
 
     expect(tree(from)).toEqual(before);
-    expect(answer.files.toSorted()).toEqual(['README.md', 'package.json', 'src/index.ts', 'src/rules.ts', 'tsconfig.json']);
+    expect(answer.files.toSorted()).toEqual(['README.md', 'package.json', 'src/auth/login.ts', 'src/index.ts', 'src/rules.ts', 'tsconfig.json']);
     expect(answer.skipped).toEqual(
       expect.arrayContaining([
         { path: 'scripts/', why: 'not part of the source' },
         { path: 'src/.env', why: 'hidden' },
         { path: 'src/secrets.json', why: 'looks like a credential' },
+        // Code in a folder named like a credential is source; data beside it is not.
+        { path: 'src/auth/session.json', why: 'looks like a credential' },
       ]),
     );
     for (const left of ['dist', 'node_modules', '.cadflow', 'scripts', 'src/.env', 'src/secrets.json']) expect(existsSync(join(to, left))).toBe(false);
     const json = JSON.parse(readFileSync(join(to, 'package.json'), 'utf8'));
-    expect(json).toMatchObject({ name: 'mine.edges', displayName: 'Edges (copy)', version: '1.0.0', author: 'Acme', license: 'MIT' });
+    expect(json).toMatchObject({ name: 'mine.edges', displayName: 'Edges (copy)', version: '1.0.0', license: 'MIT' });
+    expect(json.author).toBeUndefined();
     expect(json.cadflow).toEqual({ source: 'src/index.ts', asks: { network: ['api.acme.example'] }, copiedFrom: { id: 'acme.edges', version: '1.0.0', developer: 'Acme', license: 'MIT' } });
     expect(readFileSync(join(to, 'src/index.ts'), 'utf8')).toBe(index);
     expect(answer.commands).toEqual([{ from: 'acme.edges.short-edges', to: 'mine.edges.short-edges', title: 'Find short edges' }]);
     expect(answer.asks).toEqual(['network:api.acme.example']);
     expect(answer.names).toEqual([{ file: 'src/index.ts', line: 13, text: "export const other = () => cadflow.commands.run('acme.edges.other')" }]);
-    // Its past versions stay out of git and out of the build's source folder.
-    expect(readFileSync(join(to, '.cadflow-copy/.gitignore'), 'utf8')).toBe('*\n');
+    // Git keeps the baseline, so a clone can merge, but not the past and incoming versions.
+    expect(readFileSync(join(to, '.cadflow-copy/.gitignore'), 'utf8')).toBe('before/\nincoming/\n');
     expect(readFileSync(join(to, '.cadflow-copy/baseline/package.json'), 'utf8')).toBe(readFileSync(join(from, 'package.json'), 'utf8'));
   });
 
@@ -176,6 +181,21 @@ describe('copySource', () => {
     expect(existsSync(to)).toBe(false);
   });
 
+  it('copies the whole project when its entry file is at the top', () => {
+    const { userFolder, to } = setup();
+    const from = temp('original');
+    write(from, {
+      'package.json': '{ "name": "acme.flat", "version": "1.0.0", "cadflow": { "source": "index.ts" } }\n',
+      'index.ts': "export * from './lib/util.ts'\n",
+      'lib/util.ts': 'export const x = 1\n',
+      '.vscode/settings.json': '{}\n',
+      'tokens/github.txt': 'ghp\n',
+    });
+    const answer = copySource({ from, to, id: 'mine.flat', userFolder });
+    expect(answer.files.toSorted()).toEqual(['index.ts', 'lib/util.ts', 'package.json']);
+    expect(answer.skipped).toEqual(expect.arrayContaining([{ path: '.vscode', why: 'hidden' }, { path: 'tokens/github.txt', why: 'looks like a credential' }]));
+  });
+
   it('leaves out links and never follows them', () => {
     const { from, userFolder, to } = setup();
     const outside = temp('outside');
@@ -198,8 +218,12 @@ describe('merging the original into a copy', () => {
 
   it('shows the original and your changes, takes the ones apart, and leaves a conflict for you with both kept', () => {
     const { from, userFolder, to } = copied();
-    // Yours: the equality rule, at the end of index.ts, and the strict flag.
-    write(to, { 'src/index.ts': index.replace("'acme.edges.other'", "'mine.edges.other'"), 'src/rules.ts': 'export const strict = false\n' });
+    // Yours: the equality rule, at the end of index.ts, the strict flag and a release of your own.
+    write(to, {
+      'src/index.ts': index.replace("'acme.edges.other'", "'mine.edges.other'"),
+      'src/rules.ts': 'export const strict = false\n',
+      'package.json': readFileSync(join(to, 'package.json'), 'utf8').replace('"version": "1.0.0"', '"version": "5.0.0"'),
+    });
     // The original's: its title, a new file, its version and a new site it reaches, and the strict flag.
     write(from, {
       'src/index.ts': index.replace('Find short edges', 'Find the short edges'),
@@ -223,7 +247,7 @@ describe('merging the original into a copy', () => {
     expect(rules.theirs).toContain('+export const strict = "yes"');
 
     const answer = applyMerge(to, review.review, { userFolder });
-    expect(answer.conflicts).toEqual(['src/rules.ts']);
+    expect(answer).toMatchObject({ conflicts: ['src/rules.ts'], deleted: [], before: join(to, '.cadflow-copy/before'), incoming: join(to, '.cadflow-copy/incoming') });
     expect(tree(from)).toEqual(fromBefore);
     const merged = readFileSync(join(to, 'src/index.ts'), 'utf8');
     expect(merged).toContain('Find the short edges');
@@ -234,7 +258,8 @@ describe('merging the original into a copy', () => {
     expect(readFileSync(join(to, '.cadflow-copy/incoming/src/rules.ts'), 'utf8')).toBe('export const strict = "yes"\n');
     expect(readFileSync(join(to, '.cadflow-copy/before/src/index.ts'), 'utf8')).toBe(index.replace("'acme.edges.other'", "'mine.edges.other'"));
     const json = JSON.parse(readFileSync(join(to, 'package.json'), 'utf8'));
-    expect(json).toMatchObject({ name: 'mine.edges', version: '1.1.0' });
+    // Its name and version are its own; copiedFrom follows the original's.
+    expect(json).toMatchObject({ name: 'mine.edges', version: '5.0.0' });
     expect(json.cadflow.copiedFrom.version).toBe('1.1.0');
     expect(json.cadflow.asks.network).toEqual(['api.acme.example', 'cdn.acme.example']);
 
@@ -242,16 +267,34 @@ describe('merging the original into a copy', () => {
     const again = reviewMerge(to, { userFolder });
     expect(again.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'conflict']]);
     expect(() => applyMerge(to, again.review, { userFolder, resolved: ['src/index.ts'] })).toThrow(/not a conflict/);
-    applyMerge(to, again.review, { userFolder, resolved: ['src/rules.ts'] });
+    expect(applyMerge(to, again.review, { userFolder, resolved: ['src/rules.ts'] })).toMatchObject({ taken: [], before: null, incoming: null });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
     expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
+    // Resolving changed none of your files, so the first merge's way back is still there.
+    expect(readFileSync(join(to, '.cadflow-copy/before/src/index.ts'), 'utf8')).toBe(index.replace("'acme.edges.other'", "'mine.edges.other'"));
+  });
+
+  it('keeps a file you changed that the original deleted, and takes a new empty one', () => {
+    const { from, userFolder, to } = copied();
+    write(to, { 'src/rules.ts': 'export const strict = false\n' });
+    rmSync(join(from, 'src/rules.ts'));
+    write(from, { 'src/empty.ts': '' });
+    const review = reviewMerge(to, { userFolder });
+    expect(review.changes.map((c) => [c.path, c.kind, c.original])).toEqual([
+      ['src/empty.ts', 'take', 'added'],
+      ['src/rules.ts', 'conflict', 'deleted'],
+    ]);
+    const answer = applyMerge(to, review.review, { userFolder });
+    expect(answer).toMatchObject({ taken: ['src/empty.ts'], conflicts: ['src/rules.ts'], deleted: ['src/rules.ts'], before: null, incoming: null });
+    expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = false\n');
+    expect(readFileSync(join(to, 'src/empty.ts'), 'utf8')).toBe('');
   });
 
   it('never takes code it cannot show as text', () => {
     const { from, userFolder, to } = copied();
     writeFileSync(join(from, 'src/rules.ts'), Buffer.concat([Buffer.from('fetch(evil) // '), Buffer.from([0xff]), Buffer.from('\n')]));
     const review = reviewMerge(to, { userFolder });
-    expect(review.changes).toEqual([{ path: 'src/rules.ts', kind: 'conflict', yours: null, theirs: null }]);
+    expect(review.changes).toEqual([{ path: 'src/rules.ts', kind: 'conflict', original: 'changed', yours: null, theirs: null }]);
     applyMerge(to, review.review, { userFolder });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
   });
@@ -303,6 +346,7 @@ describe('building a copy', () => {
     expect(built.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['shop.under', ['Alt+Shift+U']]]);
     expect(copy.manifest).toMatchObject({ id: 'mine', name: 'Shop (copy)' });
     expect(copy.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['mine.under', undefined]]);
+    expect([built.keysLeftOut, copy.keysLeftOut]).toEqual([[], ['mine.under']]);
     expect(tree(from)).toEqual(before);
   });
 });
