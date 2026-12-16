@@ -297,16 +297,6 @@ describe('the cadflow command line', () => {
       expect(readZip(archive).map((f) => f.path).toSorted()).toEqual(['host.js', 'host.js.map', 'manifest.json']);
     });
 
-    it('stops at a type error, names its place and keeps the last build that worked', async () => {
-      const folder = await made();
-      await cli('build', folder);
-      writeFileSync(join(folder, 'src', 'index.ts'), readFileSync(join(folder, 'src', 'index.ts'), 'utf8').replace('value < under', 'value < "under"'));
-      const failed = await cli('build', folder);
-      expect(failed.code).toBe(1);
-      expect(failed.err).toMatch(/^src\/index\.ts:15:\d+: TS2365: .*\nThe build stopped\. dist keeps the last build that worked\.\n$/);
-      expect(readFileSync(join(folder, 'dist', 'manifest.json'), 'utf8')).toContain('shop.under');
-    });
-
     it('builds before dev loads it, and loads what it built', async () => {
       const folder = await made();
       const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));

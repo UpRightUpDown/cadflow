@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire, registerHooks, SourceMap } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
@@ -43,7 +43,11 @@ const sourceJson = z.object({
   author: author.optional(),
   cadflow: z
     .object({
-      source: z.string().regex(/^(?!.*\.\.)[\w./-]+\.ts$/, 'Name a .ts file inside the project, such as src/index.ts').default('src/index.ts'),
+      source: z
+        .string()
+        .regex(/^(?!.*\.\.)[\w./-]+\.ts$/, 'Name a .ts file inside the project, such as src/index.ts')
+        .default('src/index.ts')
+        .transform((path) => posix.normalize(path)),
       asks: z.unknown().optional(),
     })
     .strict(),
@@ -85,6 +89,22 @@ function readSourceProject(folder: string): SourceProject {
   const developer = typeof parsed.data.author === 'object' ? parsed.data.author.name : parsed.data.author;
   const shown = displayName ?? titleOf(name);
   return { id: name, name: shown, version, developer: developer || shown, description: description ?? '', source: cadflow.source, ...(cadflow.asks === undefined ? {} : { asks: cadflow.asks }) };
+}
+
+/**
+ * Why a source project's dist is not ready to pack, or null when it holds what package.json names.
+ * It reads files only: packing never builds.
+ */
+export function packProblem(folder: string): string | null {
+  const project = readSourceProject(folder);
+  let built: Manifest;
+  try {
+    built = manifest.parse(JSON.parse(readFileSync(join(folder, 'dist', 'manifest.json'), 'utf8')));
+  } catch {
+    return `${folder} is written in TypeScript and has not been built.`;
+  }
+  if (built.id === project.id && built.version === project.version) return null;
+  return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
 }
 
 // Run from source, Node has no `?raw` imports, which vitest and electron-vite give, so load them
@@ -134,12 +154,13 @@ function compile(folder: string, out: string, tsc: string): void {
       // The project's tsconfig is for its editor. These turn it into a build of CommonJS files cadflow can link.
       '-p', folder, '--pretty', 'false', '--noEmit', 'false', '--outDir', out, '--rootDir', folder, '--module', 'commonjs', '--sourceMap',
       '--rewriteRelativeImportExtensions', '--noEmitOnError', '--verbatimModuleSyntax', 'false', '--declaration', 'false', '--composite', 'false', '--incremental', 'false',
+      '--inlineSourceMap', 'false', '--importHelpers', 'false', '--sourceRoot', '', '--mapRoot', '',
     ],
-    { cwd: folder, encoding: 'utf8' },
+    { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   if (run.status === 0) return;
   const problems: BuildProblem[] = [];
-  for (const line of `${run.stdout}${run.stderr}`.split(/\r?\n/)) {
+  for (const line of `${run.stdout ?? ''}${run.stderr ?? ''}`.split(/\r?\n/)) {
     const found = /^(.+?)\((\d+),(\d+)\): (?:error )?(.*)$/.exec(line);
     // An indented line goes on explaining the error above it.
     if (/^\s+\S/.test(line) && problems.length > 0) problems.at(-1)!.message += `\n${line}`;
@@ -163,6 +184,10 @@ const noCommand = 'It exports no command. Export one made with command(), such a
 function link(folder: string, out: string, source: string): Linked {
   const entry = source.replace(/\.ts$/, '.js');
   if (!existsSync(join(out, library))) throw new BuildError([{ file: source, message: noCommand }]);
+  if (!existsSync(join(out, entry))) {
+    const why = existsSync(join(folder, source)) ? 'the "include" in tsconfig.json leaves it out' : 'there is no such file';
+    throw new BuildError([{ file: 'package.json', message: `cadflow.source: it names ${source}, but ${why}.` }]);
+  }
   const modules: Linked['modules'] = new Map();
   const problems: BuildProblem[] = [];
   const pending = [entry, library];
@@ -173,17 +198,19 @@ function link(folder: string, out: string, source: string): Linked {
     const links: Record<string, string> = {};
     for (const [, name] of text.matchAll(/\brequire\("([^"]+)"\)/g)) {
       const base = name === 'cadflow' ? library : name!.startsWith('.') ? posix.normalize(posix.join(posix.dirname(key), name!)) : null;
-      const found = base === null || base.startsWith('../') ? undefined : [base, `${base}.js`, `${base}/index.js`].find((file) => existsSync(join(out, file)));
+      // Only what TypeScript compiled: a folder's index, never the folder, and no JSON.
+      const found = base === null || base.startsWith('../') ? undefined : [base, `${base}.js`, `${base}/index.js`].find((file) => file.endsWith('.js') && statSync(join(out, file), { throwIfNoEntry: false })?.isFile());
       if (found) {
         links[name!] = found;
         pending.push(found);
       } else {
-        problems.push({ file: key.replace(/\.js$/, '.ts'), message: `Cannot bundle "${name}": a package's code imports only "cadflow" and its own files, inside the project.` });
+        problems.push({ file: key.replace(/\.js$/, '.ts'), message: `Cannot bundle "${name}": a package's code imports only "cadflow" and its own TypeScript files, inside the project.` });
       }
     }
     const map = JSON.parse(readFileSync(join(out, `${key}.map`), 'utf8')) as { sources: string[] };
-    // tsc names each source from where it wrote the file. The map names it from dist/ instead.
-    map.sources = map.sources.map((s) => relative(join(folder, 'dist'), resolve(out, dirname(key), s)).split(sep).join('/'));
+    // tsc names each source from where it wrote the file, or by its URL on another drive. The map
+    // names it from dist/ instead.
+    map.sources = map.sources.map((s) => relative(join(folder, 'dist'), s.startsWith('file:') ? fileURLToPath(s) : resolve(out, dirname(key), s)).split(sep).join('/'));
     modules.set(key, { code: text.replace(/\n\/\/# sourceMappingURL=.*$/, ''), map, links });
   }
   if (problems.length > 0) throw new BuildError(problems);
@@ -243,19 +270,31 @@ function placeIn(map: SourceMap, stack: string): Pick<BuildProblem, 'file' | 'li
 }
 
 // Runs the bundle once, in a context with JavaScript and nothing else, and answers the commands
-// its entry exports, with where each was declared.
-function declarations(linked: Linked, source: string): { command: Command; at: Pick<BuildProblem, 'file' | 'line' | 'column'> }[] {
+// its entry exports, with where each was declared. Work its top level queues runs inside the same
+// time limit, and a promise it leaves rejected stops the build as a throw does.
+async function declarations(linked: Linked, source: string): Promise<{ command: Command; at: Pick<BuildProblem, 'file' | 'line' | 'column'> }[]> {
   const { code, map } = bundle(linked, `return [...new Set(Object.values(load(${JSON.stringify(linked.entry)})))].filter((v) => v instanceof load(${JSON.stringify(library)}).Command);`);
   const sourceMap = new SourceMap(map as never);
-  let found: Command[];
+  const rejected: unknown[] = [];
+  const reject = (reason: unknown) => rejected.push(reason);
+  process.on('unhandledRejection', reject);
+  let found: Command[] = [];
   try {
-    const context = createContext({}, { codeGeneration: { strings: false, wasm: false } });
+    const context = createContext({}, { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' });
     found = new Script(code, { filename: bundleName }).runInContext(context, { timeout: 10_000 }) as Command[];
   } catch (error) {
+    rejected.unshift(error);
+  } finally {
+    // Node tells of an unhandled rejection after the current task.
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off('unhandledRejection', reject);
+  }
+  if (rejected.length > 0) {
     // Made in the context, so not an Error of this realm.
-    const { message = String(error), stack = '' } = (error ?? {}) as { message?: string; stack?: string };
+    const { message = String(rejected[0]), stack = '' } = (rejected[0] ?? {}) as { message?: string; stack?: string };
     const at = placeIn(sourceMap, stack) ?? { file: source };
-    throw new BuildError([{ ...at, message: `${message}. The build runs your code's top level to read its declarations, where cadflow is not there yet: call cadflow inside run.` }]);
+    const hint = /\bcadflow is not defined/.test(message) ? '. The build runs your code\'s top level to read its declarations, where cadflow is not there yet: call cadflow inside run.' : '';
+    throw new BuildError([{ ...at, message: `${message}${hint}` }]);
   }
   if (found.length === 0) throw new BuildError([{ file: source, message: noCommand }]);
   return found.map((command) => ({ command, at: placeIn(sourceMap, command.at) ?? { file: source } }));
@@ -281,7 +320,7 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
   try {
     compile(folder, out, options.tsc ?? tscOf(folder));
     const linked = link(folder, out, project.source);
-    const found = declarations(linked, project.source);
+    const found = await declarations(linked, project.source);
     const commands = found.map(({ command }) => ({
       id: `${project.id}.${command.declaration.id}`,
       title: command.declaration.title,
@@ -291,8 +330,8 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       ...(command.result ? { result: command.result } : {}),
       ...(Object.keys(command.defaults).length > 0 ? { defaults: command.defaults } : {}),
     }));
-    const inHost = commands.some((c) => c.places?.includes('app'));
-    const inPage = commands.some((c) => !c.places?.includes('app'));
+    const inHost = commands.some((c) => c.places?.[0] === 'app');
+    const inPage = commands.some((c) => c.places?.[0] !== 'app');
     const written = {
       id: project.id,
       name: project.name,
@@ -357,7 +396,7 @@ export default command({
 const starterConfig = {
   compilerOptions: {
     target: 'es2024',
-    lib: ['es2024'],
+    lib: ['es2024', 'dom'],
     module: 'esnext',
     moduleResolution: 'bundler',
     strict: true,

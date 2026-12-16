@@ -34,7 +34,7 @@ To make the project, do the following:
 
 `package.json` holds what the Packages screen shows: `name` is the package's id, and `version`, `description` and `author` are its version, description and developer. Add `displayName` to show a name other than the id. Its `cadflow` field says where the source starts, in `source`, and what the package asks to reach, in `asks`, in [the manifest's form](/packages/reference/manifest/).
 
-`.cadflow` holds the types of the cadflow that builds the project. Your editor reads them through the `paths` in `tsconfig.json`, so `import ... from 'cadflow'` needs nothing from npm. Each build writes them again.
+`.cadflow` holds the types of the cadflow that builds the project. Your editor reads them through the `paths` in `tsconfig.json`, so `import ... from 'cadflow'` needs nothing from npm. Each build writes them again. `.gitignore` leaves them out, so in a fresh clone of the project, run `cadflow build .` once before your editor finds `cadflow`.
 
 ## Declare a command
 
@@ -61,7 +61,7 @@ export default command({
 
 Each command you export from the source file joins the package. Its `id` is its name inside the package: cadflow's id for it is the package's id, a dot and this name, here `shop.under`. `places` says where it works, as in the manifest. `app` runs it in your host code, with or without a document open. Without `places`, it works in any Onshape document, and runs in your page code there.
 
-`input` names each argument and its field. `run` gets the arguments with their types: here `values` is a `number[]` and `under` a `number`. A field with a default is always there, since cadflow fills it in before your code runs. `output` is what `run` answers, and TypeScript refuses a `run` that answers anything else. cadflow checks the arguments and the answer against the same fields when the command runs, whoever runs it.
+`input` names each argument and its field. `run` gets the arguments with their types: here `values` is a `number[]` and `under` a `number`. A field with a default is always there, since cadflow fills it in before your code runs. `output` is what `run` answers, and TypeScript refuses a `run` that answers another type. cadflow checks the arguments and the answer against the same fields when the command runs, whoever runs it, and it also refuses an object with a field `output` does not name, which TypeScript lets through.
 
 | Field | Value | Options |
 |---|---|---|
@@ -73,7 +73,7 @@ Each command you export from the source file joins the package. Its `id` is its 
 | `list(field)` | a list of the field's values | `optional` |
 | `object({ ... })` | an object with fields of its own | `optional` |
 
-Every field also takes a `description`. An `optional` field without a default can be left out, and `run` gets it as `undefined`.
+Every field also takes a `description`. An `optional` field without a default can be left out, and `run` gets it as `undefined`. Only a command's own input fields take a `default`: the build refuses one on a field inside `list` or `object`.
 
 Keep code that is not a command in ordinary functions, and import them from other files of the project with relative imports, such as `import { twice } from './twice.ts'`. The build bundles the project's own files and `cadflow`, and no other module.
 
@@ -97,9 +97,9 @@ To run the command in a cadflow of its own, do the following in `shop`:
 
 ## Change it
 
-Run `cadflow dev . --follow` instead, and the build runs again each time you save. cadflow restarts the package within a second of each build and prints the package's log. To build without loading, run `cadflow build .`, or `cadflow build . --watch` to build on each save.
+Run `cadflow dev . --follow` instead, and the build runs again each time you save. cadflow restarts the package after each build, and the command line prints the package's log. To build without loading, run `cadflow build .`, or `cadflow build . --watch` to build on each save.
 
-A build that fails names each problem at its place in your source, such as `src/index.ts:14:3: TS2322: ...` for a `run` that answers a string where `output` says a number. It changes nothing in `dist`, so cadflow carries on with the last build that worked.
+A build that fails names each problem at its place in your source. For a `run` that answers a string where `output` says a number, TypeScript names the line of `run`, such as `src/index.ts:14:3: TS2322: ...`. It changes nothing in `dist`, so cadflow carries on with the last build that worked.
 
 The build also stops for a declaration the manifest refuses, such as two commands with the same `id`, and names the line of the `command(...)`.
 

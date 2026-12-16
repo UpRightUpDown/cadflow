@@ -42,3 +42,6 @@ choice(['top', 'front'], { default: 'side' });
 
 // @ts-expect-error a command's place is never a package's own tab
 command({ id: 'tab', title: 'Tab', places: ['tab'], run: () => null });
+
+// @ts-expect-error app runs in host code, so it goes alone
+command({ id: 'both', title: 'Both', places: ['app', 'partStudio'], run: () => null });

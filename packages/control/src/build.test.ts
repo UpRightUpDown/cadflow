@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,7 +15,10 @@ async function project(source?: string, files: Record<string, string> = {}): Pro
   const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-build-test-')), 'shop');
   await createProject(folder, 'shop');
   if (source !== undefined) writeFileSync(join(folder, 'src', 'index.ts'), source);
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), text);
+  }
   return folder;
 }
 
@@ -71,14 +74,14 @@ describe('buildPackage', { timeout: 30_000 }, () => {
     expect(await run({ values: [0.31, 0.5, 1.9, 2], under: 2 })).toEqual({ matches: [0.31, 0.5, 1.9], count: 3 });
   });
 
-  it('splits commands between page code and host code, and follows imports of its own files', async () => {
+  it('splits commands between page code and host code, and follows imports of its own files and folders', async () => {
     const folder = await project(
       `import { command, number } from 'cadflow';
-import { twice } from './twice.ts';
+import { twice } from './twice';
 export const doubled = command({ id: 'doubled', title: 'Doubled', places: ['app'], input: { n: number() }, output: number(), run: ({ n }) => twice(n) });
 export default command({ id: 'here', title: 'Here', places: ['partStudio'], run: () => twice(1) });
 `,
-      { 'src/twice.ts': 'export const twice = (n: number): number => n * 2;\n' },
+      { 'src/twice/index.ts': "export { twice } from './twice.ts';\n", 'src/twice/twice.ts': 'export const twice = (n: number): number => n * 2;\n' },
     );
     const built = await buildPackage(folder, { tsc });
     expect(built.manifest.page).toBe('page.js');
@@ -121,6 +124,13 @@ const view = cadflow.settings.get('shop.view');
 export default command({ id: 'view', title: 'View', places: ['app'], run: () => String(view) });
 `);
     expect(await problems(folder)).toEqual([expect.objectContaining({ file: 'src/index.ts', line: 4, message: expect.stringMatching(/cadflow is not defined.*call cadflow inside run/) })]);
+    // cadflow fills in only a command's own defaults, so the "cadflow" module refuses one deeper down.
+    writeFileSync(join(folder, 'src', 'index.ts'), `import { command, number, object } from 'cadflow';
+
+const box = object({ width: number({ default: 1 }) });
+export default command({ id: 'box', title: 'Box', places: ['app'], input: { box }, run: () => null });
+`);
+    expect(await problems(folder)).toEqual([expect.objectContaining({ file: 'src/index.ts', line: 3, message: 'A field inside object() cannot have a default: only a command\'s own input fields have defaults.' })]);
   });
 
   it('refuses an import from outside the project and a source that exports no command', async () => {

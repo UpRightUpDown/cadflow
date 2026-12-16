@@ -71,7 +71,7 @@ function moduleProblems(examples: Example[]): string[] {
     copyFileSync(join(root, 'packages/api/package.ts'), join(dir, 'package.ts'));
     for (const [index, example] of examples.entries()) writeFileSync(join(dir, `module${index}.ts`), example.code);
     const config = {
-      compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [], allowImportingTsExtensions: true, paths: { cadflow: ['./package.ts'] } },
+      compilerOptions: { target: 'es2024', lib: ['es2024', 'dom'], module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [], allowImportingTsExtensions: true, paths: { cadflow: ['./package.ts'] } },
       files: ['cadflow.d.ts', ...examples.map((_, index) => `module${index}.ts`)],
     };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));

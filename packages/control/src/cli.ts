@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
+import { mkdirSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,7 +9,7 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
-import { BuildError, buildPackage, createProject, isSourceProject, type Built } from './build.ts';
+import { BuildError, buildPackage, createProject, isSourceProject, packProblem, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { launch, profileFor } from './launch.ts';
@@ -53,7 +53,8 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
                                           your own. --watch builds again each time you save
   dev <folder> [--follow]                 Load a package from your working folder where it is and
                                           turn it on. Each build restarts it in every tab. A
-                                          package written in TypeScript is built first.
+                                          package written in TypeScript is built first, which
+                                          runs the project's code: build only your own.
                                           --follow prints the package's log as it runs, and
                                           builds a TypeScript package again each time you save
   pack <folder> [--out <dir>]             Write a package's release: its archive and the
@@ -147,18 +148,25 @@ function id(text: string | undefined): number {
 }
 
 // Builds a package written in TypeScript again each time a file of its own changes, one build at a
-// time. What it built, or what stopped it, goes to `report`. It watches until the process ends.
-function rebuildOnSave(folder: string, report: (build: Promise<Built>) => Promise<unknown>): void {
+// time, and prints what each built or what stopped it. It watches until the watcher is closed.
+function rebuildOnSave(folder: string, io: Output, json: boolean): FSWatcher {
   let timer: NodeJS.Timeout | undefined;
   let building = Promise.resolve();
-  watch(folder, { recursive: true }, (_event, name) => {
+  const watcher = watch(folder, { recursive: true }, (_event, name) => {
     // Its build writes dist and .cadflow, and npm writes node_modules: none of them is a save.
     if (name === null || /^(dist|node_modules|\.cadflow|\.git)([\\/]|$)/.test(name)) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      building = building.then(() => report(buildPackage(folder)).then(() => undefined));
+      // An error no build expects stops this build only: the next save builds again.
+      building = building
+        .then(() => built(buildPackage(folder), io, json))
+        .then(
+          () => undefined,
+          (error: unknown) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\nThe build stopped. dist keeps the last build that worked.\n`),
+        );
     }, 100);
   });
+  return watcher;
 }
 
 // A build's outcome as the command line prints it. A failed build leaves the last good one in dist.
@@ -294,27 +302,34 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const path = resolve(sub);
       const done = await built(buildPackage(path), io, json);
       if (!values.watch) return done ? 0 : 1;
-      rebuildOnSave(path, (build) => built(build, io, json));
+      rebuildOnSave(path, io, json);
       await new Promise(() => {});
     } else if (command === 'dev' && sub) {
       const source = isSourceProject(sub);
       const path = source ? join(resolve(sub), 'dist') : resolve(sub);
-      if (source && !(await built(buildPackage(resolve(sub)), io, json))) return 1;
+      // With --json, the answer is the package alone, so what the build says goes to stderr.
+      const report = json ? { ...io, out: io.err } : io;
+      if (source && !(await built(buildPackage(resolve(sub)), report, json))) return 1;
       const connected = await connect();
       const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
       let after = logAfter;
       print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
-      if (source && values.follow) rebuildOnSave(resolve(sub), (build) => built(build, io, json));
-      // As logs --follow: the server waits for the next entries, so nothing here sleeps.
-      while (values.follow) {
-        const read = await connected.call(packagesLog, { id: item.id, after, wait: true });
-        for (const entry of read.entries) print(entry, entryLine(entry));
-        after = read.next;
+      const watcher = source && values.follow ? rebuildOnSave(resolve(sub), report, json) : null;
+      try {
+        // As logs --follow: the server waits for the next entries, so nothing here sleeps.
+        while (values.follow) {
+          const read = await connected.call(packagesLog, { id: item.id, after, wait: true });
+          for (const entry of read.entries) print(entry, entryLine(entry));
+          after = read.next;
+        }
+      } finally {
+        watcher?.close();
       }
     } else if (command === 'pack' && sub) {
       // Packing never builds, so it never runs code from a folder that was only downloaded.
       const source = isSourceProject(sub);
-      if (source && !existsSync(join(sub, 'dist', 'manifest.json'))) throw new PackError(`${sub} is written in TypeScript and has not been built. Build it with \`cadflow build ${sub}\` first.`);
+      const unready = source ? packProblem(sub) : null;
+      if (unready) throw new PackError(`${unready} Build it with \`cadflow build ${sub}\` first.`);
       const written = pack(source ? join(sub, 'dist') : sub, values.out ?? 'release');
       const next = `Attach both to a GitHub release, such as: gh release create v1.0.0 "${written.archive}" "${written.release}"`;
       print(written, `${written.archive}\n${written.release}\n${next}\n`);
