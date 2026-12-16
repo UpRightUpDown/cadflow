@@ -116,6 +116,13 @@ const targetOf = (value: string): Target | null => (value === '' ? null : value 
  */
 function TargetPicker({ state }: { state: StationState }) {
   const tabs = state.tabs;
+  // The list shows the person's pick at once: held to the main process's answers, it would step back
+  // through each earlier pick as its answer came. The main process sets a target only when the person
+  // picks one, and clears it when the tab closes or contact ends, so a clear is all the list follows.
+  const [picked, setPicked] = useState(String(state.target ?? ''));
+  useEffect(() => {
+    if (state.target === null) setPicked('');
+  }, [state.target]);
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor="target" className="text-xs font-medium text-foreground">
@@ -124,7 +131,15 @@ function TargetPicker({ state }: { state: StationState }) {
       {tabs === null ? (
         <div aria-hidden className="h-7 w-full rounded-md bg-hover" />
       ) : (
-        <NativeSelect id="target" className="w-full min-w-0" value={state.target ?? ''} onChange={(event) => void ask({ type: 'target', target: targetOf(event.target.value) })}>
+        <NativeSelect
+          id="target"
+          className="w-full min-w-0"
+          value={picked}
+          onChange={(event) => {
+            setPicked(event.target.value);
+            void ask({ type: 'target', target: targetOf(event.target.value) });
+          }}
+        >
           <option value="">Choose what to inspect</option>
           <option value="cadflow">cadflow itself, no tab</option>
           {tabs.map((tab) => (

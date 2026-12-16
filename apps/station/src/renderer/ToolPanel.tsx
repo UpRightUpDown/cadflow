@@ -106,8 +106,11 @@ function FieldRow({ field, entry, problems, onChange }: { field: Field; entry: s
   const errorId = `${id}-error`;
   const text = typeof entry === 'string' ? entry : '';
   const fallback = field.fallback === undefined ? undefined : String(field.fallback);
-  const help = [field.type.description, field.kind === 'list' ? 'Separate them with commas.' : field.kind === 'json' ? 'Write it as JSON.' : undefined, field.required ? undefined : fallback === undefined ? 'You can leave it out.' : `Left empty, it is ${fallback}.`]
-    .filter(Boolean)
+  // A switch always says on or off, so only a box can be left empty.
+  const empty = field.required || field.kind === 'switch' ? undefined : fallback === undefined ? 'You can leave it out.' : `Left empty, it is ${fallback}.`;
+  const help = [field.type.description, field.kind === 'list' ? 'Separate them with commas.' : field.kind === 'json' ? 'Write it as JSON.' : undefined, empty]
+    .filter((part): part is string => part !== undefined && part !== '')
+    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
     .join(' ');
   const props = {
     id,

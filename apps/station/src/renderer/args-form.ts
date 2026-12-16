@@ -89,7 +89,9 @@ export function problemsByField(fields: readonly Field[], problems: readonly Fie
   const byField = new Map<string, string[]>();
   for (const { path, message } of problems) {
     const [top = '', ...rest] = path.split('.');
-    if (names.has(top)) byField.set(top, [...(byField.get(top) ?? []), rest.length > 0 ? `${rest.join('.')}: ${message}` : message]);
+    // A list's entries are counted from 1 for the person, as "Item 2", not from 0 as in the path.
+    const where = rest.length === 0 ? '' : /^\d+$/.test(rest[0]!) ? ['Item ' + String(Number(rest[0]) + 1), ...rest.slice(1)].join('.') : rest.join('.');
+    if (names.has(top)) byField.set(top, [...(byField.get(top) ?? []), where ? `${where}: ${message}` : message]);
   }
   return byField;
 }

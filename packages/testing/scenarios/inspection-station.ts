@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList, programsRevoke } from '@cadflow/contracts/programs';
 import { keepPicture } from '../src/evidence.ts';
 import { findPage, pressButton, pressHidden, waitFor, type Page } from '../src/devtools.ts';
@@ -29,7 +30,7 @@ function startStation(userFolder: string, theme: string) {
     stdio: 'ignore',
   });
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  return { folder, exited };
+  return { folder, exited, running: () => child.exitCode === null && child.signalCode === null };
 }
 
 const text = (page: Page) => page.read<string>('document.body.innerText');
@@ -68,13 +69,15 @@ async function typeInto(page: Page, id: string, text: string) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  let app = await launchApp({ packages: ['acme.views', 'acme.edges'], env: { CADFLOW_THEME: theme } });
+  let app = await launchApp({ packages: ['acme.edges'], env: { CADFLOW_THEME: theme } });
   const { userFolder, run } = app;
   const station = startStation(userFolder, theme);
   let overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
   const page = await findPage(station.folder, 'the station', (url) => url.endsWith('index.html'));
   try {
     const { tab } = await app.client.call(tabsOpen, { url: 'https://example.com/' });
+    // A package with host code starts off until someone turns it on.
+    await app.client.call(packagesTurnOn, { id: 'acme.edges' });
 
     // It pairs only when the person asks, and a request turned away stays turned away.
     await shows(page, 'Pair the station with cadflow');
@@ -89,8 +92,10 @@ for (const theme of ['light', 'dark'] as const) {
 
     // cadflow takes no request for a few seconds after one is turned away; the station says so and asks nothing.
     await waitFor('cadflow to take requests again', async () => {
-      await pressButton(page, 'Ask to pair');
-      return (await app.client.call(programsList, {})).waiting !== null || undefined;
+      if ((await app.client.call(programsList, {})).waiting !== null) return true;
+      // Pressed only while it shows: once the station asks, the button waits for cadflow's answer.
+      if (await page.read<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Ask to pair')`)) await pressButton(page, 'Ask to pair');
+      return undefined;
     }, 30_000);
     await pressButton(overlay, 'Pair');
     await shows(page, 'Paired with cadflow, act access');
@@ -112,21 +117,22 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual(await page.read<string[]>(`[...document.querySelectorAll('[aria-label="Result"] li')].map((li) => li.textContent)`), ['0.31', '0.5', '1.9']);
     await picture(page, 'station-run-done', theme);
 
-    // What cadflow refuses shows under the field it names, and nothing ran.
+    // cadflow fails a run whose arguments do not fit before its command runs, and what it says of
+    // each field shows under that field.
     await typeInto(page, 'arg-lengths', '1, two');
     await pressButton(page, 'Run Find short edges');
-    await shows(page, 'cadflow did not run it');
+    await shows(page, '(invalid-args)');
     assert.equal(await page.read<string>(`document.getElementById('arg-lengths').getAttribute('aria-invalid')`), 'true');
-    assert.match(await page.read<string>(`document.getElementById('arg-lengths-error').textContent`), /^1: /);
+    assert.match(await page.read<string>(`document.getElementById('arg-lengths-error').textContent`), /^Item 2: /);
     await picture(page, 'station-invalid-args', theme);
 
-    // In a tab that is not a Part Studio, a Part Studio tool is listed as not here, and cadflow refuses it.
+    // In a web tab, a Part Studio tool is listed as not here, and cadflow refuses it.
     await chooseTarget(page, 'Example Domain');
     assert.equal(await page.read<string>(`document.getElementById('target').value`), String(tab.id));
-    await shows(page, 'Turn to the chosen view');
+    await shows(page, 'Not here now');
     await pressTool(page, 'Count the selected edges');
     await pressButton(page, 'Run Count the selected edges');
-    await shows(page, '(wrong-place)');
+    await shows(page, '(not-available)');
     await picture(page, 'station-refused', theme);
 
     // The person unpairs it in cadflow: its contact ends at once, and it says so.
@@ -160,7 +166,15 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await station.exited, 0);
     await waitFor('cadflow to unpair the closed station', async () => (await app.client.call(programsList, {})).programs.length === 0);
     console.log(`  ${theme}: turned away, paired for one connection, ran a typed tool in cadflow, field errors, a refusal in a tab, lost contact on unpair and quit, paired again, unpaired on close`);
+  } catch (error) {
+    // What each side showed when it failed, to read the failure by.
+    console.log(`  the station showed: ${JSON.stringify(await text(page).catch(() => '?'))}`);
+    await picture(page, 'station-failed', theme).catch(() => {});
+    await app.windowShot('station-failed').catch(() => {});
+    throw error;
   } finally {
+    // A failed run closes the station by its window too, so no station outlives the scenario.
+    if (station.running()) await page.read('window.close()').catch(() => {});
     page.close();
     overlay.close();
     await app.quit();

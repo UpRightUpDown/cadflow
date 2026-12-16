@@ -59,6 +59,6 @@ describe('the arguments form', () => {
       { path: '', message: 'Unrecognized key: extra' },
       { path: 'extra', message: 'Not allowed' },
     ]);
-    expect(Object.fromEntries(problems)).toEqual({ lengths: ['1: Expected number'], under: ['Expected number'] });
+    expect(Object.fromEntries(problems)).toEqual({ lengths: ['Item 2: Expected number'], under: ['Expected number'] });
   });
 });
