@@ -43,14 +43,6 @@ Once electron-builder and electron-updater ask for the fixed versions themselves
 
 The packaging turns on Electron's cookie-encryption fuse, so Chromium encrypts cookies, the Onshape session among them, with the system's key store: DPAPI on Windows, the Keychain on macOS, libsecret or KWallet on Linux. Where Linux has no secret store, Chromium falls back to a fixed key, which hides nothing but is no worse than plain text.
 
-Chromium still reads a cookie stored in plain text before the switch, but encrypts it only when it is written again. So the first start of an encrypting build on a profile sets every stored cookie again, as it is, before any page opens, and marks the profile so it happens once. The mark lives in the profile, not the user folder, because the profile belongs to the computer.
-
-Electron's cookie API cannot tell a partitioned cookie from an unpartitioned one of the same name, domain and path, and can write an unusual path as another path, so it could overwrite another cookie. Those cookies stay as they are until their site sets them:
-
-- partitioned ones
-- the unpartitioned ones that share their name, domain and path
-- any whose path holds anything but letters, digits, `/` and `_ . ~ -`
-
 Electron has no such switch for a run from source (`npm run dev`, and `cadflow launch` and the scenarios unless `CADFLOW_APP` names an installed cadflow), so those keep cookies in plain text.
 
 ## Installed builds keep only the fuses they use
