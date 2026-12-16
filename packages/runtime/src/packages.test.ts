@@ -316,7 +316,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const ran = commands.run('acme.views.turn', { source: 'key' });
     packages.turnOff('acme.views');
-    await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('Acme views: it was stopped before it finished') });
+    await expect(ran).rejects.toMatchObject({ code: 'package-off', message: expect.stringContaining('Acme views: its package stopped before it finished') });
     expect(tab.running()).toEqual(['acme.other']);
   });
 

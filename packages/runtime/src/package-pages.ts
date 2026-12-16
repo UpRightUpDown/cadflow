@@ -547,12 +547,14 @@ export class PackagePages {
     }
   }
 
+  // Calls of packages that stopped end with `package-off`, the code a package that is off answers
+  // with; calls cut short by the tab end with `failed`.
   #endCalls(page: number, why: string, packages?: string[]): void {
     for (const [call, pending] of this.#calls) {
       if (pending.page !== page || (packages && !packages.includes(pending.pkg ?? ''))) continue;
       this.#calls.delete(call);
       clearTimeout(pending.timer);
-      pending.reject(new OperationError('failed', `${pending.name}: ${why}`));
+      pending.reject(new OperationError(packages ? 'package-off' : 'failed', `${pending.name}: ${why}`));
     }
     this.#wake(page);
   }
@@ -1034,7 +1036,7 @@ export class PackagePages {
     const packages = onshape ? this.#source() : [];
     const sent = new Set(packages.map((p) => p.id));
     const dropped = [...page.given].filter((id) => !sent.has(id));
-    if (dropped.length > 0) this.#endCalls(page.link.id, 'it was stopped before it finished.', dropped);
+    if (dropped.length > 0) this.#endCalls(page.link.id, 'its package stopped before it finished.', dropped);
     // A package turned on again starts afresh: nothing it showed, failed or was told stays.
     for (const id of dropped) {
       page.given.delete(id);
