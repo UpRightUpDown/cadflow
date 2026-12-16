@@ -267,7 +267,7 @@ export function documentKit(world: PageWorld): void {
   // A Bill of Materials row's item: its part and configuration, and the tab it comes from, as
   // Onshape's own pane reads them to open that tab.
   type Source = { fullElementId?: { elementId?: unknown }; getSourceDocumentId(): unknown; getDocumentVersionId(): unknown };
-  type Item = { partId?: unknown; apiConfiguration?: unknown; sourceElement?: Source };
+  type Item = { partId?: unknown; apiConfiguration?: unknown; itemDefinitionId?: unknown; sourceElement?: Source };
   type Row = { Id: string; name?: string; uniqueItemId?: Item; columnIdToCell?: Record<string, Any> };
   // The id of the Bill of Materials' part number column.
   const partNumber = '57f3fb8efa3416c06701d60f';
@@ -352,27 +352,32 @@ export function documentKit(world: PageWorld): void {
     return { documentId: model.get('documentId'), names };
   };
   // A row's part, from its item. A tab of this workspace names no document or version, and is
-  // named by the tab bar; one of a version, of another document or of standard content names both.
+  // named by the tab bar, as an instance's is; one of a version, of another document or of standard
+  // content names both. An Onshape item, such as glue, is defined by the item list, not a tab.
   const rowOf = (row: Row, open = tabNames()) => {
     const item = row.uniqueItemId;
     const from = item?.sourceElement;
-    if (!from || !has(from, 'getSourceDocumentId', 'getDocumentVersionId')) throw shapeless();
-    const [documentId, versionId] = [String(from.getSourceDocumentId() ?? ''), String(from.getDocumentVersionId() ?? '')];
-    const elementId = String(from.fullElementId?.elementId ?? '');
-    const configuration = String(item?.apiConfiguration ?? '');
+    if (!item || !from || !has(from, 'getSourceDocumentId', 'getDocumentVersionId')) throw shapeless();
+    const [named, versionId, elementId] = [from.getSourceDocumentId(), from.getDocumentVersionId(), from.fullElementId?.elementId];
+    const { partId, apiConfiguration: configuration, itemDefinitionId = '' } = item;
+    const strings = [named, versionId, elementId, partId, configuration, itemDefinitionId];
+    if (!strings.every((value) => typeof value === 'string')) throw shapeless();
+    const [given, version, tabId, part, chosen] = strings as [string, string, string, string, string, string];
+    const isItem = itemDefinitionId !== '';
+    if (!isItem && tabId === '') throw shapeless();
+    const documentId = isItem ? '' : given || String(open.documentId);
     const cell = row.columnIdToCell?.[partNumber] as { parameter?: { value?: unknown } } | undefined;
-    const here = documentId === '' && versionId === '';
     return {
       id: row.Id,
       name: String(row.name ?? ''),
       partNumber: typeof cell?.parameter?.value === 'string' ? cell.parameter.value : '',
       source: {
-        documentId: here ? String(open.documentId) : documentId,
-        versionId,
-        elementId,
-        tab: here ? (open.names.get(elementId) ?? null) : null,
-        partId: String(item?.partId ?? ''),
-        configuration: configuration === 'default' ? '' : configuration,
+        documentId,
+        versionId: version,
+        elementId: tabId,
+        tab: !isItem && documentId === open.documentId && version === '' ? (open.names.get(tabId) ?? null) : null,
+        partId: part,
+        configuration: chosen === 'default' ? '' : chosen,
       },
     };
   };

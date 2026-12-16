@@ -210,7 +210,7 @@ export function pageWorld(root: unknown = globalThis) {
         needs: [],
         run: (args) => {
           const owner = typeof args.owner === 'string' ? args.owner : '';
-          // Each kit's end runs, though an earlier one throws; the first error is the answer.
+          // Each kit's end runs, though an earlier one throws; the first that throws is the answer, then the first that rejects.
           const errors: unknown[] = [];
           const pending: Promise<unknown>[] = [];
           for (const end of ends) {
@@ -225,7 +225,11 @@ export function pageWorld(root: unknown = globalThis) {
             if (errors.length > 0) throw errors[0];
             return {};
           };
-          return pending.length > 0 ? Promise.all(pending).then(answer) : answer();
+          if (pending.length === 0) return answer();
+          return Promise.allSettled(pending).then((ended) => {
+            for (const end of ended) if (end.status === 'rejected') errors.push(end.reason);
+            return answer();
+          });
         },
       },
     },

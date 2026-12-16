@@ -205,8 +205,8 @@ export interface DocumentWorkspace {
  * Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name
  * when the tab is in this workspace. A part's id is unique only within its tab, so two sources are
  * of the same part only when all their ids match, though maybe in different configurations:
- * `assembly.configuration` reads an instance's. These are read in a workspace; in a version of the
- * document, Onshape may name the version in a row's source and not in an instance's.
+ * `assembly.configuration` reads an instance's. A row of an Onshape item, such as glue, comes from
+ * no tab: its ids are `''`.
  */
 export interface PartSource {
   /** The document's id. */
