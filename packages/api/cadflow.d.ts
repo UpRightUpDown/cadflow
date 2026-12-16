@@ -2152,11 +2152,11 @@ export interface DocumentTools {
    * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is deleted.
    * @throws wrong-place The workspace is the one open in this tab or in another cadflow tab, or another workspace opened in the tab after you asked. Nothing is deleted.
    * @throws cannot-edit The person can only view this document.
-   * @throws not-allowed Your manifest does not ask for `workspaces`, or the workspace is Main, or the person cannot read this document's workspaces or delete this one.
+   * @throws not-allowed Your manifest does not ask for `workspaces`, or Onshape does not let the workspace be deleted, as Main never can be, or the person cannot read this document's workspaces or delete this one.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused to delete the workspace. The message says why.
    * @throws failed Onshape did not answer in time.
-   * @throws not-available Onshape has not opened the document yet, or cadflow cannot tell which workspace is Main or which its other tabs have open, or Onshape's page has changed and cadflow cannot delete workspaces.
+   * @throws not-available Onshape has not opened the document yet, or cadflow cannot tell which workspaces its other tabs have open, or Onshape's page has changed and cadflow cannot delete workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { documentId, workspaceId } = await cadflow.document.info();

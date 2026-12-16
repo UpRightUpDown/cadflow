@@ -20,7 +20,7 @@ const versions = [
 ];
 const branch = '7a8b9c0d1e2f3a4b5c6d7e8f';
 
-function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string; defaultWorkspace?: { id: string } } | null; listed?: unknown; refuses?: unknown; during?: (service: 'workspaces' | 'versions' | 'create') => void } = {}) {
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown; refuses?: unknown; during?: (service: 'workspaces' | 'versions' | 'create') => void } = {}) {
   const sent: Record<string, unknown>[] = [];
   const visits: string[] = [];
   const lists: string[] = [];
@@ -92,11 +92,11 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
         // Onshape's own record of the open document, which it keeps from the document's load, and
         // the service its Versions and history panel lists the workspaces with, all at once.
         DocumentPropertyService: {
-          getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox', defaultWorkspace: { id: workspaces[0] } } : options.document),
+          getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox' } : options.document),
           DocumentWorkspaceResource: {
             query: (params: { documentId: string; offset: number }) => (lists.push(params.documentId), options.during?.('workspaces'), {
               subscribe: ({ next }: { next(value: unknown): void }) =>
-                next(params.documentId === 'd1' ? (options.listed ?? [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }]) : []),
+                next(params.documentId === 'd1' ? (options.listed ?? [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: true }]) : []),
             }),
             create: (params: unknown, body: unknown) => (made.push([params, body]), options.during?.('create'), answer({ id: branch, name: (body as { name: string }).name })),
             delete: (params: unknown) => (deleted.push(params), answer(null)),
@@ -422,11 +422,11 @@ describe('document.deleteWorkspace', () => {
 
   it('never deletes Main, or a workspace open in another cadflow tab', async () => {
     const third = '0123456789abcdef01234567';
-    const listed = [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }, { id: third, name: 'Try' }];
+    const listed = [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: true }, { id: third, name: 'Try', canDelete: true }];
     const away = page({ listed });
     away.open(workspaces[1]!);
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[1] })).toEqual({
-      error: { code: 'not-allowed', message: "Main is the document's Main workspace, which cadflow never deletes." },
+      error: { code: 'not-allowed', message: 'Onshape does not let Main be deleted: Main never can be.' },
     });
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toEqual({
       error: { code: 'wrong-place', message: 'Try is open in another cadflow tab: close it there before you delete it.' },
@@ -436,9 +436,9 @@ describe('document.deleteWorkspace', () => {
     expect(away.deleted).toEqual([{ documentId: 'd1', workspaceId: third }]);
   });
 
-  it('deletes nothing when it cannot tell Main, or what the other tabs keep', async () => {
-    const unnamed = page({ document: { id: 'd1', name: 'Gearbox' } });
-    expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-available' } });
+  it("deletes nothing Onshape does not mark as deletable, or when it cannot tell what the other tabs keep", async () => {
+    const unnamed = page({ listed: [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design' }] });
+    expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-allowed' } });
     const unkept = page();
     expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: undefined })).toMatchObject({ error: { code: 'not-available' } });
     expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: async () => null })).toMatchObject({ error: { code: 'not-available' } });
