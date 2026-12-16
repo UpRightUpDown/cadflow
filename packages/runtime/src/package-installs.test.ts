@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Commands } from './commands.ts';
 import { GitHub } from './github.ts';
 import { packagesAgree } from '@cadflow/contracts/package-install';
@@ -16,6 +16,19 @@ import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
 import { writeZip } from './zip.ts';
 import { memorySecrets } from './secrets-fake.ts';
+
+// A folder in the staging folder that another program holds open, which Windows will not delete.
+const held = vi.hoisted(() => ({ path: '' }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return {
+    ...fs,
+    rmSync: ((path: string, options?: never) => {
+      if (held.path && String(path) === held.path) throw Object.assign(new Error(`EBUSY: resource busy or locked, rm '${held.path}'`), { code: 'EBUSY' });
+      fs.rmSync(path, options);
+    }) as typeof fs.rmSync,
+  };
+});
 
 // A release on the test server: the package's files, or a broken release to refuse.
 interface Served {
@@ -1117,5 +1130,29 @@ describe('updates come only from the repository installed from', () => {
     }
     expect(snapshot(join(folder, 'packages'))).toEqual(before);
     expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', on: true });
+  });
+});
+
+describe('starting', () => {
+  afterEach(() => {
+    held.path = '';
+  });
+
+  it('starts and installs when a leftover in the staging folder cannot be cleared, and clears it at the next start', async () => {
+    const set = await setUp();
+    const leftover = join(set.folder, '.staging', '0123456789ab');
+    mkdirSync(leftover, { recursive: true });
+    writeFileSync(join(leftover, 'manifest.json'), notes('0.9.0'));
+    held.path = leftover;
+    const logged: string[] = [];
+    const options = { userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: (_l: string, _s: string, m: string) => logged.push(m), onChange: () => {} };
+    const installs = new PackageInstalls(options);
+    expect(logged).toEqual([expect.stringContaining('next start')]);
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    expect(existsSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
+    held.path = '';
+    expect(new PackageInstalls(options).waiting).toEqual([]);
+    expect(leftovers(set.folder)).toEqual([]);
   });
 });
