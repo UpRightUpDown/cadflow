@@ -37,7 +37,7 @@ This installs the folder where it is and turns it on. Nothing is copied. Run it 
 
 `cadflow dev` fails with `installed` when the user folder already has a package with the same id, such as a copy you installed from GitHub or put in its `packages` folder. It fails the same way for an id that starts with an installed one and a dot, such as `acme.views` beside `acme`. Remove the installed package first.
 
-`manifest.json` may name the page code in a folder of its own, such as `"page": "dist/page.js"`. cadflow watches `manifest.json`, the page code and the host code, and reads the page code's source map again with them. Your own tabs' pages, with their scripts and styles, and the sound files your notices play are read from the folder each time they are used, so reload the tab to see a change to them. Changes to anything else in the folder, such as `src` or `node_modules`, are ignored.
+`manifest.json` may name the page code in a folder of its own, such as `"page": "dist/page.js"`. cadflow watches `manifest.json`, the page code and the host code, and reads the page code's source map again with them. Your own tabs' pages, with their scripts and styles, are read from the folder each time they are used, so reload the tab to see a change to them. Changes to anything else in the folder, such as `src` or `node_modules`, are ignored.
 
 ## Change the code
 
