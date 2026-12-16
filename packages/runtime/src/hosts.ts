@@ -8,6 +8,7 @@ import { checkedAnswer, type FunctionAnswer } from './functions.ts';
 import { failureLine, isFault, loggedError, type Located, type PackageLog } from './package-log.ts';
 import { bytesOf, programPathsOf } from './package-hosts.ts';
 import { failureOf, OperationError } from './operations.ts';
+import { keptCommandCodes } from './commands.ts';
 
 type Level = 'info' | 'warn' | 'error';
 
@@ -247,7 +248,7 @@ export class Hosts {
     this.#logAnswer(id, 'command', command, ms, answer, answer, args);
     // Named for its package, as a tab's command failure is: the same text as the log's notice, so the
     // shell shows one notice, not a second that drops the name.
-    if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', `${this.#specs.get(id)?.name ?? id}: ${answer.error.message}`);
+    if ('error' in answer) throw new OperationError(keptCommandCodes.includes(answer.error.code) ? answer.error.code : 'failed', `${this.#specs.get(id)?.name ?? id}: ${answer.error.message}`);
     return answer.value;
   }
 

@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
+import type { FieldProblem } from '@cadflow/contracts/value-type';
 import { onBehalfOf } from './on-behalf.ts';
 
 /**
@@ -8,9 +9,12 @@ import { onBehalfOf } from './on-behalf.ts';
  */
 export class OperationError extends Error {
   readonly code: string;
-  constructor(code: string, message: string, options?: ErrorOptions) {
+  /** For arguments or an answer that do not fit: what is wrong with each field. */
+  readonly fields?: readonly FieldProblem[];
+  constructor(code: string, message: string, options?: ErrorOptions & { fields?: readonly FieldProblem[] }) {
     super(message, options);
     this.code = code;
+    if (options?.fields) this.fields = options.fields;
   }
 }
 

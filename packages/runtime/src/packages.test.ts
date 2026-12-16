@@ -419,7 +419,7 @@ describe('Packages', () => {
     const refused = commands.run('acme.views.turn', { source: 'outside' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
     await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
-    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in partStudio, not in the tab on screen.' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
@@ -2028,5 +2028,97 @@ describe("packages asking cadflow for its services", () => {
     const { packages } = running();
     packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Done.' });
     expect(packages.notice).toEqual({ text: 'Acme switches: Done.', tone: 'info' });
+  });
+});
+
+describe("a package's typed command", () => {
+  const shop = {
+    id: 'shop',
+    name: 'Shop',
+    version: '1.2.0',
+    developer: 'Shop',
+    page: 'page.js',
+    commands: [
+      {
+        id: 'shop.short',
+        title: 'Find short edges',
+        places: ['partStudio'],
+        args: { type: 'object', properties: { under: { type: 'number', minimum: 0 }, strict: { type: 'boolean' } }, required: ['under', 'strict'] },
+        defaults: { strict: true },
+        result: { type: 'array', items: { type: 'number' } },
+      },
+    ],
+    panels: [{ id: 'shop.side', title: 'Shop', place: 'side' }],
+  };
+
+  it('is described from its manifest while its package is off, which starts nothing', () => {
+    const { packages } = setUp({ more: { shop } });
+    expect(packages.describeCommand('shop.short')).toEqual({
+      id: 'shop.short',
+      title: 'Find short edges',
+      keys: [],
+      available: false,
+      unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' },
+      package: { id: 'shop', name: 'Shop', version: '1.2.0', state: 'off', reaches: expect.any(Array) },
+      places: ['partStudio'],
+      args: shop.commands[0]!.args,
+      defaults: { strict: true },
+      result: shop.commands[0]!.result,
+      access: 'act',
+      person: false,
+      chained: true,
+    });
+    expect(packages.describeCommand('shop.side.show')).toMatchObject({ title: 'Show Shop', places: ['onshape'], unavailable: { code: 'package-off' } });
+    expect(packages.describeCommand('shop.none')).toBeUndefined();
+    expect(packages.hosts.tasks()).toEqual([]);
+  });
+
+  it('runs in the tab with its defaults filled in and its answer checked, and says why it cannot run elsewhere', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'not-available', message: 'Find short edges cannot run yet: Shop has not started in the tab on screen.' }, package: { state: 'on' } });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'wrong-place' } });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'wrong-place' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: true });
+    expect(packages.describeCommand('shop.short')).not.toHaveProperty('unavailable');
+
+    await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'under' }] });
+    const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    expect(tab.last('run')).toMatchObject({ command: 'shop.short', args: { under: 2, strict: true } });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: [0.31, 0.5, 1.9] });
+    await expect(ran).resolves.toEqual({ value: [0.31, 0.5, 1.9] });
+
+    const wrong = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: ['0.31'] });
+    await expect(wrong).rejects.toMatchObject({ code: 'invalid-result', fields: [{ path: '0' }] });
+
+    const canceled = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'canceled', message: 'Stopped before the first change.' });
+    await expect(canceled).rejects.toMatchObject({ code: 'canceled', message: 'Shop: Stopped before the first change.' });
+  });
+
+  it('does not run a version that came back while its chain ran', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
+    const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    const chain = tab.last('chain')!;
+    // Turning it off and on again loads the tab again, which ends its chain: the command would run anyway, once.
+    packages.turnOff('shop');
+    packages.turnOn('shop');
+    expect(tab.reloads()).toBe(1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(chain.chain).toBeGreaterThanOrEqual(0);
+    await expect(ran).rejects.toMatchObject({ code: 'command-changed' });
+    expect(tab.sent.filter((m) => m.type === 'run')).toEqual([]);
   });
 });

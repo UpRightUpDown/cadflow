@@ -134,3 +134,26 @@ describe('package docs', () => {
     expect(page).not.toContain('host-');
   });
 });
+
+describe("a package's reference", () => {
+  it("writes each typed command's arguments, defaults and answer, and leaves an untyped one in the table alone", () => {
+    const shop = manifest.parse({
+      id: 'shop',
+      name: 'Shop',
+      version: '1.0.0',
+      developer: 'Shop',
+      page: 'page.js',
+      commands: [
+        { id: 'shop.short', title: 'Find short edges', places: ['partStudio'], args: { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] }, defaults: { under: 2 }, result: { type: 'array', items: { type: 'number' } } },
+        { id: 'shop.plain', title: 'Plain' },
+      ],
+    });
+    const text = packageReference(shop);
+    expect(text).toContain('| `shop.short` | Find short edges | partStudio |  |');
+    expect(text).toContain('### shop.short');
+    expect(text).toContain('```ts\n{\n  under: number;\n}\n```');
+    expect(text).toContain('- `under`: `2`');
+    expect(text).toContain('```ts\nnumber[]\n```');
+    expect(text).not.toContain('### shop.plain');
+  });
+});

@@ -1,0 +1,44 @@
+{
+  // An example package with typed commands. Find short edges runs in its host, so it works with no
+  // document open; its page command works only in a Part Studio. Each declares what it takes and
+  // answers, so cadflow fills in defaults and checks both, and commands.describe tells a caller.
+  "id": "acme.edges",
+  "name": "Acme edges",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Finds the edges shorter than a limit, from lengths given or from the selection.",
+  "page": "page.js",
+  "host": "host.js",
+  "commands": [
+    {
+      "id": "acme.edges.short",
+      "title": "Find short edges",
+      "places": ["app"],
+      "args": {
+        "type": "object",
+        "properties": {
+          "lengths": { "type": "array", "items": { "type": "number", "minimum": 0 }, "description": "Each edge's length, in millimeters" },
+          "under": { "type": "number", "minimum": 0, "description": "The limit, in millimeters" },
+          "strict": { "type": "boolean", "description": "Leave out an edge exactly at the limit" }
+        },
+        "required": ["lengths", "under", "strict"]
+      },
+      "defaults": { "under": 2, "strict": true },
+      "result": { "type": "array", "items": { "type": "number" } }
+    },
+    {
+      "id": "acme.edges.sloppy",
+      "title": "Find short edges, answering text",
+      "places": ["app"],
+      "args": { "type": "object", "properties": { "lengths": { "type": "array", "items": { "type": "number" } } }, "required": ["lengths"] },
+      "result": { "type": "array", "items": { "type": "number" } }
+    },
+    { "id": "acme.edges.echo", "title": "Answer the arguments given", "places": ["app"] },
+    {
+      "id": "acme.edges.selected",
+      "title": "Count the selected edges",
+      "places": ["partStudio"],
+      "result": { "type": "object", "properties": { "edges": { "type": "integer", "minimum": 0 } }, "required": ["edges"] }
+    }
+  ]
+}

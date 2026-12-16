@@ -2,16 +2,20 @@ import WebSocket from 'ws';
 import { rpcCodes, rpcResponse, type ControlFile } from '@cadflow/contracts/control';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
 import { pairAnswer, type PairAnswer, type PairAsk } from '@cadflow/contracts/programs';
+import type { FieldProblem } from '@cadflow/contracts/value-type';
 import { readControlFile } from './control-file.ts';
 
 /** A failed call: `code` is the cadflow error (such as `tab-not-found`), `rpcCode` the JSON-RPC one. */
 export class ControlError extends Error {
   readonly code: string;
   readonly rpcCode: number;
-  constructor(code: string, rpcCode: number, message: string) {
+  /** For arguments or an answer that do not fit: what is wrong with each field. */
+  readonly fields?: readonly FieldProblem[];
+  constructor(code: string, rpcCode: number, message: string, fields?: readonly FieldProblem[]) {
     super(message);
     this.code = code;
     this.rpcCode = rpcCode;
+    if (fields) this.fields = fields;
   }
 }
 
@@ -93,7 +97,7 @@ export class ControlClient {
     this.#pending.delete(message.data.id);
     if ('error' in message.data) {
       const { code, message: reason, data } = message.data.error;
-      waiting.reject(new ControlError(data?.error ?? nameOfCode.get(code) ?? 'failed', code, reason));
+      waiting.reject(new ControlError(data?.error ?? nameOfCode.get(code) ?? 'failed', code, reason, data?.fields));
     } else {
       waiting.resolve(message.data.result);
     }

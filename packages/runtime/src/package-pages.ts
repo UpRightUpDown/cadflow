@@ -10,6 +10,7 @@ import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './ch
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { failureOf, OperationError } from './operations.ts';
+import { keptCommandCodes } from './commands.ts';
 import { failureLine, isFault, loggedError, type Located, type PackageLog } from './package-log.ts';
 
 /** A place in a package's source, as an error names it: `at` for its log, `file` and `line` for its problem. */
@@ -286,7 +287,7 @@ export class PackagePages {
    * Runs a command through its chain in the tab on screen, where its packages' handlers are, then
    * tells that tab it finished. With no handler there, or `unchained`, the command just runs.
    */
-  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained = false): Promise<Outcome> {
+  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, { unchained = false, settle = (outcome: Outcome) => outcome }: { unchained?: boolean; settle?: (outcome: Outcome) => Outcome } = {}): Promise<Outcome> {
     const page = this.#activePage();
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
@@ -294,7 +295,8 @@ export class PackagePages {
       return isJsonObject(args) ? { ...event, args } : event;
     };
     try {
-      const outcome = unchained ? { value: await final(event) } : await this.before(page?.link.id ?? null, 'command.running', event, final, accept);
+      // Its packages hear only an answer the command may give.
+      const outcome = settle(unchained ? { value: await final(event) } : await this.before(page?.link.id ?? null, 'command.running', event, final, accept));
       if (page) this.#tell(page, 'command.finished', { ...event, ...(outcome.value === undefined ? {} : { result: outcome.value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
       return outcome;
     } catch (error) {
@@ -608,9 +610,9 @@ export class PackagePages {
         this.#calls.delete(message.call);
         clearTimeout(pending.timer);
         if (message.type === 'result') pending.resolve(message.value);
-        // A refusal stays one, so a program can tell the person's No from a fault.
+        // A refusal or a cancel stays one, so a program can tell the person's No or Stop from a fault.
         else if (pending.keepCode) pending.reject(new OperationError(message.code, message.message));
-        else pending.reject(new OperationError(message.code === 'refused' ? 'refused' : 'failed', `${pending.name}: ${message.message}`));
+        else pending.reject(new OperationError(keptCommandCodes.includes(message.code) ? message.code : 'failed', `${pending.name}: ${message.message}`));
         return;
       }
       case 'log':
@@ -791,6 +793,15 @@ export class PackagePages {
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
     if (revision === undefined || page.started.get(pkg) !== revision) return false;
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
+  }
+
+  /** Why a package's command cannot run in the tab on screen, when canRun says it cannot. */
+  whyNot(pkg: string, title: string, places: readonly Place[]): { code: string; message: string } {
+    const page = this.#activePage();
+    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and none is on screen.` };
+    const revision = this.#source().find((p) => p.id === pkg)?.revision;
+    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the tab on screen.` };
+    return { code: 'wrong-place', message: `${title} works in ${places.join(', ')}, not in the tab on screen.` };
   }
 
   /** Whether a package's panel is open in the tab on screen. */

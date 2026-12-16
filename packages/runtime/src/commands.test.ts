@@ -104,7 +104,7 @@ describe('Commands', () => {
     commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: (args) => turnedOff.push(args.id) });
     commands.register({ id: 'tabs.new', title: 'New tab', run: () => {} });
     const told: [string, boolean][] = [];
-    commands.setChain(async (event, final, unchained) => (told.push([event.command, unchained]), { value: await final(event) }));
+    commands.setChain(async (event, final, { unchained }) => (told.push([event.command, unchained]), { value: await final(event) }));
     expect(await commands.run('packages.turnOff', { args: { id: 'acme.views' }, source: 'shell' })).toEqual({ value: 1 });
     await commands.run('tabs.new', { source: 'shell' });
     expect(turnedOff).toEqual(['acme.views']);
@@ -182,5 +182,156 @@ describe('Commands for outside programs', () => {
     };
     expect(await ending(onBehalfOf(['p1'], () => commands.run('acme.build', { source: 'outside' })), [])).toEqual(['p1']);
     expect(await ending(commands.run('acme.build', { source: 'key' }), ['p1'])).toEqual([]);
+  });
+});
+
+describe('a typed command', () => {
+  const short = {
+    id: 'shop.short',
+    title: 'Find short edges',
+    args: { type: 'object' as const, properties: { under: { type: 'number' as const, minimum: 0 }, strict: { type: 'boolean' as const } }, required: ['under', 'strict'] },
+    defaults: { strict: true },
+    result: { type: 'array' as const, items: { type: 'number' as const } },
+  };
+  const edges = [0.31, 0.5, 1.9, 2];
+  const run = (args: Record<string, unknown>) => edges.filter((length) => (args.strict ? length < (args.under as number) : length <= (args.under as number)));
+
+  it('fills in defaults, so its code and the chain get every field', async () => {
+    const commands = new Commands();
+    const seen: CommandEvent[] = [];
+    commands.register({ ...short, run });
+    commands.setChain(async (event, final) => (seen.push(event), { value: await final(event) }));
+    expect(await commands.run('shop.short', { args: { under: 2 }, source: 'key' })).toEqual({ value: [0.31, 0.5, 1.9] });
+    expect(await commands.run('shop.short', { args: { under: 2, strict: false }, source: 'key' })).toEqual({ value: [0.31, 0.5, 1.9, 2] });
+    expect(seen[0]!.args).toEqual({ under: 2, strict: true });
+  });
+
+  it('refuses a missing or malformed argument before any handler hears it, naming the field', async () => {
+    const commands = new Commands();
+    const finished: unknown[] = [];
+    commands.onFinished((event) => finished.push(event));
+    const chain = vi.fn<(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<{ value: unknown }>>(async (event, final) => ({ value: await final(event) }));
+    commands.register({ ...short, run });
+    commands.setChain(chain);
+    await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'under', message: expect.any(String) }] });
+    await expect(commands.run('shop.short', { args: { under: 'two' }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
+    await expect(commands.run('shop.short', { args: { under: -1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
+    await expect(commands.run('shop.short', { args: { under: 2, extra: 1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args' });
+    expect(chain).not.toHaveBeenCalled();
+    expect(finished).toEqual([
+      { command: 'shop.short', source: 'outside', error: { code: 'missing-args', message: expect.stringContaining('under') } },
+      { command: 'shop.short', source: 'outside', error: { code: 'invalid-args', message: expect.stringContaining('under') } },
+      { command: 'shop.short', source: 'outside', error: { code: 'invalid-args', message: expect.stringContaining('under') } },
+      { command: 'shop.short', source: 'outside', error: { code: 'invalid-args', message: expect.any(String) } },
+    ]);
+  });
+
+  it('checks the arguments a handler passed on again, so the chain cannot hand its code what it may not take', async () => {
+    const commands = new Commands();
+    const ran = vi.fn<typeof run>(run);
+    commands.register({ ...short, run: ran });
+    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: 'everything' } }) }));
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
+    // A field the handler dropped gets its default again.
+    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: 1 } }) }));
+    expect(await commands.run('shop.short', { args: { under: 2, strict: false }, source: 'key' })).toEqual({ value: [0.31, 0.5] });
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an answer that does not fit, from the command's code or from a package in its chain", async () => {
+    const commands = new Commands();
+    const finished: unknown[] = [];
+    commands.onFinished((event) => finished.push(event));
+    commands.register({ ...short, run: () => ['short'] });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-result', fields: [{ path: '0' }] });
+    commands.register({ ...short, id: 'shop.short2', run });
+    commands.setChain(async (event, final) => (await final(event), { value: 'replaced' }));
+    await expect(commands.run('shop.short2', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-result' });
+    commands.setChain(async () => ({ value: { held: true }, stoppedBy: 'globex.watch' }));
+    await expect(commands.run('shop.short2', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-result', message: expect.stringContaining('globex.watch') });
+    expect(finished.map((event) => (event as { error?: { code: string } }).error?.code)).toEqual(['invalid-result', 'invalid-result', 'invalid-result']);
+  });
+
+  it('lets a package stop it with no answer, and checks an answer of nothing from its code as null', async () => {
+    const commands = new Commands();
+    commands.register({ id: 'shop.mark', title: 'Mark', result: { type: 'null' }, run: () => undefined });
+    expect(await commands.run('shop.mark', { source: 'key' })).toEqual({ value: null });
+    commands.register({ ...short, run });
+    commands.setChain(async () => ({ value: undefined, stoppedBy: 'globex.watch' }));
+    expect(await commands.run('shop.short', { args: { under: 2 }, source: 'key' })).toEqual({ value: undefined, stoppedBy: 'globex.watch' });
+  });
+
+  it('hands a package listening for the answer only one that was checked', async () => {
+    const commands = new Commands();
+    const told: unknown[] = [];
+    commands.register({ ...short, run: () => ['short'] });
+    commands.setChain(async (event, final, { settle }) => {
+      try {
+        const outcome = settle({ value: await final(event) });
+        told.push(outcome.value);
+        return outcome;
+      } catch (error) {
+        told.push((error as OperationError).code);
+        throw error;
+      }
+    });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({ code: 'invalid-result' });
+    expect(told).toEqual(['invalid-result']);
+  });
+
+  it('never runs another version of a command that changed while its chain ran', async () => {
+    const commands = new Commands();
+    const first = vi.fn<typeof run>(run);
+    const second = vi.fn<typeof run>(run);
+    let remove = commands.register({ ...short, run: first });
+    commands.setChain(async (event, final) => {
+      remove();
+      remove = commands.register({ ...short, run: second });
+      return { value: await final(event) };
+    });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'command-changed' });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('leaves a command without types unchecked, as before', async () => {
+    const commands = new Commands();
+    commands.register({ id: 'acme.turn', title: 'Turn', run: (args) => ({ ...args, extra: 1 }) });
+    expect(await commands.run('acme.turn', { args: { anything: [1, 'a'] }, source: 'outside' })).toEqual({ value: { anything: [1, 'a'], extra: 1 } });
+    commands.register({ id: 'acme.nothing', title: 'Nothing', run: () => undefined });
+    expect(await commands.run('acme.nothing', { source: 'outside' })).toEqual({ value: undefined });
+  });
+
+  it('says why it cannot run, by the reason its owner gives', async () => {
+    const commands = new Commands();
+    commands.register({ ...short, available: () => false, unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }), run });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' });
+    commands.register({ id: 'acme.turn', title: 'Turn', available: () => false, run });
+    await expect(commands.run('acme.turn', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available', message: 'Turn cannot run now.' });
+  });
+
+  it('describes a command by id, with what it takes, defaults, answers, access and why it cannot run, without running anything', () => {
+    const commands = new Commands();
+    const ran = vi.fn<typeof run>(run);
+    const available = vi.fn<() => boolean>(() => false);
+    commands.register({ ...short, package: 'shop', keys: ['Alt+S'], available, unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }), run: ran });
+    commands.register({ id: 'app.approve', title: 'Allow the change', person: true, access: 'full', run: () => undefined });
+    expect(commands.describe('shop.short', [{ keys: 'Alt+S', command: 'shop.short', runs: true } as never])).toEqual({
+      id: 'shop.short',
+      title: 'Find short edges',
+      keys: ['Alt+S'],
+      available: false,
+      unavailable: { code: 'wrong-place', message: 'Find short edges works in a Part Studio.' },
+      package: 'shop',
+      args: short.args,
+      result: short.result,
+      defaults: short.defaults,
+      access: 'act',
+      person: false,
+      chained: true,
+    });
+    expect(commands.describe('app.approve', [])).toMatchObject({ access: 'full', person: true, chained: false, available: true });
+    expect(commands.describe('none', [])).toBeUndefined();
+    expect(ran).not.toHaveBeenCalled();
   });
 });

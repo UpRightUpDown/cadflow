@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fieldProblems } from './value-type.ts';
 
 // The messages of outside control: the control file a running cadflow leaves in its user folder,
 // and JSON-RPC 2.0 over the WebSocket. apps/docs/src/content/docs/contribute/internals/control.mdoc explains the trust boundary.
@@ -25,7 +26,7 @@ export const rpcRequest = z.object({
 const rpcError = z.object({
   code: z.number().int(),
   message: z.string(),
-  data: z.object({ error: z.string() }).optional(),
+  data: z.object({ error: z.string(), fields: fieldProblems.optional() }).optional(),
 });
 
 export const rpcResponse = z.union([

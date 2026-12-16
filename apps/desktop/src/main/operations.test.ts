@@ -4,7 +4,7 @@ import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-in
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
+import { commandsDescribe, commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
@@ -74,6 +74,24 @@ describe('registerBrowserOperations', () => {
       },
     });
     await expect(operations.call(commandsRun.name, { id: 'acme.change' }, outside)).rejects.toMatchObject({ code: 'refused' });
+  });
+
+  it("describes a command through the package's own description, and says no command has an id nobody declares", async () => {
+    const described = { id: 'shop.short', title: 'Find short edges', keys: [], available: false, unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' }, access: 'act', person: false, chained: true } as const;
+    const { operations } = setUp({ packages: { pages: {}, describeCommand: (id: string) => (id === 'shop.short' ? described : undefined) } });
+    expect(await operations.call(commandsDescribe.name, { id: 'shop.short' }, { access: 'read', via: 'outside' })).toEqual({ command: described });
+    await expect(operations.call(commandsDescribe.name, { id: 'shop.none' }, { access: 'read', via: 'outside' })).rejects.toMatchObject({ code: 'command-not-found' });
+  });
+
+  it("answers package-off for a command whose package is installed but off, and keeps a typed command's field errors", async () => {
+    const off = { unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' } };
+    const { commands, operations } = setUp({ packages: { pages: {}, describeCommand: (id: string) => (id === 'shop.short' ? off : undefined) } });
+    await expect(operations.call(commandsRun.name, { id: 'shop.short' }, outside)).rejects.toMatchObject({ code: 'package-off', message: off.unavailable.message });
+    await expect(operations.call(commandsRun.name, { id: 'shop.none' }, outside)).rejects.toMatchObject({ code: 'command-not-found' });
+    commands.register({ id: 'shop.long', title: 'Find long edges', args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] }, result: { type: 'array' }, run: () => 'all' });
+    await expect(operations.call(commandsRun.name, { id: 'shop.long' }, outside)).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] });
+    await expect(operations.call(commandsRun.name, { id: 'shop.long', args: { over: 'far' } }, outside)).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'over' }] });
+    await expect(operations.call(commandsRun.name, { id: 'shop.long', args: { over: 1 } }, outside)).rejects.toMatchObject({ code: 'invalid-result' });
   });
 
   describe('packages.dev', () => {

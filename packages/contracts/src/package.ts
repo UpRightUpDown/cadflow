@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
 import { problem, tabId, tabNotFound } from './operations.ts';
-import { valueType } from './value-type.ts';
+import { fieldName, problemWith, valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
 // list, turn on, turn off and reload them.
@@ -40,13 +40,14 @@ export const packageId = z
  * and `drawing` are the tab of the document on screen. `app` is anywhere, even with no document open: such a
  * command runs in the package's host.
  */
-const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
+export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
 
 /** Where the tab on screen is: `none` for a page that is not an Onshape document. */
 export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
+const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 
 // The descriptions and examples below are the manifest's reference: the docs make the manifest
 // reference page and manifest.schema.json from them, and every field needs one.
@@ -67,10 +68,41 @@ const manifestCommand = z
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app cannot be listed with another place'),
     keys: suggestedKeys,
+    args: objectType
+      .optional()
+      .describe("The arguments it takes, as an object type. cadflow fills in defaults, then refuses a run whose arguments do not fit, before any package's handler sees them and again after. Without it, it takes any object, unchecked"),
+    result: valueType.optional().describe('What it answers. cadflow refuses an answer that does not fit, from your code or from a package in its chain. Without it, the answer can be any JSON'),
+    defaults: z
+      .record(fieldName, z.union([z.string(), z.number(), z.boolean()]))
+      .optional()
+      .describe('A value for each field of `args` a caller may leave out, such as { "under": 2 }. Each names a string, number, integer or boolean field of `args` and fits it'),
   })
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
-  .describe('A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place');
+  .superRefine((c, context) => {
+    for (const [name, value] of Object.entries(c.defaults ?? {})) {
+      const field = c.args?.properties?.[name];
+      if (!field) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is not a field of args` });
+      else if (!['string', 'number', 'integer', 'boolean'].includes(field.type)) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is a ${field.type}: only a string, number, integer or boolean field takes a default` });
+      else {
+        const wrong = problemWith(field, value);
+        if (wrong) context.addIssue({ code: 'custom', path: ['defaults', name], message: `The default does not fit ${name}: ${wrong.replace(/^the value: /, '')}` });
+      }
+    }
+  })
+  .meta({
+    description: 'A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place',
+    examples: [
+      {
+        id: 'acme.short',
+        title: 'Find short edges',
+        places: ['partStudio'],
+        args: { type: 'object', properties: { under: { type: 'number', minimum: 0, description: 'The length an edge is shorter than, in millimeters' } }, required: ['under'] },
+        result: { type: 'array', items: { type: 'string' } },
+        defaults: { under: 2 },
+      },
+    ],
+  });
 
 const corner = z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
 
@@ -309,7 +341,6 @@ export const settingType = z.enum(manifestSetting.options.map((s) => s.shape.typ
 const canHave = (setting: ManifestSetting, is: boolean | string | number): boolean =>
   setting.type !== 'secret' && settingValueOf(setting).safeParse(setting.type === 'choices' || setting.type === 'list' ? [is] : is).success;
 
-const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 /**
  * The errors cadflow itself gives a call to a function, whoever calls: package code, host code or
  * an outside program. A function's own errors cannot reuse these codes, nor those below.
@@ -616,7 +647,7 @@ const packageSource = z
   .describe('Where it came from: a GitHub release, which updates itself; a folder the person picked, loaded in place and never updated; or a folder copied into the packages folder by hand, never updated');
 export type PackageSource = z.infer<typeof packageSource>;
 
-const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
+export const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
 
 export const packageInfo = z.object({
   id: z.string().describe("The manifest's id, or packages/<folder> when no id can be read from it or another folder has the same id"),

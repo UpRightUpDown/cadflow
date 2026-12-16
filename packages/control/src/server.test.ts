@@ -35,7 +35,7 @@ async function start() {
   const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
   const operations = new Operations();
   operations.handle(echo, ({ text }) => {
-    if (text.length > 10) throw new OperationError('too-long', 'The text is too long.');
+    if (text.length > 10) throw new OperationError('too-long', 'The text is too long.', { fields: [{ path: 'text', message: 'Keep it to 10 characters' }] });
     return { text };
   });
   operations.handle(shout, ({ text }) => ({ text }));
@@ -131,6 +131,14 @@ describe('the control server', () => {
     expect(await failure('nope', {})).toEqual([-32601, 'unknown-operation']);
     expect(await failure('test.echo', { text: 'far too long' })).toEqual([-32000, 'too-long']);
     expect(await failure('test.echo', [])).toEqual([-32602, 'invalid-args']);
+  });
+
+  it('hands a client what is wrong with each field, so it can point at the argument', async () => {
+    const { userFolder } = await start();
+    const client = await ControlClient.connect(userFolder);
+    running.push(client);
+    const error = await client.callByName('test.echo', { text: 'far too long' }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'too-long', fields: [{ path: 'text', message: 'Keep it to 10 characters' }] });
   });
 
   it('answers a message that is not JSON with a parse error', async () => {

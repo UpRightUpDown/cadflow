@@ -76,6 +76,23 @@ export function packageReference(m: Manifest): string {
     out.push('## Commands', '', '| Command | Title | Works in | Keys |', '|---|---|---|---|');
     for (const c of m.commands) out.push(`| \`${c.id}\` | ${c.title} | ${c.places.join(', ')} | ${(c.keys ?? []).join(', ')} |`);
     out.push('');
+    // A typed command's checks, as commands.describe tells them; an untyped one takes any object.
+    for (const c of m.commands.filter((c) => c.args || c.result)) {
+      const defaults = Object.entries(c.defaults ?? {}).map(([name, value]) => `- \`${name}\`: \`${JSON.stringify(value)}\``);
+      out.push(
+        `### ${c.id}`,
+        '',
+        '**Takes:**',
+        '',
+        c.args ? fence('ts', typeScriptOf(c.args)) : 'Any object: its manifest does not say.',
+        '',
+        ...(defaults.length > 0 ? ['**Defaults:**', '', ...defaults, ''] : []),
+        '**Answers:**',
+        '',
+        c.result ? fence('ts', typeScriptOf(c.result)) : 'Any JSON: its manifest does not say.',
+        '',
+      );
+    }
   }
   if (m.settings.length > 0) {
     out.push('## Settings', '', '| Setting | Title | Type | Default |', '|---|---|---|---|');

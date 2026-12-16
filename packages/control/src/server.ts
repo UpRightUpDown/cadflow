@@ -246,7 +246,7 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
         send({
           jsonrpc: '2.0',
           id,
-          error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code } },
+          error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code, ...(failure.fields ? { fields: [...failure.fields] } : {}) } },
         });
       },
     ));

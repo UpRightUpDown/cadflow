@@ -1361,9 +1361,11 @@ export interface Commands {
    * Gives cadflow the code to run for one of your package's commands. cadflow runs it when the
    * person presses the command's key or picks it in the palette, or when an outside program runs
    * it: page code in the tab on screen, host code in your host. The code gets the command's arguments: those an outside program gave,
-   * as changed by any package on the way, or an empty object. What the code returns, as JSON, is
-   * the command's answer to outside control. If it throws, the command fails with the error's
-   * message. A command in page code that has not answered within 60 seconds fails too: cadflow
+   * as changed by any package on the way, or an empty object. When the manifest gives the command
+   * `args`, cadflow fills in its `defaults` and checks the arguments first, so the code gets only
+   * arguments that fit. What the code returns, as JSON, is the command's answer to outside control;
+   * when the manifest gives a `result`, an answer that does not fit fails the command with
+   * `invalid-result`. If it throws, the command fails with the error's message. A command in page code that has not answered within 60 seconds fails too: cadflow
    * does not stop its code, and drops what it returns later. Time spent waiting on the person
    * does not count: while your package holds the keyboard and pointer, as `screen.pick`,
    * `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while

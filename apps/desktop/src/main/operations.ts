@@ -16,6 +16,7 @@ import {
   type Tab,
 } from '@cadflow/contracts/operations';
 import {
+  commandsDescribe,
   commandsList,
   commandsRun,
   keysAdd,
@@ -124,11 +125,19 @@ export function registerBrowserOperations(
   });
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
+  operations.handle(commandsDescribe, ({ id }) => {
+    const command = packages.describeCommand(id);
+    if (!command) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+    return { command };
+  });
   operations.handle(commandsRun, async ({ id, args }, caller) => {
     // A command that does what an operation does needs that operation's access, however it is asked.
     const needed = commands.access(id);
     if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
+      // A command whose package is installed but not on, or went off while its chain ran, says so.
+      const off = error instanceof OperationError && error.code === 'command-not-found' ? packages.describeCommand(id)?.unavailable : undefined;
+      if (off?.code === 'package-off') throw new OperationError('package-off', off.message, { cause: error });
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
       if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;
