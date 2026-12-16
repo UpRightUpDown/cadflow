@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { placeNames } from '@cadflow/contracts/package';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { commandsDescribe, commandsRun, keysAdd, type CommandDescription, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
@@ -70,6 +70,9 @@ export function Palette({ state }: { state: ShellState }) {
           <CommandPage key={opened.command.id} state={state} opened={opened} onBack={() => setOpened(null)} />
         ) : (
           <div
+            // It takes the focus a click on its empty part lets go of, so Esc and Tab still reach it.
+            tabIndex={-1}
+            className="outline-none"
             onKeyDown={(event) => {
               if (event.key === 'Escape') close();
               if (event.key === 'Tab' && !event.shiftKey && selected && event.target instanceof HTMLInputElement) {
@@ -138,29 +141,40 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
   const titleId = `palette-page-${command.id}`;
   const nameOf = (pkg: string) => state.packages.find((p) => p.id === pkg)?.name ?? pkg;
 
-  const submit = () => {
+  // Whether the page is still open. A run from it said cadflow need not show its failure, so one that
+  // fails after the page went is said here instead, where it would have been.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => void (live.current = false);
+  }, []);
+  const settle = useCallback((answer: Outcome) => {
+    if (!live.current) return void (answer.kind === 'error' && window.cadflow.sayUnshown(answer.message));
+    setOutcome(answer);
+    setRunning(false);
+  }, []);
+
+  const submit = async () => {
     const given = args();
     if (!command.result) {
       // It answers nothing, so the palette closes as it runs, as from the list, and the command keeps
-      // the page or screen it opens. What it was given is checked first, so a refusal shows here.
-      const checked = command.args ? filledArgs(command.title, command.args, command.defaults, given) : null;
-      if (checked && 'error' in checked) return setOutcome({ kind: 'error', ...checked.error });
+      // the page or screen it opens. It is described again first, so a package that went off or
+      // changed since the page opened, or a value that does not fit, is said here.
+      const now = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, outcomeOf);
+      if ('kind' in now) return settle(now);
+      if (now.unavailable) return settle({ kind: 'error', code: now.unavailable.code, message: now.unavailable.message, fields: [] });
+      const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
+      if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
       void close().then((closed) => closed && run(command.id, given));
       return;
     }
     setRunning(true);
-    void runOf(command.id, given).then((answer) => {
-      setOutcome(answer);
-      setRunning(false);
-    });
+    void runOf(command.id, given).then(settle);
   };
 
   useEffect(() => {
-    void opened.running?.then((answer) => {
-      setOutcome(answer);
-      setRunning(false);
-    });
-  }, [opened.running]);
+    void opened.running?.then(settle);
+  }, [opened.running, settle]);
 
   useEffect(() => {
     // Esc goes back to the list wherever the focus is, even on nothing after a click on the page.
@@ -200,7 +214,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!running) submit();
+          if (!running) void submit();
         }}
         // A held Enter runs it once.
         onKeyDown={(event) => event.key === 'Enter' && event.repeat && event.preventDefault()}
@@ -261,7 +275,8 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
               requestAnimationFrame(() => document.getElementById(`palette-arg-${marked.path.split('.')[0]}`)?.focus());
             }
           }}
-          renderWarning={(keys) => <KeysTaken state={state} keys={keys} other={(binding) => binding.command !== command.id} />}
+          // Your own line for this command with other values counts too: the later line wins.
+          renderWarning={(keys) => <KeysTaken state={state} keys={keys} other={(binding) => binding.command !== command.id || binding.source === 'you'} />}
         />
       )}
       {saved && (

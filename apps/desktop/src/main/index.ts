@@ -500,13 +500,11 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
-sayFailures(commands, {
-  log: (text) => log.write('warn', 'cadflow', text),
-  // A package's failing command may have said so already.
-  warn: (text) => {
-    if (packages.notice?.text !== text) packages.pages.say(text, 'warning');
-  },
-});
+// A package's failing command may have said so already.
+const warnPerson = (text: string) => {
+  if (packages.notice?.text !== text) packages.pages.say(text, 'warning');
+};
+sayFailures(commands, { log: (text) => log.write('warn', 'cadflow', text), warn: warnPerson });
 packages.ownTabs = {
   show: (url) => browser.shell().tabs.show(url),
   close: async (url) => {
@@ -576,6 +574,9 @@ ipcMain.on(channels.preview, (event, value: unknown) => {
   if (!shell?.isShellFrame(event) || event.sender !== shell.window.webContents) return;
   const parsed = previewBounds.safeParse(value);
   if (parsed.success) shell.preview(parsed.data);
+});
+ipcMain.on(channels.unshown, (event, text: unknown) => {
+  if (shell?.isShellFrame(event) && typeof text === 'string') warnPerson(text.slice(0, 300));
 });
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
   const parsed = tourAnchorSchema.nullable().safeParse(value);

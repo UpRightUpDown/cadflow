@@ -9,6 +9,8 @@ interface Bridge {
   onState(listener: (state: unknown) => void): () => void;
   onEvent(listener: (event: unknown) => void): () => void;
   setRecording(recording: boolean): void;
+  /** Says at the right end of the address bar why a command failed whose screen went before it could. */
+  sayUnshown(text: string): void;
   setTourAnchor(anchor: TourAnchor | null): void;
   preview(bounds: PreviewBounds): void;
 }

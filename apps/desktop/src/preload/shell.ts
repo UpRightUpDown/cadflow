@@ -33,6 +33,7 @@ const bridge = {
     return () => eventListeners.delete(each);
   },
   setRecording: (recording: boolean) => ipcRenderer.send(channels.recording, recording),
+  sayUnshown: (text: string) => ipcRenderer.send(channels.unshown, text),
   setTourAnchor: (anchor: TourAnchor | null) => ipcRenderer.send(channels.tourAnchor, anchor),
   preview: (bounds: PreviewBounds) => ipcRenderer.send(channels.preview, bounds),
 };

@@ -11,6 +11,8 @@ export const channels = {
   editable: 'cadflow:editable',
   /** Shell to main: the keys screen is recording keys, so they must not run commands. */
   recording: 'cadflow:recording',
+  /** Shell to main: why a command failed that a screen ran and said it would show, but that screen went first. */
+  unshown: 'cadflow:unshown',
   /** Shell to main: where the control the tour's step points at sits, so the overlay can point at it. */
   tourAnchor: 'cadflow:tour-anchor',
   /** Shell to main: draw or clear the drop target over the native pages. */
