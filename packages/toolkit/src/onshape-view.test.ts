@@ -80,9 +80,15 @@ function page(elementType = 0) {
   const tree = new Map<string, unknown>([['Origin', treeNode('Origin')], ['Ma', treeNode('Instance', 'Bolt <1>')], ['Mb', treeNode('Instance', 'Frame <1>')], ['mateList.F1', treeNode('Mate', 'Hinge')], ['mateList.C1', treeNode('MateConnector', 'Top')], ['mateList.R1', treeNode('MateRelation', 'Gears')]]);
   let perspective = false;
   const camera = { eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1, isPerspective: () => perspective, getPerspectiveCamera: () => ({ angle: 45 }), getOrthographicCamera: () => camera };
+  let animating = false;
   const viewer = {
     getCamera: () => camera,
     animateToView: (view: { viewMatrix: number[]; cameraViewport?: number[]; isPerspective: boolean }) => {
+      // Onshape drops a turn while another runs.
+      if (animating) return;
+      animating = true;
+      // The camera is all but there a while before the turn ends.
+      setTimeout(() => (animating = false), 60);
       const m = view.viewMatrix;
       const direction = m.slice(8, 11).map((n) => -n);
       perspective = view.isPerspective;
@@ -91,6 +97,7 @@ function page(elementType = 0) {
       // Its extent comes a moment after its turn.
       if (view.cameraViewport) setTimeout(() => Object.assign(camera, { top: view.cameraViewport![0], bottom: view.cameraViewport![1] }), 20);
     },
+    getAnimationController: () => ({ isCameraAnimating: () => animating }),
     getRenderingMode: () => mode,
     requestDraw: () => undefined,
     onAppearanceConstantsUpdated: () => undefined,
@@ -444,6 +451,40 @@ describe('onshapeView', () => {
       value: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: true, height: null },
     });
     await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('turns the camera again right after a turn, which Onshape would drop while the first still runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const view = onshapeView({ fail: [] }, page().root);
+      const camera = { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] };
+      const both = Promise.resolve(view.call('view.setCamera', { camera: { ...camera, height: 150 } })).then(() => view.call('view.setCamera', { camera: { ...camera, height: 160 } }));
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(both).resolves.toMatchObject({ value: { height: 160 } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('turns nothing when the tab on screen changes while the view stops turning', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = page();
+      const view = onshapeView({ fail: [] }, p.root);
+      const camera = { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] };
+      const first = view.call('view.setCamera', { camera: { ...camera, height: 150 } });
+      // The second asks while the first still turns, and the person changes tab as it waits.
+      await vi.advanceTimersByTimeAsync(10);
+      const second = view.call('view.setCamera', { camera: { ...camera, height: 160 } });
+      await vi.advanceTimersByTimeAsync(10);
+      p.showTab('e2');
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(first).resolves.toMatchObject({ value: { height: 150 } });
+      await expect(second).resolves.toMatchObject({ error: { code: 'wrong-place' } });
+      expect(p.camera).toMatchObject({ top: 0.075, bottom: -0.075 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cuts the view with planes given in millimeters, and with none takes the cut away', () => {
@@ -1080,6 +1121,7 @@ function picturePage(elementType = 0) {
   const viewer = {
     getCamera: () => camera,
     animateToView: () => undefined,
+    getAnimationController: () => ({ isCameraAnimating: () => false }),
     requestDraw: () => undefined,
     isReadyForDrawing: () => true,
     viewManipulator: { hide: () => (cube = false), show: () => (cube = true) },

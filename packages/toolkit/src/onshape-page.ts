@@ -170,6 +170,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         return viewer;
       },
     },
+    // Whether the view is still turning. While it turns, Onshape drops any other turn or fit, and
+    // the camera can already be all but where it ends.
+    cameraAnimation: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        const animation = has(viewer, 'getAnimationController') ? (viewer as { getAnimationController: () => unknown }).getAnimationController() : null;
+        if (!has(animation, 'isCameraAnimating')) throw new Missing('Not found on the viewer.');
+        return animation;
+      },
+    },
   };
 
   function list(getter: string): { models: unknown[]; eventObservable: { subscribe: (fn: () => void) => { unsubscribe: () => void } } } {
@@ -223,6 +234,16 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       };
       look();
     });
+  }
+
+  // A turn or fit waits for the view to stop and answers once it has stopped again, so the next one
+  // is not dropped. It is for the tab it was asked in, so one that changes meanwhile turns nothing.
+  const still = () => !(use('cameraAnimation') as { isCameraAnimating: () => boolean }).isCameraAnimating();
+  const tabNow = () => `${String(get(use('documentModel'), 'workspaceId'))}:${String(get(use('activeElement'), 'elementId'))}`;
+  async function viewStill(): Promise<void> {
+    const tab = tabNow();
+    await settle(still, undefined, 'Onshape is still turning the view. Try again once it stops.');
+    if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed before the view stopped turning, so cadflow turned nothing.');
   }
 
   // A feature of the feature list as partStudio.features lists it.
@@ -1332,20 +1353,24 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     },
     'view.turnTo': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer', 'standardViews', 'shownView'],
+      needs: ['documentModel', 'activeElement', 'viewer', 'standardViews', 'shownView', 'cameraAnimation'],
       run: (args) => {
         const view = args.view;
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
-        (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
-        const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view];
-        return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
+        const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view] && still();
+        return viewStill().then(() => {
+          (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
+          return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
+        });
       },
     },
     'view.fit': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer', 'zoomFit'],
-      run: () => {
+      needs: ['documentModel', 'activeElement', 'viewer', 'zoomFit', 'cameraAnimation'],
+      run: async () => {
+        await viewStill();
         (use('zoomFit') as { zoomFit: () => void }).zoomFit();
+        return settle(still, undefined, 'Onshape did not finish fitting the view in time.');
       },
     },
   };

@@ -83,7 +83,7 @@ Onshape's server works both out; the Measure and Mass properties tools ask it ov
 {% /aside %}
 
 - **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.
-- **Views animate.** `animateToStandardView` returns at once and turns the camera over the next half second, and it ignores a name it does not know. `view.turnTo` answers only once the canvas reports the view, and fails if it never does.
+- **Views animate.** `animateToStandardView`, `zoomFit` and `animateToView` return at once and turn the camera over the next half second, and `animateToStandardView` ignores a name it does not know. While one turn runs, Onshape drops any other, and the camera is all but where it ends a frame or two before the turn does. So every view function waits for the viewer's animation controller to say no turn is running, both before it starts and before it answers, and fails if the view never shows what it asked for.
 - **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.
 - **Module numbers and export names change every build.** Find code by its text, never by number or export name.
 - **Watchers run inside Onshape's code.** A selection or version listener is called while Onshape is still changing things. The toolkit hands what it saw to cadflow on a task of its own, so a slow or failing package never holds Onshape up.
