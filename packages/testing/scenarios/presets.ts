@@ -131,7 +131,8 @@ for (const theme of ['light', 'dark'] as const) {
     console.log(`  ${theme}: commands.list and packages.list show only Alt+Shift+Y for the command, not the preset's key`);
 
     // A long preset wraps in full under its keys, as a short one shows on one line.
-    const note = 'Check every edge of the top plate against the drawing, including the chamfers on the mounting holes and the slot for the cable, then report the shortest edges first.';
+    // It has no space to break at, so it wraps only because the line may break anywhere.
+    const note = 'top_plate_edges_against_the_drawing_'.repeat(6);
     await client.call(keysAdd, { keys: 'Ctrl+Alt+L', command: 'acme.presets.say', args: { note } });
     await client.call(shellShow, { screen: 'keys', search: 'Say what' });
     const values = (text: string) =>
