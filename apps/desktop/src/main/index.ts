@@ -82,13 +82,18 @@ const testRun = (() => {
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 // One cadflow per user folder, whatever profile each runs on: two would save the same files over
-// each other. A second start hands over to the first, which comes to the front as it does for one on
-// the same profile, and ends here before it reads the folder. If the hold itself fails, cadflow runs.
-const held = await holdUserFolder(folder, () => {
-  if (started) bringForward();
-}).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+// each other. A second start ends here before it reads the folder; a person's hands over to the
+// first, which comes to the front as it does for one on the same profile, and an unseen run's only
+// looks, so a test never takes over a person's window. If the hold itself fails, cadflow runs.
+const held = await holdUserFolder(
+  folder,
+  () => {
+    if (started && !quitting) bringForward();
+  },
+  !unseen,
+).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
 if (held === null) {
-  console.error(`cadflow is already open on the user folder ${folder}, so it came to the front.`);
+  console.error(`cadflow is already open on the user folder ${folder}${unseen ? '.' : ', so it came to the front.'}`);
   app.exit(0);
   process.exit(0);
 }
@@ -600,7 +605,7 @@ void app.whenReady().then(async () => {
 // A start that comes before the first window brings nothing forward: the window comes up as its
 // own start asked, on screen or off.
 app.on('second-instance', () => {
-  if (started) bringForward();
+  if (started && !quitting) bringForward();
 });
 
 function bringForward(): void {

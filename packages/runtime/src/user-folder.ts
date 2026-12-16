@@ -46,38 +46,47 @@ function folded(path: string): string {
 
 /**
  * Makes the user folder and holds it, so one cadflow at a time on this computer uses it, whatever
- * profile each runs on. When another process holds it, this one tells it, which calls that
- * process's `onAnother`, and answers null. The hold is a local socket named for the folder's real path.
+ * profile each runs on. When another process holds it, this one answers null, and with `tell` tells
+ * it, which calls that process's `onAnother`. When the hold is taken but no one answers, it throws.
+ * The hold is a local socket named for the folder's real path.
  */
-export async function holdUserFolder(folder: string, onAnother: () => void): Promise<Server | null> {
+export async function holdUserFolder(folder: string, onAnother: () => void, tell = true): Promise<Server | null> {
   mkdirSync(folder, { recursive: true });
   const key = createHash('sha256').update(folded(realpathSync.native(folder))).digest('hex').slice(0, 16);
   const name = `cadflow-${key}`;
   // Windows' named pipes and Linux's abstract sockets live only as long as their process. macOS has
   // neither, so its socket is a file, which a cadflow that stopped leaves behind with no one on it.
   const socket = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : process.platform === 'linux' ? `\0${name}` : join(tmpdir(), `${name}.sock`);
-  const held = await listen(socket, onAnother);
-  // Connecting is how the holder is told.
-  if (held || (await answers(socket)) || process.platform !== 'darwin') return held;
-  rmSync(socket, { force: true });
-  return listen(socket, onAnother);
+  // Twice, since the holder can close between this start's two looks.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const held = await listen(socket, onAnother);
+    if (held) return held;
+    if (await reach(socket, tell)) return null;
+    if (process.platform === 'darwin') rmSync(socket, { force: true });
+  }
+  throw new Error(`${socket} is taken, and no cadflow answers on it.`);
 }
 
 function listen(socket: string, onAnother: () => void): Promise<Server | null> {
   return new Promise((done, fail) => {
+    // A start that tells writes to the connection; one that only looks closes it.
     const server = createServer((connection) => {
-      connection.destroy();
-      onAnother();
+      connection.on('error', () => {});
+      connection.once('data', () => {
+        connection.destroy();
+        onAnother();
+      });
     });
     server.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? done(null) : fail(error)));
     server.listen(socket, () => done(server.unref()));
   });
 }
 
-function answers(socket: string): Promise<boolean> {
+function reach(socket: string, tell: boolean): Promise<boolean> {
   return new Promise((done) => {
     const probe = connect(socket, () => {
-      probe.destroy();
+      if (tell) probe.end('\n');
+      else probe.destroy();
       done(true);
     });
     probe.once('error', () => done(false));

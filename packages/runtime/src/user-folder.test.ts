@@ -47,6 +47,29 @@ describe('holdUserFolder', () => {
     expect(again).not.toBeNull();
     await Promise.all([again, other].map((held) => new Promise((done) => held!.close(done))));
   });
+
+  it('learns a folder is held without telling the holder when asked only to look', async () => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-hold-')), 'user');
+    let told = 0;
+    const first = await holdUserFolder(folder, () => told++);
+    expect(await holdUserFolder(folder, () => {}, false)).toBeNull();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(told).toBe(0);
+    // The holder still hears a start that tells it.
+    expect(await holdUserFolder(folder, () => {})).toBeNull();
+    await vi.waitFor(() => expect(told).toBe(1));
+    await new Promise((done) => first!.close(done));
+  });
+
+  it('takes the folder when its holder closes as this start begins', async () => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-hold-')), 'user');
+    const first = await holdUserFolder(folder, () => {});
+    const second = holdUserFolder(folder, () => {});
+    first!.close();
+    const held = await second;
+    expect(held).not.toBeNull();
+    await new Promise((done) => held!.close(done));
+  });
 });
 
 describe('isNew', () => {

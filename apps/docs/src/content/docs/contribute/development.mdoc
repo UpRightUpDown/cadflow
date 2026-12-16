@@ -17,10 +17,10 @@ To run cadflow from source, do the following:
 3. Run `npm run dev`. The app opens with hot reload for the shell.
 {% /steps %}
 
-A run from source keeps its own profile, `cadflow-dev` in the app data folder, apart from an installed cadflow's. To start on an empty profile instead, set `CADFLOW_PROFILE_DIR` to an empty folder:
+A run from source keeps its own profile, `cadflow-dev` in the app data folder, apart from an installed cadflow's, but opens the same user folder, `~/.cadflow`. Only one cadflow opens a user folder at a time, so while an installed cadflow is open, a run from source brings it to the front and closes. To start on an empty user folder and profile of its own, set `CADFLOW_USER_FOLDER` and `CADFLOW_PROFILE_DIR` to empty folders:
 
 ```sh
-CADFLOW_PROFILE_DIR=/tmp/cadflow-run npm run dev
+CADFLOW_USER_FOLDER=/tmp/cadflow-run/user CADFLOW_PROFILE_DIR=/tmp/cadflow-run/profile npm run dev
 ```
 
 ## Drive the app from outside
