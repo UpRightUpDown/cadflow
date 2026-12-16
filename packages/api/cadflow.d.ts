@@ -298,8 +298,9 @@ export type FeatureReference = { feature: string };
  * - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's,
  *   takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or
  *   name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs
- *   to check each value before anything is sent; one it cannot read takes its inputs by id, and
- *   so does a feature an earlier change in the same part of a step adds, which is not there yet.
+ *   to check each value before anything is sent, and refuses the step when Onshape does not offer
+ *   that Part Studio. A feature an earlier change in the same part of a step adds is not there yet,
+ *   so its reference takes its inputs by id.
  *   Inputs left out keep their values. An input passed through from this Part Studio's
  *   configuration takes the value and follows it no more. cadflow sets only a reference that
  *   points at a Part Studio already, as Onshape's dialog makes one.

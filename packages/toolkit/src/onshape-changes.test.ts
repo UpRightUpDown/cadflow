@@ -1077,17 +1077,15 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual([]);
   });
 
-  it("inserts from a version whose inputs it cannot read by its lists' ids, as Onshape's own query takes them, and nothing else", async () => {
-    const page = studio({ otherStudio: true, versionsUnreadable: true });
-    const changes = onshapeChanges(page.root);
+  it('refuses an insert in a configuration from a version whose inputs it cannot read, and sends nothing', async () => {
     const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
-    const run = (configuration: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration } }]) });
-    expect(await run({ List_bolt: 'M3' })).toHaveProperty('value');
-    expect(await run({ List_bolt: 'M3', Long: true })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('only list inputs there') } });
-    // A read that never answers leaves the same query to try.
+    const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) };
+    const refused = studio({ otherStudio: true, versionsUnreadable: true });
+    expect(await onshapeChanges(refused.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape offers nothing to insert from that tab') } });
+    expect(refused.sent).toEqual([]);
     const silent = studio({ otherStudio: true, versionsUnreadable: 'silent' });
-    const silentChanges = onshapeChanges(silent.root);
-    expect(await silentChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) })).toHaveProperty('value');
+    expect(await onshapeChanges(silent.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'failed' } });
+    expect(silent.sent).toEqual([]);
   });
 
   it('refuses an insert into a Part Studio that Onshape offers nothing for, before anything is sent', async () => {
@@ -1462,17 +1460,17 @@ describe('onshapeChanges', () => {
     expect(refused.sent).not.toContain('ui.GBTUiCancel');
   });
 
-  it('sets a reference to a Part Studio it cannot read by its inputs\' ids, and refuses names there', async () => {
-    const page = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { message: expect.stringContaining('so give them by id') } });
+  it('refuses to set a reference to a Part Studio it cannot read, by ids or names, and sends nothing', async () => {
+    const step = (parameters: unknown) => ({ elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: parameters } }]) });
+    const unread = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
+    const refused = { error: { code: 'rejected', message: "Onshape does not offer the Part Studio importDerived's partStudio points at, so cadflow cannot read its inputs." } };
+    expect(await onshapeChanges(unread.root).call('partStudio.change', step({ List_src: 'Large' }))).toEqual(refused);
+    expect(await onshapeChanges(unread.root).call('partStudio.change', step({ Size: 'Small' }))).toEqual(refused);
+    expect(unread.sent).toEqual([]);
     // A reference whose source cadflow cannot make out is the same.
     const odd = studio({ derived: true, derivedFrom: 'something else' });
-    const oddRun = (step: unknown[]) => onshapeChanges(odd.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await oddRun([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
-    expect(await oddRun([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('so give them by id') } });
+    expect(await onshapeChanges(odd.root).call('partStudio.change', step({ List_src: 'Large' }))).toEqual(refused);
+    expect(odd.sent).toEqual([]);
   });
 
   it('sets a length, a checkbox and text a Derived feature takes, each as its kind takes it, and refuses a value of the wrong kind', async () => {
@@ -2560,13 +2558,13 @@ describe('onshapeChanges', () => {
     expect(limited.sent).toEqual([]);
   });
 
-  it('refuses a library or a material it cannot find, naming what is there and the names it may mean, and sends nothing', async () => {
+  it('refuses a library or a material it cannot find, naming what is there, and sends nothing', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
-    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
-    // A name spelled another way still finds the material it means.
-    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
+    // Only the exact name finds a material: one spelled another way is not guessed at.
+    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Its materials are Aluminum - 6061') } });
+    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminium - 6061. Its materials are Aluminum - 6061') } });
     expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
     expect(page.sent).toEqual([]);
   });

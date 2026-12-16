@@ -880,28 +880,6 @@ export function changesKit(world: PageWorld): void {
   // The library Onshape's own material dialog lists first, by the document its code names.
   const onshapeLibraries = '2718281828459eacfeeda11f';
   const nameMatch = (a: string, b: string) => a.trim() === b.trim();
-  // The names a person may have meant: those that hold what they typed, then those a few letters
-  // from it, nearest first, such as Aluminum for Aluminium.
-  const closeNames = (names: string[], asked: string) => {
-    const want = asked.trim().toLowerCase();
-    const apart = (a: string, b: string) => {
-      let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-      for (let i = 1; i <= a.length; i++) {
-        const next = [i];
-        for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-        row = next;
-      }
-      return row[b.length]!;
-    };
-    const holding = names.filter((n) => n.toLowerCase().includes(want));
-    const near = names
-      .filter((n) => !holding.includes(n))
-      .map((n) => ({ n, d: apart(n.toLowerCase(), want) }))
-      .filter(({ d }) => d <= Math.max(2, Math.floor(want.length / 4)))
-      .sort((x, y) => x.d - y.d)
-      .map(({ n }) => n);
-    return [...holding, ...near].slice(0, 10);
-  };
   // Each library is read once a step, whatever number of parts take its materials.
   async function libraryMaterials(plan: PlannedChange[], { ask }: ReturnType<typeof reads>): Promise<Map<PlannedChange, LibraryMaterial>> {
     const found = new Map<PlannedChange, LibraryMaterial>();
@@ -925,11 +903,8 @@ export function changesKit(world: PageWorld): void {
       const { materials = [], propertyDefinitions = [], externalElementReference } = await ask<Read>(`${from.documentId}/${from.elementId}`, () =>
         call(resource, 'getLibraryAtRecentVersion', { documentId: from.documentId, elementId: from.elementId }),
       );
-      const material = materials.find((m) => nameMatch(m.displayName, name)) ?? materials.find((m) => nameMatch(m.id, name));
-      if (!material) {
-        const close = closeNames(materials.map((m) => m.displayName.trim()), name);
-        throw fail('not-found', `${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.join(', ')}.` : ''}`);
-      }
+      const id = oneNamed(name, materials.map((m) => ({ id: m.id, name: m.displayName.trim() })), ['material', 'materials'], from.libraryName);
+      const material = materials.find((m) => m.id === id)!;
       // As the dialog picks one: its own words, the library's name and reference, and a value for
       // each property the library defines.
       found.set(change, {
@@ -1002,14 +977,8 @@ export function changesKit(world: PageWorld): void {
     };
     const partNamed = (id: string) => partsNow().find((p) => p.id === id);
     const partId = (given: string) => oneNamed(given, partsNow().map((p) => ({ id: p.id, name: p.name })), ['part', 'parts'], 'This Part Studio');
-    // Without Onshape's part list no part change is made, so none needs it.
-    const partIds = () => {
-      try {
-        return partsNow().map((p) => p.id);
-      } catch {
-        return [];
-      }
-    };
+    // Only a part change reads which parts were there, and none is made without Onshape's part list.
+    const partIds = () => (world.found('partProperties') ? partsNow().map((p) => p.id) : []);
     const first = kept.atStart === undefined;
     kept.atStart ??= { parts: new Set(partIds()), features: new Set(features().map((n) => String(n.get('featureId')))) };
     const atStart = kept.atStart;
@@ -2577,19 +2546,12 @@ export function changesKit(world: PageWorld): void {
       const nothing = () => new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
       let configuration: Msg[] = [];
       if (Object.keys(asked).length > 0) {
-        const tab = await contents(from.documentId, 'v', from.versionId).then(
-          (offered) => offered.find((o) => o.element?.elementId === from.elementId),
-          (error: unknown) => {
-            // A read Onshape refused or did not answer in time leaves the socket's own query to try.
-            if (error instanceof Missing || ['rejected', 'failed'].includes(String((error as { code?: unknown }).code))) return undefined;
-            throw error;
-          },
-        );
-        if (tab) configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
-        // A version whose inputs cannot be read still takes list inputs by their ids and options'
-        // ids, as the Insert dialog's own query does; Onshape's answer says whether it has them.
-        else if (Object.values(asked).every((value) => typeof value === 'string')) configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
-        else throw new RangeError("cadflow could not read that tab's inputs, so it takes only list inputs there, by their ids and their options' ids.");
+        const offered = await contents(from.documentId, 'v', from.versionId).catch((error: unknown) => {
+          throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
+        });
+        const tab = offered.find((o) => o.element?.elementId === from.elementId);
+        if (!tab) throw nothing();
+        configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
       }
       const answer = (await once(JSON.stringify(['other', from, asked]), () => {
         const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
@@ -3861,17 +3823,11 @@ export function changesKit(world: PageWorld): void {
             const reference = held.find((p) => p.parameterId === id);
             if (!('lookup' in value) || !reference?.getMessageName().startsWith('bsedit.GBTMParameterReference') || !Array.isArray(reference.configuration) || !reference.namespace) continue;
             const owner = `${String(found.get('featureType'))}'s ${id}`;
-            // A Part Studio that cannot be read, such as one the person can no longer open, still
-            // takes its inputs by id, as the reference holds them.
-            const byIds = Object.keys(value.lookup).every((key) => (reference.configuration as Msg[]).some((entry) => entry.parameterId === key));
+            const unread = () => fail('rejected', `Onshape does not offer the Part Studio ${owner} points at, so cadflow cannot read its inputs.`);
             const specs = await insertable.referencedInputs(String(reference.namespace)).catch((error: unknown) => {
-              if (byIds || error instanceof Missing || (error as { code?: unknown }).code === 'rejected') return undefined;
-              throw error;
+              throw (error as { code?: unknown }).code === 'rejected' ? unread() : error;
             });
-            if (!Array.isArray(specs)) {
-              if (byIds) continue;
-              throw new RangeError(`cadflow could not read the inputs of the Part Studio ${owner} points at, so give them by id.`);
-            }
+            if (!Array.isArray(specs)) throw unread();
             parameters[id] = { lookup: Object.fromEntries(valuesFor(owner, described(specs), value.lookup)) };
           }
           return { ...change, parameters };
