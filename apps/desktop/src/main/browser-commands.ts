@@ -11,7 +11,6 @@ import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
-import type { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import type { ShellWindow } from './shell-window.ts';
 import type { Tour } from './tour.ts';
 import type { CheckResult, Updates } from './updates.ts';
@@ -29,7 +28,6 @@ export interface Browser {
   installs: PackageInstalls;
   packages: Packages;
   tour: Tour;
-  signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
   /** Puts the `cadflow` command line on the person's PATH or takes it off, answering what it did. */
   commandLine: { add: () => Promise<string>; remove: () => Promise<string> };
   programs: Programs;
@@ -183,13 +181,6 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'tour.next', title: 'Next step of the tour', available: touring, run: () => browser.tour.next() });
   add({ id: 'tour.back', title: 'Previous step of the tour', available: () => touring() && browser.tour.step !== 'welcome', run: () => browser.tour.back() });
   add({ id: 'tour.end', title: 'End the tour', available: touring, run: () => browser.tour.end() });
-  // No key: it is rare, and a key pressed by mistake would cost a sign-in.
-  add({
-    id: 'app.forgetOnshapeLogin',
-    title: 'Forget the saved Onshape login',
-    available: () => browser.signBackIn.saved,
-    run: () => browser.signBackIn.forget(),
-  });
 
   // They change the person's own system, so a program needs full access to run them.
   const path = (change: () => Promise<string>) => async () => {

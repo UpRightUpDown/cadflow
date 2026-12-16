@@ -54,21 +54,7 @@ Your sign-in belongs to this computer. cadflow keeps it in its own app data fold
 
 ## Stay signed in
 
-When you sign in by hand on `cad.onshape.com` and Onshape accepts it, cadflow saves the email and password you typed, encrypted with your system's key store. Later, when Onshape ends your session and a tab lands on its sign-in page, cadflow types the saved login in for you, as a browser's password manager would. The tab goes back to the page it was on, and so does every other tab that was waiting at the sign-in page.
-
-cadflow stops signing you in by itself until you next sign in by hand in any of these cases:
-
-- You sign out of Onshape.
-- Onshape refuses the saved login, as after you change your password. cadflow does not try again, because repeated tries could get your account locked.
-- You run **Forget the saved Onshape login** from the palette, which also deletes the saved email and password.
-
-If Onshape asks for anything more than your email and password, cadflow leaves the sign-in page to you, and tries again the next time a tab lands there. Each time cadflow stops or gives up, it writes why in the [log](/use/troubleshooting/#read-the-log).
-
-cadflow signs you back in only on `cad.onshape.com`. On an Enterprise address, you sign in by hand each time Onshape ends your session.
-
-{% aside type="note" %}
-A system with no key store, as on some Linux setups, cannot encrypt the login, so cadflow does not save it there. You sign in by hand each time Onshape ends your session.
-{% /aside %}
+You sign in on Onshape's own page, and cadflow keeps your session across restarts, as a browser that reopens your tabs does.
 
 ## Uninstall cadflow
 

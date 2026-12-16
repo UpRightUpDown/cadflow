@@ -6,7 +6,7 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
-import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
+import { tabAwake } from '@cadflow/contracts/page';
 import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
@@ -23,11 +23,9 @@ import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
 import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
-import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
-import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { commandLine } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
@@ -41,7 +39,6 @@ import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabOf } from './tabs.ts';
 import { tabEvents } from './tab-events.ts';
-import { loginStore, signInTab } from './sign-in.ts';
 import { secretStore } from './secrets.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
@@ -133,10 +130,6 @@ const watchOutside = () => {
 };
 commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
 const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
-// Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
-const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
-  warn: (message) => log.write('warn', 'cadflow', message),
-});
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
 const packages = new Packages({
@@ -403,23 +396,16 @@ function openWindow(): ShellWindow {
       contents.on('will-prevent-unload', (event) => {
         if (reloading) event.preventDefault();
       });
-      contents.on('did-navigate', (_event, url) => {
+      contents.on('did-navigate', () => {
         reloading = false;
-        void signBackIn.navigated(id, url);
       });
       contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
         if (isMainFrame) reloading = false;
       });
-      contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-        if (!isMainFrame) return;
-        packages.pages.navigated(id);
-        void signBackIn.navigated(id, url);
+      contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+        if (isMainFrame) packages.pages.navigated(id);
       });
-      signBackIn.attach(id, signInTab(contents));
-      contents.once('destroyed', () => {
-        packages.pages.detach(id);
-        signBackIn.detach(id);
-      });
+      contents.once('destroyed', () => packages.pages.detach(id));
     },
     onChange: () => {
       push();
@@ -470,7 +456,6 @@ const browser = {
   say: (text: string) => packages.pages.say(text, 'info'),
   documentOf: (page: number) => packages.pages.documentOf(page),
   tour,
-  signBackIn,
   commandLine: commandLine({
     launcher: app.isPackaged ? join(process.resourcesPath, 'bin', process.platform === 'win32' ? 'cadflow.cmd' : 'cadflow') : null,
     platform: process.platform,
@@ -551,13 +536,11 @@ const packageWatcher = packages.watch(fileChanged);
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
 });
+// A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
+// stretch. So a tab where a step waits on Onshape stays awake until the step ends.
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
-  if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
-});
-ipcMain.on(channels.signIn, (event, message: unknown) => {
-  const login = typedSignIn.safeParse(message);
-  if (shell?.isTabFrame(event) && login.success) signBackIn.typed(event.sender.id, login.data);
+  if (shell?.isTabFrame(event) && awake.success && !event.sender.isDestroyed()) event.sender.setBackgroundThrottling(!awake.data);
 });
 ipcMain.on(channels.holding, (event, holding: unknown) => {
   if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);
@@ -594,7 +577,6 @@ void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
   startPackageTabs(packages);
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
-  session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url, details.statusCode, details.webContentsId));
   openWindow();
   if (firstRun) tour.start();
   started = true;

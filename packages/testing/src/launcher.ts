@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { appQuit, tabsScreenshot } from '@cadflow/contracts/operations';
+import { appQuit, tabsClose, tabsScreenshot } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
@@ -44,9 +44,9 @@ export const examplePackages = join(import.meta.dirname, '../packages');
 /**
  * Starts the built app on a fresh user folder and profile in the system's temp folder, never the
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
- * starts again on the same folders, as a restart would. `onshape` signs it in on the shared test
- * session (see onshape-session.ts). DevTools is on, for what outside control does not offer (see
- * devtools.ts). `packages` copies example packages into the user folder and
+ * starts again on the same folders, as a restart would. `onshape`, the address of an Onshape
+ * document, signs it in on the shared test session and checks it there (see onshape-session.ts).
+ * DevTools is on, for what outside control does not offer (see devtools.ts). `packages` copies example packages into the user folder and
  * `files` writes files there. `test` is what the run asks of the app, such as answers for its file
  * dialogs (see @cadflow/contracts/test-run). `env` adds to this process's environment, and `args`
  * go to the app. The shell is pictured in `theme`, else the theme the test run names, else dark.
@@ -54,7 +54,7 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -67,8 +67,10 @@ export async function launchApp(
   const env = { ...process.env, ...options.env };
   const theme = options.theme ?? options.test?.theme ?? readTestRun(env).theme ?? 'dark';
   const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env, args: options.args };
-  const { client, exited, quit } = options.onshape ? await startSignedIn(start) : await startWithDevtools(start);
+  const { client, exited, quit, tab } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
   try {
+    // The tab the session was checked in: a scenario opens the tabs it works in.
+    if (tab !== undefined) await client.call(tabsClose, { id: tab });
     const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
     if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
   } catch (error) {
@@ -167,7 +169,7 @@ export async function launchOnshape(
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
   if (parseAddress(document).document !== parseAddress(assembly).document) throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be tabs of the same document.');
-  const app = await launchApp({ ...options, onshape: true });
+  const app = await launchApp({ ...options, onshape: document });
   const profile = join(app.run, 'profile');
   let branch: string;
   let startVersion: string;

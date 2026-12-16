@@ -1,6 +1,10 @@
 declare const button: HTMLElement;
-declare const contents: { sendInputEvent(event: object): void };
+declare const contents: { sendInputEvent(event: object): void; debugger: { sendCommand(method: string, params?: object): Promise<unknown> } };
 button.click();
 button.dispatchEvent(new MouseEvent('click'));
 contents.sendInputEvent({ type: 'keyDown', keyCode: 'A' });
 button.dispatchEvent(new CustomEvent('cadflow-ready'));
+void contents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: 1, y: 1 });
+void contents.debugger.sendCommand(`Input.insertText`, { text: 'a' });
+export const press = 'Input.dispatchKeyEvent';
+void contents.debugger.sendCommand('Page.navigate', { url: 'https://example.com/' });

@@ -85,7 +85,7 @@ describe('oxlint-plugin-cadflow', () => {
   });
 
   it('reports faked input, except where the scenarios drive the app', () => {
-    expect(flagged('desktop/src/fakes-input.ts', 'no-fake-input')).toEqual([3, 4, 5]);
+    expect(flagged('desktop/src/fakes-input.ts', 'no-fake-input')).toEqual([3, 4, 5, 7, 8, 9]);
     expect(lines('testing/src/drives.ts')).toEqual([]);
   });
 
