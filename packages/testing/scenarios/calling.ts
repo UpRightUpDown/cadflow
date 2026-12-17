@@ -36,10 +36,8 @@ const refused = async (call: Promise<unknown>) => {
 };
 
 try {
-  let mark = await logMark(client);
+  let mark: number;
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'globex.watch: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   // Acme views is off: Globex's call to it fails with a typed error, and Globex says so.
   assert.deepEqual(await run('globex.watch.ask'), { code: 'package-off' });
@@ -53,12 +51,9 @@ try {
 
   // Turning on Initech report turns on Acme views first. Globex, which lists Acme as optional,
   // starts again so its code sees Acme.
-  mark = await logMark(client);
   await client.call(packagesTurnOn, { id: 'initech.report' });
   const order = (await client.call(packagesList, {})).packages.filter((p) => p.on).map((p) => p.id);
   assert.deepEqual(order, ['globex.watch', 'acme.views', 'initech.report']);
-  await logLine(client, 'initech.report: Started in a tab', mark);
-  await logLine(client, 'globex.watch: Started in a tab', mark);
   saw(`turned on Initech report; on now: ${order.join(', ')}`);
   assert.deepEqual(await run('globex.watch.ask'), { view: 'isometric' });
   saw('Globex asked Acme views for its view: isometric');

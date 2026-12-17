@@ -8,6 +8,7 @@ import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-ch
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
+import { planVariableStudioChanges, variableStudioKinds } from '@cadflow/toolkit/variable-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
 import { codeUrl, framesOf, guardCode } from './package-code.ts';
@@ -96,9 +97,10 @@ type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
 // `code` (a copied error keeps only its message on the way between worlds). It also keeps track of
 // the timers, animation frames, event listeners and mutation observers the package's code starts,
-// so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
-// its own copies of these functions, so this changes nothing for the page or another package. Code
-// that means harm can get round it; turning a package off reloads the tab instead.
+// so that stopping the package, as it is turned off or rebuilt or after a failed start, ends them
+// too. Each world has its own copies of these functions, so this changes nothing for the page or
+// another package. Code that means harm can get round it, but a stopped package's bridge to
+// cadflow is cut, so it keeps only what any script in the page can do.
 // cadflow's own world in a tab runs the screen library and this, and nothing of a package's. It
 // shows the progress notes of packages' hosts, and says when the person cancels one.
 const cadflowBootstrap = `(() => {
@@ -138,8 +140,7 @@ const bootstrap = `(() => {
   // The package's console writes to cadflow's log as well as the tab's. Nothing here throws into the page.
   const words = (parts) => parts.map((part) => { try { return String(part); } catch { return '[unprintable]'; } }).join(' ');
   for (const [method, level] of [['log', 'info'], ['info', 'info'], ['debug', 'info'], ['warn', 'warn'], ['error', 'error']]) {
-    const shown = g.console?.[method];
-    if (typeof shown !== 'function') continue;
+    const shown = g.console[method];
     g.console[method] = function (...parts) {
       try { raw.log(words(parts), level); } catch {}
       return shown.apply(this, parts);
@@ -159,66 +160,56 @@ const bootstrap = `(() => {
       raw.uncaught(message, stack, promise);
     } catch {}
   };
-  if (typeof g.addEventListener === 'function') {
-    g.addEventListener('error', (event) => uncaught(event, false));
-    g.addEventListener('unhandledrejection', (event) => uncaught(event, true));
-  }
-  if (typeof g.setTimeout === 'function') {
-    const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
-    const timers = new Map();
-    g.setTimeout = (fn, ms, ...args) => { if (stopped) return 0; const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
-    g.clearTimeout = (id) => { timers.delete(id); clear(id); };
-    g.setInterval = (fn, ms, ...args) => { if (stopped) return 0; const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
-    g.clearInterval = (id) => { timers.delete(id); stopEvery(id); };
-    track(() => { for (const [id, end] of timers) end(id); timers.clear(); });
-  }
-  if (typeof g.requestAnimationFrame === 'function') {
-    const [ask, cancel] = [g.requestAnimationFrame, g.cancelAnimationFrame];
-    const frames = new Set();
-    g.requestAnimationFrame = (fn) => { if (stopped) return 0; const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
-    g.cancelAnimationFrame = (id) => { frames.delete(id); cancel(id); };
-    track(() => { for (const id of frames) cancel(id); frames.clear(); });
-  }
-  if (typeof g.EventTarget === 'function') {
-    const proto = g.EventTarget.prototype;
-    const [add, remove] = [proto.addEventListener, proto.removeEventListener];
-    // Held weakly: a listener lives as long as its target holds it, and an element Onshape takes
-    // out of the page must be free to go. Gone entries are dropped as more are added.
-    const added = new Set();
-    let adds = 0;
-    const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
-    const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
-    const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
-    proto.addEventListener = function (type, listener, options) {
-      if (stopped) return;
-      if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
-        // The capture flag is read now: the package may change its options object later.
-        added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, capture: capture(options) });
-        if (++adds % 200 === 0) prune();
-      }
-      return add.call(this, type, listener, options);
-    };
-    proto.removeEventListener = function (type, listener, options) {
-      for (const entry of added) {
-        const found = live(entry);
-        if (!found) added.delete(entry);
-        else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
-      }
-      return remove.call(this, type, listener, options);
-    };
-    track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
-  }
-  if (typeof g.MutationObserver === 'function') {
-    const Original = g.MutationObserver;
-    const made = new Set();
-    // Tracked only while it observes.
-    g.MutationObserver = class extends Original {
-      #ref = new WeakRef(this);
-      observe(...args) { if (stopped) return; made.add(this.#ref); super.observe(...args); }
-      disconnect() { made.delete(this.#ref); super.disconnect(); }
-    };
-    track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
-  }
+  g.addEventListener('error', (event) => uncaught(event, false));
+  g.addEventListener('unhandledrejection', (event) => uncaught(event, true));
+  const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
+  const timers = new Map();
+  g.setTimeout = (fn, ms, ...args) => { if (stopped) return 0; const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
+  g.clearTimeout = (id) => { timers.delete(id); clear(id); };
+  g.setInterval = (fn, ms, ...args) => { if (stopped) return 0; const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
+  g.clearInterval = (id) => { timers.delete(id); stopEvery(id); };
+  track(() => { for (const [id, end] of timers) end(id); timers.clear(); });
+  const [ask, cancel] = [g.requestAnimationFrame, g.cancelAnimationFrame];
+  const frames = new Set();
+  g.requestAnimationFrame = (fn) => { if (stopped) return 0; const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
+  g.cancelAnimationFrame = (id) => { frames.delete(id); cancel(id); };
+  track(() => { for (const id of frames) cancel(id); frames.clear(); });
+  const proto = g.EventTarget.prototype;
+  const [add, remove] = [proto.addEventListener, proto.removeEventListener];
+  // Held weakly: a listener lives as long as its target holds it, and an element Onshape takes
+  // out of the page must be free to go. Gone entries are dropped as more are added.
+  const added = new Set();
+  let adds = 0;
+  const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
+  const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
+  const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
+  proto.addEventListener = function (type, listener, options) {
+    if (stopped) return;
+    if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
+      // The capture flag is read now: the package may change its options object later.
+      added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, capture: capture(options) });
+      if (++adds % 200 === 0) prune();
+    }
+    return add.call(this, type, listener, options);
+  };
+  proto.removeEventListener = function (type, listener, options) {
+    for (const entry of added) {
+      const found = live(entry);
+      if (!found) added.delete(entry);
+      else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
+    }
+    return remove.call(this, type, listener, options);
+  };
+  track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
+  const Original = g.MutationObserver;
+  const made = new Set();
+  // Tracked only while it observes.
+  g.MutationObserver = class extends Original {
+    #ref = new WeakRef(this);
+    observe(...args) { if (stopped) return; made.add(this.#ref); super.observe(...args); }
+    disconnect() { made.delete(this.#ref); super.disconnect(); }
+  };
+  track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
   // A style loads under the page's policy, not this world's, so each style the package's code
   // writes is checked against its asks first: a style property or attribute, a stylesheet's rules,
   // and HTML set as text. One that would load from a site it did not ask for throws instead.
@@ -383,7 +374,6 @@ const bootstrap = `(() => {
     ? makeScreen(raw.screen)
     : Object.freeze(Object.fromEntries([
       'ask',
-      'css',
       'dialogRow',
       'menu',
       'panel',
@@ -429,7 +419,6 @@ const bootstrap = `(() => {
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
-      setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
@@ -479,7 +468,6 @@ const bootstrap = `(() => {
       partGeometry: (part) => toolkit('partStudio.partGeometry', { part }),
       parts: () => toolkit('partStudio.parts'),
       sketch: (id) => toolkit('partStudio.sketch', { id }),
-      variables: () => toolkit('partStudio.variables'),
     }),
     programs: Object.freeze({
       run: hostOnly('programs.run'),
@@ -496,15 +484,14 @@ const bootstrap = `(() => {
     }),
     settings: Object.freeze({
       get: (id) => unwrap(raw.setting(String(id))),
+      read: tabOnly('settings.read'),
       set: (id, value) => service({ name: 'settings.set', id: String(id), value }),
     }),
     tabs: Object.freeze({
       open: (url) => service({ name: 'tabs.open', url: String(url) }),
     }),
     variableStudio: Object.freeze({
-      addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
-      deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
-      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
+      change: (changes, options) => step('variableStudio.change', changes, options),
       variables: () => toolkit('variableStudio.variables'),
     }),
     view: Object.freeze({
@@ -606,7 +593,6 @@ const leavesModel = new Set([
   'partStudio.geometry',
   'partStudio.partGeometry',
   'partStudio.folders',
-  'partStudio.variables',
   'partStudio.configuration',
   'partStudio.featureTypes',
   'partStudio.measure',
@@ -638,19 +624,20 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   const key = Object.keys(change).find((each) => kinds.includes(each)) ?? Object.keys(change)[0] ?? 'change';
   const value = change[key] ?? '';
   if (key === 'rename') return `Rename ${String(value)} to ${String(change.name)}`;
-  if (key === 'setVariable') return `Set ${String(value)} to ${String(change.expression)}`;
+  if (key === 'set') return `Set ${cut(String(value))} to ${cut(String(change.expression))}`;
+  // A Variable Studio's new variable, which the person decides on by what it holds.
+  if (key === 'add' && isJsonObject(value) && typeof value.expression === 'string') return `Add variable ${cut(String(value.name))} = ${cut(value.expression)}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
   const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
 }
+// Each step's kinds of change, by the function that sends it.
+const changeKinds: Record<string, readonly string[]> = { 'partStudio.change': partStudioKinds, 'assembly.change': assemblyKinds, 'variableStudio.change': variableStudioKinds };
 function described(name: string, args: unknown): string[] {
   const given = isJsonObject(args) ? args : {};
   const lines = (() => {
-    if (name === 'partStudio.change' || name === 'assembly.change') return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, name === 'assembly.change' ? assemblyKinds : partStudioKinds)) : [];
-    if (name === 'document.setUnits') return [`Set units: ${Object.entries(isJsonObject(given.units) ? given.units : {}).map(([kind, unit]) => `${kind} ${String(unit)}`).join(', ')}`];
-    if (name === 'variableStudio.setVariable') return [`Set ${String(given.name)} to ${String(given.expression)}`];
-    if (name === 'variableStudio.addVariable') return [`Add variable ${String(given.name)} = ${String(given.expression)}`];
-    if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
+    const kinds = Object.hasOwn(changeKinds, name) ? changeKinds[name] : undefined;
+    if (kinds) return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, kinds)) : [];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
     if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
     if (name === 'document.deleteWorkspace') return [`Delete the workspace ${String(given.workspace)}`];
@@ -681,14 +668,13 @@ const settleFor = 10_000;
 export function startPage(host: PageHost): void {
   const running = new Map<string, Running>();
   // Code that failed as it started is not run again in this page, so what it left behind does not
-  // pile up; a new revision gets a new try.
+  // pile up; a new revision, or the package turned off and on again, gets a new try.
   const failedHere = new Set<string>();
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
   let screenKit: OnshapeScreen | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
-    origin: host.origin,
     dom: host.screen?.dom,
     kit: () => screenKit,
     hover: (fn) => toolkit?.watch('pointer', (data) => fn((data as { over: string | null }).over)) ?? null,
@@ -706,7 +692,7 @@ export function startPage(host: PageHost): void {
   // Onshape opening the document, however long it takes, as the self-test and the calls of the
   // document wait for it. It has its own timer: Onshape changes the address soon after it loads, and
   // watching the place then must not end the wait. Leaving the documents ends it with why. The main
-  // process hears of it, so a call into the page does not run out its time while it waits.
+  // process hears of it, so it does not take the document for open meanwhile.
   let opening: { done: Promise<void>; leave: (why: string) => void } | null = null;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];
@@ -833,9 +819,7 @@ export function startPage(host: PageHost): void {
     pointerOver = (data as { over: string | null }).over;
     if (pointerFrame) return;
     pointerFrame = true;
-    const { requestAnimationFrame: nextFrame } = globalThis as { requestAnimationFrame?: (fn: () => void) => unknown };
-    const frame = (fn: () => void) => (nextFrame ? nextFrame.call(globalThis, fn) : setTimeout(fn, 16));
-    frame(() => {
+    (globalThis as unknown as { requestAnimationFrame: (fn: () => void) => number }).requestAnimationFrame(() => {
       pointerFrame = false;
       if (pointerOver === pointerTold) return;
       pointerTold = pointerOver;
@@ -867,8 +851,10 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
-  // The packages with a step in parts open in this tab.
-  const inParts = new Set<string>();
+  // The packages with a step in parts open in this tab, each with its step, and what ends that
+  // step when its package stops: its function may never return once its timers are gone.
+  const inParts = new Map<string, object>();
+  const endSteps = new Map<string, () => void>();
   function check(): void {
     if (!toolkit) return;
     const now = toolkit.place();
@@ -984,6 +970,7 @@ export function startPage(host: PageHost): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
+    endSteps.get(run.pkg.id)?.();
     withEffects.delete(run.pkg.id);
     toolkit?.call('view.endEffects', { owner: run.pkg.id });
     run.handlers.clear();
@@ -1016,9 +1003,10 @@ export function startPage(host: PageHost): void {
   const offerings = (): Offering[] => [...running.values()].filter((r) => r.alive).map((r) => ({ pkg: r.pkg, functions: r.functions }));
   // The toolkit as a package reaches it, directly or as cadflow's functions. A step of changes to the
   // model goes first through the model.changing chain, which can change or stop it.
-  const planners: Record<string, { place: 'partStudio' | 'assembly'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }> = {
+  const planners: Record<string, { place: 'partStudio' | 'assembly' | 'variableStudio'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }> = {
     'partStudio.change': { place: 'partStudio', plan: planChanges },
     'assembly.change': { place: 'assembly', plan: planAssemblyChanges },
+    'variableStudio.change': { place: 'variableStudio', plan: planVariableStudioChanges },
   };
   // Steps of changes and Onshape's commands and closes go one after another in a tab: each waits
   // on Onshape's server between its own messages, and one started then would land in the other.
@@ -1074,14 +1062,13 @@ export function startPage(host: PageHost): void {
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
   }
   // The workspaces cadflow's other tabs have open, which the main process reads from their addresses.
+  // It answers at once, and a call that is never answered ends with its page, so none is timed out.
   const openAsked = new Map<number, (workspaces: string[]) => void>();
   let nextOpen = 1;
-  // Null when no answer comes in time, and the toolkit then deletes nothing.
   const workspacesOpen = () =>
-    new Promise<string[] | null>((resolve) => {
+    new Promise<string[]>((resolve) => {
       const call = nextOpen++;
-      const timer = setTimeout(() => (openAsked.delete(call), resolve(null)), 5000);
-      openAsked.set(call, (workspaces) => (clearTimeout(timer), resolve(workspaces)));
+      openAsked.set(call, resolve);
       host.send({ type: 'workspacesOpen', call });
     });
   // With nobody to ask, the change goes on at once, so it keeps its place in turn.
@@ -1225,7 +1212,8 @@ export function startPage(host: PageHost): void {
 
     // A step in parts: the package's function sends each part with step.change and reads the model
     // between. The toolkit asks for each next part once the last one answered, and keeps them one step.
-    inParts.add(pkg.id);
+    const step = {};
+    inParts.set(pkg.id, step);
     let whole: Promise<ToolkitAnswer> | undefined;
     let finished: FunctionAnswer | undefined;
     let toolkitWaits: ((part: unknown) => void) | undefined;
@@ -1247,6 +1235,8 @@ export function startPage(host: PageHost): void {
         packageWaits = undefined;
         waiting?.({ value: result });
         if (finished) resolve(ending(finished));
+        // Its package stopped while the toolkit made the last part: nothing more comes.
+        else if (ended) resolve(ended);
         else toolkitWaits = resolve;
       });
     let ended: ToolkitAnswer | undefined;
@@ -1254,7 +1244,24 @@ export function startPage(host: PageHost): void {
     let failedWith: ((answer: ToolkitAnswer) => void) | undefined;
     const failed = new Promise<ToolkitAnswer>((resolve) => (failedWith = resolve));
     let sending = false;
+    // Its package stopped: the toolkit, a part still waiting and the call all hear so at once, and
+    // the person's open question about a part is taken back.
+    endSteps.set(pkg.id, () => {
+      if (ended || finished) return;
+      const answer = off(pkg.name);
+      ended = answer;
+      withdraw();
+      const toolkitWaiting = toolkitWaits;
+      toolkitWaits = undefined;
+      toolkitWaiting?.(answer);
+      const waiting = packageWaits;
+      packageWaits = undefined;
+      waiting?.(answer);
+      failedWith?.(answer);
+    });
     const part = (given: unknown): ToolkitAnswer | Promise<ToolkitAnswer> => {
+      // A package stopped mid-step, as when it is turned off, sends nothing more.
+      if (!alive(pkg)) return off(pkg.name);
       if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
       if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
       sending = true;
@@ -1308,7 +1315,12 @@ export function startPage(host: PageHost): void {
         const result = await whole;
         return 'value' in result ? { value: jsonCopy(result.value) } : result;
       });
-    return Promise.race([fromFunction, failed]).finally(() => inParts.delete(pkg.id));
+    return Promise.race([fromFunction, failed]).finally(() => {
+      // An old step that ends late leaves a newer one's entry alone.
+      if (inParts.get(pkg.id) !== step) return;
+      inParts.delete(pkg.id);
+      endSteps.delete(pkg.id);
+    });
   }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
@@ -1730,6 +1742,9 @@ export function startPage(host: PageHost): void {
         hosts = message.hosts;
         const given = new Map(message.packages.map((p) => [p.id, p]));
         for (const run of running.values()) if (given.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
+        // A package left out may start again later, as when it is turned back on, so code that
+        // failed here gets another try then.
+        for (const failed of failedHere) if (!given.has(failed.slice(0, failed.lastIndexOf('@')))) failedHere.delete(failed);
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {

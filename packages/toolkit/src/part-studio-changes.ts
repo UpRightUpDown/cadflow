@@ -61,8 +61,6 @@ export type PlannedChange =
   | { move: string; into: string }
   | { suppress: string; suppressed: boolean }
   | { delete: string }
-  | { variable: string; expression: string }
-  | { deleteVariable: string }
   | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string }
@@ -89,7 +87,6 @@ export const insertFrom = z.union([name, z.strictObject({ documentId: onshapeId,
 });
 const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
-const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');
 const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
 const key = z.string().min(1).max(200);
 /**
@@ -170,9 +167,6 @@ const kinds = {
   }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
-  addVariable: z.strictObject({ addVariable: z.strictObject({ name: variableName, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
-  setVariable: z.strictObject({ setVariable: variableName, expression }),
-  deleteVariable: z.strictObject({ deleteVariable: variableName }),
   addInput: z.strictObject({
     addInput: z.strictObject({
       name,
@@ -449,12 +443,6 @@ function planOne(change: unknown): PlannedChange {
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
   if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
   if ('part' in c) return planPart(c);
-  // A variable is a Variable feature: its type picks the parameter that holds its expression.
-  if ('addVariable' in c) {
-    const { name: variable, expression: text, type = 'length', ref } = c.addVariable;
-    return { add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: { text: type.toUpperCase() }, name: { text: variable }, [`${type}Value`]: { text } } } };
-  }
-  if ('setVariable' in c) return { variable: c.setVariable, expression: c.expression };
   if ('addInput' in c) return { addInput: planInput(c.addInput) };
   // The rest are planned as they were written.
   return c;

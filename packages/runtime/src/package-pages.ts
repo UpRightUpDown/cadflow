@@ -22,8 +22,6 @@ interface PageLink {
   id: number;
   url(): string;
   send(message: MainToPage): void;
-  /** Loads the page again: the only way to stop code a package started in it. */
-  reload(): void;
   /** Keeps the page awake though its tab is out of sight, or lets it be throttled again. */
   awake(on: boolean): void;
 }
@@ -45,7 +43,7 @@ interface PageState {
   /** Whether this load of the page said its place yet: until then a document's `none` is not where it is. */
   placeSaid: boolean;
   checks: Check[] | null;
-  /** The packages whose code this page was given, which may still be running there. */
+  /** The packages whose code this page was last given to run. */
   given: Set<string>;
   started: Map<string, number>;
   failed: Map<string, Failure>;
@@ -55,11 +53,6 @@ interface PageState {
   document: string | null;
   /** The packages and events whose failing handlers the person was told about, once each. */
   told: Set<string>;
-  /**
-   * Events that happened while the page loaded again to stop a package that was turned off, for
-   * the packages that start in it afresh; null when it is not loading for that.
-   */
-  waiting: { name: EventName; event: object }[] | null;
   /** What each package shows in the shell's top row while this page is on screen. */
   topRow: Map<string, TopRowItem>;
   /** How far the step of changes running in this page has got, as it last said. */
@@ -100,9 +93,10 @@ export type Asker = (
   ended: AbortSignal,
 ) => Promise<{ allowed: boolean; reason?: string }>;
 
-// A command that has not answered by then has failed; the page may have hung.
-const longestRun = 60_000;
 const noticeShown = 8000;
+// A call still running after this long shows Stop what is running in the shell. A shorter one
+// tells the shell nothing, so a program that calls often does not redraw it each time.
+const callShownAfter = 1000;
 // Host progress notes reach the pages at most this often, in milliseconds.
 const hostTasksEvery = 100;
 // How long a page may stay silent while a chain runs in it. A running chain says it is alive
@@ -118,7 +112,6 @@ const slow = 'A package in this tab did not answer in time';
 export class PackagePages {
   readonly #pages = new Map<number, PageState>();
   readonly #source: () => PagePackage[];
-  readonly #on: () => string[];
   readonly #log: (level: Level, source: string, message: string) => void;
   readonly #onChange: () => void;
   readonly #names: (id: string) => string;
@@ -145,23 +138,21 @@ export class PackagePages {
   // Callers waiting for a page to say where it is.
   readonly #placeWaits = new Set<{ page: number; done: (place: PagePlace | null) => void }>();
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
-  // `outside`: the programs a call is for, while it runs in its page.
-  #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; held: boolean; expire: () => void; stop: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
-  // What the person is busy with for packages: by tab, the package holding its keyboard and pointer,
-  // and the packages whose host shows a dialog.
-  readonly #holding = new Map<number, string>();
-  readonly #dialogs = new Map<string, number>();
-  // The tabs that wait for Onshape to open their document. A call into one does not run out its
-  // time meanwhile, however long Onshape takes; closing, loading again or leaving ends it.
+  // `outside`: the programs a call is for, while it runs in its page. A call has no time limit: it
+  // ends when its page answers, the person runs Stop, its page ends or its package stops.
+  // `shown`: the timer that tells the shell the call still runs, null once it has.
+  #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; name: string; keepCode: boolean; outside: readonly string[]; shown: NodeJS.Timeout | null }>();
+  // The tabs that wait for Onshape to open their document.
   readonly #opening = new Set<number>();
   // The tabs whose process went, until they load again: a call into one could never be answered.
   readonly #gone = new Set<number>();
+  // Who waits on a tab for its page to load cadflow's code, a package to start there, or Onshape to
+  // open the document. Each looks again at every message from the page and every change of tabs.
+  // One that began on a loaded page ends when the page loads again.
+  readonly #waiting = new Map<number, { look: () => boolean | Error; resolve: () => void; reject: (error: Error) => void; loaded: boolean }[]>();
   readonly #askPerson: Asker;
-  // Each page's changes waiting for the person: its calls wait as long as the person takes, and
-  // what waits ends with the page.
-  readonly #asking = new Map<number, { count: number; ended: AbortController }>();
-  // The programs each change waiting for the person is for, wherever it waits.
-  readonly #askedFor = new Set<readonly string[]>();
+  // What ends each page's changes waiting for the person as the page ends.
+  readonly #asking = new Map<number, AbortController>();
   // What takes back each change waiting for the person, by page and the page's id for it.
   readonly #takeBack = new Map<string, AbortController>();
   #nextCall = 1;
@@ -173,8 +164,6 @@ export class PackagePages {
 
   constructor(options: {
     source: () => PagePackage[];
-    /** The packages the person turned on, whether or not they can run now. */
-    on: () => string[];
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     names: (id: string) => string;
@@ -208,7 +197,6 @@ export class PackagePages {
     this.#notify = options.notify;
     this.#serve = options.serve;
     this.#source = options.source;
-    this.#on = options.on;
     this.#log = options.log;
     this.#onChange = options.onChange;
     this.#names = options.names;
@@ -256,7 +244,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', placeSaid: false, checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null, awake: false });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', placeSaid: false, checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), topRow: new Map(), panels: new Map(), step: null, awake: false });
   }
 
   /** The id of the Onshape document tab `page` shows, or null where it shows none or is not a tab. */
@@ -266,32 +254,31 @@ export class PackagePages {
   }
 
   // A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
-  // stretch. So a page stays awake while cadflow waits on it: for a chain, a call, a step, or to say where it is.
+  // stretch. So a page stays awake while cadflow waits on it: for a chain, a call, a step, to say
+  // where it is, or for a package to start there.
   #wake(id: number): void {
     const page = this.#pages.get(id);
     if (!page) return;
-    const busy = page.step !== null || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
+    const busy = page.step !== null || this.#waiting.has(id) || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
     if (busy !== page.awake) page.link.awake((page.awake = busy));
   }
 
   /**
-   * Where a page is once it says: none for a page that shows no Onshape document. Null if it has
-   * not said within `within` ms, or it closed.
+   * Where a page is once it says: none for a page that shows no Onshape document, null once it
+   * closed or its process went. It waits as long as the page takes.
    */
-  placeOf(id: number, within: number): Promise<PagePlace | null> {
+  placeOf(id: number): Promise<PagePlace | null> {
     const known = this.#knownPlace(id);
     if (known !== undefined) return Promise.resolve(known);
     return new Promise((resolve) => {
       const wait = {
         page: id,
         done: (place: PagePlace | null) => {
-          clearTimeout(timer);
           this.#placeWaits.delete(wait);
           this.#wake(id);
           resolve(place);
         },
       };
-      const timer = setTimeout(() => wait.done(null), within);
       this.#placeWaits.add(wait);
       this.#wake(id);
     });
@@ -311,6 +298,76 @@ export class PackagePages {
       const known = this.#knownPlace(wait.page);
       if (known !== undefined) wait.done(known);
     }
+  }
+
+  /**
+   * Waits until a package can be called in a tab, the one on screen unless named, however long
+   * that takes: for the page to load cadflow's code, as just after the tab opens, then for the
+   * package to start there, and with `opened`, for Onshape to open the document. The package
+   * failing to start, the tab closing, loading again or crashing, or another tab coming on screen
+   * when none was named ends the wait. Null when there is nothing to wait for.
+   */
+  ready(pkg: string | null, opened = false, named?: number): Promise<void> | null {
+    const tab = named ?? this.activeId();
+    const page = tab === null ? undefined : this.#pages.get(tab);
+    if (!page || this.#gone.has(page.link.id)) return null;
+    const look = (): boolean | Error => {
+      // A call for the tab on screen does not go to another one switched to meanwhile.
+      if (named === undefined && this.activeId() !== tab) return new OperationError('not-on-screen', 'Another tab came on screen before the call could run.');
+      return page.ready && this.#canCall(page, pkg, opened);
+    };
+    const now = look();
+    if (now === true) return null;
+    if (now instanceof Error) return Promise.reject(now);
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(page.link.id, [...(this.#waiting.get(page.link.id) ?? []), { look, resolve, reject, loaded: page.ready }]);
+      this.#wake(page.link.id);
+    });
+  }
+
+  /** The tabs changed, as when another comes on screen: what waits on a tab looks again. */
+  tabsChanged(): void {
+    for (const id of this.#waiting.keys()) this.#lookAgain(id);
+  }
+
+  // Whether a package can be called in a page now, or why it never will be. A package not given to
+  // the page waits for nothing: the call's own checks say it does not run there.
+  #canCall(page: PageState, pkg: string | null, opened: boolean): boolean | Error {
+    if (pkg === null || !page.given.has(pkg)) return true;
+    const revision = this.#source().find((p) => p.id === pkg)?.revision;
+    const failed = page.failed.get(pkg);
+    if (failed && failed.revision === revision) return new OperationError('package-off', `${this.#names(pkg)} did not start in this tab: ${failed.message}`);
+    // Onshape has opened the document once the page knows its place and no longer waits for it.
+    return page.started.get(pkg) === revision && (!opened || (page.place !== 'none' && !this.#opening.has(page.link.id)));
+  }
+
+  #lookAgain(id: number): void {
+    const waiting = this.#waiting.get(id) ?? [];
+    const left = waiting.filter((each) => {
+      const now = each.look();
+      if (now === false) return true;
+      if (now === true) each.resolve();
+      else each.reject(now);
+      return false;
+    });
+    if (left.length > 0) this.#waiting.set(id, left);
+    else this.#waiting.delete(id);
+    this.#wake(id);
+  }
+
+  // Ends what waits on a tab, or with `loaded`, only what began once its page had loaded.
+  #endWaits(id: number, why: string, loaded = false): void {
+    const left = (this.#waiting.get(id) ?? []).filter((waiting) => {
+      if (loaded && !waiting.loaded) {
+        waiting.loaded = true;
+        return true;
+      }
+      waiting.reject(new OperationError('failed', `Nothing was called: ${why}`));
+      return false;
+    });
+    if (left.length > 0) this.#waiting.set(id, left);
+    else this.#waiting.delete(id);
+    this.#wake(id);
   }
 
   detach(id: number): void {
@@ -334,6 +391,7 @@ export class PackagePages {
   }
 
   #end(id: number, page: PageState | undefined, why: string): void {
+    this.#endWaits(id, why);
     this.#endAsks(id);
     this.#endCalls(id, why);
     this.#endChains(id);
@@ -348,8 +406,6 @@ export class PackagePages {
   }
 
   #tell(page: PageState, name: EventName, event: object): void {
-    // A page loading again to stop a package hears, once its packages start afresh.
-    if (page.waiting) return void page.waiting.push({ name, event });
     if (page.ready && this.#hears(page, name, event)) page.link.send({ type: 'event', name, event });
   }
 
@@ -422,19 +478,6 @@ export class PackagePages {
     this.#wake(state.page);
   }
 
-  // Once every package given to a page that loaded again has started or failed, it hears what
-  // happened meanwhile, such as the package turned off that made it load.
-  // A package that changed or went meanwhile does not hold the rest up: only the code the page
-  // runs now must have started or failed.
-  #deliverWaiting(page: PageState): void {
-    if (!page.waiting || !page.ready) return;
-    const settled = (p: PagePackage) => page.started.get(p.id) === p.revision || page.failed.get(p.id)?.revision === p.revision;
-    if (!this.#source().filter((p) => page.given.has(p.id)).every(settled)) return;
-    const waiting = page.waiting;
-    page.waiting = null;
-    for (const { name, event } of waiting) this.#tell(page, name, event);
-  }
-
   #endChains(page: number): void {
     for (const [chain, state] of this.#chains) if (state.page === page) this.#giveUp(chain, 'The tab loaded again or closed');
   }
@@ -505,39 +548,24 @@ export class PackagePages {
 
   // What waited for the person in a page that closed or loaded again is refused; its page is gone.
   #endAsks(page: number): void {
-    this.#asking.get(page)?.ended.abort();
+    this.#asking.get(page)?.abort();
     this.#asking.delete(page);
-    this.#holding.delete(page);
     this.#opening.delete(page);
-  }
-
-  /** A package's host shows the person a dialog, or no longer does. */
-  dialog(pkg: string, open: boolean): void {
-    const count = (this.#dialogs.get(pkg) ?? 0) + (open ? 1 : -1);
-    if (count > 0) this.#dialogs.set(pkg, count);
-    else this.#dialogs.delete(pkg);
-    this.#holdCalls();
   }
 
   // A page asks the person about a change outside programs asked for, and gets the answer.
   #asked(page: PageState, ask: number, programs: string[], what: string[], name?: string): void {
     const id = page.link.id;
-    const asking = this.#asking.get(id) ?? { count: 0, ended: new AbortController() };
+    const asking = this.#asking.get(id) ?? new AbortController();
     this.#asking.set(id, asking);
-    asking.count++;
-    this.#askedFor.add(programs);
-    this.#holdCalls();
     const generation = page.generation;
     const key = `${id}:${ask}`;
     const takeBack = new AbortController();
     this.#takeBack.set(key, takeBack);
-    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, AbortSignal.any([asking.ended.signal, takeBack.signal]))
+    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, AbortSignal.any([asking.signal, takeBack.signal]))
       .catch((error: unknown) => ({ allowed: false, reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}` }))
       .then((answer) => {
-        if (this.#asking.get(id) === asking && --asking.count === 0) this.#asking.delete(id);
-        this.#askedFor.delete(programs);
         if (this.#takeBack.get(key) === takeBack) this.#takeBack.delete(key);
-        this.#holdCalls();
         // A page that loaded again since asked for nothing now.
         if (this.#pages.get(id) === page && page.generation === generation) page.link.send({ type: 'answered', ask, ...answer });
       });
@@ -552,39 +580,14 @@ export class PackagePages {
     return [...new Set([...running.flatMap((work) => work.outside), ...said])];
   }
 
-  // A call waits on the person while a change for a program it is for waits, in any tab, as when
-  // its code went through a host to another tab's. The person's own calls wait on any change in
-  // their tab, since their package's change there counts as the program's. Another program's call
-  // waits on none of it. Its time runs on from where it stopped once nothing it waits on does.
-  // A call also waits while its package has the person busy: holding the tab's keyboard and
-  // pointer, as a pick or a question does, or showing a dialog from its host. And it waits while its
-  // tab waits for Onshape to open the document.
-  #waits(pending: { page: number; pkg: string | undefined; outside: readonly string[] }): boolean {
-    if (this.#opening.has(pending.page)) return true;
-    if (pending.pkg !== undefined && (this.#holding.get(pending.page) === pending.pkg || this.#dialogs.has(pending.pkg))) return true;
-    if (pending.outside.length === 0) return this.#asking.has(pending.page);
-    return [...this.#askedFor].some((programs) => programs.some((id) => pending.outside.includes(id)));
-  }
-
-  #holdCalls(): void {
-    for (const pending of this.#calls.values()) {
-      const waits = this.#waits(pending);
-      if (waits && !pending.held) {
-        pending.held = true;
-        pending.stop();
-      } else if (!waits && pending.held) {
-        pending.held = false;
-        pending.expire();
-      }
-    }
-  }
-
-  #endCalls(page: number, why: string): void {
+  // Calls of packages that stopped end with `package-off`, the code a package that is off answers
+  // with; calls cut short by the tab end with `failed`.
+  #endCalls(page: number, why: string, packages?: string[]): void {
     for (const [call, pending] of this.#calls) {
-      if (pending.page !== page) continue;
+      if (pending.page !== page || (packages && !packages.includes(pending.pkg ?? ''))) continue;
       this.#calls.delete(call);
-      clearTimeout(pending.timer);
-      pending.reject(new OperationError('failed', `${pending.name}: ${why}`));
+      this.#ended(pending);
+      pending.reject(new OperationError(packages ? 'package-off' : 'failed', `${pending.name}: ${why}`));
     }
     this.#wake(page);
   }
@@ -601,13 +604,14 @@ export class PackagePages {
       this.#closeDocument(page);
       this.#openDocument(page);
     }
-    if (this.#send(page)) page.link.send({ type: 'navigated' });
+    this.#send(page);
+    page.link.send({ type: 'navigated' });
   }
 
   /** Sends every page the packages that are on now. */
   sync(): void {
     for (const page of this.#pages.values()) {
-      if (page.ready && this.#send(page)) this.#deliverWaiting(page);
+      if (page.ready) this.#send(page);
     }
     this.#onChange();
   }
@@ -622,6 +626,7 @@ export class PackagePages {
   receive(id: number, raw: unknown): void {
     // What a tab starts is its own, never the call of a program that happened to open the tab.
     onBehalfOf([], () => this.#receive(id, raw));
+    this.#lookAgain(id);
   }
 
   #receive(id: number, raw: unknown): void {
@@ -632,6 +637,7 @@ export class PackagePages {
     const current = (pkg: string) => this.#source().find((p) => p.id === pkg)?.revision;
     switch (message.type) {
       case 'hello':
+        this.#endWaits(id, 'the tab loaded again before the command finished.', true);
         this.#gone.delete(id);
         page.generation += 1;
         this.#endAsks(id);
@@ -681,7 +687,6 @@ export class PackagePages {
         page.failed.delete(message.package);
         this.#log('info', message.package, 'Started in a tab.');
         this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, ...(message.ms === undefined ? {} : { ms: message.ms }) });
-        this.#deliverWaiting(page);
         break;
       case 'failed': {
         if (message.revision !== current(message.package)) return;
@@ -692,7 +697,6 @@ export class PackagePages {
         const entry = this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, error: loggedError({ message: message.message }, places) });
         this.#log('error', message.package, failureLine(entry));
         this.say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
-        this.#deliverWaiting(page);
         break;
       }
       case 'result':
@@ -700,8 +704,8 @@ export class PackagePages {
         const pending = this.#calls.get(message.call);
         if (!pending || pending.page !== id) return;
         this.#calls.delete(message.call);
-        clearTimeout(pending.timer);
         this.#wake(id);
+        this.#ended(pending);
         if (message.type === 'result') pending.resolve(message.value);
         // A refusal or a cancel stays one, so a program can tell the person's No or Stop from a fault.
         else if (pending.keepCode) pending.reject(new OperationError(message.code, message.message));
@@ -827,7 +831,7 @@ export class PackagePages {
         if (message.revision !== current(message.package)) return;
         const entry = this.#packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
         this.#log('error', message.package, `Its interface was turned off in a tab: ${failureLine(entry)}`);
-        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; reload the tab to bring it back.`, 'warning');
+        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; turn the package off and on, or reload the tab, to bring it back.`, 'warning');
         page.topRow.delete(message.package);
         break;
       }
@@ -845,12 +849,6 @@ export class PackagePages {
         if (message.waits) this.#opening.add(id);
         else this.#opening.delete(id);
         this.#placesKnown();
-        this.#holdCalls();
-        return;
-      case 'input':
-        if (message.package === null) this.#holding.delete(id);
-        else this.#holding.set(id, message.package);
-        this.#holdCalls();
         return;
       case 'unask':
         this.#takeBack.get(`${id}:${message.ask}`)?.abort('The change ended before you answered, so nothing was sent.');
@@ -942,7 +940,7 @@ export class PackagePages {
     const step = this.#activePage()?.step;
     if (!step) return null;
     const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
-    const where = step.place === 'partStudio' ? 'the Part Studio' : 'the Assembly';
+    const where = { partStudio: 'the Part Studio', assembly: 'the Assembly', variableStudio: 'the Variable Studio' }[step.place];
     return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
   }
 
@@ -952,6 +950,36 @@ export class PackagePages {
     if (!page?.step) return false;
     page.link.send({ type: 'stopStep' });
     return true;
+  }
+
+  /**
+   * The newest call that has run a second in a page, the tab on screen unless named, or null. A
+   * shorter one is not counted, as the shell hears of a call only then.
+   */
+  newestCall(pageId: number | null = this.activeId()): number | null {
+    let newest: number | null = null;
+    for (const [call, pending] of this.#calls) if (pending.page === pageId && pending.shown === null) newest = call;
+    return newest;
+  }
+
+  /**
+   * Ends a call for the person, who ran Stop, and answers whether it still ran. Its code in the
+   * page goes on, and what it answers later is dropped.
+   */
+  stopCall(call: number): boolean {
+    const pending = this.#calls.get(call);
+    if (!pending) return false;
+    this.#calls.delete(call);
+    this.#wake(pending.page);
+    this.#ended(pending);
+    pending.reject(new OperationError('canceled', `${pending.name}: Stop what is running ended it before it finished.`));
+    return true;
+  }
+
+  // A call that answered or was stopped: the shell hears of its end only if it heard of the call.
+  #ended(pending: { shown: NodeJS.Timeout | null }): void {
+    if (pending.shown === null) return this.#onChange();
+    clearTimeout(pending.shown);
   }
 
   #commandsOf(pkg: string): string[] {
@@ -993,7 +1021,7 @@ export class PackagePages {
         return Promise.reject(new OperationError('target-changed', `The tab ${loaded ? 'loaded again' : 'moved to another element'} after the command was asked for, so it did not run there.`));
       }
     }
-    return this.#ask(at?.page ?? null, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args, ...(from === undefined ? {} : { from }) }));
+    return this.#ask(at?.page ?? null, this.#names(pkg), false, (call) => ({ type: 'run', call, package: pkg, command, args, ...(from === undefined ? {} : { from }) }));
   }
 
   /**
@@ -1001,7 +1029,7 @@ export class PackagePages {
    * package's host code, named as `caller`, with the page's error codes.
    */
   callFunction(id: string, args: JsonObject, caller?: string): Promise<unknown> {
-    return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
+    return this.#ask(this.activeId(), id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
   /**
@@ -1011,10 +1039,10 @@ export class PackagePages {
   evaluate(pageId: number, pkg: string, code: string): Promise<Evaluation> {
     const page = this.#pages.get(pageId);
     if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not an Onshape document, where packages run.'));
-    return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code })) as Promise<Evaluation>;
+    return this.#ask(pageId, this.#names(pkg), true, (call) => ({ type: 'eval', call, package: pkg, code })) as Promise<Evaluation>;
   }
 
-  #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
+  #ask(pageId: number | null, name: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
     if (this.#gone.has(page.link.id)) return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Call again once it has loaded again.`));
@@ -1023,29 +1051,15 @@ export class PackagePages {
     const programs = programsNow();
     const sent = message(call);
     return new Promise((resolve, reject) => {
-      // The package whose code answers it, so its time stops while that package has the person busy.
+      // The package whose code answers it, so the call ends when that package stops.
       const pkg = sent.type === 'run' || sent.type === 'eval' ? sent.package : sent.type === 'call' ? this.#source().find((p) => p.functions.some((f) => f.id === sent.function))?.id : undefined;
-      let left = longestRun;
-      let since = 0;
-      const entry = { page: page.link.id, pkg, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, held: false, expire: () => {}, stop: () => {}, name, keepCode, outside: programs };
-      // Its time is counted while nothing it waits on waits for the person.
-      entry.expire = () => {
-        clearTimeout(entry.timer);
-        since = performance.now();
-        entry.timer = setTimeout(() => {
-          this.#calls.delete(call);
-          this.#wake(entry.page);
-          reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
-        }, left);
-      };
-      entry.stop = () => {
-        clearTimeout(entry.timer);
-        left = Math.max(0, left - (performance.now() - since));
-      };
-      if (this.#waits(entry)) entry.held = true;
-      else entry.expire();
+      const entry = { page: page.link.id, pkg, resolve, reject, name, keepCode, outside: programs, shown: null as NodeJS.Timeout | null };
+      entry.shown = setTimeout(() => {
+        entry.shown = null;
+        this.#onChange();
+      }, callShownAfter);
       this.#calls.set(call, entry);
-      this.#wake(entry.page);
+      this.#wake(page.link.id);
       page.link.send(programs.length > 0 && (sent.type === 'run' || sent.type === 'call' || sent.type === 'eval') ? { ...sent, outside: [...programs] } : sent);
     });
   }
@@ -1083,31 +1097,26 @@ export class PackagePages {
     return id === null ? undefined : this.#pages.get(id);
   }
 
-  // Sends a page the packages it should run, and answers whether it did. A package the person
-  // turned off, or one left behind as the page leaves the documents, may have code still running
-  // there (timers, listeners) that nothing can stop, so that page loads again instead.
-  // A package that is still on but changed or broke, as while a developer rebuilds it, is stopped
-  // or restarted in place, so the document stays open.
-  #send(page: PageState): boolean {
+  // Sends a page the packages it should run. The page stops the code of each package left out in
+  // place, in that package's own world: one turned off, removed or broken, or all of them as the
+  // page leaves the documents. Onshape's page never loads again for it.
+  #send(page: PageState): void {
     const onshape = isOnshapeDocument(page.link.url());
     const packages = onshape ? this.#source() : [];
-    const allowed = new Set(onshape ? this.#on() : []);
-    const dropped = [...page.given].filter((id) => !allowed.has(id));
-    if (dropped.length > 0) {
-      this.#log('info', 'cadflow', `A tab reloads to stop the code of ${dropped.join(', ')}.`);
-      this.#endCalls(page.link.id, 'the tab loaded again to stop a package that was turned off.');
-      page.ready = false;
-      page.given.clear();
-      page.started.clear();
-      // A page that loads again twice keeps what it was already waiting to hear.
-      page.waiting ??= [];
-      page.link.reload();
-      return false;
+    const sent = new Set(packages.map((p) => p.id));
+    const dropped = [...page.given].filter((id) => !sent.has(id));
+    if (dropped.length > 0) this.#endCalls(page.link.id, 'its package stopped before it finished.', dropped);
+    // A package turned on again starts afresh: nothing it showed, failed or was told stays.
+    for (const id of dropped) {
+      page.given.delete(id);
+      page.started.delete(id);
+      page.failed.delete(id);
+      page.topRow.delete(id);
+      for (const key of page.told) if (key.startsWith(`${id} `)) page.told.delete(key);
     }
-    for (const p of packages) page.given.add(p.id);
-    if (page.given.size === 0) page.waiting = null;
+    for (const id of sent) page.given.add(id);
     page.link.send({ type: 'packages', packages, hosts: onshape ? this.#hosts() : [], onshape });
-    return true;
+    this.#lookAgain(page.link.id);
   }
 
   // The same failure in many tabs is said once.

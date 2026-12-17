@@ -3,10 +3,9 @@
 // there is refused with Onshape's message. Then it puts the part in the Assembly and exports that to STEP and STL.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -21,10 +20,7 @@ const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error
 const bytes = (file: Exported) => Buffer.from(file.data ?? '', 'base64');
 
 try {
-  let mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   // A block of the scenario's own to export. Part 1 is the same block in the same place, and Onshape
   // makes an extrude over a part Add unless told otherwise, so this one is New.
@@ -53,10 +49,8 @@ try {
   assert.equal(missing.code, 'rejected', JSON.stringify(missing));
   saw(`a part that is not there: ${missing.message}`);
 
-  mark = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-  const source = parseAddress(document).element;
+  const source = elementIdOf(document)!;
   await evaluate(`return await cadflow.assembly.change([{ insert: { from: '${source}', part: '${part.id}' } }]);`);
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as Exported;
   assert.ok(bytes(whole).toString('latin1').startsWith('ISO-10303-21;'), JSON.stringify(whole).slice(0, 300));

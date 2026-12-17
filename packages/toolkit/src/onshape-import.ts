@@ -11,7 +11,7 @@ export function importKit(world: PageWorld): void {
   const { use, btTs } = world;
   const injector = () => (btTs()?.injector as Any | undefined) ?? ({} as Any);
   // How long Onshape may take to start the upload, and to upload and translate the file: a large
-  // Assembly takes minutes. Callers stop waiting at 60 s; page code that waits longer gets the tabs.
+  // Assembly takes minutes. Past that, Onshape has lost the upload or its translation.
   const startWithin = 60_000;
   const importWithin = 10 * 60_000;
   // Onshape's page polls its notifications fast for a while after an import starts; asking again

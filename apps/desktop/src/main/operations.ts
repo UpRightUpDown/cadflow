@@ -70,9 +70,6 @@ import type { ShellWindow } from './shell-window.ts';
 // Who asked a command to run: the shell's own buttons, or an outside program.
 const sourceOf = (caller: { via: string }) => (caller.via === 'shell' ? 'shell' : 'outside');
 
-// How long tabs.open takes at most: the page loading, then a document saying where it is.
-const openWait = 30_000;
-
 const secretNeedsFull = "A secret is the person's to give a package or take away, so changing one needs full access.";
 
 export function registerBrowserOperations(
@@ -95,11 +92,10 @@ export function registerBrowserOperations(
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(layoutGet, () => ({ layout: tabs().layoutState }));
   operations.handle(tabsOpen, async ({ url }) => {
-    const asked = Date.now();
-    const tab = await tabs().open(url, { wait: true });
+    const { tab, loaded } = await tabs().load(url);
     // Onshape fills in its document a while after the page loads; only then does the page know where it is.
-    const page = tabs().contentsOf(tab.id);
-    const place = page ? await packages.pages.placeOf(page.id, Math.max(0, openWait - (Date.now() - asked))) : null;
+    const page = loaded ? tabs().contentsOf(tab.id) : null;
+    const place = page ? await packages.pages.placeOf(page.id) : null;
     // As the tab is once its place is known. Asked of a window closed meanwhile, tabs() would open another.
     const now = place === null ? tab : (tabs().list().find((open) => open.id === tab.id) ?? tab);
     return { tab: now, ...(place === null ? {} : { place }) };
@@ -131,7 +127,6 @@ export function registerBrowserOperations(
   operations.handle(windowScreenshot, () => windowPicture(shell()));
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
-    // Outside control answers this before it closes, even while cadflow is already closing.
     const { stoppedBy } = await commands.run('app.quit', { source: sourceOf(caller) }).catch(() => (quit(), {} as { stoppedBy?: string }));
     return stoppedBy ? { stoppedBy } : {};
   });

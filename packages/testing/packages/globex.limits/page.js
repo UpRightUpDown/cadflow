@@ -1,12 +1,16 @@
 // Globex limits, an example package. It runs before every change another package asks for, and can
 // stop it or change it, without that package knowing about it.
 
+// A Variable feature keeps its expression in the parameter its type picks.
+const variableValues = ['lengthValue', 'angleValue', 'numberValue', 'anyValue'];
+const setsVariable = (change) => 'edit' in change && variableValues.some((id) => id in change.parameters);
+
 cadflow.events.on('model.changing', (event, next) => {
   if (cadflow.settings.get('globex.limits.stop')) {
     cadflow.notify(`Stopped a change by ${event.package}.`);
     return { stopped: true };
   }
-  if (cadflow.settings.get('globex.limits.variables') && event.place === 'partStudio' && event.changes.some((change) => change.setVariable)) {
+  if (cadflow.settings.get('globex.limits.variables') && event.place === 'partStudio' && event.changes.some(setsVariable)) {
     cadflow.notify(`Kept the variables ${event.package} would set.`);
     return { stopped: true };
   }

@@ -16,7 +16,7 @@ import { commandsList, keysAdd, keysChange, keysList, keysRemove, shellShow } fr
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, type Page } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 import { saw } from '../src/evidence.ts';
@@ -103,7 +103,7 @@ for (const theme of ['light', 'dark'] as const) {
   };
   const ran = (count: number) => poll(`run ${count} of the command`, async () => (runs().length >= count ? runs() : null));
   try {
-    const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
+    const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
     opened.push(overlay);
     assert.equal((await client.call(packagesDev, { folder: source })).package.on, true);
 

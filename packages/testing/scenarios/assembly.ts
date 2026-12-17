@@ -9,10 +9,11 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { documentIdOf, elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.pairs', 'globex.limits'],
@@ -31,8 +32,6 @@ const inserted: string[] = [];
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await logLine(client, 'acme.pairs: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.deepEqual(await tree(), [], 'The scratch Assembly must start empty.');
 
   // Two instances and a fastened mate, as one step.
@@ -46,11 +45,11 @@ try {
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
   const evaluate = (code: string) => app.evaluate('acme.pairs', code);
   const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
-  await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
-  assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
+  await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); return null;`);
+  await poll("Onshape's Isolate panel to open", () => evaluate(panelOpen) as Promise<boolean>, 5000);
   await app.screenshot('pair-isolated');
-  await evaluate('await cadflow.view.isolate([]); await new Promise((r) => setTimeout(r, 500)); return null;');
-  assert.equal(await evaluate(panelOpen), false);
+  await evaluate('await cadflow.view.isolate([]); return null;');
+  await poll("Onshape's Isolate panel to close", async () => !(await evaluate(panelOpen)), 5000);
 
   // A connector 50 mm up the base, and a third part onto it.
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };
@@ -108,8 +107,7 @@ try {
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
   // Its input is given by id here; its name does as well.
-  const { document: documentId, element: elementId } = parseAddress(app.document);
-  const from = { documentId, versionId: app.startVersion, elementId };
+  const from = { documentId: documentIdOf(app.document)!, versionId: app.startVersion, elementId: elementIdOf(app.document)! };
   const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string; values: Record<string, string> };
   inserted.push(large.id);
   assert.deepEqual(large.values, { List_cadflowSize: 'Large' });

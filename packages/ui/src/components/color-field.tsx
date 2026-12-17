@@ -41,15 +41,56 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
 // oxlint-disable-next-line cadflow/tokens-only -- the picker shows every hue itself, which no theme token holds
 const hues = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
 
-// A color shown in place of `value`: one being dragged in the picker, or one just chosen that the
-// screen has not answered yet. It holds only while `value` is still the one it started from.
-type Held = { from: string; color: string; chosen: boolean };
+/**
+ * The picker's own state: whether it is open, the color it works on, whether that moved since it
+ * opened or last sent, and the color it sent that `value` has not answered yet, which shows until
+ * `value` moves on from the one it was sent from.
+ */
+export type Picker = { open: boolean; hsv: Hsv; moved: boolean; pending: { from: string; color: string } | null };
+
+/** Something the person does: open the picker, move its color, let go of a drag, close it, or type a hex. */
+export type PickerAction = { type: 'open' } | { type: 'move'; to: Hsv } | { type: 'let go'; to: Hsv } | { type: 'close' } | { type: 'type'; color: string };
+
+const kept = (picker: Picker, value: string) => (picker.pending?.from === value ? picker.pending.color : value);
+
+/** The picker once `value` has moved on from where its pending color left it: answered or overtaken, that color goes. */
+export const settled = (picker: Picker, value: string): Picker => (picker.pending && picker.pending.from !== value ? { ...picker, pending: null } : picker);
+
+/** The color the field shows: the picker's own while it is open, and `value` from outside while it is closed. */
+export const shownColor = (picker: Picker, value: string) => (picker.open ? hsvToHex(picker.hsv) : kept(picker, value));
+
+/**
+ * The picker after `action`, and the color to send, if any. Moving only shows a color; letting go
+ * and typing send it, and so does closing after a move, once, and only when it differs from the
+ * one kept. A picker closed untouched sends nothing, so it never undoes a change from outside.
+ */
+export function pick(picker: Picker, action: PickerAction, value: string): { picker: Picker; send: string | null } {
+  if (action.type === 'open') {
+    // A gray keeps the hue it was dragged from, so the picker keeps its color while that still matches.
+    const from = parseColor(kept(picker, value));
+    return { picker: { ...picker, open: true, moved: false, hsv: hsvToHex(picker.hsv) === from ? picker.hsv : hexToHsv(from ?? '') }, send: null };
+  }
+  if (action.type === 'move') {
+    // A step that changes no color, such as ArrowUp at full brightness, is no move.
+    const moved = picker.moved || hsvToHex(action.to) !== hsvToHex(picker.hsv);
+    return { picker: picker.open ? { ...picker, hsv: action.to, moved } : picker, send: null };
+  }
+  const hsv = action.type === 'type' ? hexToHsv(action.color) : action.type === 'let go' && picker.open ? action.to : picker.hsv;
+  const next = { ...picker, hsv, moved: false, open: picker.open && action.type !== 'close' };
+  // A drag let go of after the picker closed, while it fades out, sends nothing.
+  if (!picker.open && action.type !== 'type') return { picker: next, send: null };
+  if (action.type === 'close' && !picker.moved) return { picker: next, send: null };
+  const color = hsvToHex(hsv);
+  if (color === parseColor(kept(picker, value))) return { picker: next, send: null };
+  return { picker: { ...next, pending: { from: value, color } }, send: color };
+}
 
 /**
  * A color: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
- * can be typed. A drag shows as it goes and counts once, when the pointer lets go; a key step counts
- * at once. A typed hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes
- * on the hex box.
+ * can be typed. While the picker is open it shows its own color as it moves, and sends it when a
+ * drag lets go, on Enter, or when the picker closes, by Esc too; `value` from outside shows only
+ * while it is closed. A typed hex counts on Enter or leaving the box, and Esc puts the last one
+ * back. `id` goes on the hex box.
  */
 export function ColorField({
   value,
@@ -68,64 +109,27 @@ export function ColorField({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
-  const [held, setHeld] = useState<Held | null>(null);
-  // The picker works in hue, saturation and brightness, so a gray keeps the hue it was dragged from.
-  const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(value));
-  const [open, setOpen] = useState(false);
+  const [state, setPicker] = useState<Picker>(() => ({ open: false, hsv: hexToHsv(value), moved: false, pending: null }));
+  const picker = settled(state, value);
+  if (picker !== state) setPicker(picker);
   const [byPointer, setByPointer] = useState(false);
-  // The pointer dragging in the area. Closing the picker forgets it, so a release that lands while
-  // the picker is still fading out counts nothing.
+  // The pointer dragging the area or the hue. Closing the picker forgets it.
   const dragging = useRef<number | null>(null);
-  // Colors sent that the screen has not answered yet, and the `value` last accounted for.
-  const [sent, setSent] = useState<readonly string[]>([]);
-  const [synced, setSynced] = useState(value);
+  const { open, hsv } = picker;
+  const shown = shownColor(picker, value);
 
-  // When `value` moves on, a color from outside, such as a Reset, moves the picker and drops the
-  // held color. An answer to one this field sent leaves the picker alone, since it may already be
-  // steps past it, and the newer color stays shown while it is dragged or still on its way.
-  if (value !== synced) {
-    setSynced(value);
-    const at = sent.indexOf(parseColor(value) ?? '');
-    const later = at === -1 ? [] : sent.slice(at + 1);
-    setSent(later);
-    if (at === -1) setHsv(hexToHsv(value));
-    setHeld(held && at !== -1 && (later.length > 0 || !held.chosen) ? { ...held, from: value } : null);
-  }
-  const shown = held?.from === value ? held.color : value;
-
-  const choose = (color: string) => {
-    setHeld({ from: value, color, chosen: true });
-    if (color === parseColor(value)) return;
-    setSent((before) => [...before, color]);
-    onValueChange(color);
-  };
-  // A drag that never counted goes, and the picker goes back to the last color chosen: one still on
-  // its way to the screen, or else `value`.
-  const drop = () => {
-    dragging.current = null;
-    if (!held || held.chosen) return;
-    const back = sent.at(-1);
-    setHeld(back ? { from: value, color: back, chosen: true } : null);
-    setHsv(hexToHsv(back ?? value));
-  };
-  const preview = (next: Hsv) => {
-    setHsv(next);
-    const color = hsvToHex(next);
-    // Radix commits a hue key step before it reports the change; the step stays chosen.
-    setHeld((before) =>
-      color === parseColor(value)
-        ? null
-        : { from: value, color, chosen: before?.from === value && before.color === color && before.chosen },
-    );
+  const act = (action: PickerAction) => {
+    if (action.type === 'close') dragging.current = null;
+    const next = pick(picker, action, value);
+    setPicker(next.picker);
+    if (next.send) onValueChange(next.send);
   };
 
   const typed = draft === null ? null : parseColor(draft);
   const commit = (byEnter: boolean) => {
     if (draft === null) return;
-    if (typed) {
-      setHsv(hexToHsv(typed));
-      choose(typed);
-    } else if (byEnter) return setInvalid(true);
+    if (typed) act({ type: 'type', color: typed });
+    else if (byEnter) return setInvalid(true);
     setDraft(null);
     setInvalid(false);
   };
@@ -139,19 +143,14 @@ export function ColorField({
     const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
     if (!move) return;
     event.preventDefault();
-    const next = { h: hsv.h, s: clamp(hsv.s + move[0]!), v: clamp(hsv.v + move[1]!) };
-    preview(next);
-    choose(hsvToHex(next));
+    act({ type: 'move', to: { h: hsv.h, s: clamp(hsv.s + move[0]!), v: clamp(hsv.v + move[1]!) } });
   };
 
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
       <PopoverPrimitive.Root
         open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) drop();
-        }}
+        onOpenChange={(next) => act({ type: next ? 'open' : 'close' })}
       >
         <PopoverPrimitive.Trigger asChild disabled={disabled}>
           <button
@@ -161,8 +160,10 @@ export function ColorField({
             onPointerDown={() => {
               if (!open) setByPointer(true);
             }}
-            onKeyDown={() => {
+            onKeyDown={(event) => {
               if (!open) setByPointer(false);
+              // Enter held down closes the picker; its repeats would open it again from here.
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
             }}
             className="inline-flex size-7 shrink-0 rounded-md border border-input p-0.5 outline-none hover-fade hover:border-muted-foreground/50 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
           >
@@ -177,6 +178,11 @@ export function ColorField({
             collisionPadding={4}
             aria-label="Color"
             data-pointer={byPointer}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              if (!event.repeat) act({ type: 'close' });
+            }}
             className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg raised p-3 outline-none data-[pointer=true]:animate-tooltip-in"
           >
             <div
@@ -191,19 +197,19 @@ export function ColorField({
                 if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 dragging.current = event.pointerId;
-                preview(fromPointer(event));
+                act({ type: 'move', to: fromPointer(event) });
               }}
               onPointerMove={(event) => {
-                if (dragging.current === event.pointerId) preview(fromPointer(event));
+                if (dragging.current === event.pointerId) act({ type: 'move', to: fromPointer(event) });
               }}
               onPointerUp={(event) => {
                 if (dragging.current !== event.pointerId) return;
                 dragging.current = null;
-                const next = fromPointer(event);
-                preview(next);
-                choose(hsvToHex(next));
+                act({ type: 'let go', to: fromPointer(event) });
               }}
-              onPointerCancel={drop}
+              onPointerCancel={() => {
+                dragging.current = null;
+              }}
               onKeyDown={areaKeys}
               className="relative h-32 w-full cursor-crosshair touch-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
               // oxlint-disable-next-line cadflow/tokens-only -- the picker shows the chosen hue itself, which no theme token holds
@@ -223,13 +229,16 @@ export function ColorField({
               // Only the main button moves the hue; Radix skips a press already prevented.
               onPointerDown={(event) => {
                 if (event.button !== 0) event.preventDefault();
+                else dragging.current = event.pointerId;
               }}
-              // A hue drag let go of while the picker fades out counts nothing.
-              onValueChange={([h]) => {
-                if (open) preview({ ...hsv, h: h ?? hsv.h });
-              }}
+              onValueChange={([h]) => act({ type: 'move', to: { ...hsv, h: h ?? hsv.h } })}
+              // Radix commits each key step too; only a drag letting go sends. It lets go of the
+              // pointer after the commit, and on a press that moved nothing, which commits nothing.
               onValueCommit={([h]) => {
-                if (open) choose(hsvToHex({ ...hsv, h: h ?? hsv.h }));
+                if (dragging.current !== null) act({ type: 'let go', to: { ...hsv, h: h ?? hsv.h } });
+              }}
+              onLostPointerCapture={() => {
+                dragging.current = null;
               }}
               className="relative flex h-5 w-full touch-none items-center select-none"
             >

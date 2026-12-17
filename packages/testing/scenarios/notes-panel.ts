@@ -59,10 +59,7 @@ const center = (box: Box) => ({ x: box.left + box.width / 2, y: box.top + box.he
 const near = (a: number, b: number) => Math.abs(a - b) <= 2;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.notes: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   // A block clear of Part 1, so the two are parts of their own.
   await evaluate(`await cadflow.partStudio.change([
@@ -72,11 +69,14 @@ try {
   await app.untilModelDrawn('acme.notes');
   await evaluate('await cadflow.view.fit(); return null;');
   // The block's part shows in the list a moment after the change.
-  const parts = (await evaluate(`for (const until = Date.now() + 20_000; ; await new Promise((r) => setTimeout(r, 250))) {
-    const ids = (await cadflow.partStudio.parts()).map((p) => p.id);
-    if (ids.length >= 2 || Date.now() > until) return ids;
-  }`)) as string[];
-  assert.ok(parts.length >= 2, `The Part Studio shows ${parts.length} parts, not Part 1 and the block.`);
+  const parts = await poll(
+    "the block's part in the Part Studio's list beside Part 1",
+    async () => {
+      const ids = (await evaluate('return (await cadflow.partStudio.parts()).map((p) => p.id);')) as string[];
+      return ids.length >= 2 ? ids : null;
+    },
+    20_000,
+  );
 
   // A note typed into the text box, and the tab's details copied with it.
   await run('acme.notes.panel.show');
@@ -183,10 +183,7 @@ try {
   page.close();
 
   // The same marks on two instances in the Assembly.
-  const inAssembly = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
-  await logLine(client, 'acme.notes: Started in a tab', inAssembly);
-  await logLine(client, 'toolkit: The self-test found everything', inAssembly);
   const pair = (await run('acme.pairs.add')) as { base: string; top: string };
   await app.untilModelDrawn('acme.notes');
   await evaluate('await cadflow.view.fit(); return null;');

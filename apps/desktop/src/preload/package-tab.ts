@@ -11,7 +11,6 @@ reportTextFocus();
 // can read `code` as page code does: an error thrown across worlds keeps only its message.
 const raw = {
   ask: (call: PackageTabCall): Promise<PackageTabAnswer> => ipcRenderer.invoke(channels.packageTab, call),
-  setting: (id: string): PackageTabAnswer => ipcRenderer.sendSync(channels.packageTabSetting, id) as PackageTabAnswer,
 };
 
 contextBridge.executeInMainWorld({
@@ -35,7 +34,10 @@ contextBridge.executeInMainWorld({
         })
         .join(' ');
     const api = {
-      settings: Object.freeze({ get: (id: string) => thrown(bridge.setting(String(id))) }),
+      settings: Object.freeze({
+        get: () => thrown({ error: { code: 'not-available', message: "cadflow.settings.get works in page code and host code, not in your package's own tab. Read a setting there with cadflow.settings.read." } }),
+        read: async (id: string) => thrown(await bridge.ask({ type: 'setting', id: String(id) })),
+      }),
       functions: Object.freeze({ call: async (id: string, args: object = {}) => thrown(await bridge.ask({ type: 'call', function: String(id), args: args as Record<string, never> })) }),
       commands: Object.freeze({
         run: async (id: string, args: object = {}, options: { tab?: number } = {}) =>

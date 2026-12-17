@@ -13,11 +13,13 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
+import { documentIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 import { whileRunning } from '../src/running.ts';
 
 
@@ -52,10 +54,7 @@ const appears = (selector: string, id = 'acme.measure') =>
 let block: { block: string; sketch: string } | null = null;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.measure: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   block = (await run('acme.blocks.add')) as { block: string; sketch: string };
   await app.untilModelDrawn('acme.measure');
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
@@ -80,7 +79,7 @@ try {
   // is logged, and the panel still goes.
   await evaluate('acme.measure', "globalThis.failClose = 'Closing failed on purpose.'; return null;");
   const pressing = await logMark(client);
-  const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(document.split('/w/')[0]!));
+  const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => documentIdOf(url) === documentIdOf(document));
   try {
     await press(tab, 'button[aria-label="Close Measure"]');
   } finally {
@@ -132,15 +131,11 @@ try {
   await app.screenshot('picking');
 
   // Turning Acme measure off ends the pick and takes its toolbar section away.
-  const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await assert.rejects(picking, /turned off/);
-  await logLine(client, 'globex.panel: Started in a tab', off);
-  await logLine(client, 'toolkit: The self-test found everything', off);
-  // Globex's own toolbar entry shows the toolbar is drawn again; Acme's is not in it.
-  await appears('[data-cadflow-tool="globex.panel"]', 'globex.panel');
+  await assert.rejects(picking, /stopped before it finished/);
+  // Its code stops in place, so Acme's section leaves the toolbar with the page still open.
+  await poll("Acme's toolbar section gone", async () => ((await center('[data-cadflow-tool="acme.measure"]', 'globex.panel')) === null ? true : undefined), 10_000);
   await drawn('globex.panel');
-  assert.equal(await center('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
   await app.windowShot('measure-off');
 } finally {
   if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));

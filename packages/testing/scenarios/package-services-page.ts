@@ -29,13 +29,10 @@ cadflow.commands.handle('acme.helper.toggle', async () => {
 const app = await launchOnshape({ files: { 'packages/acme.helper/manifest.json': JSON.stringify(manifest), 'packages/acme.helper/page.js': page } });
 const { client, document } = app;
 try {
-  let mark = await logMark(client);
   const studio = (await client.call(tabsOpen, { url: document })).tab;
   await client.call(packagesTurnOn, { id: 'acme.helper' });
-  await logLine(client, 'acme.helper: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
-  mark = await logMark(client);
+  const mark = await logMark(client);
   const { result } = await client.call(commandsRun, { id: 'acme.helper.toggle' });
   const answer = result as { on: boolean; tab: number; now: boolean };
   assert.equal(answer.on, true);

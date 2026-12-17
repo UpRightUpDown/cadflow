@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acmeManifest, manifest } from '@cadflow/contracts/package';
+import { manifest } from '@cadflow/contracts/package';
 import { Settings, type SettingDefinition } from './settings.ts';
 import { memorySecrets } from './secrets-fake.ts';
 
@@ -259,11 +259,12 @@ describe('Settings', () => {
         [{ type: 'list' }, ['']],
       ];
       const fine: Record<string, unknown> = { boolean: false, choice: 'iso', choices: [], number: 0, text: '', key: '', color: '#000000', list: [] };
+      const acme = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' };
       for (const [shape, value] of cases) {
         const declared = { id: 'acme.s', title: 'S', ...shape };
-        const asDefault = manifest.safeParse({ ...acmeManifest, settings: [{ ...declared, default: value }] }).success;
+        const asDefault = manifest.safeParse({ ...acme, settings: [{ ...declared, default: value }] }).success;
         const { settings } = settingsIn();
-        const setting = manifest.parse({ ...acmeManifest, settings: [{ ...declared, default: fine[(shape as { type: string }).type] }] }).settings[0]!;
+        const setting = manifest.parse({ ...acme, settings: [{ ...declared, default: fine[(shape as { type: string }).type] }] }).settings[0]!;
         settings.define([{ ...setting, group: 'Acme', package: 'acme' }]);
         let asValue = true;
         try {
@@ -388,6 +389,19 @@ describe('Settings', () => {
       const { settings, path } = withSecret(undefined, store(false));
       expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved' }));
       expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
+    });
+
+    it('says why when the saved secrets cannot be opened, and still lists every setting', () => {
+      const refused = () => {
+        throw new Error('The saved secrets could not be opened');
+      };
+      const settings = new Settings([...definitions, secret], join(mkdtempSync(join(tmpdir(), 'cadflow-settings-')), 'settings.json'), { read: refused, has: refused, ownedBy: refused, write: refused, forget: refused });
+      settings.load();
+      expect(() => settings.secret('acme.key')).toThrow(expect.objectContaining({ code: 'not-available', message: 'The saved secrets could not be opened' }));
+      expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved', message: 'The saved secrets could not be opened' }));
+      expect(() => settings.reset('acme.key')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+      expect(() => settings.forgetSecretsOf('acme')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+      expect(settings.list().find((s) => s.id === 'acme.key')).toMatchObject({ value: '', changed: false });
     });
 
     it('reads only secrets as secrets', () => {

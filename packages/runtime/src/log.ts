@@ -2,13 +2,13 @@ import { createWriteStream, mkdirSync, readdirSync, rmSync, type WriteStream } f
 import { join } from 'node:path';
 import type { z } from 'zod';
 import type { LogLine, logsRead } from '@cadflow/contracts/operations';
+import { waitForMore } from './operations.ts';
 
 type ReadArgs = z.output<typeof logsRead.args>;
 type Level = LogLine['level'];
 
 // Lines kept in memory for logs.read. The day files keep everything.
 const kept = 10_000;
-const longestWait = 25_000;
 const dayFile = /^cadflow-(\d{4}-\d{2}-\d{2})\.log$/;
 
 /**
@@ -72,18 +72,7 @@ export class Log {
   async read(args: ReadArgs): Promise<{ lines: LogLine[]; next: number }> {
     const answer = this.#match(args);
     if (answer.lines.length > 0 || !args.wait) return answer;
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        this.#waiters.delete(check);
-        resolve();
-      };
-      const check = () => {
-        if (this.#closed || this.#match(args).lines.length > 0) done();
-      };
-      const timer = setTimeout(done, longestWait);
-      this.#waiters.add(check);
-    });
+    await waitForMore(this.#waiters, () => this.#closed || this.#match(args).lines.length > 0);
     return this.#match(args);
   }
 

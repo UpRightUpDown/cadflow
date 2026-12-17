@@ -41,12 +41,12 @@ export const tabsList = defineOperation({
 
 export const tabsOpen = defineOperation({
   name: 'tabs.open',
-  description: 'Open a page in a new tab and show it. Answers once the page has loaded and, for an Onshape document, said where it is.',
+  description: 'Open a page in a new tab and show it. Answers once the page has loaded and, for an Onshape document, Onshape has opened it and the page said where it is, or once the page failed to load. It sets no time limit of its own, so it waits as long as Onshape shows no tab of the document.',
   access: 'act',
   args: z.object({ url: z.url({ protocol: /^https?$/ }).describe('An HTTP or HTTPS address') }),
   result: z.object({
     tab,
-    place: pagePlace.optional().describe('Where the page is: none for a page that is no Onshape document, and onshape for a document tab that is no Part Studio, Assembly, Variable Studio or Drawing. Missing when Onshape had not opened the document by the time cadflow answered, or the tab closed or stopped working first'),
+    place: pagePlace.optional().describe('Where the page is: none for a page that is no Onshape document, and onshape for a document tab that is no Part Studio, Assembly, Variable Studio or Drawing. Missing when the load failed, or the tab closed or stopped working before the page said'),
   }),
   errors: { 'tab-not-found': 'The tab closed while its page was loading.' },
 });

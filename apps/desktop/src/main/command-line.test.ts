@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { commandLine, parsePath, pathFile, withEntry, withoutEntry } from './command-line.ts';
 
 const folder = 'C:\\Users\\me\\AppData\\Local\\Programs\\cadflow\\resources\\bin';
@@ -45,25 +45,34 @@ describe('the Path value in a reg file', () => {
   ].join('\r\n');
 
   it('reads the value, its type and its name, unexpanded and with every character', () => {
-    expect(parsePath(exported)).toEqual({ name: 'PATH', type: 'hex(2)', value: '%USERPROFILE%\\bin;C:\\José\\tools;' });
+    expect(parsePath(exported, 'Environment')).toEqual({ name: 'PATH', type: 'hex(2)', value: '%USERPROFILE%\\bin;C:\\José\\tools;' });
   });
 
   it('reads a REG_SZ value', () => {
-    expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00/, '"Path"="C:\\\\Tools;C:\\\\\\"odd\\""'))).toEqual({ name: 'Path', type: 'hex(1)', value: 'C:\\Tools;C:\\"odd"' });
+    expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00/, '"Path"="C:\\\\Tools;C:\\\\\\"odd\\""'), 'Environment')).toEqual({ name: 'Path', type: 'hex(1)', value: 'C:\\Tools;C:\\"odd"' });
   });
 
   it('reads past a value whose text has a line that starts like a heading', () => {
-    expect(parsePath(exported.replace('"Other"="a\\"b\\\\c"', '"Other"="{\r\n[1,2]\r\n}"'))).toEqual(parsePath(exported));
+    expect(parsePath(exported.replace('"Other"="a\\"b\\\\c"', '"Other"="{\r\n[1,2]\r\n}"'), 'Environment')).toEqual(parsePath(exported, 'Environment'));
   });
 
   it("reads none when the key has no Path of its own, not a subkey's", () => {
-    expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00\r\n/, ''))).toEqual({ name: 'Path', type: 'hex(2)', value: '' });
+    expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00\r\n/, ''), 'Environment')).toEqual({ name: 'Path', type: 'hex(2)', value: '' });
+  });
+
+  it("refuses an export that is not the key's, so another key's Path never stands in for yours", () => {
+    expect(() => parsePath(exported, 'Software\\Other')).toThrow(/left it alone/);
+    expect(() => parsePath('', 'Environment')).toThrow(/left it alone/);
+  });
+
+  it('takes the key whatever its case, as Windows names keys', () => {
+    expect(parsePath(exported.replace('\\Environment]', '\\environment]'), 'Environment')).toEqual(parsePath(exported, 'Environment'));
   });
 
   it('writes what it reads', () => {
-    const path = parsePath(exported);
-    expect(parsePath(pathFile('Environment', path))).toEqual(path);
-    expect(parsePath(pathFile('Environment', { ...path, type: 'hex(1)' }))).toEqual({ ...path, type: 'hex(1)' });
+    const path = parsePath(exported, 'Environment');
+    expect(parsePath(pathFile('Environment', path), 'Environment')).toEqual(path);
+    expect(parsePath(pathFile('Environment', { ...path, type: 'hex(1)' }), 'Environment')).toEqual({ ...path, type: 'hex(1)' });
     expect(pathFile('Environment', { ...path, value: '' })).toMatch(/"PATH"=-\r\n$/);
   });
 });
@@ -75,19 +84,38 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
   const key = `Software\\cadflow-test-${process.pid}`;
   const line = commandLine({ launcher: join(folder, 'cadflow.cmd'), platform: 'win32', appImage: false, folders: [], path: '', key });
 
+  // reg export's scratch file goes in the temp folder Windows gives it, which is TMP before TEMP. One it
+  // cannot write stands in for another export's scratch file of the same name, so these tests fail if
+  // reg export runs with the temp folder every program shares. Node's own tmpdir() reads TEMP.
+  beforeAll(() => {
+    vi.stubEnv('TMP', join(tmpdir(), 'cadflow-no-such-folder'));
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
   function exported(): string {
     const scratch = mkdtempSync(join(tmpdir(), 'cadflow-reg-'));
-    execFileSync(reg, ['export', `HKCU\\${key}`, join(scratch, 'key.reg'), '/y'], { stdio: 'ignore' });
-    const text = readFileSync(join(scratch, 'key.reg'), 'utf16le');
-    rmSync(scratch, { recursive: true });
-    return text;
+    try {
+      execFileSync(reg, ['export', `HKCU\\${key}`, join(scratch, 'key.reg'), '/y'], { stdio: 'ignore', env: { ...process.env, TEMP: scratch, TMP: scratch } });
+      return readFileSync(join(scratch, 'key.reg'), 'utf16le');
+    } finally {
+      rmSync(scratch, { recursive: true });
+    }
   }
 
-  afterEach(() => {
+  // Vitest stops waiting for a test at its timeout but leaves it running, so the key goes only once the
+  // test's last reg.exe call is done. Deleted sooner, a late call would write into the next test's key
+  // or bring the key back after the run.
+  let running: Promise<unknown> = Promise.resolve();
+  const tracked = (test: () => Promise<void>) => () => (running = test());
+
+  afterEach(async () => {
+    await running.catch(() => {});
     execFileSync(reg, ['delete', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
   });
 
-  it('puts the folder on a long PATH and takes it off, keeping the rest as it was', async () => {
+  it('puts the folder on a long PATH and takes it off, keeping the rest as it was', tracked(async () => {
     const before = `%USERPROFILE%\\bin;C:\\Users\\José\\Tools;${Array.from({ length: 60 }, (_, i) => `C:\\Tools\\tool-${i}\\bin`).join(';')}`;
     expect(before.length).toBeGreaterThan(1024);
     execFileSync(reg, ['add', `HKCU\\${key}`, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', before, '/f'], { stdio: 'ignore' });
@@ -95,14 +123,14 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
     expect(await line.add()).toContain(folder);
     expect(await line.remove()).toMatch(/is off/);
     expect(exported()).toBe(original);
-  });
+  }));
 
-  it('makes a PATH when there is none, and removes it again', async () => {
+  it('makes a PATH when there is none, and removes it again', tracked(async () => {
     execFileSync(reg, ['add', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
     await line.add();
     expect(await line.remove()).toMatch(/is off/);
     expect(exported()).not.toMatch(/"Path"/i);
-  });
+  }));
 });
 
 /** A cadflow.app with its launcher, and the two folders to link it into, neither made yet. */

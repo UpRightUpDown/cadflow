@@ -37,8 +37,6 @@ export interface HostSpec extends Omit<HostPackage, 'programPaths'> {
 export interface PickRequest {
   /** The package's name, which the dialog shows. */
   package: string;
-  /** The package's id. */
-  id: string;
   /** Whether to ask where to save, in place of which file to open. */
   save: boolean;
   title: string;
@@ -487,7 +485,7 @@ export class Hosts {
     if (running.picking) throw new OperationError('busy', 'A dialog of this package already shows.');
     running.picking = true;
     try {
-      const path = await this.#pick({ package: running.spec.name, id: running.spec.id, save: asked.save, title: asked.title, filters: asked.filters });
+      const path = await this.#pick({ package: running.spec.name, save: asked.save, title: asked.title, filters: asked.filters });
       if (path === null) return { value: null };
       const picked = this.#nextPicked++;
       running.picked.set(picked, { path, save: asked.save });

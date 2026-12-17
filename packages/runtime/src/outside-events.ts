@@ -1,10 +1,10 @@
 import type { z } from 'zod';
 import { outsideEventNames, watchedOutside, type eventsRead, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
+import { waitForMore } from './operations.ts';
 
 type ReadArgs = z.output<typeof eventsRead.args>;
 
 const kept = 1000;
-const longestWait = 25_000;
 // A program following events asks again soon after each answer, so tabs keep watching between.
 const watchFor = 30_000;
 
@@ -55,18 +55,7 @@ export class OutsideEvents {
     this.#ask(args.names);
     const answer = this.#match(args);
     if (answer.events.length > 0 || !args.wait) return answer;
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        this.#waiters.delete(check);
-        resolve();
-      };
-      const check = () => {
-        if (this.#closed || this.#match(args).events.length > 0) done();
-      };
-      const timer = setTimeout(done, longestWait);
-      this.#waiters.add(check);
-    });
+    await waitForMore(this.#waiters, () => this.#closed || this.#match(args).events.length > 0);
     // Counted again from the answer, so a program that takes a while before reading again still hears.
     this.#ask(args.names);
     return this.#match(args);

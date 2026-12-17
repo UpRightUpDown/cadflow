@@ -229,7 +229,11 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       }
     } else if (command === 'quit') {
       const connected = await connect();
-      const answer = await connected.call(appQuit, {});
+      // A package's chain can hold app.quit while you close the window: cadflow closed all the same.
+      const answer = await connected.call(appQuit, {}).catch((error: unknown) => {
+        if (error instanceof ControlError && error.code === 'closed') return { stoppedBy: undefined };
+        throw error;
+      });
       if (answer.stoppedBy) throw new ControlError('stopped', 0, `${answer.stoppedBy} kept cadflow open.`);
       await connected.closed;
       print({}, 'cadflow closed.\n');

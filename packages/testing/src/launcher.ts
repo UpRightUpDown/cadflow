@@ -7,12 +7,16 @@ import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { readTestRun, type TestRun } from '@cadflow/contracts/test-run';
+import { documentIdOf, elementIdOf, inWorkspace, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { startWithDevtools } from './devtools.ts';
 import { evidenceFolder, keepPicture, keepRecording } from './evidence.ts';
 import { encodeGif, readPng } from './gif.ts';
 import { startSignedIn } from './onshape-session.ts';
 import { poll, Stop } from './poll.ts';
-import { deleteBranch, inWorkspace, makeBranch, parseAddress, startVersion } from './scratch-branch.ts';
+import { claimRun, deleteBranch, makeBranch, startVersion } from './scratch-branch.ts';
+
+// The scratch document's addresses name tabs in a workspace: deleting the run's branch works from them.
+const workspaceTab = (url: string) => workspaceIdOf(url) !== null && elementIdOf(url) !== null;
 
 interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
@@ -52,12 +56,12 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `onshape`, the address of an Onshape
  * document, signs it in on the shared test session and checks it there (see onshape-session.ts).
- * DevTools is on, for what outside control does not offer (see devtools.ts). `packages` copies example packages into the user folder and
- * `files` writes files there. `test` is what the run asks of the app, such as answers for its file
- * dialogs (see @cadflow/contracts/test-run). `env` adds to this process's environment, and `args`
- * go to the app. The shell is pictured in `theme`, else the theme the test run names, else dark.
- * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
- * pictures show the shell as a person has it after the tour.
+ * DevTools is on from source, for what outside control does not offer (see devtools.ts). `packages`
+ * copies example packages into the user folder and `files` writes files there. `test` is what the
+ * run asks of the app, such as a stand-in for GitHub (see @cadflow/contracts/test-run). `env` adds
+ * to this process's environment, and `args` go to the app. The shell is pictured in `theme`, else
+ * the theme the test run names, else dark. A fresh user folder shows the first-run tour; it is
+ * ended at once unless `tour` is true, so pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
   options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
@@ -177,8 +181,8 @@ export async function launchApp(
  * Starts the built app signed in to Onshape, as launchApp does, with a branch of the scratch
  * document of its own to change: the addresses of its Part Studio and its Assembly in that branch,
  * and the id of the version the branch was made from, which a scenario can insert from.
- * The scratch document's tabs are named by CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY,
- * and quitting deletes the branch.
+ * The scratch document's tabs are named by CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY.
+ * Quitting deletes the branch, and throws when it cannot, after cadflow has closed.
  */
 export async function launchOnshape(
   options: Omit<Parameters<typeof launchApp>[0] & {}, 'onshape'> = {},
@@ -186,29 +190,41 @@ export async function launchOnshape(
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
-  if (parseAddress(document).document !== parseAddress(assembly).document) throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be tabs of the same document.');
+  if (!workspaceTab(document) || !workspaceTab(assembly) || documentIdOf(document) !== documentIdOf(assembly)) {
+    throw new Error(`CADFLOW_SCENARIO_DOCUMENT (${document}) and CADFLOW_SCENARIO_ASSEMBLY (${assembly}) must be the addresses of two tabs in a workspace of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.`);
+  }
   const app = await launchApp({ ...options, onshape: document });
   const name = `scenario ${basename(app.run)}`;
+  // Said when a branch may outlive its run: a later run deletes it, as it does a killed run's.
+  const kept = (stays: string, why: Error) => `This run's branch ${name} ${stays} in the scratch document, as deleting it failed: ${why.message} The next run on this computer deletes it.`;
   let branch: string;
   try {
+    claimRun(app.run);
     branch = await makeBranch(app.client, document, name);
   } catch (error) {
-    // The branch may be made and only its opening failed: its name is the run's alone.
-    await deleteBranch(app.client, document, name).catch(() => undefined);
+    // The branch may be made and only its opening failed: its name is the run's alone. A branch
+    // that was never made is not-found.
+    const left = await deleteBranch(app.client, document, name).then(
+      () => null,
+      (why: Error & { code?: string }) => (why.code === 'not-found' ? null : why),
+    );
     await app.quit().catch(() => undefined);
-    throw error;
+    throw left ? new Error(`${(error as Error).message} ${kept('may stay', left)}`, { cause: error }) : error;
   }
   return {
     ...app,
-    document: inWorkspace(document, branch),
-    assembly: inWorkspace(assembly, branch),
+    document: inWorkspace(document, branch)!,
+    assembly: inWorkspace(assembly, branch)!,
     startVersion,
     async quit() {
-      try {
-        await deleteBranch(app.client, document, branch);
-      } finally {
-        await app.quit();
-      }
+      const left = await deleteBranch(app.client, document, branch).then(
+        () => null,
+        (why: Error) => why,
+      );
+      // Said now as well, as quitting a cadflow that has gone throws too.
+      if (left) console.error(`  ${kept('stays', left)}`);
+      await app.quit();
+      if (left) throw new Error(kept('stays', left), { cause: left });
     },
   };
 }

@@ -17,10 +17,6 @@ export function exportKit(world: PageWorld): void {
   // again keeps it polling fast while a translation runs.
   const pollAgainEvery = 2 * 60_000;
   const largest = 50 * 1024 * 1024;
-  // Callers stop waiting at 60 s, counted from before the call reached the page, so a little less here.
-  // A file ready later may have no one to take it, so its notification stays in Onshape's for the person.
-  // Page code that waits longer still gets the file; the notification left over is accepted.
-  const callersWait = 55_000;
 
   // Onshape's names for the formats, and the extension it gives each translated file.
   const formats: Record<string, string> = { stl: 'STL', step: 'STEP', parasolid: 'PARASOLID', iges: 'IGES' };
@@ -128,7 +124,6 @@ export function exportKit(world: PageWorld): void {
     const partIds = parts === undefined ? '' : (parts as string[]).join(',');
     // Hidden instances stay out of an Assembly's file, as the dialog leaves them out unless asked.
     const excludeHidden = place === 'assembly';
-    const started = Date.now();
     const where = [any.location as Any].map((l) => [String(l.protocol), String(l.hostname), String(l.port)])[0]!;
     const save = args.save === true;
 
@@ -264,14 +259,11 @@ export function exportKit(world: PageWorld): void {
         }
         answer = await file(response, `${name}.${extensions[format]}`);
       }
-      // The page deletes a download notification it used; so does cadflow once the file is in hand,
-      // unless the caller may have stopped waiting and the notification is the only way left to it.
-      if (Date.now() - started < callersWait) {
-        try {
-          call(call(notifications, 'delete', { notificationId: done.id }), 'subscribe', { next: () => undefined, error: () => undefined });
-        } catch {
-          // Left in Onshape's notifications, which is all.
-        }
+      // The page deletes a download notification it used; so does cadflow once the file is in hand.
+      try {
+        call(call(notifications, 'delete', { notificationId: done.id }), 'subscribe', { next: () => undefined, error: () => undefined });
+      } catch {
+        // Left in Onshape's notifications, which is all.
       }
       return answer;
     } finally {

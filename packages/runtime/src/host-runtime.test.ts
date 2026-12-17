@@ -174,6 +174,11 @@ describe('host code', () => {
     const h = host(go("const codes = []; for (const tab of [1.5, null, '101', 0, -1]) { try { await cadflow.commands.run('globex.short', {}, { tab }); } catch (e) { codes.push(e.code); } } return codes;"));
     expect(await h.call()).toEqual({ value: ['invalid-args', 'invalid-args', 'invalid-args', 'invalid-args', 'invalid-args'] });
   });
+
+  it("says settings.read works in a package's own tab, not the host", async () => {
+    const h = host(go("try { await cadflow.settings.read('acme.view'); return 'read'; } catch (e) { return e.code + ': ' + e.message; }"), { settings: { 'acme.view': 'top' } });
+    expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*own tab/) });
+  });
 });
 
 describe('what host code can reach', () => {

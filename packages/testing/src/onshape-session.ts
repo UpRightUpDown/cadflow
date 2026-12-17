@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
+import { documentIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage, onOnshape, startWithDevtools } from './devtools.ts';
 import { poll } from './poll.ts';
 
@@ -33,9 +34,13 @@ export const quietStart = '{ "tabs.restore": false, "tabs.home": "https://exampl
 export async function startSignedIn(options: Parameters<typeof startWithDevtools>[0], address: string): Promise<Awaited<ReturnType<typeof startWithDevtools>> & { tab: number }> {
   const started = await startOnSession(options);
   try {
-    const { tab } = await started.client.call(tabsOpen, { url: address });
-    await shows(started.client, tab.id, address);
-    return { ...started, tab: tab.id };
+    const before = new Set((await started.client.call(tabsList, {})).tabs.map((each) => each.id));
+    // tabs.open answers once the page says where it is, which a page Onshape never finishes does
+    // not, so the run finds the new tab itself and `shows` keeps the time limit.
+    started.client.call(tabsOpen, { url: address }).catch(() => {});
+    const tab = await poll('the tab for the Onshape document to open', async () => (await started.client.call(tabsList, {})).tabs.find((each) => !before.has(each.id))?.id);
+    await shows(started.client, tab, address);
+    return { ...started, tab };
   } catch (error) {
     // The caller gets no app to quit, so this closes it.
     await started.quit();
@@ -90,14 +95,6 @@ async function sessionKept(env: NodeJS.ProcessEnv): Promise<boolean> {
   }
 }
 
-// The id of the Onshape document an address opens, or undefined when it opens none. `npm run live`
-// refuses an address without one.
-export function documentId(url: string): string | undefined {
-  const address = URL.parse(url);
-  if (address?.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(address.hostname)) return undefined;
-  return /^\/documents\/([0-9a-f]{24})(\/|$)/.exec(address.pathname)?.[1];
-}
-
 // Waits until the tab shows its Onshape document, or throws once Onshape has sent it to its sign-in
 // page, where Onshape sends a document opened on an ended session.
 async function shows(client: ControlClient, tab: number, address: string): Promise<void> {
@@ -109,7 +106,7 @@ async function shows(client: ControlClient, tab: number, address: string): Promi
   }).catch((error: unknown) => {
     // On the document's own address, signing in again is unlikely to help: the page did not finish
     // loading, or the toolkit does not recognize it.
-    const why = last && documentId(last) === documentId(address) ? "the page did not finish loading, or the toolkit does not recognize Onshape's page." : `the shared Onshape test session may have ended. ${ask}`;
+    const why = last && documentIdOf(last) === documentIdOf(address) ? "the page did not finish loading, or the toolkit does not recognize Onshape's page." : `the shared Onshape test session may have ended. ${ask}`;
     throw new Error(`The tab did not show the Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}, so ${why}`, { cause: error });
   });
   if (seen === 'ended') throw new Error(`The shared Onshape test session has ended. ${ask}`);

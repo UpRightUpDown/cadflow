@@ -77,7 +77,7 @@ export async function launch(options: {
   detached: boolean;
   /** Shows the window of a run from source, which otherwise works off screen. */
   show?: boolean;
-  /** What a test run asks of the app, such as answers for its file dialogs. */
+  /** What a test run asks of the app, such as a stand-in for GitHub. */
   test?: TestRun;
   env?: NodeJS.ProcessEnv;
   args?: string[];

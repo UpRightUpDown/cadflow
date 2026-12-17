@@ -182,10 +182,17 @@ export class Packages {
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
   /** Where packages' own tabs open and close, by the address of their page. The desktop app sets it. */
-  ownTabs: { show: (url: string) => Promise<unknown>; close: (url: string) => Promise<void>; isOpen: (url: string) => boolean } = {
+  ownTabs: {
+    show: (url: string) => Promise<unknown>;
+    close: (url: string) => Promise<void>;
+    isOpen: (url: string) => boolean;
+    /** Closes every tab of a package that stopped running, without asking its pages. */
+    closeAll: (id: string) => void;
+  } = {
     show: () => Promise.reject(new OperationError('not-available', 'Tabs cannot open here.')),
     close: async () => {},
     isOpen: () => false,
+    closeAll: () => {},
   };
 
   /** Why the last update check refused a package's update, as packages.list shows it. */
@@ -214,8 +221,6 @@ export class Packages {
     this.#log = options.log;
     this.pages = new PackagePages({
       source: () => this.#running(),
-      // A tab keeps a package's code only while it is on and installed; otherwise the tab reloads.
-      on: () => this.#on.filter((id) => this.#find(id)),
       log: options.log,
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,
@@ -255,17 +260,21 @@ export class Packages {
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Stops the step of changes in the tab on screen, which takes back what it made, or else the
-    // newest task of a package's host that can be canceled, so it has no default key.
+    // newest task of a package's host that can be canceled, or else ends the newest call running in
+    // the tab on screen. A command has no time limit, so this is how the person ends one that hangs.
+    // It has no default key.
     options.commands.register({
       id: 'app.stop',
       title: 'Stop what is running',
-      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable),
-      // What to stop is settled when asked, in the tab asked in: a step that ends while the chain
-      // runs leaves nothing to stop, rather than a host task the person did not mean.
-      capture: () => ({ tab: this.pages.activeId(), task: this.pages.step() === null ? this.hosts.tasks().findLast((t) => t.cancelable)?.id : undefined }),
-      run: (_args, captured) => {
-        const { tab, task } = captured as { tab: number | null; task: string | undefined };
-        if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
+      menu: { in: 'view.stop', onlyWhenAvailable: true },
+      // No package's handler can stop or hold the way out of a hung command.
+      unchained: true,
+      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable) || this.pages.newestCall() !== null,
+      run: () => {
+        const task = this.hosts.tasks().findLast((t) => t.cancelable)?.id;
+        const call = this.pages.newestCall();
+        const stopped = this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
+        if (!stopped) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
@@ -278,11 +287,9 @@ export class Packages {
   }
 
   // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.
-  // The package's commands wait as long as the person takes in the dialog.
   #guardPick(pick: (request: PickRequest) => Promise<string | null>) {
     return async (request: PickRequest) => {
-      this.pages.dialog(request.id, true);
-      const path = await pick(request).finally(() => this.pages.dialog(request.id, false));
+      const path = await pick(request);
       const problem = path === null ? null : pickedFileProblem(path, this.#guarded);
       if (problem) throw new OperationError('not-allowed', `cadflow cannot give that file to ${request.package}. ${problem}`);
       return path;
@@ -522,10 +529,9 @@ export class Packages {
    * cannot be used, as when its manifest has a mistake, so what it declares is not known.
    */
   unusableOwner(id: string): { code: 'package-off'; message: string } | undefined {
-    const owner = this.#installed
-      .filter((p) => id.startsWith(`${p.id}.`) && (!p.entry.manifest || p.problem))
-      .sort((a, b) => b.id.length - a.id.length)[0];
-    if (!owner) return undefined;
+    // The package with the longest id that starts it owns it, which may be a usable one nested in a broken one's id.
+    const owner = this.#installed.filter((p) => id.startsWith(`${p.id}.`)).sort((a, b) => b.id.length - a.id.length)[0];
+    if (!owner || (owner.entry.manifest && !owner.problem)) return undefined;
     const why = owner.problem?.message ?? owner.entry.problems[0]?.message ?? 'its manifest has a mistake';
     return { code: 'package-off', message: `${id} cannot run: ${owner.id} cannot be used. ${why}` };
   }
@@ -684,9 +690,13 @@ export class Packages {
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
     const m = owner.entry.manifest!;
-    if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+    // Looked at again after waiting for the package to start: the person may have changed their mind.
+    const allowed = () => {
+      if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+      if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+    };
+    allowed();
     if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
-    if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
     // A host function needs no tab.
     if (m.functions.some((f) => f.id === id && f.host)) {
       const answer = await this.#callHost('outside', id, args as JsonObject);
@@ -694,7 +704,7 @@ export class Packages {
       if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
-    return this.#callInTab(id, args);
+    return this.#callInTab(id, args, owner.id, allowed);
   }
 
   /** The packages that run and that the person lets outside programs call and hear. */
@@ -707,7 +717,13 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+  async #callInTab(id: string, args: Record<string, unknown>, pkg: string | null = null, allowed = () => {}): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    // A tab just opened may not have loaded cadflow's code yet, nor started the package.
+    const starting = this.pages.ready(pkg);
+    if (starting) {
+      await starting;
+      allowed();
+    }
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);
@@ -741,8 +757,7 @@ export class Packages {
   }
 
   /**
-   * Answers what a package's tab asks, as that package, with the checks its page code gets. Only
-   * calling a function waits; the rest answers at once, so a tab can read a setting as page code does.
+   * Answers what a package's tab asks, as that package, with the checks its page code gets.
    */
   tabCall(id: string, call: PackageTabCall): PackageTabAnswer | Promise<PackageTabAnswer> {
     const m = this.#find(id)?.entry.manifest;
@@ -814,6 +829,7 @@ ${code}
       throw new OperationError('invalid-args', `${(error as Error).message}${line > 1 ? ` (line ${line - 1} of the code)` : ''}`);
     }
     if (!this.#active.has(id)) throw new OperationError('package-off', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
+    await this.pages.ready(id, false, page);
     return this.pages.evaluate(page, id, code);
   }
 
@@ -1026,6 +1042,8 @@ ${code}
       ),
     );
     this.pages.sync();
+    // A package that stopped, turned off, broken or removed, takes its own tabs with it.
+    for (const id of was) if (!this.#active.has(id)) this.ownTabs.closeAll(id);
   }
 
   // A secret is read only with cadflow.secrets.get, in host code, so it goes to no tab or host with the rest.
@@ -1273,6 +1291,14 @@ ${code}
     return this.pages.target(this.#pageOf(tab));
   }
 
+  // A command in a tab waits for its package to start there and for Onshape to open the document,
+  // which says the place it can run in. A command answers only the errors commands.run lists.
+  #commandReady(pkg: string, page: number | undefined): Promise<void> | null {
+    return this.pages.ready(pkg, true, page)?.catch((error: unknown) => {
+      throw error instanceof OperationError && error.code !== 'failed' ? new OperationError('not-available', error.message) : error;
+    }) ?? null;
+  }
+
   #addCommands(p: Installed): void {
     const m = p.entry.manifest!;
     const removes: (() => void)[] = [];
@@ -1299,6 +1325,7 @@ ${code}
                   inTab: true,
                   available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, this.#pageOf(tab)),
                   unavailable: ({ tab }: Asked) => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, c.places, this.#pageOf(tab)),
+                  ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
                   capture: (asked: Asked) => this.#aim(asked),
                   run: (args: JsonObject, at: unknown, from: string | undefined) => this.pages.run(p.id, c.id, args, at as PageTarget | null, from),
                 }),
@@ -1317,6 +1344,7 @@ ${code}
             available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
             unavailable: ({ tab }: Asked) =>
               this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape'], this.#pageOf(tab)) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
+            ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
             capture: (asked: Asked) => this.#aim(asked),
             run: (args: JsonObject, at: unknown, from: string | undefined) => this.pages.run(p.id, c.id, args, at as PageTarget | null, from),
           }),
