@@ -2143,7 +2143,7 @@ export interface DocumentTools {
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused to delete the workspace. The message says why.
    * @throws failed Onshape did not answer in time.
-   * @throws not-available Onshape has not opened the document yet, or cadflow cannot tell which workspaces its other tabs have open, or Onshape's page has changed and cadflow cannot delete workspaces.
+   * @throws not-available Onshape has not opened the document yet, or Onshape's page has changed and cadflow cannot delete workspaces.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { documentId, workspaceId } = await cadflow.document.info();

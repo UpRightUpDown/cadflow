@@ -25,10 +25,14 @@ export function secretStore(profile: string, warn: (message: string) => void): S
   try {
     text = readFileSync(path, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unopened = `The saved secrets could not be opened, so cadflow reads and changes none of them until it starts again: ${String(error)}`;
+    const code = (error as NodeJS.ErrnoException).code;
+    // Packages hear the refusal, so it names only the error's code; the log has the whole error.
+    if (code !== 'ENOENT') {
+      unopened = `The saved secrets could not be opened (${code ?? 'unknown error'}), so cadflow reads and changes none of them until it starts again.`;
+      warn(`${unopened} ${String(error)}`);
+    }
   }
-  if (unopened) warn(unopened);
-  else {
+  if (!unopened) {
     try {
       kept = file.parse(JSON.parse(text));
     } catch (error) {
