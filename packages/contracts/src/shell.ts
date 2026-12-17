@@ -246,7 +246,7 @@ export const commandsRun = defineOperation({
     'wrong-place': 'The active tab, or the tab named, is not one of the places the command works in.',
     'space-not-found': 'No space has that id.',
     'node-not-found': 'No pane or split has that id.',
-    'not-available': 'The command cannot run now, as when no document is in the active tab or the tab named, its package has not started or failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
+    'not-available': 'The command cannot run now, as when no document is in the active tab or the tab named, its package failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
     'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
     'target-changed': "The tab loaded again or moved to another element after the command was asked for, so its code did not run.",
     'missing-args': 'A required argument was not given and has no default. The error names each field.',

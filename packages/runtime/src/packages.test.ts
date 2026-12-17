@@ -1359,8 +1359,26 @@ describe('Packages calling each other', () => {
     // A package turned off while its command waits answers as one that does not run.
     const off = commands.run('acme.views.turn', { source: 'outside' });
     packages.turnOff('acme.views');
-    await expect(off).rejects.toMatchObject({ code: 'not-available' });
+    await expect(off).rejects.toMatchObject({ code: 'package-off' });
     expect(reloading.last('run')).toBeUndefined();
+  });
+
+  it('runs the version of a command its package reloaded to while an outside call waited for it to start', async () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const revision = () => tab.last('packages')!.packages.find((p) => p.id === 'acme.views')!.revision;
+    const before = revision();
+    const turned = commands.run('acme.views.turn', { source: 'outside' });
+    writeFileSync(join(folder, 'packages', 'views', 'page.js'), 'cadflow.log("again");');
+    packages.load();
+    expect(revision()).not.toBe(before);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: revision() });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+    await expect(turned).resolves.toEqual({ value: 'turned' });
   });
 
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
