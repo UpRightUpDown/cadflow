@@ -21,3 +21,8 @@ export function placeOf(url: string): string | null {
   const { host, pathname } = new URL(url);
   return `${host}${/^\/documents\/[0-9a-f]{24}(\/[wvm]\/[0-9a-f]{24}(\/e\/[0-9a-f]{24})?)?/.exec(pathname)?.[0] ?? pathname}`;
 }
+
+/** The workspace's id in an Onshape document's address, or null where it shows a version or is not a document. */
+export function workspaceIdOf(url: string): string | null {
+  return isOnshapeDocument(url) ? (/\/documents\/[0-9a-f]{24}\/w\/([0-9a-f]{24})(?:[/?#]|$)/.exec(url)?.[1] ?? null) : null;
+}

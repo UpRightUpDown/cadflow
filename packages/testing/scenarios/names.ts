@@ -167,6 +167,8 @@ try {
   assert.equal(away.code, 'wrong-place');
   assert.match(away.message, /not on screen/);
   await open(document);
+  // A tab just opened lists no parts until Onshape has drawn its model.
+  await app.untilModelDrawn('acme.views');
   named(await parts(), 'Names part');
   saw(`a step for ${studio} from the Assembly: ${away.code}: ${away.message}`);
 } finally {

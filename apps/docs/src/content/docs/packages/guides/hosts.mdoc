@@ -39,8 +39,9 @@ Name the host code in `host`, and what it may reach in `asks`:
 - `network` names each site your code may reach, exactly: `example.com` does not let it reach `www.example.com`. Host code sends requests there with `cadflow.net.fetch`. Page code fetches from it, opens WebSockets to it and shows its pictures, over HTTPS, with the web's own tools; the site must allow requests from Onshape's pages, as for any page on the web. A style your page code writes, inline, in a stylesheet or through `cadflow.screen.css`, may load from it too, as may one that loads from Onshape's site when you ask for `onshape`; a style that loads from anywhere else throws `not-allowed`, saying which site to ask for. A stylesheet a style imports from a site you ask for is that site's, so what it loads in turn is not checked: Google Fonts' stylesheet, from `fonts.googleapis.com`, loads its fonts from `fonts.gstatic.com`, so ask for both. `*` is any site, Onshape's own included.
 - `onshape` lets your page code send Onshape's site requests of its own, such as `fetch('/api/users/sessioninfo')`, which carry the person's session. It reaches every document they can open, and the review says so. It needs page code, not a host.
 - `programs` names each program your code may run, by name.
+- `workspaces` lets your page code delete workspaces of the person's documents with `cadflow.document.deleteWorkspace`, which undo cannot bring back. Main and workspaces open in cadflow are never deleted. It needs page code, not a host.
 
-`data` and `programs` need host code; `network` and `onshape` do not.
+`data` and `programs` need host code; `network`, `onshape` and `workspaces` do not.
 
 {% aside type="tip" %}
 Ask for nothing you do not use. Each is a line on the review, and an update that asks for one more waits for the person to agree.

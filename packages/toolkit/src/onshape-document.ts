@@ -1,4 +1,4 @@
-// The document's own settings: its name, its units and which of its workspaces is open, its Variable Studios,
+// The document's own settings: its name, its units, its workspaces and which is open, its Variable Studios,
 // an Assembly's Bill of Materials, and what Onshape's server measures; and other documents, read as Onshape's Insert dialog reads them. The toolkit's code for them, so it names Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape/documents-and-tabs.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says.
@@ -122,6 +122,13 @@ export function documentKit(world: PageWorld): void {
       if (!has(found, 'query')) throw shapeless();
       return found;
     },
+    // The same service, as the panel makes a branch from a version and deletes a workspace with it.
+    branching: () => {
+      const found = ((btTs()?.injector as Any | undefined)?.DocumentPropertyService as Any | undefined)?.DocumentWorkspaceResource as Any | undefined;
+      if (found == null) throw new Missing('Not found.');
+      if (!has(found, 'create', 'delete')) throw shapeless();
+      return found;
+    },
     // Onshape's own navigation, which its Versions and history panel uses to open a workspace.
     navigation: () => {
       const found = (btTs()?.injector as Any | undefined)?.StateService;
@@ -217,28 +224,29 @@ export function documentKit(world: PageWorld): void {
   }
 
   // Onshape answers every workspace at once, as a list; deleted ones it lists by another call.
-  async function workspacesOf(documentId: unknown, name: string): Promise<{ id: string; name: string }[]> {
+  // Each says whether Onshape lets it be deleted: Main never is.
+  async function workspacesOf(documentId: unknown, name: string): Promise<{ id: string; name: string; canDelete: boolean | null }[]> {
     const answer = await served(() => call(use('workspaceList'), 'query', { documentId, offset: 0 }), "this document's workspaces");
     const shaped = Array.isArray(answer) && answer.every((workspace: Any) => typeof workspace?.id === 'string' && typeof workspace.name === 'string');
     if (!shaped) throw fail('not-available', `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.`);
-    return (answer as Any[]).map((workspace) => ({ id: workspace.id as string, name: workspace.name as string }));
+    return (answer as Any[]).map((workspace) => ({ id: workspace.id as string, name: workspace.name as string, canDelete: typeof workspace.canDelete === 'boolean' ? (workspace.canDelete as boolean) : null }));
   }
 
-  async function switchWorkspace(args: Any): Promise<unknown> {
-    if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
+  // The document's workspaces, when the one `from` asked in is still among them: `from` is the
+  // workspace open when the package asked, which may be before its turn came.
+  async function workspacesFrom(args: Any, name: string): Promise<{ model: Model; workspaces: { id: string; name: string }[] }> {
     const asked = use('documentModel') as Model;
-    // The open workspace needs no list, when it is the one the switch was asked from.
-    if (args.workspace === asked.get('workspaceId') && (args.from == null || args.from === args.workspace)) return { workspaceId: args.workspace };
-    const workspaces = await workspacesOf(asked.get('documentId'), 'document.switchWorkspace');
-    const before = use('documentModel') as Model;
-    // `from` is the workspace open when the package asked, which may be before its turn came.
-    const moved = (typeof args.from === 'string' && !workspaces.some((w) => w.id === args.from)) || before.get('documentId') !== asked.get('documentId');
-    if (moved) throw fail('wrong-place', 'Another document opened in this tab, or the workspace it was asked from is gone, so nothing was opened.');
-    const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
-    if (before.get('workspaceId') === workspace) return { workspaceId: workspace };
-    const navigation = use('navigation');
+    const workspaces = await workspacesOf(asked.get('documentId'), name);
+    const model = use('documentModel') as Model;
+    const moved = (typeof args.from === 'string' && !workspaces.some((w) => w.id === args.from)) || model.get('documentId') !== asked.get('documentId');
+    if (moved) throw fail('wrong-place', 'Another document opened in this tab, or the workspace it was asked from is gone, so nothing was done.');
+    return { model, workspaces };
+  }
+
+  // Opens `workspace` with Onshape's own navigation and waits until one of its tabs shows.
+  async function openWorkspace(before: Model, workspace: string, workspaces: { id: string; name: string }[], asked: string): Promise<{ workspaceId: string }> {
     // What it answers is not waited on: the workspace it opens is checked below.
-    Promise.resolve(call(navigation, 'goToDocumentWorkspace', before.get('documentId'), workspace)).catch(() => {});
+    Promise.resolve(call(use('navigation'), 'goToDocumentWorkspace', before.get('documentId'), workspace)).catch(() => {});
     // Onshape makes a new document model for the workspace, then opens one of its tabs.
     const opened = () => {
       try {
@@ -248,14 +256,101 @@ export function documentKit(world: PageWorld): void {
         return false;
       }
     };
-    if (!(await until(opened, showsWithin))) throw fail('failed', `Onshape did not open the workspace ${args.workspace} in time.`);
+    if (!(await until(opened, showsWithin))) throw fail('failed', `Onshape did not open the workspace ${asked} in time.`);
     const landed = (use('documentModel') as Model).get('workspaceId');
     // A workspace Onshape cannot open opens the one the account last opened in it instead.
     if (landed !== workspace) {
       const name = workspaces.find((w) => w.id === landed)?.name;
-      throw fail('failed', `Onshape opened the workspace ${name ? `${name} (${String(landed)})` : String(landed)}, not ${args.workspace}.`);
+      throw fail('failed', `Onshape opened the workspace ${name ? `${name} (${String(landed)})` : String(landed)}, not ${asked}.`);
     }
     return { workspaceId: workspace };
+  }
+
+  async function switchWorkspace(args: Any): Promise<unknown> {
+    if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
+    const asked = use('documentModel') as Model;
+    // The open workspace needs no list, when it is the one the switch was asked from.
+    if (args.workspace === asked.get('workspaceId') && (args.from == null || args.from === args.workspace)) return { workspaceId: args.workspace };
+    const { model, workspaces } = await workspacesFrom(args, 'document.switchWorkspace');
+    const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
+    if (model.get('workspaceId') === workspace) return { workspaceId: workspace };
+    return openWorkspace(model, workspace, workspaces, args.workspace);
+  }
+
+  // A branch, as the Versions and history panel makes one: a workspace from a version, opened.
+  async function makeBranch(args: Any): Promise<unknown> {
+    if (typeof args.version !== 'string' || !args.version) throw new RangeError("Give branch a version's name or id, as documents.versions answers them.");
+    if (typeof args.name !== 'string' || !args.name.trim()) throw new RangeError('Give branch a name for the new workspace.');
+    const { model, workspaces } = await workspacesFrom(args, 'document.branch');
+    const workspaceId = model.get('workspaceId');
+    // A branch opens in the tab it was asked from, so a tab that has moved since gets none.
+    const movedAway = 'Another workspace opened in this tab after the branch was asked for, so no branch was made.';
+    if (typeof args.from === 'string' && workspaceId !== args.from) throw fail('wrong-place', movedAway);
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot make a branch of it.');
+    const documentId = model.get('documentId');
+    // The model open now, or null while Onshape moves the tab between workspaces.
+    const stayed = (): Model | null => {
+      try {
+        const now = use('documentModel') as Model;
+        return now.get('documentId') === documentId && now.get('workspaceId') === workspaceId ? now : null;
+      } catch {
+        return null;
+      }
+    };
+    const services = use('documentServices') as Any;
+    const listed = (await served(() => call(services.DocumentVersionResource, 'query', { documentId, offset: 0 }), "this document's versions")) as unknown;
+    const items = Array.isArray(listed) ? listed : (listed as Any)?.items;
+    const shaped = Array.isArray(items) && items.every((v: Any) => typeof v?.id === 'string' && typeof v.name === 'string');
+    if (!shaped) throw fail('not-available', "document.branch is off: Onshape's list of versions is not in the shape cadflow expects. Onshape itself is fine.");
+    const versionId = oneNamed(args.version, items as { id: string; name: string }[], ['version', 'versions'], 'This document');
+    if (!stayed()) throw fail('wrong-place', movedAway);
+    const body = { documentId, versionId, name: args.name.trim(), description: '' };
+    const made = (await served(() => call(use('branching'), 'create', {}, body), 'the branch', { verb: 'make', late: 'A branch may still be made: look at the workspaces.' })) as Any | null;
+    if (!isId(made?.id)) throw fail('rejected', 'Onshape made no workspace.');
+    const id = made!.id as string;
+    // From here the branch exists, so every failure names it for the caller to open or delete.
+    const madeIt = `The branch ${body.name} (${id}) was made.`;
+    try {
+      const now = stayed();
+      if (!now) throw fail('wrong-place', 'Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it.');
+      return await openWorkspace(now, id, [...workspaces, { id, name: body.name }], body.name);
+    } catch (error) {
+      throw error instanceof Failure ? fail(error.code, `${error.message} ${madeIt}`) : fail('failed', `cadflow could not open the branch: ${error instanceof Error ? error.message : String(error)}. ${madeIt}`);
+    }
+  }
+
+  async function deleteWorkspace(args: Any): Promise<unknown> {
+    if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give deleteWorkspace a workspace's name or id, as document.workspaces answers them.");
+    const asked = use('documentModel') as Model;
+    // A tab between workspaces has no model, and counts as moved.
+    const moved = () => {
+      try {
+        return typeof args.workspaceId !== 'string' || (use('documentModel') as Model).get('workspaceId') !== args.workspaceId;
+      } catch {
+        return true;
+      }
+    };
+    const movedAway = 'Another workspace opened in this tab after the delete was asked for, so nothing was deleted.';
+    if (moved()) throw fail('wrong-place', movedAway);
+    if (asked.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot delete its workspaces.');
+    const documentId = asked.get('documentId');
+    const workspaces = await workspacesOf(documentId, 'document.deleteWorkspace');
+    // Read again after the list: the workspace open now is the one that must not be deleted.
+    if (moved()) throw fail('wrong-place', movedAway);
+    const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
+    if (workspace === asked.get('workspaceId')) throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
+    // Onshape's list says which workspaces it lets be deleted, as its panel offers Delete: never Main.
+    // One it does not mark as deletable is left alone.
+    const target = workspaces.find((w) => w.id === workspace)!;
+    if (target.canDelete === null) throw fail('not-available', "document.deleteWorkspace is off: Onshape's list of workspaces does not say which may be deleted. Onshape itself is fine.");
+    if (!target.canDelete) throw fail('not-allowed', `Onshape does not let you delete ${target.name}. It never lets Main be deleted.`);
+    // The runtime reads the workspaces cadflow's tabs have open, now, right before the delete.
+    const kept = typeof args.keep === 'function' ? ((await (args.keep as () => Promise<unknown>)()) as unknown) : null;
+    if (!Array.isArray(kept)) throw fail('not-available', 'cadflow could not tell which workspaces its other tabs have open, so it deletes none.');
+    if (kept.includes(workspace)) throw fail('wrong-place', `${target.name} is open in another cadflow tab: close it there before you delete it.`);
+    if (moved()) throw fail('wrong-place', movedAway);
+    await served(() => call(use('branching'), 'delete', { documentId, workspaceId: workspace }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
+    return undefined;
   }
 
   // The Bill of Materials of an Assembly and the variables of a Variable Studio are tables the server
@@ -594,21 +689,22 @@ export function documentKit(world: PageWorld): void {
   // server for the person, as their session. Every account's calls share one allowance, so each read
   // is asked once and never tried again.
   const isId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{24}$/.test(value);
-  // Onshape's refusal by its status, the same for every service a read asks.
-  const refusal = (error: unknown, what: string) => {
+  // Onshape's refusal by its status, the same for every service a read or a change asks.
+  const refusal = (error: unknown, what: string, verb = 'read') => {
     const status = (error as { status?: unknown } | null)?.status;
     const said = (error as { error?: { message?: unknown } } | null)?.error?.message ?? (error instanceof Error ? error.message : undefined);
     if (status === 429) return fail('busy', `Onshape says this account has asked too much for now. Try again ${tryAgain(error)}.`);
-    if (status === 403 || status === 404) return fail('not-allowed', `The person cannot open ${what}, or it does not exist.`);
-    return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
+    if (status === 403 || status === 404) return fail('not-allowed', verb === 'read' ? `The person cannot open ${what}, or it does not exist.` : `The person cannot ${verb} ${what}.`);
+    return fail('rejected', `Onshape refused to ${verb} ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
   };
-  const served = (observable: () => unknown, what: string): Promise<unknown> =>
+  // A read, or a change with what to say when Onshape answers it too late to tell whether it was made.
+  const served = (observable: () => unknown, what: string, change?: { verb: string; late: string }): Promise<unknown> =>
     bounded(
       () =>
         new Promise((resolve, reject) =>
-          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({ next: resolve, error: (error: unknown) => reject(refusal(error, what)) }),
+          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({ next: resolve, error: (error: unknown) => reject(refusal(error, what, change?.verb)) }),
         ),
-      `It read nothing of ${what}.`,
+      change?.late ?? `It read nothing of ${what}.`,
     );
   async function findDocuments(args: Any): Promise<unknown> {
     if (args.search !== undefined && typeof args.search !== 'string') throw new RangeError('search is the text to look for, such as "bracket".');
@@ -869,8 +965,10 @@ export function documentKit(world: PageWorld): void {
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'units', 'unitsMessage', 'documentConnection'], run: setUnits },
-    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: () => workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces') },
+    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })) },
     'document.switchWorkspace': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
+    'document.branch': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'], run: makeBranch },
+    'document.deleteWorkspace': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'workspaceList', 'branching'], run: deleteWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
         const open = tabNames();
         return (await table(assemblyId())).table.tableRows.map((row) => rowOf(row, open));

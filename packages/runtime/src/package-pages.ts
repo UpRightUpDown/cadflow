@@ -5,7 +5,7 @@ import { placeNames, type Place, type toolkitCheck } from '@cadflow/contracts/pa
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
-import { documentIdOf, isOnshapeDocument, placeOf } from '@cadflow/toolkit/onshape-address';
+import { documentIdOf, isOnshapeDocument, placeOf, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
@@ -137,6 +137,7 @@ export class PackagePages {
   #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
   #clipboard: (text: string) => void = () => {};
   #panelPlaces: { list(): PlacedPanel[]; set(panel: PlacedPanel): void } = { list: () => [], set: () => {} };
+  #addresses: () => string[] = () => [];
   #outsideWatch: WatchedOutside[] = [];
   // The packages whose own events pages send, for an outside program that reads them.
   #outsidePackages: string[] = [];
@@ -212,6 +213,11 @@ export class PackagePages {
   /** Which page is on screen. */
   setActive(active: () => number | null): void {
     this.#active = active;
+  }
+
+  /** The address of every tab, including those not yet shown, which have no page. */
+  setAddresses(addresses: () => string[]): void {
+    this.#addresses = addresses;
   }
 
   /** Where outside control hears what happened, with the page it happened in. */
@@ -834,6 +840,14 @@ export class PackagePages {
       case 'unask':
         this.#takeBack.get(`${id}:${message.ask}`)?.abort('The change ended before you answered, so nothing was sent.');
         return;
+      case 'workspacesOpen': {
+        // Read from every tab's address now, so a tab that moved since is counted where it is, and
+        // from the tab strip, which also has tabs not yet shown or still on their first load.
+        const addresses = [...[...this.#pages.values()].map((p) => p.link.url()), ...this.#addresses()];
+        const workspaces = addresses.flatMap((url) => workspaceIdOf(url) ?? []);
+        page.link.send({ type: 'workspacesOpen', call: message.call, workspaces: [...new Set(workspaces)] });
+        return;
+      }
       case 'step':
         page.step = message.step;
         this.#wake(id);

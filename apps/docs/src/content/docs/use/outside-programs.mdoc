@@ -68,7 +68,7 @@ A program at **Act** has a **Changes to your models** list on the **Programs** s
 
 - **Read only** looks at your models and changes nothing. A change it asks for is refused at once, and the program is told why.
 - **Ask first** makes each change wait for you to allow it. A new program starts here.
-- **Allow** changes your models without asking.
+- **Allow** changes your models without asking, and that includes deleting workspaces of the document, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.
 
 Reading the model, the view and the selection never waits, whatever you choose.
 
@@ -86,7 +86,7 @@ When a program asks first, its change waits in its tab, and a bar under the addr
 
 - **Allow** makes the change.
 - **Refuse** refuses it, and the program is told you refused.
-- **Always allow here** makes the change and lets the program change this document from now on without asking.
+- **Always allow here** makes the change and lets the program change this document from now on without asking, deleting its workspaces included.
 - **Details** opens the **Programs** screen, which lists every line of the change.
 
 Changes wait in the order the programs asked, one at a time, and the bar counts how many more are waiting. From the palette, run **Allow the change a program asked for**, **Refuse the change a program asked for** or **Always allow the program that asked to change this document**. Only you can run these three: a program that tries is refused. They have no keys unless you bind some.

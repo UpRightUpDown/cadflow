@@ -852,7 +852,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false } }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false, workspaces: m.asks?.workspaces ?? false } }];
     });
   }
 

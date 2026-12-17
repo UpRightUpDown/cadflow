@@ -1,18 +1,17 @@
-// A Part Studio reference on the scratch document. The run makes a second Part Studio with a
-// Length list (Short, Long), a Width length, a Hollow checkbox, a Mark text and a block, and a
-// Derived feature in Part Studio 1 that takes its parts at Short. A package sets the value of each
-// input the reference takes, passes inputs of Part Studio 1 through to it, takes that off by setting
-// values again, and is refused an input Onshape cannot match. The branch the run works on is
-// deleted at the end, with everything it made.
+// A Part Studio reference on the scratch document. The branch starts with Part Studio 2, which has a
+// Length list (Short, Long), a Width length, a Hollow checkbox, a Mark text and a block, and Part
+// Studio 3, whose Derived 1 takes Part Studio 2's parts at Short, as Onshape's Derived dialog made
+// it. A package sets the value of each input the reference takes, passes inputs of Part Studio 3
+// through to it, takes that off by setting values again, and is refused an input Onshape cannot
+// match. The branch the run works on is deleted at the end, with everything it made.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { tabsClose, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { onOnshape } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -25,7 +24,7 @@ const profile = join(app.run, 'profile');
 type Input = { id: string; name: string; options?: { id: string; name: string }[] };
 type Entry = [kind: 'value' | 'passed through', input: string, value: string | boolean | null, passedFrom: string | null];
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-// The tab it runs in: the setup's tabs come and go, so the one on screen is not always the one meant.
+// The tab it runs in: the scenario opens each Part Studio in a tab of its own, and reading opens another.
 let tab: number | undefined;
 const evaluate = (code: string) => app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const attempt = (changes: unknown[]) => evaluate(`return await cadflow.partStudio.change(${JSON.stringify(changes)});`);
@@ -35,68 +34,13 @@ const change = async (changes: unknown[]) => {
   return answer;
 };
 
-// Setting up and reading back go through Onshape's own page in a tab of their own: making a
-// Part Studio and pointing a Derived feature at it are what this change leaves to Onshape's dialog.
-/* oxlint-disable cadflow/onshape-only-in-toolkit -- the setup does in Onshape's page what this change leaves to Onshape's own dialog */
-const prelude = `
-  const wait = async (what, read) => {
-    for (const end = Date.now() + 60000; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) {
-      try { const value = read(); if (value) return value; } catch {}
-    }
-    throw new Error('Onshape did not show ' + what + '.');
-  };
-  const opened = () => window.btTs?.ui?.controller?.documentcontroller?.Controller?.getOpenDocumentController();
-  const dc = await wait('the document', () => opened()?.documentModel?.getActiveElement() && opened()?.elementConnection && opened());
-  let req; window.webpackChunkNewton.push([[Symbol('setup')], {}, (r) => (req = r)]);
-  const id = Object.keys(req.m).find((id) => Function.prototype.toString.call(req.m[id]).includes('getMessageName(){return"ui.GBTUiAddFeatureCall"}'));
-  const classes = new Map(); for (const v of Object.values(req(id))) { try { classes.set(new v().getMessageName(), v); } catch {} }
-  const make = (n, f = {}) => Object.assign(new (classes.get(n))(), f);
-  const element = dc.documentModel.getActiveElement();
-  const elementId = element.get('elementId');
-  const specs = btTs.elements.featureSpecs.FeatureSpecManager.instance;
-`;
-// Makes a Derived feature of the parts of `given.source` at a value of each of its inputs, before
-// the rollback bar, with the messages Onshape's dialog sends: an empty feature, then the Part Studio
-// and parts it points at. Onshape passes no input through to a feature added whole.
-const derive = `
-  const tab = dc.documentModel.getElements().find((e) => e.get('elementId') === given.source);
-  const namespace = 'e' + given.source + '::m' + tab.get('microversionId').theId;
-  const values = () => given.values.map(([kind, parameterId, value, units]) =>
-    kind === 'list' ? make('bsedit.GBTMParameterEnum', { parameterId, enumName: parameterId + '_conf', value, namespace })
-    : kind === 'quantity' ? make('bsedit.GBTMParameterQuantity', { parameterId, units, expression: value })
-    : make(kind === 'checkbox' ? 'bsedit.GBTMParameterBoolean' : 'bsedit.GBTMParameterString', { parameterId, value }));
-  const filter = make('bsedit.GBTInsertablesFilter', { includeParts: true });
-  const answer = await dc.elementConnection.callAndPromise(make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceElementId: given.source, configuration: values(), filter, allowSameElement: false }));
-  const part = answer.contents.find((c) => c.partQuery);
-  if (!part) throw new Error('The new Part Studio offers no part: ' + JSON.stringify(answer.contents));
-  const spec = await wait('the Derived feature spec', () => specs.getFeatureSpec('importDerived', ''));
-  const feature = dc.getActiveFeatureListController().createBelScriptFeature(spec);
-  const reference = feature.parameters.find((p) => p.parameterId === 'partStudio');
-  const insertion = make('diff.GBTTreeEditInsertion');
-  element.locationBeforeNode(insertion.location, element.getRollbackBarNodeId());
-  insertion.newNode = feature;
-  const add = make('ui.GBTUiAddFeatureCall', { elementId, rollbackState: 1, newFeature: make('diff.GBTTreeEditList', { edits: [insertion] }) });
-  add.editDescription = 'Insert feature : ';
-  await dc.elementConnection.callAndPromise(add);
-  // The field numbers are the dialog's: the part query's queries, the namespace, the library data
-  // and the configuration.
-  const at = (nodeId, childFieldIndex) => make('tree.GBTInsertionLocation', { nodeId, before: false, childFieldIndex });
-  const field = (fieldIndex, newValue) => make('diff.GBTTreeEditChangeField', { node: make('tree.GBTNodeReference', { nodeId: reference.nodeId }), fieldIndex, newValue });
-  const edits = [
-    make('diff.GBTTreeEditInsertion', { location: at(reference.partQuery.nodeId, 606208), newNode: make('bsedit.GBTMIndividualQuery', { queryString: part.partQuery }) }),
-    field(9969664, make('tree.GBTFieldValueString', { value: namespace })),
-    field(9969666, make('tree.GBTFieldValueObject')),
-    ...values().map((newNode) => make('diff.GBTTreeEditInsertion', { location: at(reference.nodeId, 12402688), newNode })),
-  ];
-  const specify = make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId: feature.nodeId, featureChange: make('diff.GBTTreeEditList', { edits }) });
-  specify.editDescription = 'Change selections : Part Studio';
-  await dc.elementConnection.callAndPromise(specify);
-  await dc.elementConnection.callAndPromise(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: 'Insert feature : Derived (scenario setup)' }));
-  return feature.featureId;
-`;
-// Reads the Derived feature `given`.
+// The Derived feature's reference as Onshape holds it, read in Onshape's page in a tab of its own:
+// no api reads a reference's values or which inputs it passes through.
+// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api reads a reference's values or what it passes through
 const read = `
-  const node = await wait('the Derived feature', () => element.getNodeModelFromFeatureId(given));
+  const element = window.btTs?.ui?.controller?.documentcontroller?.Controller?.getOpenDocumentController()?.documentModel?.getActiveElement();
+  const node = element?.getNodeModelFromFeatureId(given);
+  if (!node) return null;
   const reference = node.get('featureMsg').parameters.find((p) => p.parameterId === 'partStudio');
   const valueOf = (c) => (c?.getMessageName() === 'bsedit.GBTMParameterQuantity' ? c.expression : (c?.value ?? null));
   // A list or a checkbox passed through names the input; a quantity or text is an expression of it.
@@ -106,52 +50,48 @@ const read = `
     : through(c) ? ['passed through', c.parameterId, null, c.expression.slice(1)]
     : ['value', c.parameterId, valueOf(c), null]) };
 `;
-/* oxlint-enable cadflow/onshape-only-in-toolkit */
-const inPage = async <T>(url: string, body: string, given: unknown = null) => {
-  const answer = await onOnshape(client, profile, (page) => page.read<T>(`(async (given) => { ${prelude} ${body} })(${JSON.stringify(given)})`), url);
-  // Closing the setup's tab leaves another on screen.
+// The reference's entries as Onshape holds them, one per input of the Part Studio it points at.
+const entries = async (featureId: string) => {
+  const answer = await onOnshape(client, profile, (page) => poll('Onshape to show the Derived feature', () => page.read<{ entries: Entry[]; failing: boolean } | null>(`((given) => { ${read} })(${JSON.stringify(featureId)})`)), studio3);
+  // Closing the reading tab leaves another on screen.
   if (tab !== undefined) await client.call(tabsSwitch, { id: tab });
   return answer;
 };
-// The reference's entries as Onshape holds them, one per input of the Part Studio it points at.
-const entries = (featureId: string) => inPage<{ entries: Entry[]; failing: boolean }>(document, read, featureId);
+// The tab of the run's branch with the id `elementId`.
+const at = (elementId: string) => document.replace(/\/e\/[0-9a-f]{24}$/, `/e/${elementId}`);
+// The address of Part Studio 3, which holds Derived 1.
+let studio3 = '';
 
 try {
+  // Part Studio 2 of the version the branch starts from, with an input of each kind and a block,
+  // and Part Studio 3, whose Derived 1 takes its parts at Short and the defaults.
   const mark = await logMark(client);
-  const partStudio = (await client.call(tabsOpen, { url: document })).tab.id;
+  tab = (await client.call(tabsOpen, { url: document })).tab.id;
   await logLine(client, 'acme.views: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-
-  // A second Part Studio with an input of each kind and a block.
-  const sourceId = await inPage<string>(document, 'return await dc.insertNewBuiltinTab(0, undefined, undefined, true);');
-  const { document: documentId, workspace } = parseAddress(document);
+  const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string }[];
+  const tabNamed = (name: string) => tabs.find((each) => each.name === name)?.elementId ?? assert.fail(`The branch has no ${name}: ${JSON.stringify(tabs)}`);
   const sourceMark = await logMark(client);
-  tab = (await client.call(tabsOpen, { url: `https://cad.onshape.com/documents/${documentId}/w/${workspace}/e/${sourceId}` })).tab.id;
+  await client.call(tabsClose, { id: tab });
+  tab = (await client.call(tabsOpen, { url: at(tabNamed('Part Studio 2')) })).tab.id;
   await logLine(client, 'toolkit: The self-test found everything', sourceMark);
-  const made = (await change([
-    { addInput: { name: 'Length', options: ['Short', 'Long'], ref: 'length' } },
-    { addInput: { name: 'Width', type: 'length', default: 20, min: 5, max: 100 } },
-    { addInput: { name: 'Hollow', type: 'checkbox' } },
-    { addInput: { name: 'Mark', type: 'text', default: 'A' } },
-    { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [20, 10] }] } },
-    { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '10 mm' } } },
-  ])) as { refs: Record<string, string> };
-  const length = made.refs.length!;
-  const options = ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs: Input[] }).inputs.find((i) => i.id === length)!.options!;
+  // Onshape may answer no configuration until the Part Studio has loaded it.
+  const lengthInput = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs?: Input[] }).inputs?.find((i) => i.name === 'Length');
+  const { id: length, options } = (await poll('Part Studio 2 to show Length', lengthInput, 30_000)) as Required<Input>;
   const short = options.find((o) => o.name === 'Short')!.id;
   const long = options.find((o) => o.name === 'Long')!.id;
-  saw(`made a Part Studio with Length ${JSON.stringify(options)}, Width, Hollow, Mark and a block`);
+  saw(`Part Studio 2 has Length ${JSON.stringify(options)}, Width, Hollow and Mark`);
 
-  // Derived 1 in Part Studio 1 takes its parts at Short and the defaults, as Onshape's dialog makes it.
-  tab = partStudio;
-  await client.call(tabsSwitch, { id: tab });
-  const values = [['list', length, short], ['quantity', 'Width', '20 mm', 'millimeter'], ['checkbox', 'Hollow', false], ['text', 'Mark', 'A']];
-  const derived = await inPage<string>(document, derive, { source: sourceId, values });
+  studio3 = at(tabNamed('Part Studio 3'));
+  const studio3Mark = await logMark(client);
+  await client.call(tabsClose, { id: tab });
+  tab = (await client.call(tabsOpen, { url: studio3 })).tab.id;
+  await logLine(client, 'toolkit: The self-test found everything', studio3Mark);
+  const features = () => evaluate('return await cadflow.partStudio.features();') as Promise<{ id: string; name: string; state: string }[]>;
+  const derived = (await poll('Part Studio 3 to show Derived 1', async () => (await features()).find((f) => f.name === 'Derived 1' && f.state === 'ok'), 30_000)).id;
   const start: Entry[] = [['value', length, short, null], ['value', 'Width', '20 mm', null], ['value', 'Hollow', false, null], ['value', 'Mark', 'A', null]];
   assert.deepEqual((await entries(derived)).entries, start);
   saw('Derived 1 takes its parts at Short and the defaults');
-  // cadflow's own tab hears of the feature a moment after the setup's tab makes it.
-  await poll('Part Studio 1 to show the Derived feature', async () => ((await evaluate('return await cadflow.partStudio.features();')) as { id: string; state: string }[]).some((f) => f.id === derived && f.state === 'ok'), 30_000);
 
   // The package sets a value of each kind: Long, a width in inches, Hollow and Mark B.
   await change([{ edit: derived, parameters: { partStudio: { [length]: long, Width: '1.5 in', Hollow: true, Mark: 'B' } } }]);
@@ -164,7 +104,7 @@ try {
   saw(`set to ${JSON.stringify(set.map(([, input, value]) => [input, value]))}, and the Derived feature builds`);
   await app.screenshot('long');
 
-  // Inputs of Part Studio 1 of each kind, of the same names, passed through to Derived 1.
+  // Inputs of Part Studio 3 of each kind, of the same names, passed through to Derived 1.
   const host = ((await change([
     { addInput: { name: 'Length', options: ['Short', 'Long'], ref: 'host' } },
     { addInput: { name: 'Width', type: 'length', default: 40, min: 5, max: 100, ref: 'width' } },
