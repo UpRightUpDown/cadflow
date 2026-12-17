@@ -11,6 +11,7 @@ import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
+import { focusedPane, registerLayoutCommands } from './layout-commands.ts';
 import type { ShellWindow } from './shell-window.ts';
 import type { Tour } from './tour.ts';
 import type { CheckResult, Updates } from './updates.ts';
@@ -54,7 +55,18 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   };
   // The tab keys and the palette act on: one in a window of its own while it has the focus.
   const page = () => tabs().list().find((tab) => tab.id === tabs().focusedId);
-  const index = () => tabs().list().findIndex((tab) => tab.active);
+  // The keys step through and reorder the tabs of the focused pane only.
+  const pane = () => focusedPane(tabs().layoutState);
+  const index = () => {
+    const at = pane();
+    return at ? at.tabs.indexOf(at.active) : -1;
+  };
+  // Moves the focused pane's tab to its neighbor's place in the tab list.
+  const swap = (by: 1 | -1) => {
+    const { tabs: stack, active } = pane()!;
+    const neighbor = stack[stack.indexOf(active) + by];
+    return tabs().move(active, tabs().list().findIndex((tab) => tab.id === neighbor));
+  };
   const add = commands.register.bind(commands);
   // Closing, reloading and going back or forward act on the tab on screen when they were asked
   // for, even if a package's chain ran long and the person switched tabs meanwhile.
@@ -65,48 +77,47 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   };
 
   add({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
-  // The tab strip's buttons and outside control name the tab to close, which need not be on screen.
+  // The sidebar's buttons and outside control name the tab to close, which need not be on screen.
   add({
     id: 'tabs.close',
     title: 'Close tab',
     keys: ['Mod+W'],
-    available: () => tabs().list().length > 0,
-    capture: asked,
-    run: (args, id) => tabs().close(still(args.id ?? id)),
+    accepts: "another tab's id as id",
+    available: ({ args }) => args.id !== undefined || typeof asked() === 'number',
+    capture: ({ args }) => ({ id: args.id, focused: asked() }),
+    run: (args, captured) => {
+      const at = captured as { id: unknown; focused: unknown };
+      // A package in the chain may name another tab. One that drops the id must not close the tab on screen instead.
+      if (at.id !== undefined && args.id === undefined) throw new OperationError('not-available', 'The tab to close changed before the command ran.');
+      return tabs().close(still(args.id ?? at.focused));
+    },
   });
   // A package's own tab can sit in a window of its own, such as on a second screen, and come back.
   add({
     id: 'tabs.toWindow',
     title: 'Move tab to its own window',
-    available: () => (page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window,
+    // A tab named by id may be behind; Tabs.toWindow refuses one that is not a package's.
+    available: ({ args }) => args.id !== undefined || ((page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window),
     capture: asked,
+    accepts: "another tab's id as id",
     run: (args, id) => tabs().toWindow(still(args.id ?? id)),
   });
   add({
     id: 'tabs.toStrip',
-    title: 'Move tab back to the strip',
+    title: 'Move tab back to the main window',
+    accepts: "another tab's id as id",
     available: () => tabs().list().some((tab) => tab.window),
     // The window in front when it was asked for, not one brought forward while a package's chain ran.
     capture: () => (page()?.window ? page()!.id : null),
     run: (args, id) => tabs().toStrip(args.id === undefined ? (typeof id === 'number' ? still(id) : undefined) : still(args.id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
-  add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });
-  add({ id: 'tabs.previous', title: 'Previous tab', keys: ['Ctrl+Shift+Tab'], available: () => tabs().count > 1, run: () => tabs().step(-1) });
-  add({
-    id: 'tabs.moveLeft',
-    title: 'Move tab left',
-    keys: ['Ctrl+Shift+PageUp'],
-    available: () => index() > 0,
-    run: () => tabs().move(tabs().activeId!, index() - 1),
-  });
-  add({
-    id: 'tabs.moveRight',
-    title: 'Move tab right',
-    keys: ['Ctrl+Shift+PageDown'],
-    available: () => index() >= 0 && index() < tabs().count - 1,
-    run: () => tabs().move(tabs().activeId!, index() + 1),
-  });
+  const stacked = () => (pane()?.tabs.length ?? 0) > 1;
+  add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: stacked, run: () => tabs().step(1) });
+  add({ id: 'tabs.previous', title: 'Previous tab', keys: ['Ctrl+Shift+Tab'], available: stacked, run: () => tabs().step(-1) });
+  add({ id: 'tabs.moveLeft', title: 'Move tab up', keys: ['Ctrl+Shift+PageUp'], available: () => index() > 0, run: () => swap(-1) });
+  add({ id: 'tabs.moveRight', title: 'Move tab down', keys: ['Ctrl+Shift+PageDown'], available: () => index() >= 0 && index() < pane()!.tabs.length - 1, run: () => swap(1) });
+  registerLayoutCommands(commands, browser);
   add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, capture: asked, run: (_args, id) => tabs().back(still(id)) });
   add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, capture: asked, run: (_args, id) => tabs().forward(still(id)) });
   add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, capture: asked, run: (_args, id) => tabs().reload(still(id)) });
@@ -156,8 +167,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   forPackage(packagesAgree, 'Install or update a package that waits for you', `${id}, and the review you saw as review`, async (args) => ({
     package: await installs.agree(args.id, args.review),
   }));
-  add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
-  add({ id: 'bars.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
+  add({ id: 'bars.hide', title: 'Hide the toolbar and sidebar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
+  add({ id: 'bars.show', title: 'Show the toolbar and sidebar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   const update = () => updates.state;
   add({
     id: 'updates.check',
@@ -177,7 +188,17 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'updates.restart', title: 'Restart to update', available: () => update().state === 'ready', run: () => updates.restart() });
   // The tour points at the shell's rows, so it cannot start while they are hidden.
   const touring = () => browser.tour.step !== null;
-  add({ id: 'tour.start', title: 'Take the tour', available: () => !shell().hidden, run: () => browser.tour.start() });
+  add({
+    id: 'tour.start',
+    title: 'Take the tour',
+    available: () => !shell().hidden,
+    run: () => {
+      // The tabs step needs the New tab button in the sidebar.
+      if (commands.available('layout.out')) tabs().arrange({ type: 'zoom' });
+      if (!tabs().layoutState.sidebar) tabs().arrange({ type: 'sidebar' });
+      browser.tour.start();
+    },
+  });
   add({ id: 'tour.next', title: 'Next step of the tour', available: touring, run: () => browser.tour.next() });
   add({ id: 'tour.back', title: 'Previous step of the tour', available: () => touring() && browser.tour.step !== 'welcome', run: () => browser.tour.back() });
   add({ id: 'tour.end', title: 'End the tour', available: touring, run: () => browser.tour.end() });
@@ -244,9 +265,8 @@ export function sayFailures(commands: Commands, report: { log: (text: string) =>
     // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
     // can run, so this was a second click or a race.
     if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
-    // The shell gives a command what it must be given only from a screen that waits for the answer
-    // and shows its failure there, as the Packages screen does.
-    if (event.source === 'shell' && commands.takes(event.command)) return;
+    // Screens such as Packages show failures inline. A drop or a divider drag has no screen.
+    if (event.source === 'shell' && commands.takes(event.command) && !event.command.startsWith('layout.')) return;
     report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
     report.warn(event.error.message);
   });

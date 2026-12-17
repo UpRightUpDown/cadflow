@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { layout, type Layout } from '@cadflow/contracts/layout';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
+import { startLayout } from './arrange.ts';
 
 const rect = z.object({
   x: z.number().int(),
@@ -10,16 +12,27 @@ const rect = z.object({
 });
 type Rect = z.infer<typeof rect>;
 
+const savedTab = z.object({ id: z.int().positive().optional(), url: z.string(), title: z.string(), window: z.literal(true).optional(), shown: z.string().optional() });
+
 const session = z.object({
   window: z.object({ bounds: rect, maximized: z.boolean() }).optional(),
-  // Tabs in windows of their own come last, so `active` counts only tabs in the strip.
-  tabs: z.array(z.object({ url: z.string(), title: z.string(), window: z.literal(true).optional(), shown: z.string().optional() })),
-  active: z.number().int().min(0),
+  // Tabs in windows of their own come last.
+  tabs: z.array(savedTab),
+  // The tab on screen, by its place among the others: all a session from before spaces has.
+  active: z.number().int().min(0).default(0),
+  // Read apart from the rest, so a damaged layout loses no tab.
+  layout: z.unknown().optional(),
   // Each package page that opens in a window of its own, by its address without query or
   // fragment, and where that window was last.
   places: z.array(z.object({ page: z.string(), bounds: rect.optional() })).default([]),
 });
-type Session = z.infer<typeof session>;
+
+interface Session {
+  window?: { bounds: Rect; maximized: boolean };
+  tabs: (z.infer<typeof savedTab> & { id: number })[];
+  layout: Layout;
+  places: { page: string; bounds?: Rect }[];
+}
 
 // A web page, or a package's own tab, which closes at start if its package no longer runs.
 const web = (tab: { url: string }) => /^https?:\/\//.test(tab.url) || readPackageTabUrl(tab.url) !== null;
@@ -32,24 +45,34 @@ function onScreen(bounds: Rect, screens: readonly Rect[]): boolean {
 }
 
 /**
- * The tabs and window cadflow had when it last closed, from `session.json` in the profile.
+ * The tabs, layout and window cadflow had when it last closed, from `session.json` in the profile.
  * It sits in the profile, not the user folder, because a window's place belongs to one computer.
+ * The layout names tabs that did not come back, such as a page that is not on the web; Tabs.restore
+ * makes it fit the tabs that did.
  */
 export function readSession(text: string | null, screens: readonly Rect[]): Session | null {
   if (text === null) return null;
-  let parsed: Session;
+  let parsed: z.infer<typeof session>;
   try {
     parsed = session.parse(JSON.parse(text));
   } catch {
     return null;
   }
-  const tabs = parsed.tabs.filter(web);
-  // The tab on screen, counted among the tabs that are kept.
-  const active = parsed.tabs.slice(0, parsed.active).filter(web).length;
+  // The layout names tabs by their ids. Tabs without one each, as from before spaces, get new
+  // ones, and then no saved layout can name them.
+  const ids = parsed.tabs.map((each) => each.id);
+  const named = ids.every((id) => id !== undefined) && new Set(ids).size === ids.length;
+  const all = parsed.tabs.map((each, index) => ({ ...each, id: named ? each.id! : index + 1 }));
+  const tabs = all.filter(web);
+  const strip = tabs.filter((each) => !each.window);
+  const saved = named ? layout.safeParse(parsed.layout) : undefined;
+  // Else the tabs share one pane, showing the tab that was on screen, or the one that takes its
+  // place as it is dropped, as when it closes.
+  const shown = strip[Math.min(all.slice(0, parsed.active).filter(web).length, strip.length - 1)];
   const window = parsed.window && onScreen(parsed.window.bounds, screens) ? parsed.window : undefined;
   // A package window whose screen has gone still opens in a window, at a new place.
   const places = parsed.places.map(({ page, bounds }) => (bounds && onScreen(bounds, screens) ? { page, bounds } : { page }));
-  return { ...(window ? { window } : {}), tabs, active: Math.min(active, Math.max(0, tabs.filter((tab) => !tab.window).length - 1)), places };
+  return { ...(window ? { window } : {}), tabs, layout: saved?.success ? saved.data : startLayout(strip.map((each) => each.id), shown?.id), places };
 }
 
 export function readSessionFile(path: string, screens: readonly Rect[]): Session | null {

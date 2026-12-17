@@ -1,7 +1,10 @@
-import { WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from 'electron';
+import { webContents, WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from 'electron';
+import { layoutAction, panes, type Layout, type LayoutAction } from '@cadflow/contracts/layout';
 import type { Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { OperationError } from '@cadflow/runtime/operations';
+import { pageLayout } from '@cadflow/ui/layout';
+import { arrange, fit, focusedTab, insert, move, order, show, startLayout, step, take, topId } from './arrange.ts';
 
 /**
  * The session every package's own tab shares. It holds none of Onshape's cookies, and each package
@@ -31,7 +34,7 @@ export function tabOf(page: number): number | undefined {
 
 interface Entry {
   id: number;
-  // A restored tab gets its page only when it is first shown, so a start with many tabs is quick.
+  // A tab gets its page only when it first shows, so a start with many tabs is quick.
   view: WebContentsView | null;
   url: string;
   title: string;
@@ -40,16 +43,27 @@ interface Entry {
   packaged?: boolean;
   /** The address `show` opened it at, which still names it after its page moves on. */
   shown?: string;
-  /** The window of its own a package's tab has moved to, out of the strip. */
+  /** The window of its own a package's tab has moved to, out of the layout. */
   window?: BrowserWindow;
+}
+
+/** A tab as the session file keeps it. Without an id, or with one taken, it gets a new one. */
+interface SavedTab {
+  id?: number;
+  url: string;
+  title: string;
+  window?: boolean;
+  shown?: string;
 }
 
 interface TabsOptions {
   preload: string;
   /** The preload of a package's own tab: the small `cadflow` its page gets. */
   packagePreload: string;
-  /** Where pages start, below the shell's rows, or 0 while the shell is hidden. */
+  /** Where pages start, below the shell's bars. */
   top: () => number;
+  /** Whether the shell is hidden, which takes the sidebar away too. */
+  hidden?: () => boolean;
   onChange: () => void;
   /** A page closed itself, and with it its tab. */
   onPageClosed: () => void;
@@ -66,26 +80,31 @@ interface TabsOptions {
   newWindow: (bounds?: Rectangle) => BrowserWindow;
   /** Brings a window to the front: a package's, or the main one. */
   raise: (window: BrowserWindow) => void;
-  /** The person picked a tab in the strip: a screen asked for from a package's window is now this window's. */
+  /** The person picked a tab in this window: a screen asked for from a package's window is now this window's. */
   inStrip: () => void;
   /** Whether a screen such as the palette is open for a package's window, which brings this window forward without leaving that tab. */
   screenForWindow: () => boolean;
 }
 
 /**
- * The window's tabs, in strip order: one sandboxed page each, filling the window below the shell,
- * with one on screen at a time. Every link a page opens in a new window opens here as a tab. A
- * package's own tab can leave the strip for a window of its own; it stays a tab, listed last.
+ * The window's tabs, laid out in spaces of panes (see arrange.ts), each with a sandboxed page of
+ * its own. The panes of the current space show their tabs, as many as the window has room for.
+ * Every link a page opens in a new window opens here as a tab. A package's own tab can leave the
+ * layout for a window of its own; it stays a tab, listed last.
  */
 export class Tabs {
   readonly #window: BrowserWindow;
   readonly #options: TabsOptions;
   readonly #entries = new Map<number, Entry>();
-  #order: number[] = [];
-  #active: number | null = null;
+  #layout: Layout = startLayout();
   #nextId = 1;
-  #closed: { url: string; title: string; index: number; shown?: string }[] = [];
-  // Where each package page's window was last, so it opens there again, until it moves back to the strip.
+  #nextNode = topId(this.#layout) + 1;
+  readonly #ids = () => this.#nextNode++;
+  // The tabs on screen and where, as the last layout placed them.
+  #shown = new Map<number, Rectangle>();
+  // Set while pages are shown and hidden, when Chromium may move the keyboard on its own.
+  #settling = false;
+  #closed: { url: string; title: string; pane?: number; index?: number; shown?: string }[] = [];
   // Package pages that open in a window of their own, and where it stood, if that is known.
   #places = new Map<string, Rectangle | undefined>();
   #lastWindowed: number | null = null;
@@ -99,6 +118,12 @@ export class Tabs {
     // Which tab keys act on changes with the window in front, and with it what the menu offers.
     window.on('focus', () => {
       if (!this.#options.screenForWindow()) this.#inWindow = false;
+      // Chromium gives the keyboard back to the page that had it, once the window is in front. If
+      // that page left the screen meanwhile, the keyboard is nowhere: the focused pane's page takes it,
+      // or with none, the window's own page.
+      setImmediate(() => {
+        if (!window.isDestroyed() && window.isFocused() && !webContents.getFocusedWebContents()) (this.activeContents() ?? window.webContents).focus();
+      });
       this.#options.onChange();
     });
     window.on('closed', () => {
@@ -110,53 +135,75 @@ export class Tabs {
     });
   }
 
+  /** The tabs in the layout, in every space. */
   get count(): number {
-    return this.#order.length;
+    return order(this.#layout).length;
   }
 
   get canReopen(): boolean {
     return this.#closed.length > 0;
   }
 
+  /** The tab the focused pane shows. */
   get activeId(): number | null {
-    return this.#active;
+    return focusedTab(this.#layout);
   }
 
-  /** The tab keys act on: one in a window of its own while that window has the focus, else the one on screen. */
+  /** The tab keys act on: one in a window of its own while that window has the focus, else the one the focused pane shows. */
   get focusedId(): number | null {
     const last = this.#lastWindowed === null ? undefined : this.#entries.get(this.#lastWindowed);
-    return this.#inWindow && last?.window ? last.id : this.#active;
+    return this.#inWindow && last?.window ? last.id : this.activeId;
   }
 
-  /** A tab's page, or the one on screen without an id. */
+  /** The spaces, panes and splits the tabs are laid out in. */
+  get layoutState(): Layout {
+    return this.#layout;
+  }
+
+  /** The tabs on screen in this window, each with its place in the window. */
+  get visiblePanes(): { tab: number; bounds: Rectangle }[] {
+    return [...this.#shown].map(([tab, bounds]) => ({ tab, bounds }));
+  }
+
+  /** Changes the layout. An id that names nothing is refused, never skipped. */
+  arrange(action: LayoutAction): void {
+    const parsed = layoutAction.safeParse(action);
+    if (!parsed.success) throw new OperationError('invalid-args', `The layout cannot take that: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);
+    const tab = 'tab' in parsed.data ? parsed.data.tab : undefined;
+    if (tab !== undefined && this.#entry(tab).window) throw new OperationError('not-available', 'That tab is in a window of its own: move it back first.');
+    this.#update(arrange(this.#layout, parsed.data, this.#ids));
+  }
+
+  /** A tab's page, or the focused one without an id. */
   contentsOf(id?: number): WebContents | null {
     const entry = this.#target(id);
     return this.#live(entry);
   }
 
   /**
-   * The id of a tab's page, or of the one on screen without an id: how packages and the shell know
-   * a page. A tab gets its page when it is first shown.
+   * The id of a tab's page, or of the focused one without an id: how packages and the shell know
+   * a page. A tab gets its page when it first shows.
    */
   pageOf(id?: number): number {
-    if (id === undefined && this.#active === null) throw new OperationError('not-available', 'No tab is open.');
+    if (id === undefined && this.activeId === null) throw new OperationError('not-available', 'No tab is open.');
     const page = this.contentsOf(id);
     if (!page) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
     return page.id;
   }
 
-  /** The page on screen, if it has one. */
+  /** The page the focused pane shows, if it has one. */
   activeContents(): WebContents | null {
-    const entry = this.#active === null ? undefined : this.#entries.get(this.#active);
+    const id = this.activeId;
+    const entry = id === null ? undefined : this.#entries.get(id);
     return entry ? this.#live(entry) : null;
   }
 
-  /** `at` puts the tab at that place. */
-  async open(url: string, options: { background?: boolean; wait?: boolean; at?: number; shown?: string } = {}): Promise<Tab> {
-    const entry = this.#add(url, options);
+  /** Opens a tab last in the focused pane, or at place `at` among the tabs of `pane`, while that pane stands. */
+  async open(url: string, options: { background?: boolean; wait?: boolean; pane?: number; at?: number; shown?: string } = {}): Promise<Tab> {
+    const entry = this.#add(url, options.shown);
     const loaded = this.#createView(entry);
     if (isPackageTab(url) && this.#places.has(this.#placeOf(entry))) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
-    else this.#place(entry, options.background);
+    else this.#place(entry, { pane: options.pane, index: options.at }, options.background);
     if (options.wait) {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([loaded, new Promise((resolve) => (timer = setTimeout(resolve, longestLoad)))]);
@@ -182,7 +229,7 @@ export class Tabs {
     return tab;
   }
 
-  /** The id of the tab `show` would bring back for this address, in the strip or a window, if one is open. */
+  /** The id of the tab `show` would bring back for this address, in the layout or a window, if one is open. */
   find(url: string): number | undefined {
     return this.#find(url)?.id;
   }
@@ -205,47 +252,56 @@ export class Tabs {
   }
 
   /**
-   * Puts back the tabs of the last run, and the places of package windows. Only the tab on
-   * screen loads now, and each tab that was in a window of its own, in its window.
+   * Puts back the tabs and layout of the last run, and the places of package windows, as the
+   * window opens. Only the tabs on screen load now, and each tab that was in a window of its own, in
+   * its window. A tab keeps its saved id, by which the layout names it, unless that id is taken; the
+   * layout is made to fit the tabs that came back (see `fit`), and without one they share one pane.
    */
-  restore(tabs: readonly { url: string; title: string; window?: boolean; shown?: string }[], active: number, places: readonly { page: string; bounds?: Rectangle }[] = []): void {
+  restore(tabs: readonly SavedTab[], saved?: Layout, places: readonly { page: string; bounds?: Rectangle }[] = []): void {
     for (const { page, bounds } of places) this.#places.set(page, bounds);
+    // Ids from here up are free. New ones for the tabs without one start above the saved ones.
+    const floor = this.#nextId;
+    const free = new Set(tabs.flatMap(({ id }) => (id !== undefined && id >= floor ? [id] : [])));
+    this.#nextId = Math.max(floor, ...[...free].map((id) => id + 1));
+    const restored: number[] = [];
     const windowed: Entry[] = [];
-    for (const { url, title, window, shown } of tabs) {
-      const entry: Entry = { id: this.#nextId++, view: null, url, title, ...(shown ? { shown } : {}) };
+    for (const { id, url, title, window, shown } of tabs) {
+      // The first tab with a free id keeps it; delete makes a second one with the same id get a new one.
+      const entry: Entry = { id: id !== undefined && free.delete(id) ? id : this.#nextId++, view: null, url, title, ...(shown ? { shown } : {}) };
       this.#entries.set(entry.id, entry);
       if (window && isPackageTab(url)) windowed.push(entry);
-      else this.#order.push(entry.id);
+      else restored.push(entry.id);
     }
-    // Past the end, as when the tab on screen was left out: the one to its left, as closing would.
-    const shown = this.#order[active] ?? this.#order.at(-1);
-    if (shown !== undefined) this.#show(shown);
+    const base = saved ?? this.#layout;
+    this.#nextNode = Math.max(this.#nextNode, topId(base) + 1);
+    this.#update(fit(base, [...order(this.#layout), ...restored], this.#ids), false);
     for (const entry of windowed) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
   }
 
-  /** The tabs in the strip, then those in windows of their own. */
+  /** The tabs in the layout, space by space and pane by pane, then those in windows of their own. */
   list(): Tab[] {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window).map((entry) => entry.id);
-    return [...this.#order, ...windowed].map((id) => this.#describe(id));
+    return [...order(this.#layout), ...windowed].map((id) => this.#describe(id));
   }
 
+  /** Shows a tab: its space becomes the current one and its pane the focused one. A tab in a window of its own comes forward. */
   switch(id: number): Tab {
     const entry = this.#entry(id);
     if (entry.window) {
       this.#lastWindowed = id;
       this.#options.raise(entry.window);
     } else {
-      // Picked in the strip, as opposed to by a program while a package's window is in front.
+      // Picked in this window, as opposed to by a program while a package's window is in front.
       if (this.#window.isFocused()) {
         this.#inWindow = false;
         this.#options.inStrip();
       }
-      this.#show(id);
+      this.#update(show(this.#layout, id));
     }
     return this.#describe(id);
   }
 
-  /** Moves a package's own tab out of the strip, to a window of its own where its page was last in one. */
+  /** Moves a package's own tab out of the layout, to a window of its own where its page was last in one. */
   toWindow(id?: number): Tab {
     const entry = this.#target(id);
     if (!isPackageTab(this.#address(entry))) throw new OperationError('not-available', "Only a package's own tab can have a window of its own.");
@@ -254,7 +310,7 @@ export class Tabs {
     return this.#describe(entry.id);
   }
 
-  /** Moves a tab from its own window back into the strip, after the tab on screen; without an id, the window last in front. */
+  /** Moves a tab from its own window back beside the tab the focused pane shows; without an id, the window last in front. */
   toStrip(id?: number): Tab {
     const last = this.#lastWindowed === null ? undefined : this.#entries.get(this.#lastWindowed);
     const target = id ?? (last?.window ? last.id : [...this.#entries.values()].find((entry) => entry.window)?.id);
@@ -264,17 +320,16 @@ export class Tabs {
     const window = this.#unwindow(entry)!;
     if (entry.view) window.contentView.removeChildView(entry.view);
     window.destroy();
-    this.#order.splice(this.#active === null ? this.#order.length : this.#order.indexOf(this.#active) + 1, 0, entry.id);
     if (entry.view) this.#addView(entry.view);
-    this.#show(entry.id);
+    const beside = this.activeId;
+    this.#update(show(insert(this.#layout, entry.id, beside === null ? {} : { after: beside }, this.#ids), entry.id));
     return this.#describe(entry.id);
   }
 
-  /** The tab after or before the one on screen, going round. */
+  /** The tab after or before the one the focused pane shows, among that pane's tabs, going round. */
   step(by: 1 | -1): void {
-    if (this.#active === null || this.#order.length < 2) return;
-    const index = this.#order.indexOf(this.#active);
-    this.#show(this.#order[(index + by + this.#order.length) % this.#order.length]!);
+    const next = step(this.#layout, by);
+    if (next !== this.#layout) this.#update(next);
   }
 
   /** Closes a tab, unless a package in it stops that; then answers which package did. */
@@ -290,18 +345,21 @@ export class Tabs {
   }
 
   // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.
-  // A tab in a window of its own comes back at the end of the strip, or in its window again.
-  #remember(entry: Entry, index: number): void {
+  // A tab comes back to its place in its pane while that pane stands; one in a window of its own, in its window.
+  #remember(entry: Entry): void {
     const live = this.#live(entry);
-    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index: index >= 0 ? index : this.#order.length, ...(entry.shown ? { shown: entry.shown } : {}) });
+    const pane = this.#layout.spaces.flatMap((space) => panes(space.root)).find((each) => each.tabs.includes(entry.id));
+    const at = pane && { pane: pane.id, index: pane.tabs.indexOf(entry.id) };
+    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, ...at, ...(entry.shown ? { shown: entry.shown } : {}) });
     if (this.#closed.length > closedKept) this.#closed.shift();
   }
 
   #remove(id: number, remember: boolean): void {
     const entry = this.#entry(id);
-    const index = this.#order.indexOf(id);
     const live = this.#live(entry);
-    if (remember) this.#remember(entry, index);
+    // Asked before the page goes, while it can still say whether it had the keyboard.
+    const typing = this.#typing();
+    if (remember) this.#remember(entry);
     if (entry.window) {
       // destroy() skips the window's own close, which keeps where it stood.
       this.#places.set(this.#placeOf(entry), entry.window.getContentBounds());
@@ -311,25 +369,20 @@ export class Tabs {
       return this.#options.onChange();
     }
     this.#entries.delete(id);
-    this.#order.splice(index, 1);
-    if (entry.view) {
-      this.#window.contentView.removeChildView(entry.view);
+    if (entry.view) this.#quiet(() => {
+      this.#window.contentView.removeChildView(entry.view!);
       live?.close();
-    }
-    if (this.#active === id) {
-      this.#active = null;
-      // Like other browsers: the tab to the right takes its place, else the one to the left.
-      const next = this.#order[index] ?? this.#order[index - 1];
-      if (next !== undefined) return this.#show(next);
-    }
-    this.#options.onChange();
+    });
+    this.#update(take(this.#layout, id), typing);
   }
 
+  /**
+   * Moves a tab to a place in `list`, counted from 0, past the end meaning last. It joins the pane
+   * that holds that place, keeping to its own where two panes meet.
+   */
   move(id: number, index: number): Tab[] {
-    if (this.#entry(id).window) throw new OperationError('not-available', 'That tab is in a window of its own: move it back to the strip first.');
-    this.#order.splice(this.#order.indexOf(id), 1);
-    this.#order.splice(Math.min(index, this.#order.length), 0, id);
-    this.#options.onChange();
+    if (this.#entry(id).window) throw new OperationError('not-available', 'That tab is in a window of its own: move it back first.');
+    this.#update(move(this.#layout, id, index, this.#ids));
     return this.list();
   }
 
@@ -337,12 +390,12 @@ export class Tabs {
     const closed = this.#closed.pop();
     if (!closed) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
     // The tab a package's command showed stays its, so the command still finds it.
-    return this.open(closed.url, { at: closed.index, ...(closed.shown ? { shown: closed.shown } : {}) });
+    return this.open(closed.url, { pane: closed.pane, at: closed.index, shown: closed.shown });
   }
 
   navigate(id: number | undefined, url: string): Tab {
     const entry = this.#target(id);
-    // A window of its own is for a package's page; a tab leaving its package comes back to the strip.
+    // A window of its own is for a package's page; a tab leaving its package comes back to the layout.
     if (entry.window && !isPackageTab(url)) this.toStrip(entry.id);
     entry.url = url;
     // A page goes between Onshape and a package's tab only by a fresh page, in the other session.
@@ -350,13 +403,15 @@ export class Tabs {
     const live = this.#live(entry);
     if (live) void live.loadURL(url).catch(() => {});
     else void this.#createView(entry);
-    // After Enter in the address bar the page has the keys, as in other browsers.
-    if (entry.id === this.#active) this.#live(entry)?.focus();
+    this.layout();
+    // After Enter in the address bar the page has the keys, as in other browsers. A window in the
+    // background stays there: focusing its page would bring it forward.
+    if (entry.id === this.activeId && this.#window.isFocused()) this.#live(entry)?.focus();
     this.#options.onChange();
     return this.#describe(entry.id);
   }
 
-  // Each acts on the tab given, or the one on screen.
+  // Each acts on the tab given, or the focused one.
   back(id?: number): void {
     const history = this.contentsOf(id)?.navigationHistory;
     if (history?.canGoBack()) history.goBack();
@@ -381,13 +436,13 @@ export class Tabs {
     return { png: image.toPNG().toString('base64'), width, height };
   }
 
+  /** A picture of a tab on screen: one a pane of the current space shows, or one in a window of its own. */
   async captureImage(id?: number): Promise<Electron.NativeImage> {
-    const target = id ?? this.#active;
+    const target = id ?? this.activeId;
     if (target === null) throw new OperationError('no-tab', 'No tab is open.');
     const entry = this.#entry(target);
     const live = this.#live(entry);
-    // A tab in a window of its own is on screen with its window.
-    const onScreen = () => target === this.#active || entry.window !== undefined;
+    const onScreen = () => this.#shown.has(target) || entry.window !== undefined;
     const minimized = () => (entry.window ?? this.#window).isMinimized();
     if (!onScreen() || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
@@ -396,7 +451,7 @@ export class Tabs {
     const end = Date.now() + firstFrameWait;
     for (;;) {
       const image = await live.capturePage().catch(() => null);
-      // Another tab may have come on screen meanwhile; a picture of this one would be of a hidden page.
+      // The tab may have left the screen meanwhile; a picture of it would be of a hidden page.
       if (live.isDestroyed() || !onScreen()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
       if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
       if (image && !image.isEmpty()) return image;
@@ -418,11 +473,17 @@ export class Tabs {
     }
   }
 
-  /** What to put back next run: tabs in windows of their own come last. */
-  saved(): { tabs: { url: string; title: string; window?: true; shown?: string }[]; active: number; places: { page: string; bounds?: Rectangle }[] } {
+  /**
+   * What to put back next run: the tabs, those in windows of their own last, and the layout, which
+   * names them by id. `active` is the focused tab's place among the others, for a cadflow from
+   * before spaces, which reads only that.
+   */
+  saved(): { tabs: { id: number; url: string; title: string; window?: true; shown?: string }[]; active: number; layout: Layout; places: { page: string; bounds?: Rectangle }[] } {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window);
     for (const entry of windowed) this.#places.set(this.#placeOf(entry), entry.window!.getContentBounds());
-    const tabs = [...this.#order.map((id) => this.#entries.get(id)!), ...windowed].map((entry) => ({
+    const laid = order(this.#layout);
+    const tabs = [...laid.flatMap((id) => this.#entries.get(id) ?? []), ...windowed].map((entry) => ({
+      id: entry.id,
       url: this.#address(entry),
       title: this.#title(entry),
       ...(entry.window ? { window: true as const } : {}),
@@ -430,32 +491,88 @@ export class Tabs {
       ...(entry.shown ? { shown: entry.shown } : {}),
     }));
     const places = [...this.#places].map(([page, bounds]) => ({ page, ...(bounds ? { bounds } : {}) }));
-    return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)), places };
+    return { tabs, active: Math.max(0, laid.indexOf(this.activeId ?? -1)), layout: this.#layout, places };
   }
 
+  /** Puts each tab the layout shows where it shows, giving it its page if it has none yet, and hides the rest. */
   layout(): void {
+    this.#sync(null);
+  }
+
+  // `focus`: the tab to give the keyboard to, before the page that had it hides, so Chromium never
+  // passes the keyboard to another pane's page on its own.
+  #sync(focus: number | null): void {
     const { width, height } = this.#window.getContentBounds();
-    const top = this.#options.top();
-    const bounds = { x: 0, y: top, width, height: Math.max(0, height - top) };
-    for (const entry of this.#entries.values()) if (!entry.window) entry.view?.setBounds(bounds);
+    const { panes: shown } = pageLayout(this.#layout, { width, height, top: this.#options.top(), hidden: this.#options.hidden?.() ?? false });
+    this.#shown = new Map(shown.map(({ tab, bounds }) => [tab, bounds]));
+    this.#quiet(() => {
+      for (const [tab, bounds] of this.#shown) {
+        const entry = this.#entries.get(tab);
+        if (!entry) continue;
+        if (!entry.view) void this.#createView(entry);
+        entry.view!.setBounds(bounds);
+        entry.view!.setVisible(true);
+      }
+      if (focus !== null) this.#live(this.#entries.get(focus))?.focus();
+      for (const entry of this.#entries.values()) if (!entry.window && !this.#shown.has(entry.id)) entry.view?.setVisible(false);
+    });
+  }
+
+  // Chromium passes the keyboard on by itself as pages hide or go. That is not the person clicking
+  // in a page, so it moves no pane's focus.
+  #quiet(change: () => void): void {
+    const was = this.#settling;
+    this.#settling = true;
+    try {
+      change();
+    } finally {
+      this.#settling = was;
+    }
+  }
+
+  /**
+   * Every change to the layout ends here: the pages on screen follow it, and so does the keyboard,
+   * when it was in one of this window's pages and the focused pane now shows another.
+   */
+  #update(layout: Layout, typing = this.#typing()): void {
+    const was = focusedTab(this.#layout);
+    this.#layout = layout;
+    const now = focusedTab(layout);
+    this.#sync(typing && now !== was ? now : null);
+    // A space with no tab leaves no page to type in: the window's own page takes the keyboard, so
+    // its keys still work.
+    if (typing && now === null) this.#window.webContents.focus();
+    this.#options.onChange();
+  }
+
+  // Whether the keyboard is in one of this window's pages. Focusing a page brings its window
+  // forward, so a window in the background never counts.
+  #typing(): boolean {
+    return this.#window.isFocused() && [...this.#entries.values()].some((entry) => !entry.window && this.#live(entry)?.isFocused());
+  }
+
+  // A click in a page on screen makes its pane the focused one. Never the other way round: focusing
+  // a page here would bring a window forward and could pass the focus back and forth.
+  #focused(entry: Entry): void {
+    if (this.#settling || entry.window || !this.#shown.has(entry.id) || this.activeId === entry.id) return;
+    this.#update(show(this.#layout, entry.id), false);
   }
 
   #toWindow(entry: Entry, bounds: Rectangle | undefined): void {
     if (!entry.view) void this.#createView(entry);
     const view = entry.view!;
-    const index = this.#order.indexOf(entry.id);
-    if (index >= 0) this.#order.splice(index, 1);
-    this.#window.contentView.removeChildView(view);
+    const rest = take(this.#layout, entry.id);
+    this.#quiet(() => this.#window.contentView.removeChildView(view));
     const window = this.#options.newWindow(bounds);
     entry.window = window;
     window.contentView.addChildView(view);
     view.setVisible(true);
-    const fit = () => {
+    const fill = () => {
       const { width, height } = window.getContentBounds();
       view.setBounds({ x: 0, y: 0, width, height });
     };
-    fit();
-    window.on('resize', fit);
+    fill();
+    window.on('resize', fill);
     this.#retitle(entry);
     window.on('focus', () => {
       this.#lastWindowed = entry.id;
@@ -466,19 +583,15 @@ export class Tabs {
     window.on('close', () => this.#places.set(this.#placeOf(entry), window.getContentBounds()));
     window.on('closed', () => {
       if (entry.window !== window) return;
-      this.#remember(entry, -1);
+      this.#remember(entry);
       entry.window = undefined;
       this.#entries.delete(entry.id);
       this.#live(entry)?.close();
       this.#options.onChange();
     });
     this.#lastWindowed = entry.id;
-    if (this.#active === entry.id) {
-      this.#active = null;
-      const next = this.#order[index] ?? this.#order[index - 1];
-      if (next !== undefined) return this.#show(next);
-    }
-    this.#options.onChange();
+    // The keyboard goes with the page to its window.
+    this.#update(rest, false);
   }
 
   // Where a tab's window is remembered: the page its package's command showed, which stays the
@@ -498,18 +611,17 @@ export class Tabs {
     entry.window?.setTitle(this.#title(entry) || 'cadflow');
   }
 
-  #add(url: string, options: { after?: number; at?: number; shown?: string }): Entry {
-    const entry: Entry = { id: this.#nextId++, view: null, url, title: '', ...(options.shown ? { shown: options.shown } : {}) };
+  #add(url: string, shown?: string): Entry {
+    const entry: Entry = { id: this.#nextId++, view: null, url, title: '', ...(shown ? { shown } : {}) };
     this.#entries.set(entry.id, entry);
-    const after = options.after === undefined ? -1 : this.#order.indexOf(options.after);
-    const at = options.at ?? (after >= 0 ? after + 1 : this.#order.length);
-    this.#order.splice(Math.min(at, this.#order.length), 0, entry.id);
     return entry;
   }
 
-  #place(entry: Entry, background = false): void {
-    if (!background || this.#active === null) this.#show(entry.id);
-    else this.#options.onChange();
+  // Into the layout, and on screen unless it opens in the background. One opened in the background
+  // in a space with no tab yet starts its first pane, and shows there.
+  #place(entry: Entry, where: Parameters<typeof insert>[2], background = false): void {
+    const layout = insert(this.#layout, entry.id, where, this.#ids);
+    this.#update(background ? layout : show(layout, entry.id));
   }
 
   #webPreferences(url: string) {
@@ -522,7 +634,6 @@ export class Tabs {
     const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url) });
     entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
-    if (entry.id === this.#active) view.setVisible(true);
     // A page that fails to load still has its tab, showing Chromium's error page.
     return view.webContents.loadURL(entry.url).catch(() => {});
   }
@@ -533,10 +644,10 @@ export class Tabs {
     const page = contents.id;
     tabOfPage.set(page, entry.id);
     if (entry.packaged) return this.#attachPackageTab(entry, view);
-    // A page's new windows, from target=_blank, window.open or a middle click, open as tabs. The
-    // tab gets the new window's own page, so a form's POST stays a POST and the opener can still
-    // reach the window it opened, as in other browsers. Blank and blob: windows are ones a page
-    // fills in itself, such as an exported file.
+    // A page's new windows, from target=_blank, window.open or a middle click, open as tabs beside
+    // it in its pane. The tab gets the new window's own page, so a form's POST stays a POST and the
+    // opener can still reach the window it opened, as in other browsers. Blank and blob: windows are
+    // ones a page fills in itself, such as an exported file.
     contents.setWindowOpenHandler(({ url, disposition }) => {
       if (!/^(https?:|blob:)/.test(url) && url !== 'about:blank') return { action: 'deny' };
       return {
@@ -544,9 +655,9 @@ export class Tabs {
         outlivesOpener: true,
         overrideBrowserWindowOptions: { webPreferences: this.#webPreferences(url) },
         createWindow: (options) => {
-          const child = this.#add(url, { after: entry.id });
+          const child = this.#add(url);
           this.#attach(child, new WebContentsView(options as Electron.WebContentsViewConstructorOptions));
-          this.#place(child, disposition === 'background-tab');
+          this.#place(child, { after: entry.id }, disposition === 'background-tab');
           return child.view!.webContents;
         },
       };
@@ -585,7 +696,8 @@ export class Tabs {
     this.#addView(view);
   }
 
-  // Keeps the strip up to date with the page, and closes the tab when the page closes itself.
+  // Keeps the shell up to date with the page, focuses its pane when the person clicks in it, and
+  // closes the tab when the page closes itself.
   #follow(entry: Entry, view: WebContentsView): void {
     const contents = view.webContents;
     const changed = () => {
@@ -604,6 +716,7 @@ export class Tabs {
       entry.favicon = favicons.find((icon) => /^(https?|data):/.test(icon));
       changed();
     });
+    contents.on('focus', () => this.#focused(entry));
     // A page that closes itself, as a popup may, closes its tab.
     contents.on('destroyed', () => {
       if (this.#entries.get(entry.id)?.view !== view) return;
@@ -612,19 +725,20 @@ export class Tabs {
     });
   }
 
+  // Hidden until the layout shows it. At the bottom, so the shell's overlay stays above every page.
   #addView(view: WebContentsView): void {
     view.setVisible(false);
-    // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);
-    this.layout();
   }
 
   // Takes a tab's page away, leaving the tab, so a new page can take its place.
   #drop(entry: Entry): void {
     const view = entry.view!;
     entry.view = null;
-    this.#window.contentView.removeChildView(view);
-    if (!view.webContents.isDestroyed()) view.webContents.close();
+    this.#quiet(() => {
+      this.#window.contentView.removeChildView(view);
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    });
   }
 
   #address(entry: Entry): string {
@@ -632,8 +746,8 @@ export class Tabs {
   }
 
   // The tab's page while it lives. A view whose page has gone hands back no page at all.
-  #live(entry: Entry): WebContents | null {
-    const contents = entry.view?.webContents as WebContents | null | undefined;
+  #live(entry: Entry | undefined): WebContents | null {
+    const contents = entry?.view?.webContents as WebContents | null | undefined;
     return contents && !contents.isDestroyed() ? contents : null;
   }
 
@@ -645,38 +759,32 @@ export class Tabs {
 
   #target(id: number | undefined): Entry {
     if (id !== undefined) return this.#entry(id);
-    if (this.#active === null) throw new OperationError('no-tab', 'No tab is open.');
-    return this.#entry(this.#active);
+    const active = this.activeId;
+    if (active === null) throw new OperationError('no-tab', 'No tab is open.');
+    return this.#entry(active);
   }
 
+  // A page that has not started loading has no title yet: a restored tab keeps its saved one.
   #title(entry: Entry): string {
-    return this.#live(entry)?.getTitle() ?? entry.title;
+    return this.#live(entry)?.getTitle() || entry.title;
   }
 
   #describe(id: number): Tab {
     const entry = this.#entry(id);
     const contents = this.#live(entry);
     const url = contents?.getURL() || entry.url;
+    const named = contents?.getTitle();
     return {
       id,
       url,
       // Chromium uses the address as the title until the page names itself.
-      title: contents && contents.getTitle() !== url ? contents.getTitle() : entry.title,
-      active: id === this.#active,
+      title: named && named !== url ? named : entry.title,
+      active: id === this.activeId,
       loading: contents?.isLoading() ?? false,
       canGoBack: contents?.navigationHistory.canGoBack() ?? false,
       canGoForward: contents?.navigationHistory.canGoForward() ?? false,
       ...(entry.favicon ? { favicon: entry.favicon } : {}),
       ...(entry.window ? { window: true as const } : {}),
     };
-  }
-
-  #show(id: number): void {
-    this.#active = id;
-    const entry = this.#entry(id);
-    if (!entry.view) void this.#createView(entry);
-    for (const [other, { view, window }] of this.#entries) if (!window) view?.setVisible(other === id);
-    this.layout();
-    this.#options.onChange();
   }
 }

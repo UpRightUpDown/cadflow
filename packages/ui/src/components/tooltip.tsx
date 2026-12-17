@@ -1,5 +1,6 @@
 import { Tooltip as TooltipPrimitive } from 'radix-ui';
 import type { FocusEvent, ReactElement, ReactNode } from 'react';
+import { cn } from '../cn.ts';
 import { Kbd } from './kbd.tsx';
 
 /**
@@ -24,19 +25,22 @@ const keyboardFocusOnly = (event: FocusEvent<HTMLElement>) => {
 /**
  * A control's name, and its keys as key caps, shown beside it. For a control that shows only an
  * icon, or text cut short. Opening after the delay fades in; opening at once does not. `hidden` keeps
- * it away while a control inside the trigger shows its own.
+ * it away while a control inside the trigger shows its own. `within` keeps it inside that element,
+ * wrapping a long label, where something drawn over the rest of the window would hide it.
  */
 export function Tooltip({
   label,
   keys,
   side = 'bottom',
   hidden = false,
+  within,
   children,
 }: {
   label: string;
   keys?: string | undefined;
   side?: 'top' | 'bottom' | 'left';
   hidden?: boolean;
+  within?: Element | null | undefined;
   children: ReactElement;
 }) {
   return (
@@ -50,9 +54,13 @@ export function Tooltip({
             side={side}
             sideOffset={4}
             collisionPadding={4}
-            className="pointer-events-none z-50 flex max-w-[calc(100vw-8px)] origin-(--radix-tooltip-content-transform-origin) items-center gap-2 rounded-md raised px-2 py-1 text-xs select-none data-[state=delayed-open]:animate-tooltip-in"
+            {...(within ? { collisionBoundary: within } : {})}
+            className={cn(
+              'pointer-events-none z-50 flex origin-(--radix-tooltip-content-transform-origin) items-center gap-2 rounded-md raised px-2 py-1 text-xs select-none data-[state=delayed-open]:animate-tooltip-in',
+              within ? 'max-w-(--radix-tooltip-content-available-width)' : 'max-w-[calc(100vw-8px)]',
+            )}
           >
-            <span className="truncate">{label}</span>
+            <span className={within ? 'min-w-0 break-words' : 'truncate'}>{label}</span>
             {keys && <Kbd keys={keys} />}
           </TooltipPrimitive.Content>
         </TooltipPrimitive.Portal>

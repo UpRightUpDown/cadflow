@@ -2,7 +2,7 @@
 // through operations, the same ones outside control calls.
 import { contextBridge, ipcRenderer } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import type { ShellCall, ShellEvent, ShellState, TourAnchor } from '@cadflow/contracts/shell';
+import type { PreviewBounds, ShellCall, ShellEvent, ShellState, TourAnchor } from '@cadflow/contracts/shell';
 import { reportTextFocus } from './editable.ts';
 
 reportTextFocus();
@@ -34,6 +34,7 @@ const bridge = {
   },
   setRecording: (recording: boolean) => ipcRenderer.send(channels.recording, recording),
   setTourAnchor: (anchor: TourAnchor | null) => ipcRenderer.send(channels.tourAnchor, anchor),
+  preview: (bounds: PreviewBounds) => ipcRenderer.send(channels.preview, bounds),
 };
 
 contextBridge.exposeInMainWorld('cadflow', bridge);

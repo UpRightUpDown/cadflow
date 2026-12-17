@@ -6,6 +6,10 @@ import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
 import { failureOf, OperationError } from './operations.ts';
 
+interface Asked {
+  args: JsonObject;
+}
+
 /** A named action. Packages add theirs the same way. */
 interface CommandSpec {
   id: string;
@@ -15,12 +19,12 @@ interface CommandSpec {
   /** Suggested keys, such as `Mod+T`, where Mod is Cmd on macOS and Ctrl elsewhere. */
   keys?: string[];
   /** Whether it can run now. A command that cannot is hidden from the palette. */
-  available?: () => boolean;
+  available?: (asked: Asked) => boolean;
   /**
    * What it acts on, taken when it is asked for, such as the tab on screen. Its chain may take a
    * while, and the person may switch tabs meanwhile; the command still acts on what they meant.
    */
-  capture?: () => unknown;
+  capture?: (asked: Asked) => unknown;
   /**
    * Only the person runs it, from a key or the shell: outside control is refused, as for approving
    * its own changes. It runs without packages' handlers, so none can stop, change or hold what the person chose.
@@ -33,6 +37,8 @@ interface CommandSpec {
   unchained?: boolean;
   /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
   takes?: string;
+  /** What it may also be given, without which it acts on what is on screen. The palette still offers it. */
+  accepts?: string;
   /** The access an outside program needs to run it. Act when not given. */
   access?: Access;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
@@ -102,9 +108,10 @@ export class Commands {
       id: spec.id,
       title: spec.title,
       keys: bindings.filter((b) => b.command === spec.id && b.runs).map((b) => b.keys),
-      available: spec.available?.() ?? true,
+      available: spec.available?.({ args: {} }) ?? true,
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
+      ...(spec.accepts ? { accepts: spec.accepts } : {}),
     }));
   }
 
@@ -116,7 +123,7 @@ export class Commands {
   /** Whether a command exists and can run now. */
   available(id: string): boolean {
     const spec = this.#specs.get(id);
-    return spec !== undefined && (spec.available?.() ?? true);
+    return spec !== undefined && (spec.available?.({ args: {} }) ?? true);
   }
 
   /**
@@ -134,14 +141,15 @@ export class Commands {
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
     const done = { command: id, source: options.source };
-    if (!(spec.available?.() ?? true)) {
+    const asked = { args: options.args ?? {} };
+    if (!(spec.available?.(asked) ?? true)) {
       // Not offered to the chain, but a button that asked for it hears why.
       const error = new OperationError('not-available', `${spec.title} cannot run now.`);
       this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
       throw error;
     }
-    const event: CommandEvent = { command: id, args: options.args ?? {}, source: options.source };
-    const captured = spec.capture?.();
+    const event: CommandEvent = { command: id, args: asked.args, source: options.source };
+    const captured = spec.capture?.(asked);
     // The command may have gone while the chain ran, as when a handler turned its package off. A
     // tab's answer ends the chain, so the command runs for whoever asked for it, not for that answer.
     const final = forTheSameCaller(async (passed: CommandEvent) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reservedIds } from '@cadflow/contracts/package';
+import { packageTabScheme } from '@cadflow/contracts/package-tab';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError } from '@cadflow/runtime/operations';
 import { registerBrowserCommands, sayFailures, type Browser } from './browser-commands.ts';
@@ -10,6 +11,23 @@ describe('registerBrowserCommands', () => {
     registerBrowserCommands({ register: (spec: { id: string }) => ids.push(spec.id) } as unknown as Commands, {} as Browser);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.filter((id) => !reservedIds.includes(id.split('.')[0]!))).toEqual([]);
+  });
+
+  it("moves a package's tab named by id to a window of its own while another tab is in front", async () => {
+    const commands = new Commands();
+    const moved: number[] = [];
+    const tabs = {
+      focusedId: 1,
+      list: () => [
+        { id: 1, url: 'https://cad.onshape.com/documents', active: true },
+        { id: 2, url: `${packageTabScheme}://acme/parts`, active: false },
+      ],
+      toWindow: (id: number) => void moved.push(id),
+    };
+    registerBrowserCommands(commands, { shell: () => ({ tabs }) } as unknown as Browser);
+    expect(commands.available('tabs.toWindow')).toBe(false);
+    await commands.run('tabs.toWindow', { args: { id: 2 }, source: 'outside' });
+    expect(moved).toEqual([2]);
   });
 
   it('puts the command line on the PATH and takes it off, says what it did, and needs full access', async () => {
@@ -211,7 +229,7 @@ describe('registerBrowserCommands', () => {
     // Each keeps its operation's access, and no package's chain can stop it.
     const specs: { id: string; takes?: string; access?: string; unchained?: boolean }[] = [];
     registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
-    expect(specs.filter((spec) => spec.takes).map(({ id, access, unchained }) => [id, access, unchained])).toEqual([
+    expect(specs.filter((spec) => spec.takes && spec.id.startsWith('packages.')).map(({ id, access, unchained }) => [id, access, unchained])).toEqual([
       ['packages.turnOn', 'full', true],
       ['packages.turnOff', 'act', true],
       ['packages.reload', 'full', true],

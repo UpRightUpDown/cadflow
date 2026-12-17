@@ -7,7 +7,7 @@ import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
 import { tabAwake } from '@cadflow/contracts/page';
-import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { previewBounds, shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
@@ -249,8 +249,9 @@ function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
     keyboardLayout: keys.layout ?? {},
-    // The strip; a package's tab in a window of its own is out of it.
+    // The tabs in the layout; a package's tab in a window of its own is out of it.
     tabs: window.tabs.list().filter((tab) => !tab.window),
+    layout: window.tabs.layoutState,
     hidden: window.hidden,
     screen: window.screen,
     search: window.search,
@@ -308,8 +309,24 @@ function updateMenu(list: ShellState['commands'], installed: ShellState['package
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(list, (id) => runCommand(id, 'shell'), names)));
 }
 
-// What to reopen next run, written whenever it changes, so a crash loses nothing.
+// What to reopen next run, written soon after it changes, so a crash loses little.
 let lastSaved = '';
+// A divider being dragged changes the layout many times a second, so the file is written once
+// changes rest, and at once as the window closes or cadflow quits. A page whose title never rests
+// still has its changes written within a few seconds.
+let saveTimer: NodeJS.Timeout | undefined;
+let saveBy = 0;
+function saveSoon(window: ShellWindow): void {
+  if (saveTimer === undefined) saveBy = Date.now() + 5000;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(
+    () => {
+      saveTimer = undefined;
+      if (shell === window) saveSession(window);
+    },
+    Math.max(0, Math.min(500, saveBy - Date.now())),
+  );
+}
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
 // Its package windows stand off screen too, so each page keeps where its window stood at start.
@@ -323,11 +340,13 @@ app.on('before-quit', () => {
 });
 
 function saveSession(window: ShellWindow): void {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
   if (quitting) return;
-  const { tabs, active, places } = window.tabs.saved();
+  const { tabs, active, layout, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
   const kept = unseen ? places.map(({ page }) => ({ page, ...(placesAtStart.get(page) ? { bounds: placesAtStart.get(page) } : {}) })) : places;
-  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places: kept });
+  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, layout, places: kept });
   if (text === lastSaved) return;
   lastSaved = text;
   try {
@@ -413,7 +432,7 @@ function openWindow(): ShellWindow {
     },
     onChange: () => {
       push();
-      if (shell === opened) saveSession(opened);
+      if (shell === opened) saveSoon(opened);
       const now = opened.tabs.list();
       for (const event of tabEvents(listed, now)) outsideEvents.add(event.name, event.data, event.tab);
       listed = now;
@@ -423,17 +442,16 @@ function openWindow(): ShellWindow {
     closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
-  // A package's tab is left out if its package no longer runs, so nothing opens only to close, and
-  // `active` counts the strip tabs kept before the one that was on screen. Where windows stood is
-  // kept even when tabs are not, or the next save would forget it.
+  // A package's tab is left out if its package no longer runs, so nothing opens only to close; the
+  // layout closes up around it. Where windows stood is kept even when tabs are not, or the next
+  // save would forget it.
   const kept = (tab: { url: string }) => {
     const own = readPackageTabUrl(tab.url);
     return own === null || packages.runs(own.id);
   };
-  const tabs = settings.get('tabs.restore') === true && saved ? saved.tabs.filter(kept) : [];
-  const active = saved ? saved.tabs.filter((tab) => !tab.window).slice(0, saved.active).filter(kept).length : 0;
-  opened.tabs.restore(tabs, active, saved?.places);
-  if (!tabs.some((tab) => !tab.window)) void opened.tabs.open(String(settings.get('tabs.home')));
+  const restoring = settings.get('tabs.restore') === true && saved !== null;
+  opened.tabs.restore(restoring ? saved.tabs.filter(kept) : [], restoring ? saved.layout : undefined, saved?.places);
+  if (opened.tabs.count === 0) void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
     if (shell !== opened) return;
@@ -554,6 +572,11 @@ ipcMain.on(channels.editable, (event, inText: unknown) => {
 });
 ipcMain.on(channels.recording, (event, recording: unknown) => {
   if (shell?.isShellFrame(event)) keys.recording(recording === true);
+});
+ipcMain.on(channels.preview, (event, value: unknown) => {
+  if (!shell?.isShellFrame(event) || event.sender !== shell.window.webContents) return;
+  const parsed = previewBounds.safeParse(value);
+  if (parsed.success) shell.preview(parsed.data);
 });
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
   const parsed = tourAnchorSchema.nullable().safeParse(value);

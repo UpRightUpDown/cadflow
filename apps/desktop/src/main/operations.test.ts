@@ -104,3 +104,12 @@ describe('registerBrowserOperations', () => {
     });
   });
 });
+
+describe('layout.get', () => {
+  it('answers the layout to a program that may only read', async () => {
+    const layout = { spaces: [{ id: 1, name: 'Robot', root: { kind: 'pane', id: 2, tabs: [3], active: 3 }, focus: 2, zoom: null }], current: 1, sidebar: true };
+    const { operations } = setUp({ shell: () => ({ tabs: { layoutState: layout } }) });
+    expect(await operations.call('layout.get', {}, { access: 'read', via: 'outside' })).toEqual({ layout });
+  });
+});
+

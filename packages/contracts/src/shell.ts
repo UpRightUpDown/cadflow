@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
+import { layout } from './layout.ts';
 import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo, settingType } from './package.ts';
 import { topRowItem } from './page.ts';
@@ -15,6 +16,7 @@ const commandInfo = z.object({
   available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
   package: z.string().optional().describe('The package it came from'),
   takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys cannot give it, so they do not offer it'),
+  accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 
@@ -82,9 +84,13 @@ export const tourSteps = ['welcome', 'tabs', 'palette', 'keys', 'packages', 'don
 const tourStep = z.enum(tourSteps);
 export type TourStep = z.infer<typeof tourStep>;
 
-/** Where the control a tour step points at sits across the window, in the shell's pixels. */
-export const tourAnchor = z.object({ step: tourStep, x: z.number(), width: z.number() });
+/** Where the control a tour step points at sits relative to the page area. */
+export const tourAnchor = z.object({ step: tourStep, x: z.number(), y: z.number(), width: z.number(), height: z.number() });
 export type TourAnchor = z.infer<typeof tourAnchor>;
+
+const pixel = z.int32().nonnegative();
+export const previewBounds = z.object({ x: pixel, y: pixel, width: pixel, height: pixel }).nullable();
+export type PreviewBounds = z.infer<typeof previewBounds>;
 
 const updateState = z.object({
   state: z.enum(['idle', 'checking', 'available', 'downloading', 'ready', 'failed']),
@@ -103,6 +109,7 @@ export const shellState = z.object({
   platform: z.string(),
   keyboardLayout: keyboardLayout.describe("What each key types in the person's layout, so the keys recorded are named as they are when they run"),
   tabs: z.array(tab),
+  layout,
   hidden: z.boolean().describe('The shell is hidden for a full-height view'),
   screen: screen.nullable(),
   search: z.string().describe('What the screen on show opened with in its search box'),
@@ -125,7 +132,13 @@ export const shellState = z.object({
 export type ShellState = z.infer<typeof shellState>;
 
 /** One-off requests from the main process to the shell. */
-export const shellEvent = z.discriminatedUnion('type', [z.object({ type: z.literal('focus-address') })]);
+export const shellEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('focus-address') }),
+  // To the shell: open the box that names the space on screen.
+  z.object({ type: z.literal('rename-space') }),
+  // To the overlay: it shows over a page only as a dragged tab's drop target.
+  z.object({ type: z.literal('preview'), on: z.boolean() }),
+]);
 export type ShellEvent = z.infer<typeof shellEvent>;
 
 
@@ -158,13 +171,13 @@ export const commandsRun = defineOperation({
   access: 'act',
   args: z.object({
     id: z.string(),
-    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes in commands.list says what to give. tabs.close may take a tab's id as id, and closes the tab on screen without one"),
+    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes and accepts in commands.list say what to give"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),
     stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
   }),
-  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.', failed: 'The command ran and failed. The message says why.' },
+  errors: { ...commandNotFound, 'tab-not-found': 'No open tab has that id.', 'space-not-found': 'No space has that id.', 'node-not-found': 'No pane or split has that id.', 'invalid-args': 'The arguments do not fit the command.', 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.', failed: 'The command ran and failed. The message says why.' },
 });
 
 export const settingsList = defineOperation({
@@ -291,7 +304,7 @@ export const shellNotify = defineOperation({
 
 export const windowScreenshot = defineOperation({
   name: 'window.screenshot',
-  description: "Take a picture of the window as it is on screen: the shell and the tab on screen.",
+  description: 'Take a picture of the whole window, including the shell and every visible pane.',
   access: 'read',
   args: z.object({}),
   result: screenshot,

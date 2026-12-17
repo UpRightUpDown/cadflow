@@ -1,11 +1,11 @@
 ---
 title: "Open a tab of your own"
-description: "Open a tab of your package's own in cadflow's tab strip, showing an HTML page from your package folder."
+description: "Open a tab of your package's own in cadflow, showing an HTML page from your package folder."
 sidebar:
   order: 15
 ---
 
-Some tools need more room than a column beside the model: a parts browser, a report, a list of every document's checks. Your package can open a tab of its own in cadflow's tab strip, beside the Onshape tabs. The tab shows an HTML page from your package folder, written however you like.
+Some tools need more room than a column beside the model: a parts browser, a report, a list of every document's checks. Your package can open a tab of its own beside an Onshape document. The tab shows an HTML page from your package folder, written however you like.
 
 ## Declare the tab
 
@@ -61,8 +61,8 @@ What the page may do is narrower than a web page:
 Your page gets a small `cadflow`:
 
 - `cadflow.settings.get(id)` reads one of your package's settings, other than a secret, which only host code reads.
-- `cadflow.functions.call(id, args)` calls a host function of your package, or of a package your manifest lists in `needs`. A function in page code runs in the Onshape document on screen, as when your host code calls it: while your own tab is the one on screen in the strip there is none, and the call fails with `not-available`. From a tab in a window of its own, it runs in the document on screen in cadflow's main window.
-- `cadflow.commands.run(id, args)` runs one of your package's own commands, such as one that opens another of your tabs, and answers what it answers. A command for an Onshape document runs where a function in page code does: in the document on screen in cadflow's main window, so it fails with `not-available` while your own tab is the one on screen in the strip.
+- `cadflow.functions.call(id, args)` calls a host function of your package, or of a package your manifest lists in `needs`. A function in page code needs an Onshape document as the active tab in the main window. If your package tab has focus in that window, the call fails with `not-available` even when a document is visible alongside it.
+- `cadflow.commands.run(id, args)` runs one of your package's own commands, such as one that opens another of your tabs, and answers what it answers. A command for an Onshape document needs the same active tab as a page function.
 - `cadflow.notify(text)` shows a notice in cadflow's shell.
 - `cadflow.log(...parts)` writes a line to cadflow's log.
 
@@ -75,8 +75,8 @@ cadflow.log(`acme listed ${parts.length} parts`);
 
 ## In a window of its own
 
-The person can move your tab out of the strip to a window of its own, such as on a second screen, with **Move tab to its own window**, and back with **Move tab back to the strip**. The page carries on as it was. Your tab's command then brings its window forward, and opens it in that window, at the same place, until the person moves it back. Outside control lists it with the other tabs, marked `window`.
+The person can move your tab out of a pane to a window of its own, such as on a second screen, with **Move tab to its own window**, and back with **Move tab back to the main window**. The page carries on as it was. Your tab's command then brings its window forward, and opens it in that window, at the same place, until the person moves it back. Outside control lists it with the other tabs, marked `window`.
 
 ## When the tab closes
 
-The person closes your tab as any other, or its window. When your package is turned off, or stops because a package it requires stopped, its tabs close, in the strip or in windows of their own. If **Reopen tabs at start** is on, a tab open when cadflow closes comes back next time, in its window if it had one, if your package still runs.
+The person closes your tab as any other, or its window. When your package is turned off, or stops because a package it requires stopped, its tabs close, in panes or in windows of their own. If **Reopen tabs at start** is on, a tab open when cadflow closes comes back next time, in its window if it had one, if your package still runs.
