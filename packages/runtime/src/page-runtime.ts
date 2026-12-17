@@ -383,7 +383,6 @@ const bootstrap = `(() => {
     ? makeScreen(raw.screen)
     : Object.freeze(Object.fromEntries([
       'ask',
-      'css',
       'dialogRow',
       'menu',
       'panel',
@@ -683,7 +682,6 @@ export function startPage(host: PageHost): void {
   let screenKit: OnshapeScreen | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
-    origin: host.origin,
     dom: host.screen?.dom,
     kit: () => screenKit,
     hover: (fn) => toolkit?.watch('pointer', (data) => fn((data as { over: string | null }).over)) ?? null,

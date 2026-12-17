@@ -1,12 +1,11 @@
 // A package's styles load only from the sites its manifest asks for, on the scratch document. A
 // style goes in Onshape's page, whose own policy lets it load from any site, so cadflow checks it.
 // Acme supplier asks for no site: an inline style on an element of the page, a style attribute, a
-// rule in a stylesheet, its stylesheet through screen.css and a React component's style each name a
-// picture on example.com, each is refused, and the page loads nothing from there. A <style> or
-// <link> element it adds, or a <style> it sets as HTML, stays under its world's own policy and
-// loads nothing either. Each has a
-// control that loads the same picture, which shows the scenario sees a load when one happens: Acme
-// catalog, which asks for example.com, for a style; Onshape's own world for an element.
+// rule in a stylesheet and a React component's style each name a picture on example.com, each is
+// refused, and the page loads nothing from there. A <style> or <link> element it adds, or a <style>
+// it sets as HTML, stays under its world's own policy and loads nothing either. Each has a control
+// that loads the same picture, which shows the scenario sees a load when one happens: Acme catalog,
+// which asks for example.com, for a style; Onshape's own world for an element.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -84,7 +83,6 @@ try {
     await tryStyle('acme.supplier', address('rule'), 'const sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; sheet.insertRule(`#cadflow-style-box { background-image: url(${address}) }`);'),
     'a rule in a stylesheet',
   );
-  refusedAt(await tryStyle('acme.supplier', address('sheet'), 'cadflow.screen.css(`#cadflow-style-box { background-image: url(${address}) }`);'), 'screen.css');
 
   // Elements: the same element loads from Onshape's world, and nothing from the package's.
   assert.deepEqual(await inOnshape(address('style-control'), styleElement), { refused: null, loaded: true }, "a <style> element in Onshape's world loads its picture");
@@ -106,7 +104,7 @@ try {
   const turnedOff = await logLine(client, 'This style loads https://example.com/', mark);
   assert.equal(((await app.evaluate('acme.supplier', answered(componentAt, true))) as Tried).loaded, false);
   saw(`a React component's style: ${turnedOff}`);
-  assert.match(String(await app.evaluate('acme.supplier', "try { cadflow.screen.css(''); return null; } catch (error) { return error.code; }")), /screen-off/);
+  assert.match(String(await app.evaluate('acme.supplier', "try { cadflow.screen.menu([]); return null; } catch (error) { return error.code; }")), /screen-off/);
   page.close();
   console.log('style-loads: passed');
 } finally {

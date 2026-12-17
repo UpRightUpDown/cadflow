@@ -18,7 +18,6 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
-  css: () => ({ value: undefined }),
   dialogs: () => null,
   dialog: () => null,
   dialogPlace: () => false,

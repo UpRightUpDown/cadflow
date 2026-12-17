@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld, type ToolkitCheck } from './onshape-base.ts';
 import { dialogsKit, type DialogEvent } from './onshape-dialogs.ts';
-import { screenKit } from './onshape-screen.ts';
 
-// A page with a feature dialog as Onshape draws one: rows, each a parameter, a title and labels.
+// A page with a feature dialog as Onshape draws one: rows, each a parameter.
 // What Onshape's real dialogs are like is checked against the page by the onshape-dialogs scenario.
 interface Node {
   attributes: Record<string, string>;
@@ -16,20 +15,15 @@ interface Node {
 function page() {
   const node = (classes: string[] = [], attributes: Record<string, string> = {}): Node => ({ attributes, children: [], parent: null, classes, style: {} });
   const body = node();
-  const head = node();
   const all = (from: Node): Node[] => from.children.flatMap((child) => [child, ...all(child)]);
   const matches = (target: Node, selector: string) => {
     if (selector === '#feature-dialog') return target.attributes.id === 'feature-dialog';
     if (selector === '.os-parameter-list-item[data-parameter-id]') return target.classes.includes('row');
-    if (selector === '.ns-dialog-title') return target.classes.includes('title');
-    if (selector.startsWith(':is(.os-param-label')) return target.classes.includes('label');
     const host = /^\[data-cadflow-screen="(.+)"\]$/.exec(selector);
     if (host) return target.attributes['data-cadflow-screen'] === host[1];
-    const style = /^\[data-cadflow-style="(.+)"\]$/.exec(selector);
-    if (style) return target.attributes['data-cadflow-style'] === style[1];
     return false;
   };
-  const connected = (target: Node): boolean => target === body || target === head || (target.parent !== null && connected(target.parent));
+  const connected = (target: Node): boolean => target === body || (target.parent !== null && connected(target.parent));
   // One wrapper per node, as a page gives one element for each.
   const wrapped = new WeakMap<Node, unknown>();
   const wrap = (target: Node): unknown => {
@@ -92,9 +86,8 @@ function page() {
     document: {
       body: wrap(body),
       documentElement: wrap(body),
-      head: wrap(head),
-      querySelector: (selector: string) => (wrap(body) as { querySelector: (s: string) => unknown }).querySelector(selector) ?? (wrap(head) as { querySelector: (s: string) => unknown }).querySelector(selector),
-      querySelectorAll: (selector: string) => [...(wrap(body) as { querySelectorAll: (s: string) => unknown[] }).querySelectorAll(selector), ...(wrap(head) as { querySelectorAll: (s: string) => unknown[] }).querySelectorAll(selector)],
+      querySelector: (selector: string) => (wrap(body) as { querySelector: (s: string) => unknown }).querySelector(selector),
+      querySelectorAll: (selector: string) => (wrap(body) as { querySelectorAll: (s: string) => unknown[] }).querySelectorAll(selector),
       createElement: () => wrap(node()),
     },
     MutationObserver: class {
@@ -112,7 +105,7 @@ function page() {
   return {
     root,
     changed,
-    /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows, a title and labels, which `shape` can leave out. */
+    /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows. */
     open(type: string, id: string, parameters: string[] | null) {
       feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}) };
       dialog = node([], { id: 'feature-dialog', 'feature-type': type });
@@ -120,23 +113,21 @@ function page() {
       body.children.push(dialog);
       change();
     },
-    draw(parameters: string[], shape: { title?: boolean; labels?: boolean } = {}) {
+    draw(parameters: string[]) {
       const list = node();
       list.parent = dialog;
       dialog!.children.push(list);
-      if (shape.title !== false) dialog!.children.push({ ...node(['title']), parent: dialog });
       for (const parameter of parameters) {
         const row = node(['row'], { 'data-parameter-id': parameter });
         row.parent = list;
-        if (shape.labels !== false) row.children.push({ ...node(['label']), parent: row });
         list.children.push(row);
       }
       change();
     },
     /** Onshape makes the dialog's rows anew, as Solid to Thin does: the old list goes. */
-    rebuild(parameters: string[], shape: { title?: boolean; labels?: boolean } = {}) {
+    rebuild(parameters: string[]) {
       dialog!.children = [];
-      this.draw(parameters, shape);
+      this.draw(parameters);
     },
     /** The open feature's parameters, as Onshape gives them, with nothing in the page changing. */
     parameters(parameters: string[]) {
@@ -177,7 +168,6 @@ function page() {
     },
     /** What the dialog holds, in order: each row's parameter, and each host. */
     order: () => (dialog ? all(dialog).flatMap((n) => (n.classes.includes('row') ? [n.attributes['data-parameter-id']] : n.attributes['data-cadflow-screen'] ? [`host ${n.attributes['data-cadflow-screen']}`] : [])) : []),
-    styles: () => head.children.map((n) => `${n.attributes['data-cadflow-style']}: ${n.attributes.text}`),
   };
 }
 
@@ -206,12 +196,12 @@ describe('dialogsKit', () => {
     vi.advanceTimersByTime(5000);
     expect(lost).toEqual([]);
 
-    // A dialog without a title is not one cadflow knows: its watchers never hear of it, and once
-    // it has had time to take its shape, the dialogs turn off and the person is told once.
+    // A dialog whose rows are not its feature's is not one cadflow knows: its watchers never hear
+    // of it, and once it has had time to take its shape, the dialogs turn off and the person is told once.
     shown.open('fillet', 'F10', ['radius']);
-    shown.draw(['radius'], { title: false });
+    shown.draw(['edges']);
     vi.advanceTimersByTime(3000);
-    expect(lost).toEqual([{ piece: 'dialogShape', ok: false, message: "The fillet feature opened, but its dialog's title was not found." }]);
+    expect(lost).toEqual([{ piece: 'dialogShape', ok: false, message: "The fillet feature opened, but its dialog's rows were not found." }]);
     expect(heard).toEqual([opened, { type: 'closed', dialog: 'dialog-1' }]);
     expect(shown.changed.size).toBe(0);
     expect(dialogs.watch(() => {})).toBeNull();
@@ -226,7 +216,7 @@ describe('dialogsKit', () => {
     const dialogs = dialogsKit(world);
     dialogs.watch(() => {});
     shown.open('extrude', 'F9', ['depth']);
-    shown.draw(['length'], { labels: false });
+    shown.draw(['length']);
     vi.advanceTimersByTime(3000);
     expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its dialog's rows were not found."]);
   });
@@ -260,9 +250,9 @@ describe('dialogsKit', () => {
     shown.open('fillet', 'F10', ['radius']);
     shown.draw(['radius']);
     expect(heard).toMatchObject([{ type: 'opened', dialog: 'dialog-1' }]);
-    shown.rebuild(['radius'], { title: false });
+    shown.rebuild(['edges']);
     vi.advanceTimersByTime(3000);
-    expect(lost.map((check) => check.message)).toEqual(["The fillet feature opened, but its dialog's title was not found."]);
+    expect(lost.map((check) => check.message)).toEqual(["The fillet feature opened, but its dialog's rows were not found."]);
     expect(heard.at(-1)).toEqual({ type: 'closed', dialog: 'dialog-1' });
   });
 
@@ -356,35 +346,5 @@ describe('dialogsKit', () => {
     shown.close();
     shown.host('d');
     expect(dialogs.place('dialog-1', 'd', null)).toBe(false);
-  });
-
-  it('puts checked names as Onshape names them, and refuses a name it does not know', () => {
-    const dialogs = dialogsKit(pageWorld(page().root));
-    expect(dialogs.names(':--dialog(extrude) :--row(depth) :--label { color: red } :--dialog-title { font-style: italic }')).toEqual({
-      value: {
-        css: '#feature-dialog[feature-type="extrude"] .os-parameter-list-item[data-parameter-id="depth"] :is(.os-param-label, .os-param-checkbox-label, .os-param-query-list-label) { color: red } .ns-dialog-title { font-style: italic }',
-        checked: true,
-      },
-    });
-    expect(dialogs.names('.os-param-label { color: red }')).toEqual({ value: { css: '.os-param-label { color: red }', checked: false } });
-    expect(dialogs.names(':--button { color: red }')).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(dialogs.names(':--dialog(a"] *) { color: red }')).toMatchObject({ error: { code: 'invalid-args' } });
-  });
-
-  it("takes out a package's stylesheet that uses checked names once a dialog is not as cadflow expects, and leaves a raw one", () => {
-    const shown = page();
-    const world = pageWorld(shown.root);
-    const dialogs = dialogsKit(world);
-    const screen = screenKit(world, dialogs);
-    expect(screen.css('acme', ':--label { color: red }')).toEqual({ value: undefined });
-    expect(screen.css('globex', '.os-param-label { color: blue }')).toEqual({ value: undefined });
-    expect(screen.css('initech', ':--knob { color: blue }')).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(shown.styles()).toEqual(['acme: :is(.os-param-label, .os-param-checkbox-label, .os-param-query-list-label) { color: red }', 'globex: .os-param-label { color: blue }']);
-    shown.open('extrude', 'F9', ['depth']);
-    vi.advanceTimersByTime(3000);
-    expect(shown.styles()).toEqual(['globex: .os-param-label { color: blue }']);
-    // While the dialogs are off, a sheet that uses checked names stays out.
-    expect(screen.css('acme', ':--label { color: red }')).toEqual({ value: undefined });
-    expect(shown.styles()).toEqual(['globex: .os-param-label { color: blue }']);
   });
 });
