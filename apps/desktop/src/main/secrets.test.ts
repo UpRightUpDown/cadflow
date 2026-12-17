@@ -38,26 +38,23 @@ describe('secretStore', () => {
     keyStore.on = true;
   });
 
-  it('changes no secret while the file cannot be opened, and keeps every one once it can', () => {
+  it('reads and changes no secret while the file cannot be opened, until cadflow starts again', () => {
     const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
     const path = join(profile, 'secrets.json');
     // A folder in its place fails to open, as a file locked or refused by the system does.
     mkdirSync(path);
     const warnings: string[] = [];
     const store = secretStore(profile, (message) => warnings.push(message));
-    expect(warnings).toEqual([expect.stringContaining('changes none of them until it can')]);
-    expect(() => store.write('acme.key', 'sk-1', 'acme')).toThrow(/could not be opened/);
-    // A clear is not skipped as having nothing to clear: it is refused too, as a removal's is.
-    expect(store.has('acme.old')).toBe(true);
-    expect(() => store.forget('acme')).toThrow(/could not be opened/);
+    expect(warnings).toEqual([expect.stringContaining('reads and changes none of them until it starts again')]);
+    for (const use of [() => store.read('acme.old'), () => store.has('acme.old'), () => store.ownedBy('acme'), () => store.write('acme.key', 'sk-1', 'acme'), () => store.forget('acme')]) {
+      expect(use).toThrow(/could not be opened/);
+    }
+    // The file opening later changes nothing for this run: it is read once, at start.
     rmSync(path, { recursive: true });
     secretStore(profile, () => {}).write('acme.old', 'sk-old', 'acme');
-    expect(store.read('acme.old')).toBe('sk-old');
-    store.write('acme.key', 'sk-1', 'acme');
-    expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old', 'acme.key']);
-    store.write('acme.notes.key', 'sk-n', 'acme.notes');
-    expect(store.forget('acme')).toEqual(['acme.old', 'acme.key']);
-    expect(secretStore(profile, () => {}).ownedBy('acme.notes')).toEqual(['acme.notes.key']);
+    expect(() => store.read('acme.old')).toThrow(/could not be opened/);
+    expect(warnings).toHaveLength(1);
+    expect(secretStore(profile, () => {}).read('acme.old')).toBe('sk-old');
   });
 
   // A profile folder that cannot be read hides whether the file is there; root reads it anyway.
@@ -71,8 +68,7 @@ describe('secretStore', () => {
     } finally {
       chmodSync(profile, 0o700);
     }
-    store.write('acme.key', 'sk-1', 'acme');
-    expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old', 'acme.key']);
+    expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old']);
   });
 
   it('says so in the log when the saved secrets cannot be read, and starts with none', () => {

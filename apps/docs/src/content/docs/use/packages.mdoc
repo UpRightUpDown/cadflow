@@ -35,7 +35,7 @@ If a package cannot be used, the **Packages** screen says why, with the file and
 
 The **Packages** screen lists your packages in two parts, **On** and **Off**. Before you turn a package on, read what it adds and what it asks for there. To turn it on, turn on its switch. Its commands show in the palette with their keys, its settings show on the **Settings** screen under its name, and its code starts in every Onshape document tab.
 
-To turn it off, turn off its switch. Its commands, bindings and settings go at once, with no restart, and any tab of its own closes. Each Onshape tab its code ran in loads again. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
+To turn it off, turn off its switch. Its commands, bindings and settings go at once, with no restart, and any tab of its own closes. Its code stops in each Onshape tab, and the tab stays as it is. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
 
 A package whose code stops with an error is turned off in that tab, and the shell names it with its file and line. On the **Packages** screen, a package that has a problem says why, after **Turned off after an error.**, **Not running.** or **Cannot be used.** A package that fails, or takes too long, while acting before a command is passed over for that once: the command runs, and the shell names the package. Onshape keeps working.
 

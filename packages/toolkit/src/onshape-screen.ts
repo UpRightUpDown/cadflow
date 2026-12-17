@@ -46,13 +46,7 @@ export interface OnshapeScreen {
   toolbar(owner: string, entries: UiEntry[], run: (command: string) => void): void;
   /** Adds `owner`'s entries to the 3D view's right-click menu each time it opens; none takes them away. */
   menu(owner: string, entries: UiEntry[], run: (command: string) => void): void;
-  /**
-   * Puts `owner`'s stylesheet in the page, in place of its last; empty text takes it away. Its
-   * checked names are put as Onshape's page names them; while Onshape's dialogs are not as cadflow
-   * expects, a sheet that uses one stays out. An unknown name is an error.
-   */
-  css(owner: string, text: string): ToolkitAnswer;
-  /** Tells each feature dialog as its rows show and as it goes; null while the dialogs are off. */
+  /** Tells each feature dialog once it has the shape cadflow relies on, and as it goes; null while the dialogs are off. */
   dialogs(fn: (event: DialogEvent) => void): (() => void) | null;
   /** The feature dialog open now, as `dialogs` told it, or null. */
   dialog(): Extract<DialogEvent, { type: 'opened' }> | null;
@@ -60,7 +54,17 @@ export interface OnshapeScreen {
   dialogPlace(dialog: string, id: string, after: string | null): boolean;
   /** The host `dialogPlace` moved is gone: it is not put back. */
   dialogForget(id: string): void;
+  /**
+   * Puts cadflow's layer for packages' interfaces last in the fixed box Onshape draws the document
+   * in, a stacking context, with no z-index, so it covers what Onshape leaves at that box's base, the
+   * model among it, and nothing Onshape raises: dialogs, menus and popups stay over it. On a page
+   * with no document, or when the box is not in the shape cadflow expects, it stays where it is.
+   */
+  layer(): void;
 }
+
+// The area Onshape draws the document in, inside the splitter that holds its user panel.
+const documentArea = '.document-and-user-splitter-container > .document-content-container';
 
 export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const { root: any, use } = world;
@@ -69,9 +73,11 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     getBoundingClientRect(): Rect;
     querySelector(selector: string): El | null;
     querySelectorAll(selector: string): Iterable<El>;
+    closest(selector: string): El | null;
     parentElement: El | null;
     append(...nodes: El[]): void;
     remove(): void;
+    isConnected?: boolean;
     getAttribute(name: string): string | null;
     setAttribute(name: string, value: string): void;
     addEventListener(type: string, fn: (event: { key?: string; preventDefault(): void; stopPropagation(): void }) => void): void;
@@ -83,7 +89,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dataset: Record<string, string | undefined>;
   }
   type Observer = { observe(target: El, options: object): void; disconnect(): void };
-  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; head: El | null; body: El | null };
+  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; body: El | null };
   const Observer = any.MutationObserver as unknown as new (fn: () => void) => Observer;
   const element = (selector: string) => () => {
     const found = doc.querySelector(selector);
@@ -108,11 +114,26 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     return found as Any;
   };
 
+  // cadflow's layer, which page-dom.ts makes, and the box it was last put in.
+  let layerElement: El | null = null;
+  let layerBox: El | null = null;
+
   // Each piece is one thing found in Onshape's page, with the shape it must have.
   const pieces: Record<string, Piece> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
-    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
+    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element(documentArea) },
+    // The box Onshape draws the document in. Fixed, so a stacking context: its dialogs and raised
+    // controls stack inside it, and its menus, lists and tooltips over it from the body.
+    documentBox: {
+      places: ['onshape', 'partStudio', 'assembly'],
+      find: () => {
+        const box = element(documentArea)().closest('osx-row.os-content-container');
+        const style = box && (any.getComputedStyle as (element: El) => { position: string })(box);
+        if (!box || style?.position !== 'fixed') throw shapeless();
+        return box;
+      },
+    },
     // The viewer's camera, which says where a point in the model falls on the canvas.
     camera: {
       places: ['partStudio', 'assembly'],
@@ -268,9 +289,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
 
   // Where the pointer last was on the page, which Onshape's lists do not keep.
   let pointer: { x: number; y: number } | null = null;
-  if (typeof any.addEventListener === 'function') {
-    (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
-  }
+  (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
   // The point in the model under a point of the page, in millimeters, or null over empty space.
   // Onshape draws its planes see-through in front of the model, so the depth read leaves them out,
   // and a flat face under the pointer, such as a plane's, is met along the line from the eye.
@@ -370,17 +389,6 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const menus = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
   const toolMark = 'data-cadflow-tool';
   const menuMark = 'data-cadflow-menu';
-  const styleMark = 'data-cadflow-style';
-  // The sheets that use checked names, each with what stops it keeping the dialogs checked.
-  const checked = new Map<string, () => void>();
-  world.lost((check) => {
-    if (check.piece !== 'dialogShape') return;
-    for (const [owner, stop] of checked) {
-      remove(styleMark, owner);
-      stop();
-    }
-    checked.clear();
-  });
   const make = (tag: string, className: string, attributes: Record<string, string> = {}) => {
     const made = doc.createElement(tag);
     made.className = className;
@@ -622,29 +630,20 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       else menus.delete(owner);
       observe();
     },
-    css(owner, text) {
-      const named = dialogs.names(text);
-      if ('error' in named) return named;
-      remove(styleMark, owner);
-      checked.get(owner)?.();
-      checked.delete(owner);
-      if (text === '') return { value: undefined };
-      // A sheet that names a dialog's parts goes once a dialog shows they are not where cadflow
-      // expects: watching keeps the dialogs checked while it is in the page.
-      if (named.value.checked) {
-        const stop = dialogs.watch(() => {});
-        if (!stop) return { value: undefined };
-        checked.set(owner, stop);
-      }
-      const sheet = make('style', '', { [styleMark]: owner });
-      sheet.textContent = named.value.css;
-      (doc.head ?? doc.documentElement).append(sheet);
-      return { value: undefined };
-    },
     dialogs: (fn) => dialogs.watch(fn),
     dialog: () => dialogs.current(),
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
     dialogForget: (id) => dialogs.forget(id),
+    layer() {
+      if (!layerElement?.isConnected) layerElement = doc.querySelector('[data-cadflow-screens]');
+      // Already in its box, so nothing is read on this frame. Onshape taking the layer out, or a
+      // new document, has it placed again.
+      if (!layerElement || (layerBox?.isConnected && layerElement.parentElement === layerBox)) return;
+      const box = safely(() => use('documentBox') as El, null);
+      if (!box) return;
+      layerBox = box;
+      if (layerElement.parentElement !== box) box.append(layerElement);
+    },
   };
 }
 

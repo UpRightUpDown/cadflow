@@ -191,39 +191,6 @@ describe('onshapePage', () => {
     expect(onshapePage(root).call('document.tabs', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
-    const { root, element } = page();
-    // A Variable feature's parameters, as its feature message keeps them.
-    const variable = (featureId: string, mode: string, type: string, name: string, expression: string) =>
-      backbone({
-        featureId,
-        name: `Variable ${featureId}`,
-        featureType: 'assignVariable',
-        hasRegenError: 0,
-        suppressed: false,
-        featureMsg: {
-          parameters: [
-            { parameterId: 'mode', value: mode },
-            { parameterId: 'variableType', value: type },
-            { parameterId: 'name', value: name },
-            { parameterId: 'lengthValue', expression: type === 'LENGTH' ? expression : '0 in' },
-            { parameterId: 'numberValue', expression: type === 'NUMBER' ? expression : '0' },
-          ],
-        },
-      });
-    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
-    element.nodes.splice(4, 0, variable('V3', 'ASSIGNED', 'NUMBER', 'count', '#width / 10 mm'));
-    // A custom feature can share the type, and is no Variable.
-    const custom = variable('C1', 'ASSIGNED', 'LENGTH', 'size', '1 in');
-    element.nodes.push(backbone({ ...custom.attributes, namespace: 'd1::v2::e5::m4' }));
-    expect(onshapePage(root).call('partStudio.variables', {})).toEqual({
-      value: [
-        { name: 'width', type: 'length', expression: '40 mm', description: '', feature: 'V1' },
-        { name: 'count', type: 'number', expression: '#width / 10 mm', description: '', feature: 'V3' },
-      ],
-    });
-  });
-
   it("reads each part's name, material, color, opacity and whether it is hidden, leaving out what it has none of its own", () => {
     const { root, partList } = page();
     Object.assign(partList, {
@@ -697,7 +664,7 @@ describe('onshapePage', () => {
     expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', custom: true, parameters: { teeth: '12' } } });
   });
 
-  it("reads a sketch's entities where the 3D view draws them, in millimeters in the sketch's plane, with its constraints and dimensions", () => {
+  it("reads a sketch's entities where the 3D view draws them, in millimeters in the sketch's plane, with its constraints and dimensions", async () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
     const line = (geometry: Record<string, number>) => message('bsedit.GBTCurveGeometryLine', geometry);
@@ -746,9 +713,11 @@ describe('onshapePage', () => {
       idToMetaData: Object.fromEntries(Object.entries(drawn).map(([name, points]) => [ids[name], { meshIncrement: { points: new Float32Array(points.flat()) } }])),
     };
     const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
-    viewer.getModelViewManagers = () => ({ getManager: () => ({ displayedPartStudio: { sketchComponent } }) });
+    // The view shows the model as it is: the tab's version, with no bodies left to load.
+    const studio = { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} }, sketchComponent };
+    Object.assign(viewer, { getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: studio }) }), hasPendingBodiesToLoad: () => false });
     const toolkit = onshapePage(root);
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toEqual({
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toEqual({
       value: {
         id: 'F1',
         name: 'Sketch 1',
@@ -768,31 +737,40 @@ describe('onshapePage', () => {
         ],
       },
     });
-    expect(toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
+    // Right after a change the view still draws the model as it was, with no sketch: the read waits
+    // for the view to draw the new version.
+    Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
+    Object.assign(studio, { sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } });
+    setTimeout(() => Object.assign(studio, { microversionIdAndConfiguration: { microversion: { theId: 'm2' } }, sketchComponent }), 30);
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { entities: expect.arrayContaining([{ line: 'a', from: [10, 0], to: [20, 5], construction: false }]) } });
+    // With a feature open for editing the view draws its preview, for good: it is read as drawn.
+    Object.assign(element.attributes, { microversionId: { theId: 'preview' }, idEditingFeature: 'F9' });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
+    Object.assign(element.attributes, { microversionId: { theId: 'm2' }, idEditingFeature: '' });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
     // A sketch the 3D view does not draw, such as one below the rollback bar, has no place to read.
     // A tilted plane's axes keep Onshape's precision, so origin + a * x + b * y lands on the point.
     const tilted = { ...planeMatrix, m00: Math.SQRT1_2, m10: Math.SQRT1_2, m01: -Math.SQRT1_2, m11: 0, m21: Math.SQRT1_2 };
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: tilted } });
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: {} } });
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix } });
     delete sketchComponent.idToMetaData[ids['a.start']!];
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed' } });
     // A suppressed sketch has no plane: Onshape did not build it.
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: true, computedDataMsg: {} });
-    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('suppressed') } });
-    // A view that has not drawn the Part Studio yet passes the self-test, and the read answers when it has.
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('suppressed') } });
+    // A view that has not drawn the Part Studio yet passes the self-test, and the read waits until it has.
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: false, computedDataMsg: { planeMatrix } });
     sketchComponent.idToMetaData[ids['a.start']!] = { meshIncrement: { points: new Float32Array(drawn['a.start']!.flat()) } };
     let shown: unknown = null;
     viewer.getModelViewManagers = () => ({ getManager: () => shown });
     const early = onshapePage(root);
     expect(early.selfTest().find((check) => check.piece === 'sketchGeometry')).toEqual({ piece: 'sketchGeometry', ok: true });
-    expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
-    shown = { displayedPartStudio: { sketchComponent } };
-    expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
+    setTimeout(() => (shown = { displayedPartStudio: studio }), 30);
+    expect(await early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
   });
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
@@ -911,7 +889,7 @@ describe('onshapePage', () => {
     const toolkit = onshapePage(root);
     expect(toolkit.ready()).toBe(false);
     expect(toolkit.place()).toBe('none');
-    for (const name of ['document.info', 'partStudio.features', 'partStudio.variables', 'partStudio.configuration', 'partStudio.featureTypes', 'partStudio.parts', 'partStudio.folders', 'assembly.tree', 'view.turnTo', 'view.fit']) {
+    for (const name of ['document.info', 'partStudio.features', 'partStudio.configuration', 'partStudio.featureTypes', 'partStudio.parts', 'partStudio.folders', 'assembly.tree', 'view.turnTo', 'view.fit']) {
       expect(toolkit.call(name, { view: 'front' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape itself is fine.') } });
     }
     expect(toolkit.watch('selection', () => {})).toBeNull();
@@ -975,12 +953,12 @@ describe('onshapePage', () => {
       expect(changes.get('change:microversionId')?.size).toBe(0);
     });
 
-    it('tells of each feature dialog once its rows show, with their parameters, even when the same feature opens again', async () => {
+    it('tells of each feature dialog once it shows whole, with its parameters, even when the same feature opens again', async () => {
       const { root } = page();
       // The dialog Onshape shows, and the feature its active feature controller edits.
       // Onshape shows a dialog empty, then draws its rows a moment later.
-      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[]; querySelector: () => object | null; getAttribute: () => string; isConnected: boolean } | null = null;
-      let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean } | null = null;
+      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[]; getAttribute: () => string; isConnected: boolean } | null = null;
+      let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean; parameters: { getParameterId(): string }[] } | null = null;
       const pageChanged = new Set<() => void>();
       const dom = root as unknown as Record<string, unknown>;
       dom.document = { ...root.document, documentElement: {}, querySelector: (selector: string) => (selector === '#feature-dialog' ? dialog : null) };
@@ -995,18 +973,16 @@ describe('onshapePage', () => {
       };
       (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
       const open = (type: string, id: string, isNew: boolean, rows: string[]) => {
-        // Its title and labels show with its rows.
         const shown = {
           rows: [] as string[],
           querySelectorAll: () => shown.rows.map((row) => ({ getAttribute: () => row })),
-          querySelector: () => (shown.rows.length > 0 ? {} : null),
           getAttribute: () => type,
           get isConnected(): boolean {
             return dialog === shown;
           },
         };
         dialog = shown;
-        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew };
+        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew, parameters: rows.map((row) => ({ getParameterId: () => row })) };
         for (const fn of pageChanged) fn();
         shown.rows = rows;
         for (const fn of pageChanged) fn();

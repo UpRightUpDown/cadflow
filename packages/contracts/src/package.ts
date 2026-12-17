@@ -159,6 +159,9 @@ const option = z
   .describe('One choice');
 const options = z.array(option).min(1).max(50).describe('The choices, in the order shown');
 
+/** The longest text in a list setting, the most texts the list holds, and the longest secret. */
+export const settingLimits = { listText: 500, listTexts: 200, secret: 4000 } as const;
+
 // What a value of each type may be, whatever the setting. settingValueOf narrows it to a setting's
 // options or limits.
 const valueOfType = {
@@ -170,9 +173,9 @@ const valueOfType = {
   // Any spelling: the runtime reads keys, and writes them short before it keeps or compares them.
   key: z.string(),
   color: z.string().regex(/^#[0-9a-f]{6}$/, 'Write a color as # and six hex digits in lowercase, such as #e0792f'),
-  list: z.array(z.string().min(1).max(500).describe('One text')).max(200),
+  list: z.array(z.string().min(1).max(settingLimits.listText).describe('One text')).max(settingLimits.listTexts),
   folder: z.string().max(1000),
-  secret: z.string().max(4000),
+  secret: z.string().max(settingLimits.secret),
 };
 
 /**
@@ -355,7 +358,7 @@ export const callErrors = {
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
   'not-available': "The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
-  failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
+  failed: 'The function failed, or answered something its manifest does not allow.',
 };
 /** The errors cadflow also gives a call from a package's code. */
 export const packageCallErrors = {
@@ -485,68 +488,6 @@ const manifestTab = z
   .strict()
   .meta({ description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs', examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }] });
 
-/** The made-up package acme, as every example in the docs uses it. */
-export const acmeManifest = {
-  $schema: './manifest.schema.json',
-  id: 'acme',
-  name: 'Acme',
-  version: '1.0.0',
-  developer: 'Acme',
-  description: 'Counts the features in a Part Studio, turns the model to a chosen view, and reads a parts list.',
-  page: 'page.js',
-  host: 'host.js',
-  asks: { data: true, network: ['example.com'], programs: ['git'] },
-  commands: [
-    { id: 'acme.count', title: 'Count the features', places: ['partStudio'], keys: ['Alt+Shift+C'] },
-    { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
-    { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
-  ],
-  panels: [
-    { id: 'acme.panel', title: 'Acme', place: 'side' },
-    { id: 'acme.bolt', title: 'Bolt', place: 'side' },
-  ],
-  settings: [
-    {
-      id: 'acme.view',
-      title: 'View to turn to',
-      description: 'The standard view that Turn to the chosen view shows.',
-      type: 'choice',
-      options: [
-        { value: 'isometric', label: 'Isometric' },
-        { value: 'top', label: 'Top' },
-        { value: 'front', label: 'Front' },
-        { value: 'right', label: 'Right' },
-      ],
-      default: 'isometric',
-    },
-    { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
-    { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
-    { id: 'acme.folder', title: 'Parts folder', description: 'The folder that holds parts.csv.', type: 'folder' },
-    { id: 'acme.token', title: 'Acme token', description: "Your token for Acme's site.", type: 'secret' },
-  ],
-  functions: [
-    {
-      id: 'acme.features',
-      description: 'Answers how many features the Part Studio on screen has.',
-      args: { type: 'object', properties: { failing: { type: 'boolean', description: 'Count only the features that failed' } } },
-      result: { type: 'object', properties: { features: { type: 'integer' } }, required: ['features'] },
-      errors: { 'wrong-place': 'The tab on screen is not a Part Studio.' },
-    },
-    {
-      id: 'acme.parts',
-      description: 'Answers the lines of parts.csv, in the parts folder.',
-      host: true,
-      result: { type: 'array', items: { type: 'string' } },
-      errors: { 'no-folder': 'No parts folder is chosen.' },
-    },
-    { id: 'acme.picture', description: "Answers a bolt's picture from example.com, as base64.", host: true, result: { type: 'string' } },
-  ],
-  events: [
-    { id: 'acme.turning', kind: 'before', description: 'Acme is about to turn the view. Pass on another view, or stop the turn.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
-    { id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
-  ],
-};
-
 /** The ids of the commands that show and close a panel, or a package's own tab. */
 export const panelCommands = (panel: string) => [`${panel}.show`, `${panel}.close`] as const;
 
@@ -641,7 +582,7 @@ export const manifest = z
       needed.add(id);
     }
   })
-  .meta({ description: "A package's manifest.json: everything the package adds, which cadflow reads without running its code", examples: [acmeManifest] });
+  .meta({ description: "A package's manifest.json: everything the package adds, which cadflow reads without running its code" });
 export type Manifest = z.infer<typeof manifest>;
 
 const packageSource = z
@@ -733,7 +674,7 @@ export const packagesTurnOn = defineOperation({
 export const packagesTurnOff = defineOperation({
   name: 'packages.turnOff',
   description:
-    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. It runs the command of the same name.',
+    'Turn a package off: its commands, bindings and settings go at once, and its code stops in every tab, which stays as it is. Saved to packages.json. It runs the command of the same name.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -785,7 +726,7 @@ export const packagesDocs = defineOperation({
 export const functionsCall = defineOperation({
   name: 'functions.call',
   description:
-    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab on screen. A host function runs in the package's host and needs no tab. packages.docs gives each package function's arguments, answer and errors. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
+    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab on screen, once that tab has loaded, and a page function once its package has started there. A host function runs in the package's host and needs no tab. packages.docs gives each package function's arguments, answer and errors. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
   access: 'act',
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
@@ -796,7 +737,7 @@ export const functionsCall = defineOperation({
     result: z.json().optional().describe('What it answered, if it answered anything'),
     error: callFailure
       .optional()
-      .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
+      .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one, or canceled if the person ran Stop what is running before it answered"),
   }),
   errors: {
     ...outsideCallErrors,

@@ -5,8 +5,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, assembly } = app;
@@ -16,10 +14,7 @@ const counts = async () => (await evaluate('const tree = await cadflow.assembly.
 const insertTwo = "[{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } }]";
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const before = await counts();
 
   const made = (await evaluate(`
@@ -40,7 +35,8 @@ try {
 
   // One undo takes every part back.
   await evaluate('return await cadflow.onshape.undo();');
-  await poll('one undo taking back every part', async () => ((await counts()) === before ? true : null), 15_000);
+  // An undo answers once the model shows it, so the read right after sees it.
+  assert.equal(await counts(), before, 'The tree read right after the undo still shows the step.');
   saw(`one undo: ${await counts()}`);
 
   // A refused second part takes the first part back too.
@@ -51,7 +47,7 @@ try {
     });`)) as { code?: string; message?: string };
   saw(`refused: ${JSON.stringify(refused)}`);
   assert.equal(refused.code, 'not-found', JSON.stringify(refused));
-  await poll('the refused step taken back', async () => ((await counts()) === before ? true : null), 15_000);
+  assert.equal(await counts(), before, 'The tree read right after the refusal still shows the first part.');
   await app.screenshot('step-in-parts-refused');
 } finally {
   await app.quit();

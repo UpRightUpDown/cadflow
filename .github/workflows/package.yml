@@ -8,7 +8,7 @@ on:
       - apps/desktop/electron-builder.yml
       - apps/desktop/bin/**
       - apps/desktop/package.json
-      # electron-builder, its overrides and the versions they resolve to.
+      # electron-builder and the versions it resolves to.
       - package.json
       - package-lock.json
       - build/**
@@ -40,8 +40,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm run build
       - name: Package
         working-directory: apps/desktop

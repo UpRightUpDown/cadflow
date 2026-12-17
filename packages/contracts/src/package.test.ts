@@ -1,34 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { acmeManifest, manifest } from './package.ts';
+import { manifest } from './package.ts';
+
+const hosted = {
+  id: 'acme',
+  name: 'Acme',
+  version: '1.0.0',
+  developer: 'Acme',
+  page: 'page.js',
+  host: 'host.js',
+  asks: { data: true, network: ['api.acme.example'], programs: ['git'] },
+  commands: [
+    { id: 'acme.count', title: 'Count the features', places: ['partStudio'] },
+    { id: 'acme.tally', title: 'Tally the parts', places: ['app'] },
+  ],
+  functions: [
+    { id: 'acme.features', description: 'Answers how many features there are.' },
+    { id: 'acme.parts', description: 'Answers the parts list.', host: true },
+  ],
+  settings: [{ id: 'acme.folder', title: 'Parts folder', type: 'folder', default: '' }],
+};
 
 describe('manifest', () => {
   it('keeps the name, version and developer on one line, since the generated types put them in comments', () => {
-    expect(manifest.safeParse({ ...acmeManifest, name: 'Acme\nViews' }).success).toBe(false);
-    expect(manifest.safeParse({ ...acmeManifest, version: '1.0.0\n*/ declare const x: 1; /*' }).success).toBe(false);
-    expect(manifest.safeParse({ ...acmeManifest, developer: 'Acme\rInc' }).success).toBe(false);
-    expect(manifest.safeParse(acmeManifest).success).toBe(true);
+    expect(manifest.safeParse({ ...hosted, name: 'Acme\nViews' }).success).toBe(false);
+    expect(manifest.safeParse({ ...hosted, version: '1.0.0\n*/ declare const x: 1; /*' }).success).toBe(false);
+    expect(manifest.safeParse({ ...hosted, developer: 'Acme\rInc' }).success).toBe(false);
+    expect(manifest.safeParse(hosted).success).toBe(true);
   });
 });
 
 describe('a manifest with host code', () => {
-  const hosted = {
-    id: 'acme',
-    name: 'Acme',
-    version: '1.0.0',
-    developer: 'Acme',
-    page: 'page.js',
-    host: 'host.js',
-    asks: { data: true, network: ['api.acme.example'], programs: ['git'] },
-    commands: [
-      { id: 'acme.count', title: 'Count the features', places: ['partStudio'] },
-      { id: 'acme.tally', title: 'Tally the parts', places: ['app'] },
-    ],
-    functions: [
-      { id: 'acme.features', description: 'Answers how many features there are.' },
-      { id: 'acme.parts', description: 'Answers the parts list.', host: true },
-    ],
-    settings: [{ id: 'acme.folder', title: 'Parts folder', type: 'folder', default: '' }],
-  };
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
 
   it('takes host code, what it asks for, host functions, app commands and folder settings', () => {
@@ -46,7 +47,7 @@ describe('a manifest with host code', () => {
   });
 
   it("refuses an event named like one of cadflow's, so outside programs cannot mistake it for one", () => {
-    const tab = { ...acmeManifest, id: 'tab', commands: [], settings: [], functions: [], panels: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
+    const tab = { ...hosted, id: 'tab', commands: [], settings: [], functions: [], panels: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
     expect(problems(tab)).toEqual(["events.0.id: tab.opened is one of cadflow's events"]);
   });
 
@@ -82,7 +83,7 @@ describe('a manifest with host code', () => {
 });
 
 describe('the settings a manifest declares', () => {
-  const withSettings = (settings: unknown[]) => ({ ...acmeManifest, settings });
+  const withSettings = (settings: unknown[]) => ({ ...hosted, settings });
   const problems = (settings: unknown[]) => manifest.safeParse(withSettings(settings)).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
   const standards = [
     { value: 'iso', label: 'ISO' },
@@ -195,7 +196,7 @@ describe('the tabs a manifest declares', () => {
 
 describe('a manifest with panels', () => {
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
-  const withPanels = (panels: unknown[], more: object = {}) => ({ ...acmeManifest, panels, ...more });
+  const withPanels = (panels: unknown[], more: object = {}) => ({ ...hosted, panels, ...more });
 
   it('takes side and float panels, a float in a corner of its own or none', () => {
     const parsed = manifest.parse(
@@ -218,8 +219,8 @@ describe('a manifest with panels', () => {
 
   it('puts a corner only on a float panel, and needs page code to draw it', () => {
     expect(problems(withPanels([{ id: 'acme.panel', title: 'Acme', place: 'side', corner: 'top-left' }]))).toEqual(['panels.0.corner: Only a float panel has a corner']);
-    const { page: _page, host: _host, asks: _asks, ...noPage } = acmeManifest;
-    expect(problems({ ...noPage, commands: [], functions: [{ ...acmeManifest.functions[0] }], panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }] })).toContain('panels: Page code draws a panel. Add page');
+    const { page: _page, host: _host, asks: _asks, ...noPage } = hosted;
+    expect(problems({ ...noPage, commands: [], functions: [{ ...hosted.functions[0] }], panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }] })).toContain('panels: Page code draws a panel. Add page');
   });
 });
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// A test run's stand-ins for GitHub and the update feed run on this computer, and only there.
+// A test run's stand-in for GitHub runs on this computer, and only there.
 const onThisComputer = z
   .url({ protocol: /^http$/, hostname: /^(127\.0\.0\.1|localhost)$/ })
   .describe('an address on this computer, such as http://127.0.0.1:4000/');
@@ -14,12 +14,8 @@ export const testRun = z.strictObject({
   hidden: z.boolean().optional(),
   /** Shows cadflow light or dark whatever the system's theme is, so pictures of both can be taken on one computer. */
   theme: z.enum(['light', 'dark']).optional(),
-  /** Answers each file dialog a host asks for with the next path, since nothing outside can click in a system dialog. */
-  picks: z.array(z.string()).optional(),
   /** A server that answers like GitHub's API, for getting packages without publishing them. */
   github: onThisComputer.optional(),
-  /** An update feed. An update from it downloads and is checked, but is never installed. */
-  updateFeed: onThisComputer.optional(),
 });
 export type TestRun = z.infer<typeof testRun>;
 

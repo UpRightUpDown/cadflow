@@ -42,8 +42,6 @@ let pair: Record<string, string> | null = null;
 try {
   const mark = await logMark(client);
   partStudio = (await client.call(tabsOpen, { url: document })).tab.id;
-  await logLine(client, 'acme.variables: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const start = await listed();
   assert.deepEqual(start.variables, [], 'The scratch Part Studio must start with no variables.');
 
@@ -54,13 +52,14 @@ try {
   saw(`driven: ${JSON.stringify(driven)}`);
   await app.screenshot('width-60');
 
-  // One undo takes the whole step back; one redo puts it back.
+  // One undo takes the whole step back; one redo puts it back. Each answers once the model shows
+  // it, so a read right after sees it.
   const undid = (await run('acme.variables.undo')) as { entries: string[] };
-  await until(expressions, (now) => now.length === 0, 'one undo taking back the step');
+  assert.deepEqual(await expressions(), [], 'A read right after the undo still shows the step.');
   saw(`one undo took back ${undid.entries.length} entries: ${JSON.stringify(await expressions())}`);
   await app.screenshot('after-undo');
   await run('acme.variables.redo');
-  await until(expressions, (now) => now.join() === '#width = 60 mm', 'one redo putting back the step');
+  assert.deepEqual(await expressions(), ['#width = 60 mm'], 'A read right after the redo does not show the step.');
   saw(`one redo put it back: ${JSON.stringify(await expressions())}`);
 
   // An expression Onshape cannot read is refused with its own message, and nothing changes.
@@ -81,9 +80,9 @@ try {
   assert.deepEqual(((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression), ['50 mm']);
 
   // A variable's description is its Variable feature's own parameter, read back as Onshape keeps it.
-  const describe = `const width = (await cadflow.partStudio.variables()).find((v) => v.name === 'width');
-    await cadflow.partStudio.change([{ edit: width.feature, parameters: { description: 'Across the base' } }]);
-    return (await cadflow.partStudio.variables()).find((v) => v.name === 'width').description;`;
+  const describe = `const width = (await cadflow.partStudio.features()).find((f) => f.type === 'assignVariable');
+    await cadflow.partStudio.change([{ edit: width.id, parameters: { description: 'Across the base' } }]);
+    return (await cadflow.partStudio.feature(width.id)).parameters.description;`;
   assert.equal(await app.evaluate('acme.variables', describe), 'Across the base');
   saw('#width reads back its description: Across the base');
 
@@ -91,10 +90,7 @@ try {
   const { inputs, values } = await listed();
   saw(`configuration: ${JSON.stringify({ inputs, values })}`);
   assert.ok(inputs.some((input) => input.type === 'list'), 'The scratch Part Studio must have a list configuration input.');
-  const assemblyMark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await logLine(client, 'acme.pairs: Started in a tab', assemblyMark);
-  await logLine(client, 'toolkit: The self-test found everything', assemblyMark);
   assert.deepEqual(await run('acme.pairs.tree'), [], 'The scratch Assembly must start empty.');
   pair = (await run('acme.pairs.add')) as Record<string, string>;
   const before = (await run('acme.variables.instances')) as Record<string, string>[];
@@ -105,7 +101,7 @@ try {
   saw(`switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
   await app.screenshot('configured');
   await run('acme.variables.undo');
-  await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'one undo taking back the configuration');
+  assert.deepEqual(await run('acme.variables.instances'), before, 'A read right after the undo still shows the switched configuration.');
   saw('one undo took the configuration back');
 } finally {
   try {

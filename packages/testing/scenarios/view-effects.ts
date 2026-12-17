@@ -1,12 +1,13 @@
 // Effects on the 3D view, on the scratch document's part: Acme measure highlights it, outlines it,
 // then isolates it. While Acme measure isolates, Globex panel is refused. Turning Acme measure off
-// loads the tab again, which ends its effects, and then Globex panel's isolate goes through.
+// stops its code in place, which ends its effects, and then Globex panel's isolate goes through.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.measure', 'globex.panel'],
@@ -20,7 +21,7 @@ const panelOpen = async (id: string) =>
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.measure: Started in a tab', mark);
+  // view.setCamera does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await app.untilModelDrawn('acme.measure');
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
@@ -46,20 +47,17 @@ try {
   assert.equal((refused as { code?: string }).code, 'busy');
   saw("while Acme measure isolates, Globex panel's isolate is refused with busy");
 
-  // Turning Acme measure off ends its effects, so Globex panel may isolate now.
-  const off = await logMark(client);
+  // Turning Acme measure off ends its effects, so Globex panel may isolate now. The page keeps
+  // running, so the call goes through at once.
   await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await logLine(client, 'globex.panel: Started in a tab', off);
-  // The page loaded again, and the call waits for it to open the document.
   assert.equal(await evaluate('globex.panel', `await cadflow.view.isolate(${items}, { opacity: 0.6 }); return 'isolated';`), 'isolated');
+  await poll("Onshape's Isolate panel for Globex panel's isolate", () => panelOpen('globex.panel'), 5000);
   await drawn('globex.panel');
   await app.screenshot('globex-isolate');
-  // The tab's place, looked at again just after, leaves an isolate made in that tab as it is.
-  await evaluate('globex.panel', 'await new Promise((r) => setTimeout(r, 3000)); return null;');
   assert.ok(await panelOpen('globex.panel'), "Globex panel's isolate did not hold.");
-  saw("once Acme measure is off, Globex panel's isolate goes through and holds after the tab's place is looked at again");
-  await evaluate('globex.panel', 'await cadflow.view.isolate([]); await new Promise((r) => setTimeout(r, 500)); return null;');
-  assert.equal(await panelOpen('globex.panel'), false);
+  saw("once Acme measure is off, Globex panel's isolate goes through and holds");
+  await evaluate('globex.panel', 'await cadflow.view.isolate([]); return null;');
+  await poll("Onshape's Isolate panel to close", async () => !(await panelOpen('globex.panel')), 5000);
 } finally {
   await app.quit();
 }

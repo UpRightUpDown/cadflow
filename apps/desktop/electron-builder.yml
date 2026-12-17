@@ -21,7 +21,7 @@ electronFuses:
   # process and read the Onshape session. NODE_OPTIONS is off too, so a variable set for something
   # else never loads code into the `cadflow` launchers. Nothing of cadflow's uses either. Run as
   # Node, Electron still takes --inspect, but that mode runs whatever code it is given anyway.
-  # Chromium's --remote-debugging-port has no fuse and still works.
+  # Chromium's --remote-debugging-port has no fuse; the installed app ignores it and never opens DevTools.
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
   # The app runs only from app.asar, and only as packaged: a changed archive stops it at start.
@@ -30,9 +30,8 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
   loadBrowserProcessSpecificV8Snapshot: false
-  # The shell's own page loads from file:// in app.asar, and its script does not run without this.
-  # Serving it from a protocol of cadflow's own would let this go off.
-  grantFileProtocolExtraPrivileges: true
+  # Nothing loads from file://: the shell's pages come from a scheme of cadflow's own.
+  grantFileProtocolExtraPrivileges: false
   resetAdHocDarwinSignature: true
 publish:
   provider: github

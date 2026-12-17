@@ -15,7 +15,7 @@
   "functions": [
     {
       "id": "acme.import.reach",
-      "description": "Tries to read a file by its path, and to change the file you opened, and answers what happened.",
+      "description": "Tries to read a file by its path, and answers what happened.",
       "host": true,
       "args": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] }
     }

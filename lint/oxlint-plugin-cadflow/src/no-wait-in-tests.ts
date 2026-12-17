@@ -5,7 +5,8 @@ import { isTest } from './scope.ts';
 // Wait for the thing itself (vi.waitFor, an event, a poll) or drive the clock with fake timers.
 // Only a wait the test itself makes counts: an awaited sleep, or a sleep helper it declares.
 // setTimeout(resolve, 0) only lets queued work run, and a fake handed to the code under test that
-// takes its time is not the test waiting.
+// takes its time is not the test waiting. A scenario's strings are code it runs in the page, where
+// this rule cannot follow a call, so any timer in one counts: wait from the scenario with `poll`.
 const inScenario = (file: string) => /[\\/]packages[\\/]testing[\\/]scenarios[\\/]/.test(file);
 
 interface Node {
@@ -17,8 +18,11 @@ interface Node {
   expression?: Node;
   callee?: Node;
   arguments?: Node[];
+  quasis?: { value: { raw: string } }[];
   parent?: Node;
 }
+
+const timerIn = (text: string) => /\bsetTimeout\s*\(/.test(text);
 
 // Awaited where it is made, or the body of a helper declared as a variable.
 const waitedOn = (promise: Node) =>
@@ -47,7 +51,15 @@ export const noWaitInTests: Rule = {
   meta: { type: 'problem', docs: { description: 'tests and scenarios never sleep for a fixed time' } },
   create(context): Record<string, (node: never) => void> {
     if (!isTest(context.filename) && !inScenario(context.filename)) return {};
+    const pageCode = (node: Node, text: string) => {
+      if (inScenario(context.filename) && timerIn(text))
+        context.report({ node, message: 'a timer in page code; wait from the scenario with poll, for the thing itself' });
+    };
     return {
+      Literal: (node: Node) => {
+        if (typeof node.value === 'string') pageCode(node, node.value);
+      },
+      TemplateLiteral: (node: Node) => pageCode(node, (node.quasis ?? []).map((quasi) => quasi.value.raw).join('')),
       NewExpression: (node: Node) => {
         if (node.callee?.type !== 'Identifier' || node.callee.name !== 'Promise' || !waitedOn(node)) return;
         const sleep = sleepIn(node.arguments?.[0]);

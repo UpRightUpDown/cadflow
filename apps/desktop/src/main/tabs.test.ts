@@ -213,6 +213,16 @@ describe("a package's tab", () => {
     expect(strip.canReopen).toBe(false);
   });
 
+  it('forgets a tab closed earlier that closeWhere matches, so it cannot be reopened', async () => {
+    const strip = tabs();
+    await strip.open('https://cad.onshape.com/');
+    const tab = await strip.open(parts);
+    await strip.close(tab.id);
+    expect(strip.canReopen).toBe(true);
+    strip.closeWhere((url) => url.startsWith('cadflow-package://acme/'));
+    expect(strip.canReopen).toBe(false);
+  });
+
   it('gets a fresh page in the web session when a package tab goes to a web address', async () => {
     const strip = tabs();
     const tab = await strip.open(parts);

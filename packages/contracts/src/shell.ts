@@ -10,6 +10,15 @@ import { fieldProblems, valueType } from './value-type.ts';
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
 
+const menuPlace = z.object({
+  in: z
+    .enum(['app.updates', 'app.screens', 'app.path', 'app.quit', 'file.tabs', 'file.close', 'file.packages', 'view.screens', 'view.page', 'view.stop', 'view.sidebar', 'view.bars', 'go.page', 'go.tabs', 'go.windows', 'layout.spaces', 'layout.panes', 'layout.zoom', 'layout.arrange', 'help.tour'])
+    .describe("The group of items it joins, named by its menu: app is the menu named cadflow. A group's commands keep the order they were added in"),
+  onlyWhenAvailable: z.boolean().optional().describe('Whether it shows only while it can run, rather than grayed out'),
+  opensWindow: z.boolean().optional().describe('Whether it opens the window to do its work, so the menu offers it with the window closed'),
+});
+export type MenuPlace = z.infer<typeof menuPlace>;
+
 const commandInfo = z.object({
   id: z.string().describe('Such as tabs.new'),
   title: z.string(),
@@ -18,6 +27,7 @@ const commandInfo = z.object({
   package: z.string().optional().describe('The package it came from'),
   takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys cannot give it, so they do not offer it'),
   accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
+  menu: menuPlace.optional().describe("Where one of cadflow's own commands sits in macOS's menu bar. A package's commands sit under Packages instead"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 
@@ -218,7 +228,7 @@ export const commandsDescribe = defineOperation({
 export const commandsRun = defineOperation({
   name: 'commands.run',
   description:
-    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab it runs in can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, skip the chain, so no package can stop them, and need the access of the operation of the same name. A package's command runs in the tab on screen, or in the tab named, without showing it. It runs only where it was asked for: if that tab loads again or moves to another element before the command's code starts, it does not run.",
+    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab it runs in can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, and app.stop, Stop what is running, skip the chain, so no package can stop them. Those that manage packages need the access of the operation of the same name. A package's command runs in the tab on screen, or in the tab named, without showing it, once the package has started there and Onshape has opened the document. It runs only where it was asked for: if that tab loads again or moves to another element before the command's code starts, it does not run.",
   access: 'act',
   args: z.object({
     id: z.string(),
@@ -232,7 +242,7 @@ export const commandsRun = defineOperation({
   errors: {
     ...commandNotFound,
     ...tabNotFound,
-    'package-off': "The command's package is installed but turned off, or cannot be used because its manifest has a mistake.",
+    'package-off': "The command's package is installed but turned off, cannot be used because its manifest has a mistake, or stopped before the command finished.",
     'wrong-place': 'The active tab, or the tab named, is not one of the places the command works in.',
     'space-not-found': 'No space has that id.',
     'node-not-found': 'No pane or split has that id.',

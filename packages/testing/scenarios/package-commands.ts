@@ -14,7 +14,7 @@ import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
@@ -44,7 +44,7 @@ for (const theme of ['light', 'dark'] as const) {
   };
   const isOn = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.on;
   try {
-    const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+    const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage);
     opened.push(overlay);
 
     assert.equal((await client.call(packagesDev, { folder: source })).package.on, true);

@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -23,10 +22,7 @@ let input: string | null = null;
 let made: string[] = [];
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const types = (await evaluate('return await cadflow.partStudio.featureTypes();')) as { type: string; parameters: { id: string; kind: string }[] }[];
   const kinds = (type: string) => Object.fromEntries(types.find((t) => t.type === type)!.parameters.map((p) => [p.id, p.kind]));

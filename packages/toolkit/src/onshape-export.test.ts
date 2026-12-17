@@ -21,7 +21,7 @@ const disposition = (name: string) => `attachment; filename*=UTF-8''${encodeURIC
 
 type Listener = (event: unknown) => void;
 
-function page(options: { elementType?: number; secure?: boolean; refuse?: string; limited?: boolean; translation?: 'done' | 'failed' | 'never'; size?: number; noExport?: boolean; fetchAfter?: number } = {}) {
+function page(options: { elementType?: number; secure?: boolean; refuse?: string; limited?: boolean; translation?: 'done' | 'failed' | 'never'; size?: number; noExport?: boolean } = {}) {
   const posted: { url: string; body: Record<string, unknown>; config: unknown }[] = [];
   const fetched: string[] = [];
   const translated: Record<string, unknown>[] = [];
@@ -54,7 +54,7 @@ function page(options: { elementType?: number; secure?: boolean; refuse?: string
       },
       get: (url: string) => {
         fetched.push(url);
-        return new Promise((resolve) => setTimeout(() => resolve(answer(step, 'Part Studio 1.step')), options.fetchAfter ?? 0));
+        return new Promise((resolve) => setTimeout(() => resolve(answer(step, 'Part Studio 1.step')), 0));
       },
     },
     CapabilitiesService: { checkUseDocumentExportSecureEndpointCurrentlyEnabled: () => options.secure ?? true },
@@ -135,28 +135,16 @@ describe('onshapeExport', () => {
     expect(p.posted[0]!.body).toMatchObject({ excludeHiddenEntities: 'true' });
   });
 
-  it('leaves the notification of a file ready after the caller stopped waiting', async () => {
+  it('waits minutes for a file Onshape takes long to make, and deletes its notification once the file is in hand', async () => {
     vi.useFakeTimers();
     const p = page({ translation: 'never' });
     const answer = onshapeExport(p.root).call('partStudio.export', { format: 'step' });
-    await vi.advanceTimersByTimeAsync(61_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
     const [listener] = p.listeners;
     listener!({ notifications: [{ btNotification: { eventKey: `Download:${String(p.translated[0]!.connectionId)}` }, connectionId: p.translated[0]!.connectionId, foreignId: 'f1', documentId: 'd1', id: 'n1' }] });
     await vi.runAllTimersAsync();
     expect(await answer).toHaveProperty('value');
-    expect(p.deleted).toEqual([]);
-  });
-
-  it('leaves the notification when the file arrived only after the caller stopped waiting', async () => {
-    vi.useFakeTimers();
-    const p = page({ translation: 'never', fetchAfter: 20_000 });
-    const answer = onshapeExport(p.root).call('partStudio.export', { format: 'step' });
-    await vi.advanceTimersByTimeAsync(50_000);
-    const [listener] = p.listeners;
-    listener!({ notifications: [{ btNotification: { eventKey: `Download:${String(p.translated[0]!.connectionId)}` }, connectionId: p.translated[0]!.connectionId, foreignId: 'f1', documentId: 'd1', id: 'n1' }] });
-    await vi.runAllTimersAsync();
-    expect(await answer).toHaveProperty('value');
-    expect(p.deleted).toEqual([]);
+    expect(p.deleted).toEqual(['n1']);
   });
 
   it('exports to STEP by Onshape’s translation, and answers the file once its own notification comes', async () => {

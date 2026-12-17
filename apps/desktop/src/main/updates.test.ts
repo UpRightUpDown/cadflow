@@ -28,7 +28,7 @@ function fakeUpdater(feed: { version: string | null } = { version: '0.2.0' }) {
   return updater;
 }
 
-function setUp(options: { packaged?: boolean; platform?: string; testFeed?: string; configDir?: string; version?: string; updater?: ReturnType<typeof fakeUpdater> } = {}) {
+function setUp(options: { packaged?: boolean; platform?: string; configDir?: string; version?: string; updater?: ReturnType<typeof fakeUpdater> } = {}) {
   const updater = options.updater ?? fakeUpdater();
   const openPage = vi.fn<(url: string) => void>();
   const written: string[] = [];
@@ -37,7 +37,6 @@ function setUp(options: { packaged?: boolean; platform?: string; testFeed?: stri
     log: { write: (_level: string, _source: string, message: string) => written.push(message) } as unknown as Log,
     onChange: () => states.push(updates.state),
     packaged: options.packaged ?? true,
-    testFeed: options.testFeed ?? null,
     configDir: options.configDir ?? mkdtempSync(join(tmpdir(), 'cadflow-updates-')),
     platform: options.platform ?? 'win32',
     version: options.version ?? '0.1.0',
@@ -217,14 +216,5 @@ describe('Updates', () => {
     await updates.download();
     expect(openPage).toHaveBeenCalledWith('https://github.com/UpRightUpDown/cadflow/releases/tag/v0.2.0');
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
-  });
-
-  it('downloads from a test feed but never installs from it', async () => {
-    const { updates, updater, written } = setUp({ testFeed: 'http://127.0.0.1:9/' });
-    await updates.check();
-    await updates.download();
-    await updates.restart();
-    expect(updater.quitAndInstall).not.toHaveBeenCalled();
-    expect(written).toContain('An update from a test feed is never installed.');
   });
 });

@@ -17,7 +17,7 @@ function fakeElectron(path: string, wire: string): void {
 
 const macFramework = 'cadflow.app/Contents/Frameworks/Electron Framework.framework/Electron Framework';
 // What cadflow's packaging asks for.
-const wanted = '110011011';
+const wanted = '110011001';
 
 describe('checkFuses', () => {
   it('passes when every packaged app has every fuse as cadflow wants it', async () => {

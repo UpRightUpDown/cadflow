@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { findPage, type Page } from '../src/devtools.ts';
+import { elementIdOf } from '@cadflow/toolkit/onshape-address';
+import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { poll } from '../src/poll.ts';
 import { launchApp, launchOnshape } from '../src/launcher.ts';
@@ -57,7 +58,6 @@ const armDrawn = (page: Page, what: string, before: string, condition: string) =
     requestAnimationFrame(check);
   })))`));
 const drawn = (page: Page, what: string) => within(what, page.read<number>('window.cadflowDrawn'));
-const element = (address: string) => address.split('/e/')[1]!;
 
 // Start: from starting the app to the shell's first frame with something in it.
 const starts: number[] = [];
@@ -65,7 +65,7 @@ for (let i = 0; i < 5; i++) {
   const before = Date.now();
   const app = await launchApp();
   try {
-    const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
+    const shell = await findPage(join(app.run, 'profile'), 'the shell page', isShellPage);
     // The page can be found while it is still loading, which ends a read sent to it; the paint is
     // kept in the page's timeline, so reading again loses nothing.
     const painted = await poll('the shell to draw', () => within('the shell to draw', shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
@@ -87,7 +87,7 @@ try {
 
   // Palette: from its command to the frame that shows its search box. The first opening is the
   // slowest, as the overlay's code warms up.
-  const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('index.html#overlay'));
+  const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
   const palette: number[] = [];
   for (let i = 0; i < 9; i++) {
     await armDrawn(overlay, 'the last palette to close', `!document.querySelector('[cmdk-input]')`, `document.querySelector('[cmdk-input]')`);
@@ -107,8 +107,8 @@ try {
   const { tab: assembly } = await client.call(tabsOpen, { url: app.assembly });
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const pages = new Map([
-    [studio.id, await findPage(profile, 'the Part Studio', (url) => url.includes(element(app.document)))],
-    [assembly.id, await findPage(profile, 'the Assembly', (url) => url.includes(element(app.assembly)))],
+    [studio.id, await findPage(profile, 'the Part Studio', (url) => elementIdOf(url) === elementIdOf(app.document))],
+    [assembly.id, await findPage(profile, 'the Assembly', (url) => elementIdOf(url) === elementIdOf(app.assembly))],
   ]);
 
   // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown.

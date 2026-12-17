@@ -74,7 +74,6 @@ function page(packages: Packages, id: number, url = doc) {
   const sent: MainToPage[] = [];
   const answering = new Map<number, (answer: MainToPage) => void>();
   let at = url;
-  let reloads = 0;
   // Each time the page was kept awake, or let go.
   const awake: boolean[] = [];
   packages.pages.attach({
@@ -84,7 +83,6 @@ function page(packages: Packages, id: number, url = doc) {
       sent.push(message);
       if (message.type === 'answer') answering.get(message.call)?.(message);
     },
-    reload: () => reloads++,
     awake: (on) => awake.push(on),
   });
   return {
@@ -96,7 +94,8 @@ function page(packages: Packages, id: number, url = doc) {
       if (found) resolve(found);
       else answering.set(call, resolve);
     }),
-    reloads: () => reloads,
+    /** The ids of the packages the page was last told to run. */
+    running: () => sent.filter((m): m is Extract<MainToPage, { type: 'packages' }> => m.type === 'packages').at(-1)?.packages.map((p) => p.id),
     last: <T extends MainToPage['type']>(type: T) => sent.filter((m): m is Extract<MainToPage, { type: T }> => m.type === type).at(-1),
     go: (next: string) => {
       at = next;
@@ -138,7 +137,6 @@ describe('Packages', () => {
     expect(packages.list().map((p) => p.id)).toEqual(['acme.other', 'acme.views', 'acme.broken']);
     // Every tab gets the new order at once; nothing restarts.
     expect(tab.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other', 'acme.views']);
-    expect(tab.reloads()).toBe(0);
     packages.move('acme.other', 99);
     expect(packages.list().map((p) => p.id).slice(0, 2)).toEqual(['acme.views', 'acme.other']);
     expect(() => packages.move('acme.broken', 0)).toThrow(expect.objectContaining({ code: 'not-on' }));
@@ -213,7 +211,7 @@ describe('Packages', () => {
     expect(tab.last('settings')).toEqual({ type: 'settings', package: 'acme.views', values: { 'acme.views.view': 'front' } });
   });
 
-  it('runs no package code on a page outside Onshape documents, and reloads a document page that leaves for the sign-in page in place', () => {
+  it('runs no package code on a page outside Onshape documents, and stops it in a document page that leaves for the sign-in page in place', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const plain = page(packages, 1, 'https://example.com/documents/x');
     packages.pages.receive(1, { type: 'hello' });
@@ -221,11 +219,8 @@ describe('Packages', () => {
     const tab = page(packages, 2);
     packages.pages.receive(2, { type: 'hello' });
     expect(tab.last('packages')?.packages).toHaveLength(1);
-    // A package's code cannot be stopped in a page, only by loading the page again.
     tab.go('https://cad.onshape.com/signin');
-    expect(tab.reloads()).toBe(1);
-    packages.pages.receive(2, { type: 'hello' });
-    expect(tab.last('packages')?.packages).toEqual([]);
+    expect(tab.last('packages')).toMatchObject({ packages: [], onshape: false });
   });
 
   it('says how far the step running in the tab on screen has got, and stops it there', () => {
@@ -259,40 +254,28 @@ describe('Packages', () => {
     expect(packages.pages.step()).toBeNull();
   });
 
-  it('reloads no page that loaded a new document of its own', () => {
-    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
-    const tab = page(packages, 1);
-    packages.pages.receive(1, { type: 'hello' });
-    tab.load('https://example.com/');
-    expect(tab.reloads()).toBe(0);
-  });
-
-  it('turning a package off reloads every page its code ran in, and no other', () => {
+  it('turning a package off stops it in place in every page, and loads no page again', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
     const a = page(packages, 1);
     const b = page(packages, 2);
     const plain = page(packages, 3, 'https://example.com/');
     for (const id of [1, 2, 3]) packages.pages.receive(id, { type: 'hello' });
     packages.turnOff('acme.views');
-    expect([a.reloads(), b.reloads(), plain.reloads()]).toEqual([1, 1, 0]);
-    packages.pages.receive(1, { type: 'hello' });
-    expect(a.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other']);
+    expect([a.running(), b.running(), plain.running()]).toEqual([['acme.other'], ['acme.other'], []]);
   });
 
-  it('stops a package that broke while on in place, without reloading, and reloads once it is turned off', () => {
+  it('stops a package that broke while on in place, and lets it be turned off', () => {
     const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     writeFileSync(join(folder, 'packages', 'views', 'page.js'), 'function (');
     packages.load();
-    expect(tab.reloads()).toBe(0);
     expect(tab.last('packages')?.packages).toEqual([]);
     expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ state: 'invalid', problem: expect.stringContaining('packages/views/page.js') });
-    packages.turnOff('acme.views');
-    expect(tab.reloads()).toBe(1);
+    expect(packages.turnOff('acme.views')).toMatchObject({ on: false });
   });
 
-  it('ends a command running in a page that loads again, rather than wait out its time', async () => {
+  it('ends a command running in a page that loads again', async () => {
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.setActive(() => 1);
@@ -302,6 +285,39 @@ describe('Packages', () => {
     const ran = commands.run('acme.views.turn', { source: 'key' });
     packages.pages.receive(1, { type: 'hello' });
     await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('loaded again') });
+  });
+
+  it('forgets what a package turned off showed and failed in a tab, so it starts afresh when turned on again', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    packages.pages.receive(1, { type: 'topRow', package: 'acme.views', item: { text: '3 parts' } });
+    expect(packages.pages.topRow()).toEqual([expect.objectContaining({ package: 'acme.views' })]);
+    packages.turnOff('acme.views');
+    packages.turnOn('acme.views');
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    expect(packages.pages.topRow()).toEqual([]);
+    packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined' });
+    expect(packages.pages.failure('acme.views')).toBeDefined();
+    packages.turnOff('acme.views');
+    packages.turnOn('acme.views');
+    expect(packages.pages.failure('acme.views')).toBeUndefined();
+  });
+
+  it('ends a command of a package turned off at once, as its code stops in place', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const ran = commands.run('acme.views.turn', { source: 'key' });
+    packages.turnOff('acme.views');
+    await expect(ran).rejects.toMatchObject({ code: 'package-off', message: expect.stringContaining('Acme views: its package stopped before it finished') });
+    expect(tab.running()).toEqual(['acme.other']);
   });
 
   it("refuses two packages whose ids start the same way, since their names could clash", () => {
@@ -321,25 +337,25 @@ describe('Packages', () => {
     expect(packages.list().find((p) => p.folder === 'packages/broken')?.problem).toContain('line 4');
   });
 
-  it('reloads the tabs of a package that is on when its folder goes, and still lets it be turned off', () => {
+  it('stops a package that is on in its tabs when its folder goes, and still lets it be turned off', () => {
     const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     rmSync(join(folder, 'packages', 'views'), { recursive: true });
     packages.load();
-    expect(tab.reloads()).toBe(1);
+    expect(tab.running()).toEqual([]);
     expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ on: true, state: 'invalid' });
     expect(packages.turnOff('acme.views')).toMatchObject({ on: false });
     expect(packages.list().map((p) => p.id)).not.toContain('acme.views');
   });
 
-  it('reloads the tabs of a package that is on when its manifest breaks past reading its id, and turns it off by id', () => {
+  it('stops a package that is on in its tabs when its manifest breaks past reading its id, and turns it off by id', () => {
     const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": ');
     packages.load();
-    expect(tab.reloads()).toBe(1);
+    expect(tab.running()).toEqual([]);
     expect(() => packages.turnOff('acme.views')).not.toThrow();
   });
 
@@ -353,7 +369,7 @@ describe('Packages', () => {
     expect(packages.list().find((p) => p.folder === 'packages/acme.views')).toMatchObject({ id: 'packages/acme.views', state: 'invalid' });
   });
 
-  it('reloads the tabs of a package whose folder is named for it when its manifest breaks', () => {
+  it('stops a package in its tabs when its folder is named for it and its manifest breaks', () => {
     const { folder, packages } = setUp();
     mkdirSync(join(folder, 'packages', 'acme.named'));
     writeFileSync(join(folder, 'packages', 'acme.named', 'manifest.json'), JSON.stringify({ id: 'acme.named', name: 'Named', version: '1', developer: 'Acme', page: 'page.js' }));
@@ -362,9 +378,10 @@ describe('Packages', () => {
     packages.turnOn('acme.named');
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
+    expect(tab.running()).toContain('acme.named');
     writeFileSync(join(folder, 'packages', 'acme.named', 'manifest.json'), '{ "id": ');
     packages.load();
-    expect(tab.reloads()).toBe(1);
+    expect(tab.running()).not.toContain('acme.named');
   });
 
   it('refuses both folders that have the same id, so neither takes the other\'s place', () => {
@@ -395,8 +412,35 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'hello' });
     const before = tab.last('packages')!.packages[0]!.revision;
     packages.reload('acme.views');
-    expect(tab.reloads()).toBe(0);
     expect(tab.last('packages')!.packages[0]!.revision).toBeGreaterThan(before);
+  });
+
+  it('closes the tabs of a package once, as it stops: turned off, broken or removed, and not when it is read again', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    const closed: string[] = [];
+    packages.ownTabs = { ...packages.ownTabs, closeAll: (id) => closed.push(id) };
+    packages.reload('acme.views');
+    packages.load();
+    expect(closed).toEqual([]);
+    packages.turnOff('acme.views');
+    packages.turnOff('acme.views');
+    expect(closed).toEqual(['acme.views']);
+    packages.turnOn('acme.views');
+    writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": "acme.views" }');
+    packages.load();
+    expect(closed).toEqual(['acme.views', 'acme.views']);
+    rmSync(join(folder, 'packages', 'other'), { recursive: true });
+    packages.load();
+    expect(closed).toEqual(['acme.views', 'acme.views', 'acme.other']);
+  });
+
+  it('closes the tabs of a package that stops because a package it requires stopped', () => {
+    const report = { id: 'initech.report', name: 'Initech report', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.views' }] };
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views", "initech.report"] }', more: { report } });
+    const closed: string[] = [];
+    packages.ownTabs = { ...packages.ownTabs, closeAll: (id) => closed.push(id) };
+    packages.turnOff('acme.views');
+    expect(closed.sort()).toEqual(['acme.views', 'initech.report']);
   });
 
   it("offers a command only where its place matches the tab on screen, and runs it there with the page's answer", async () => {
@@ -502,7 +546,6 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const revision = tab.last('packages')!.packages[0]!.revision;
     packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined', line: 3 });
-    expect(tab.reloads()).toBe(0);
     const info = packages.list().find((p) => p.id === 'acme.views');
     expect(info).toMatchObject({ state: 'failed', problem: 'packages/views/page.js, line 3: x is not defined' });
     expect(packages.problems).toContainEqual({ file: 'packages/views/page.js', line: 3, message: 'Acme views was turned off: x is not defined', package: 'acme.views' });
@@ -815,26 +858,21 @@ describe('Packages', () => {
       }
     });
 
-    it("counts an entry a tab's package clicks for the programs the tab says are at work there, after cadflow stopped waiting on them", async () => {
-      vi.useFakeTimers();
-      try {
-        const { packages, tab } = listening(['command.running']);
-        // The package's page code clicks its own entry, and the chain that sets off says whose it is.
-        const clicked = (outside?: string[]) => {
-          packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn', ...(outside ? { outside } : {}) });
-          const chain = tab.last('chain')!;
-          packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: null });
-          return chain;
-        };
-        const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
-        await vi.advanceTimersByTimeAsync(61_000);
-        expect(await waited).toMatchObject({ code: 'failed' });
-        // The function still runs in the tab, which says so.
-        expect(clicked(['p1'])).toMatchObject({ outside: ['p1'] });
-        expect(clicked()).not.toHaveProperty('outside');
-      } finally {
-        vi.useRealTimers();
-      }
+    it("counts an entry a tab's package clicks for the programs the tab says are at work there, after the person stopped the call", async () => {
+      const { packages, tab } = listening(['command.running']);
+      // The package's page code clicks its own entry, and the chain that sets off says whose it is.
+      const clicked = (outside?: string[]) => {
+        packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn', ...(outside ? { outside } : {}) });
+        const chain = tab.last('chain')!;
+        packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: null });
+        return chain;
+      };
+      const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
+      expect(packages.pages.stopCall(tab.last('call')!.call)).toBe(true);
+      expect(await waited).toMatchObject({ code: 'canceled' });
+      // The function still runs in the tab, which says so.
+      expect(clicked(['p1'])).toMatchObject({ outside: ['p1'] });
+      expect(clicked()).not.toHaveProperty('outside');
     });
 
     it('names, in one notice, a package whose handler was skipped, and logs which event', () => {
@@ -876,14 +914,15 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'document.closed', event: { documentId: 'fedcba9876543210fedcba98', inThisTab: false } });
     });
 
-    it('tells listening tabs when a package is turned on, whoever did it; a tab that ran one turned off loads again instead', () => {
+    it('tells listening tabs when a package is turned on or off, whoever did it, after a package turned off has stopped', () => {
       const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": [] }' });
       writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"] }');
       packages.load();
       expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.views', on: true } });
       packages.turnOff('acme.views');
-      expect(tab.reloads()).toBe(1);
-      expect(tab.sent.filter((m) => m.type === 'event')).toHaveLength(1);
+      const stopped = tab.sent.findLastIndex((m) => m.type === 'packages');
+      expect(tab.sent[stopped]).toMatchObject({ packages: [] });
+      expect(tab.sent.slice(stopped).find((m) => m.type === 'event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.views', on: false } });
     });
     it("sends a command to the tab's chain only when some handler's filter fits it", async () => {
       const { commands, packages, tab } = listening([]);
@@ -927,18 +966,6 @@ describe('Packages', () => {
       expect(logged.filter((line) => line.includes('was skipped'))).toHaveLength(1);
     });
 
-    it('tells the packages in a tab that loaded again to stop one turned off, once they start afresh', () => {
-      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
-      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
-      packages.turnOff('acme.other');
-      expect(tab.reloads()).toBe(1);
-      packages.pages.receive(1, { type: 'hello' });
-      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
-      expect(tab.last('event')).toBeUndefined();
-      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
-      expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
-    });
-
     it("runs a package's command in the tab it was asked for in, even if another is on screen once its chain is done", async () => {
       const { commands, packages, tab } = listening(['command.running']);
       let active = 1;
@@ -955,16 +982,10 @@ describe('Packages', () => {
       packages.pages.receive(1, { type: 'chained', chain, value: 'turned' });
       await expect(ran).resolves.toEqual({ value: 'turned' });
     });
-    it('tells a reloaded tab what it waited for, even if a package it was given has no code to run any more', () => {
-      const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
-      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
+    it('tells the packages left in a tab about one turned off at once, with no reload to wait for', () => {
+      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
       packages.turnOff('acme.other');
-      packages.pages.receive(1, { type: 'hello' });
-      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
-      expect(tab.last('event')).toBeUndefined();
-      // acme.views stays on, but its code is gone, so it will never say it started.
-      rmSync(join(folder, 'packages', 'views', 'page.js'));
-      packages.reload('acme.views');
+      expect(tab.running()).toEqual(['acme.views']);
       expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
     });
 
@@ -1209,6 +1230,139 @@ describe('Packages calling each other', () => {
     await expect(versions).resolves.toEqual({ error: { code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' } });
   });
 
+  it("holds a call into a tab just opened until its page has loaded cadflow's code, and fails it if the tab closes, crashes or leaves the screen first", async () => {
+    const { packages } = setUp({ packagesJson: '{ "on": [] }' });
+    const tab = page(packages, 1);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    const info = packages.callFunction('cadflow.document.info', {});
+    await Promise.resolve();
+    expect(tab.sent).toEqual([]);
+    packages.pages.receive(1, { type: 'hello' });
+    // The page is told its packages first, so its toolkit is there when the call comes.
+    await vi.waitFor(() => expect(tab.sent.map((m) => m.type).slice(-2)).toEqual(['packages', 'call']));
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });
+    await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
+
+    page(packages, 2);
+    active = 2;
+    const closed = packages.callFunction('cadflow.document.info', {}, 2);
+    packages.pages.detach(2);
+    await expect(closed).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab closed before the command finished.' });
+
+    page(packages, 3);
+    active = 3;
+    const crashed = packages.callFunction('cadflow.document.info', {});
+    packages.pages.gone(3);
+    await expect(crashed).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab stopped working before the command finished.' });
+
+    const left = page(packages, 4);
+    const other = page(packages, 5);
+    active = 4;
+    const switched = packages.callFunction('cadflow.document.info', {});
+    active = 5;
+    packages.pages.receive(4, { type: 'hello' });
+    await expect(switched).rejects.toMatchObject({ code: 'not-on-screen' });
+    expect(left.last('call')).toBeUndefined();
+    expect(other.sent).toEqual([]);
+  });
+
+  it('keeps a named tab out of sight awake while a command waits for its package to start, and lets it go once the command ran', async () => {
+    const { packages, commands } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    packages.pages.setActive(() => 2);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const turned = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
+    // Out of sight, the page would start the package late: the wait keeps it awake.
+    await vi.waitFor(() => expect(tab.awake).toEqual([true]));
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+    await expect(turned).resolves.toEqual({ value: 'turned' });
+    expect(tab.awake.at(-1)).toBe(false);
+  });
+
+  it("holds a package's function, command or code until the package has started in the tab, and a command until Onshape has opened the document, or answers why it never will", async () => {
+    const { packages, commands } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    const counted = packages.callFunction('acme.views.count', {});
+    const turned = commands.run('acme.views.turn', { source: 'outside' });
+    const evaluated = packages.evaluate('acme.views', 'return 1;', 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'opening', waits: true });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(tab.last('call')).toBeUndefined();
+    expect(tab.last('eval')).toBeUndefined();
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    await vi.waitFor(() => expect(tab.last('call')).toMatchObject({ function: 'acme.views.count' }));
+    await vi.waitFor(() => expect(tab.last('eval')).toMatchObject({ package: 'acme.views' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('eval')!.call, value: { result: 1 } });
+    await expect(evaluated).resolves.toEqual({ result: 1 });
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: 3 });
+    await expect(counted).resolves.toEqual({ result: 3 });
+    // The command runs in a place, which the page knows once Onshape has opened the document.
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(tab.last('run')).toBeUndefined();
+    packages.pages.receive(1, { type: 'opening', waits: false });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call });
+    await expect(turned).resolves.toEqual({ value: undefined });
+
+    page(packages, 2);
+    active = 2;
+    const failing = packages.callFunction('acme.views.count', {});
+    const failingCommand = commands.run('acme.views.turn', { source: 'outside' });
+    packages.pages.receive(2, { type: 'hello' });
+    packages.pages.receive(2, { type: 'failed', package: 'acme.views', revision, message: 'Boom.' });
+    await expect(failing).rejects.toMatchObject({ code: 'package-off', message: 'Acme views did not start in this tab: Boom.' });
+    await expect(failingCommand).rejects.toMatchObject({ code: 'not-available', message: 'Acme views did not start in this tab: Boom.' });
+
+    const reloading = page(packages, 3);
+    active = 3;
+    reloading.load(doc);
+    const reloaded = packages.callFunction('acme.views.count', {});
+    reloading.load(doc);
+    await expect(reloaded).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab loaded again before the command finished.' });
+
+    // Another tab coming on screen ends what waits for the tab on screen, though that tab never opens the document.
+    const opening = page(packages, 4);
+    active = 4;
+    opening.load(doc);
+    packages.pages.receive(4, { type: 'opening', waits: true });
+    packages.pages.receive(4, { type: 'started', package: 'acme.views', revision });
+    const unopened = commands.run('acme.views.turn', { source: 'outside' });
+    const unstarted = page(packages, 5);
+    unstarted.load(doc);
+    active = 5;
+    packages.pages.tabsChanged();
+    await expect(unopened).rejects.toMatchObject({ code: 'not-available', message: 'Another tab came on screen before the call could run.' });
+    const counting = packages.callFunction('acme.views.count', {});
+    active = 3;
+    packages.pages.tabsChanged();
+    await expect(counting).rejects.toMatchObject({ code: 'not-on-screen' });
+    active = 5;
+    // The person stops letting programs call the package while a call waits: it is refused.
+    const refused = packages.callFunction('acme.views.count', {});
+    packages.allowOutside('acme.views', false);
+    packages.pages.receive(5, { type: 'started', package: 'acme.views', revision });
+    await expect(refused).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(unstarted.last('call')).toBeUndefined();
+    active = 3;
+
+    // A package turned off while its command waits answers as one that does not run.
+    const off = commands.run('acme.views.turn', { source: 'outside' });
+    packages.turnOff('acme.views');
+    await expect(off).rejects.toMatchObject({ code: 'not-available' });
+    expect(reloading.last('run')).toBeUndefined();
+  });
+
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
     const { packages, folder } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
@@ -1423,6 +1577,7 @@ describe('Packages with hosts', () => {
     const labels = (tab: typeof first) => tab.sent.filter((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label');
     // A program calls page code in the first tab, which calls the host; the program then switches tabs.
     packages.allowOutside('acme.parts', true);
+    packages.pages.receive(1, { type: 'started', package: 'acme.parts', revision: first.last('packages')!.packages.find((p) => p.id === 'acme.parts')!.revision });
     void onBehalfOf(['p1'], () => packages.callFunction('acme.parts.label', {})).catch(() => {});
     expect(labels(first)[0]).toMatchObject({ outside: ['p1'] });
     active = 2;
@@ -1541,7 +1696,7 @@ describe('Packages with hosts', () => {
     expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
   });
 
-  it('stops the step in the tab on screen before a host task, and the host task once no step runs, as settled when asked', async () => {
+  it('stops the step in the tab on screen before a host task, and the host task once no step runs', async () => {
     const { packages, commands } = withHosts();
     packages.allowOutside('acme.parts', true);
     const tab = page(packages, 1);
@@ -1553,16 +1708,27 @@ describe('Packages with hosts', () => {
     await commands.run('app.stop', { source: 'shell' });
     expect(tab.last('stopStep')).toEqual({ type: 'stopStep' });
     expect(packages.hosts.tasks()).toHaveLength(1);
-    // A step that ends between asking and running leaves the host task alone.
-    commands.setChain((event, final) => {
-      packages.pages.receive(1, { type: 'step', step: null });
-      return packages.pages.command(event, final);
-    });
-    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
-    commands.setChain((event, final) => packages.pages.command(event, final));
-    expect(packages.hosts.tasks()).toHaveLength(1);
+    packages.pages.receive(1, { type: 'step', step: null });
     await commands.run('app.stop', { source: 'shell' });
     expect(await counting).toEqual({ result: 'canceled' });
+  });
+
+  // Canceling the task lets the package's own code end the command it serves; ending a call leaves its code running.
+  it('cancels a host task before it ends a call in the tab on screen', async () => {
+    const { packages, commands } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const call = packages.pages.callFunction('cadflow.document.info', {}).catch((error: unknown) => error);
+    const counting = packages.callFunction('acme.parts.read', { file: 'count' });
+    // Both can be stopped before the first Stop.
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1 && packages.pages.newestCall() !== null, { timeout: 3000 });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await counting).toEqual({ result: 'canceled' });
+    expect(packages.pages.newestCall()).not.toBeNull();
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await call).toMatchObject({ code: 'canceled' });
   });
 
   it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
@@ -1678,7 +1844,12 @@ describe('Packages with tabs of their own', () => {
   it('gives each tab a command to show it and one to close it, only while the package is on', async () => {
     const { commands, packages } = withTab();
     const open = new Set<string>();
-    packages.ownTabs = { show: async (url) => void open.add(url), close: async (url) => void open.delete(url), isOpen: (url) => open.has(url) };
+    packages.ownTabs = {
+      show: async (url) => void open.add(url),
+      close: async (url) => void open.delete(url),
+      isOpen: (url) => open.has(url),
+      closeAll: (id) => open.forEach((url) => url.startsWith(`cadflow-package://${id}/`) && open.delete(url)),
+    };
     expect(commands.has('acme.tabs.parts.show')).toBe(false);
     packages.turnOn('acme.tabs');
     const listed = () => commands.list([]).filter((c) => c.id.startsWith('acme.tabs.parts.'));
@@ -1697,8 +1868,10 @@ describe('Packages with tabs of their own', () => {
     const tab = page(packages, 1);
     tab.load(doc);
     expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts.show', title: 'Show Parts browser' });
+    await commands.run('acme.tabs.parts.show', { source: 'outside' });
     packages.turnOff('acme.tabs');
     expect(commands.has('acme.tabs.parts.show')).toBe(false);
+    expect(open.size).toBe(0);
   });
 
   it('serves the files of a package that runs from its own folder, and nothing outside it', () => {
@@ -1728,7 +1901,7 @@ describe('Packages with tabs of their own', () => {
   it("runs its package's own commands for a tab, and no other", async () => {
     const { commands, packages } = withTab();
     const opened: string[] = [];
-    packages.ownTabs = { show: async (url) => (opened.push(url), 'opened'), close: async () => {}, isOpen: () => false };
+    packages.ownTabs = { show: async (url) => (opened.push(url), 'opened'), close: async () => {}, isOpen: () => false, closeAll: () => {} };
     let ranOther = false;
     commands.register({ id: 'tabs.new', title: 'New tab', run: () => void (ranOther = true) });
     packages.turnOn('acme.tabs');
@@ -1833,8 +2006,8 @@ describe('changes outside programs ask for', () => {
   it("says which programs a call is for as it reaches a tab, and nothing for the person's own", () => {
     const { packages } = setUp();
     const tab = ready(packages);
-    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
-    expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.setUnits', outside: ['p1'] });
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})).catch(() => {});
+    expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.addVariableStudio', outside: ['p1'] });
     void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
     expect(tab.last('call')).not.toHaveProperty('outside');
   });
@@ -1855,78 +2028,6 @@ describe('changes outside programs ask for', () => {
     await vi.waitFor(() => expect(tab.last('answered')).toMatchObject({ ask: 1, allowed: false }));
   });
 
-  it("lets a tab's calls wait as long as the person takes, then counts their time again", async () => {
-    vi.useFakeTimers();
-    try {
-      let answer: (value: { allowed: boolean }) => void = () => {};
-      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
-      ready(packages);
-      const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
-      const failed = call.catch((error: unknown) => error);
-      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
-      await vi.advanceTimersByTimeAsync(120_000);
-      let settled = false;
-      void failed.then(() => (settled = true));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(settled).toBe(false);
-      answer({ allowed: true });
-      await vi.advanceTimersByTimeAsync(61_000);
-      expect(await failed).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("lets a program's calls in other tabs wait while its change waits for the person, and no one else's", async () => {
-    vi.useFakeTimers();
-    try {
-      const { packages } = setUp({ ask: () => new Promise(() => {}) });
-      ready(packages);
-      page(packages, 2);
-      packages.pages.receive(2, { type: 'hello' });
-      // The program's call in tab 1 went through a host to tab 2, where its change waits.
-      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
-      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
-      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
-      const person = failure(packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
-      packages.pages.receive(2, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
-      await vi.advanceTimersByTimeAsync(61_000);
-      expect(await other).toMatchObject({ code: 'failed' });
-      expect(await person).toMatchObject({ code: 'failed' });
-      let settled = false;
-      void program.then(() => (settled = true));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(settled).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("lets another program's call in the tab run out its time, and gives a held call only the time it had left", async () => {
-    vi.useFakeTimers();
-    try {
-      let answer: (value: { allowed: boolean }) => void = () => {};
-      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
-      ready(packages);
-      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
-      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
-      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.info', {})));
-      await vi.advanceTimersByTimeAsync(40_000);
-      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
-      await vi.advanceTimersByTimeAsync(21_000);
-      expect(await other).toMatchObject({ code: 'failed' });
-      answer({ allowed: true });
-      let settled = false;
-      void program.then(() => (settled = true));
-      await vi.advanceTimersByTimeAsync(19_000);
-      expect(settled).toBe(false);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(await program).toMatchObject({ code: 'failed' });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   // A package's page code can click its own toolbar entry while it works for a program.
   it("counts a command a tab's package runs from its own entry for the program whose call runs in the tab", async () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
@@ -1934,7 +2035,7 @@ describe('changes outside programs ask for', () => {
     packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const runs = () => tab.sent.filter((m): m is Extract<MainToPage, { type: 'run' }> => m.type === 'run' && m.command === 'acme.views.turn');
-    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})).catch(() => {});
     packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
     expect(await vi.waitUntil(() => runs()[0])).toMatchObject({ outside: ['p1'] });
     const call = tab.last('call')!;
@@ -1948,9 +2049,11 @@ describe('changes outside programs ask for', () => {
   // No caller waits for a command a package's screen runs, so its failure goes in the package's log.
   it('logs under the package a command its screen runs that cannot run now', async () => {
     const { packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
-    ready(packages);
-    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
-    expect(await vi.waitUntil(() => logged.find((line) => line.startsWith('acme.views: acme.views.turn')))).toBeDefined();
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.count' });
+    expect(await vi.waitUntil(() => logged.find((line) => line.startsWith('acme.views: acme.views.count')))).toBeDefined();
   });
 
   it('ends what waits for the person when its tab closes or loads again', () => {
@@ -1966,7 +2069,7 @@ describe('changes outside programs ask for', () => {
   });
 });
 
-describe('time a command waits on the person', () => {
+describe('how long a call into a tab runs', () => {
   const failure = (call: Promise<unknown>) => call.then((value) => ({ value }), (error: unknown) => error);
   const settled = async (outcome: Promise<unknown>) => {
     let done = false;
@@ -1976,6 +2079,7 @@ describe('time a command waits on the person', () => {
   };
   const ready = (packages: Packages) => {
     const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
     packages.pages.receive(1, { type: 'hello' });
     return tab;
   };
@@ -1983,45 +2087,82 @@ describe('time a command waits on the person', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('lets a command wait as long as the person takes on a pick or question its package asks, then answer', async () => {
+  it('lets a command run as long as it takes, then answers', async () => {
     const { packages } = setUp();
     const tab = ready(packages);
     const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
-    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(await settled(run)).toBe(false);
-    packages.pages.receive(1, { type: 'input', package: null });
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'Replace bolts' });
     expect(await run).toEqual({ value: 'Replace bolts' });
   });
 
-  it('gives a command only the time it had left once the person answered', async () => {
-    const { packages } = setUp();
+  it('ends the newest call in the tab on screen with canceled when the person runs Stop, from the palette, a key or outside control', async () => {
+    const { packages, commands } = setUp();
     ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    await vi.advanceTimersByTimeAsync(10_000);
-    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
-    await vi.advanceTimersByTimeAsync(120_000);
-    packages.pages.receive(1, { type: 'input', package: null });
-    await vi.advanceTimersByTimeAsync(49_000);
-    expect(await settled(run)).toBe(false);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+    expect(commands.available('app.stop')).toBe(false);
+    const calls = ['shell', 'key', 'outside'].map(() => failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1))));
+    expect(commands.available('app.stop')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(commands.available('app.stop')).toBe(true);
+    for (const [i, source] of (['shell', 'key', 'outside'] as const).entries()) {
+      await commands.run('app.stop', { source });
+      expect(await calls[2 - i]).toMatchObject({ code: 'canceled', message: 'Acme views: Stop what is running ended it before it finished.' });
+      for (const waiting of calls.slice(0, 2 - i)) expect(await settled(waiting)).toBe(false);
+    }
+    expect(commands.available('app.stop')).toBe(false);
+    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
   });
 
-  it('lets a command wait as long as its tab waits for Onshape to open the document, then gives it the time it had left', async () => {
-    const { packages } = setUp();
-    ready(packages);
+  it('tells the shell of a call only once it has run a second, and of its end only then', async () => {
+    const { packages, commands, changes } = setUp();
+    const tab = ready(packages);
+    const before = changes();
+    const quick = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    // Whatever else tells the shell meanwhile, it does not offer Stop for the short call.
+    expect(commands.available('app.stop')).toBe(false);
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'quick' });
+    expect(await quick).toEqual({ value: 'quick' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(changes()).toBe(before);
+    const slow = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changes()).toBe(before + 1);
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'slow' });
+    expect(await slow).toEqual({ value: 'slow' });
+    expect(changes()).toBe(before + 2);
+  });
+
+  it("stops a call though a package's command.running handler hangs in the tab", async () => {
+    const { packages, commands } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = ready(packages);
+    const started = tab.last('packages')!.packages[0]!;
+    packages.pages.receive(1, { type: 'started', package: started.id, revision: started.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
     const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    await vi.advanceTimersByTimeAsync(10_000);
-    packages.pages.receive(1, { type: 'opening', waits: true });
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(await settled(run)).toBe(false);
-    packages.pages.receive(1, { type: 'opening', waits: false });
-    await vi.advanceTimersByTimeAsync(49_000);
-    expect(await settled(run)).toBe(false);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+    await vi.advanceTimersByTimeAsync(1000);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await run).toMatchObject({ code: 'canceled' });
+    expect(tab.last('chain')).toBeUndefined();
+  });
+
+  it('stops only a call running in the tab on screen, and drops what the page answers for it later', async () => {
+    const { packages, commands } = setUp();
+    const tab = ready(packages);
+    page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    const elsewhere = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(2)));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(commands.available('app.stop')).toBe(false);
+    const here = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    await vi.advanceTimersByTimeAsync(1000);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await here).toMatchObject({ code: 'canceled' });
+    // The tab stays awake only while a call waits in it.
+    expect(tab.awake.at(-1)).toBe(false);
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'late' });
+    expect(await settled(elsewhere)).toBe(false);
   });
 
   it("fails a command with failed when its tab's process goes, also while the tab waits for Onshape", async () => {
@@ -2051,25 +2192,6 @@ describe('time a command waits on the person', () => {
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(1, { type: 'checks', checks: [] });
     expect(packages.pages.opened(1)).toBe(true);
-  });
-
-  it('still fails a command that hangs on its own at 60 seconds, also while another package holds the keyboard and pointer', async () => {
-    const { packages } = setUp();
-    ready(packages);
-    const hung = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    packages.pages.receive(1, { type: 'input', package: 'acme.other' });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(await hung).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
-  });
-
-  it('forgets what a tab held once it loads again', async () => {
-    const { packages } = setUp();
-    ready(packages);
-    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
-    packages.pages.receive(1, { type: 'hello' });
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(await run).toMatchObject({ code: 'failed' });
   });
 });
 
@@ -2293,12 +2415,15 @@ describe("a package's typed command", () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
     const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
-    expect(tab.last('chain')).toBeDefined();
-    // Turning it off and on again registers it anew and reloads the tab, which ends the chain it was in.
+    const chain = tab.last('chain')!;
+    // Turning it off and on again registers it anew while its chain still waits in the tab.
     packages.turnOff('shop');
     packages.turnOn('shop');
-    expect(tab.reloads()).toBe(1);
-    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const proceeded = tab.last('proceeded')!;
+    expect(proceeded.error).toMatchObject({ code: 'command-changed' });
+    packages.pages.receive(1, { type: 'chained', chain: chain.chain, error: proceeded.error });
     await expect(ran).rejects.toMatchObject({ code: 'command-changed' });
     expect(tab.sent.filter((m) => m.type === 'run')).toEqual([]);
   });

@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -18,12 +17,7 @@ const { document, assembly } = app;
 const { client, call: outside } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
 const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
-const open = async (url: string) => {
-  const mark = await logMark(client);
-  await client.call(tabsOpen, { url });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-};
+const open = (url: string) => client.call(tabsOpen, { url });
 
 try {
   await open(document);

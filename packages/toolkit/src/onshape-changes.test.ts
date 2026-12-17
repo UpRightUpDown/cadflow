@@ -233,7 +233,7 @@ const specFor = (type: string, namespace = '') => {
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
+function studio(options: { undoUnshown?: boolean; editsUnshown?: boolean; configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -331,8 +331,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     else seen = to;
   };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
+  // The model's version, which every edit, undo and redo moves as Onshape sends the model.
+  let version = 0;
   // Onshape shows its undo list as its push arrives, which can be after the answer.
-  const show = () => {
+  const show = (moves = true) => {
+    if (moves) version++;
     catchUp();
     const [undo, redo] = [entries.slice(0, at).map((e) => e.description).toReversed(), entries.slice(at).map((e) => e.description)];
     const apply = () => Object.assign(lists, { undoStrings: undo, redoStrings: redo });
@@ -343,7 +346,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     entries.splice(at, entries.length - at, { description, after, parts, config });
     publish(parts);
     at = entries.length;
-    show();
+    // An edit the undo list shows whose model never arrives: Onshape's version of it stays where it was.
+    show(!options.editsUnshown);
   };
   // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
   const failure = (list: Feature[], f: Feature) => {
@@ -383,7 +387,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const defaultNode = fixed({ featureId: 'Top', name: 'Top', isDefaultFeature: true });
   const rollbackBar = fixed({ featureId: '', isRollbackBar: true, nodeId: 'RB' });
   const element = {
-    get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null })[key],
+    get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null, microversionId: { theId: `m${version}` } })[key],
     featuresInitialized: true,
     get nodes() {
       const list = shown();
@@ -637,7 +641,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         }
         at -= Number(message.undoSteps);
         publish(nowParts(), options.undoPartsLag ?? options.partsLag);
-        return show();
+        // A model that never shows the undo: Onshape's version of it stays where it was.
+        return show(!options.undoUnshown);
       case 'ui.GBTUiRedo':
         at += Number(message.redoSteps);
         publish(nowParts());
@@ -896,6 +901,10 @@ const untilUndoShows = async (page: { lists: { undoStrings: string[] } }, top: s
 };
 // Well past the 1.5 s a step waits for Onshape to show it, so a slow machine cannot blur the two.
 const tooSlow = 2500;
+// Onshape's Variable feature for a length, added as any feature is.
+const variable = (name: string, expression: string, ref?: string) => ({
+  add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: 'LENGTH', name, lengthValue: expression } },
+});
 const block = [
   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }] } },
   { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
@@ -1325,7 +1334,7 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const { value } = (await run([...block, { addVariable: { name: 'width', expression: '40 mm' } }])) as { value: { refs: Record<string, string> } };
+    const { value } = (await run([...block, variable('width', '40 mm', 'width')])) as { value: { refs: Record<string, string> } };
     // A custom feature's namespace names its Feature Studio, here one that shares Onshape's types.
     const studio2 = 'd2a3::vV1::eFS::mM1';
     page.now().find((f) => f.featureId === value.refs.block)!.namespace = studio2;
@@ -1334,7 +1343,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape has no feature of its own of type hexShaft.') } });
     expect(await run([{ edit: value.refs.block, parameters: { depth: '5 mm' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is a custom feature') } });
     // A custom feature of the same type as Onshape's Variable feature is no Variable feature.
-    expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toMatchObject({ error: { code: 'not-found' } });
+    expect(await run([{ edit: value.refs.width, parameters: { lengthValue: '1 mm' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is a custom feature') } });
     expect(page.sent).toEqual([]);
   });
 
@@ -1778,10 +1787,10 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges(page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
     const step = [
-      { addVariable: { name: 'width', expression: '40 mm', ref: 'width' } },
+      variable('width', '40 mm', 'width'),
       { move: 'width', after: null },
       { edit: value.refs.block, parameters: { depth: '#width' } },
-      { setVariable: 'width', expression: '60 mm' },
+      { edit: 'width', parameters: { lengthValue: '60 mm' } },
     ];
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) })).toHaveProperty('value');
     expect(page.features()).toEqual(['Variable 1', 'Sketch 1', 'Extrude 1']);
@@ -1794,171 +1803,109 @@ describe('onshapeChanges', () => {
     expect(holding(1, 'depth')).toBe('25 mm');
   });
 
-  it("sets a variable in the parameter of its type, and refuses a name that no variable, or several, have", async () => {
-    const page = studio();
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'count', expression: '4', type: 'number' } }])).toHaveProperty('value');
-    expect(await run([{ setVariable: 'count', expression: '#count + 1' }])).toHaveProperty('value');
-    expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'numberValue')!.expression).toBe('#count + 1');
-    page.sent.length = 0;
-    expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
-    expect(page.sent).toEqual([]);
-    // A name is found as the changes before it in the step leave the Part Studio: deleted, it is gone,
-    // and the delete is taken back.
-    expect(await run([{ deleteVariable: 'count' }, { setVariable: 'count', expression: '1' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #count.' } });
-    expect(page.features()).toEqual(['Variable 1']);
-    expect(await run([{ addVariable: { name: 'count', expression: '5', type: 'number' } }])).toHaveProperty('value');
-    page.sent.length = 0;
-    expect(await run([{ setVariable: 'count', expression: '1' }])).toEqual({
-      error: { code: 'not-found', message: expect.stringMatching(/^2 Variable features set #count: F\d+_0, F\d+_0\. Set the one you mean with edit and its id\.$/) },
-    });
-    expect(await run([{ deleteVariable: 'count' }])).toMatchObject({ error: { code: 'not-found' } });
-    expect(page.sent).toEqual([]);
-  });
-
-  it('finds a variable by the name an earlier change in the step gave it', async () => {
-    const page = studio();
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
-    expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
-    expect(page.now()[0]!.parameters.filter((p) => ['name', 'lengthValue'].includes(String(p.parameterId))).map((p) => p.value ?? p.expression)).toEqual(['depth', '60 mm']);
-  });
-
-  it("refuses an expression that leaves its Variable feature failing, though it failed before, and takes it back", async () => {
-    const page = studio();
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm +' } }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
-    expect(page.features()).toEqual([]);
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
-    // The person left it failing.
-    page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression = '50 mm +';
-    expect(await run([{ setVariable: 'width', expression: '60 mm +' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
-    expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('50 mm +');
-  });
-
-  it("finds a variable by the step's own changes, however late the feature list shows them", async () => {
-    const page = studio({ listLag: 2300 });
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }, { addVariable: { name: 'height', expression: '5 mm', ref: 'h' } }])) as { value: { refs: Record<string, string> } };
-    const { w, h } = added.value.refs as { w: string; h: string };
-    page.sent.length = 0;
-    // Renamed earlier in the step, width is gone: refused before anything is sent.
-    expect(await run([{ edit: w, parameters: { name: 'depth' } }, { setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
-    expect(page.sent).toEqual([]);
-    expect(await run([{ edit: h, parameters: { name: 'breadth' } }, { edit: w, parameters: { name: 'depth' } }, { edit: h, parameters: { name: 'breadth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
-    const holding = (index: number, id: string) => page.now()[index]!.parameters.find((p) => p.parameterId === id)!;
-    expect([holding(0, 'name').value, holding(0, 'lengthValue').expression, holding(1, 'name').value, holding(1, 'lengthValue').expression]).toEqual(['depth', '60 mm', 'breadth', '5 mm']);
-  });
-
   it('answers a step once the feature list shows it, so the next step finds what it added', async () => {
     const page = studio({ listLag: 300 });
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     // The rename counts as made on the undo list's word; the step still answers only once it shows.
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }, { edit: 'w', parameters: { name: 'depth' } }])).toHaveProperty('value');
-    expect(await run([{ setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
+    const added = (await run([variable('width', '40 mm', 'w'), { edit: 'w', parameters: { name: 'depth' } }])) as { value: { refs: Record<string, string> } };
+    expect(await run([{ edit: added.value.refs.w, parameters: { lengthValue: '60 mm' } }])).toHaveProperty('value');
   });
-
-  it('finds a variable as an earlier step or an edit of the person left it, however late the feature list shows them', async () => {
-    const page = studio({ listLag: 2300 });
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
-    expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }])).toHaveProperty('value');
-    expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
-  });
-
   it('plans a step once the edit the person sent before it is answered', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
-    // The person renames it, and the step is asked for before Onshape answers them.
-    page.personEditsLater('Rename', 300, (list) => {
-      list[0]!.parameters.find((p) => p.parameterId === 'name')!.value = 'depth';
-    });
-    expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
-    // The name the person's rename gave, once it is answered; then a variable the person is adding,
-    // asked for while their call still waits.
-    expect(await run([{ setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
+    expect(await run([variable('width', '40 mm')])).toHaveProperty('value');
+    // The person adds a variable, and a step that edits it is asked for while their call still waits.
     page.personEditsLater('Add', 300, (list) => {
       list.push({ ...list[0]!, featureId: 'Fheight_0', nodeId: 'Nheight', parameters: list[0]!.parameters.map((p) => Object.assign((p as { clone(): Fields }).clone(), p.parameterId === 'name' ? { value: 'height' } : {})) });
     });
-    expect(await run([{ setVariable: 'height', expression: '5 mm' }])).toHaveProperty('value');
+    expect(await run([{ edit: 'Fheight_0', parameters: { lengthValue: '5 mm' } }])).toHaveProperty('value');
   });
-
-  it('counts a variable set once its expression changes, however Onshape writes it, and edits other features without waiting', async () => {
+  it('counts an edit of a Variable feature once what it sets changes, however Onshape writes it, and edits other features without waiting', async () => {
     const page = studio({ rewrite: (expression) => expression.replace(/^(\d+)mm$/, '$1 mm') });
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const { value } = (await run([...block, { addVariable: { name: 'width', expression: '40 mm' } }])) as { value: { refs: Record<string, string> } };
+    const { value } = (await run([...block, variable('width', '40 mm', 'w')])) as { value: { refs: Record<string, string> } };
     let started = Date.now();
-    expect(await run([{ setVariable: 'width', expression: '60mm' }])).toHaveProperty('value');
+    expect(await run([{ edit: value.refs.w, parameters: { lengthValue: '60mm' } }])).toHaveProperty('value');
     expect(page.now()[2]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('60 mm');
     expect(Date.now() - started).toBeLessThan(1500);
     started = Date.now();
     expect(await run([{ edit: value.refs.block, parameters: { depth: '50mm' } }])).toHaveProperty('value');
     expect(Date.now() - started).toBeLessThan(1500);
   });
-
   it('checks what a move of a Variable feature leaves failing once the feature list shows the move', async () => {
     for (const listLag of [0, 300]) {
       const page = studio({ listLag });
       const changes = onshapeChanges(page.root);
       const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-      const made = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }, ...block])) as { value: { refs: Record<string, string> } };
+      const made = (await run([variable('width', '40 mm', 'w'), ...block])) as { value: { refs: Record<string, string> } };
       // Setting up: the block is not a Variable feature, so its step may answer before the list shows it.
       await new Promise((resolve) => setTimeout(resolve, listLag + 100));
       expect(await run([{ edit: made.value.refs.block, parameters: { depth: '#width' } }])).toHaveProperty('value');
       await new Promise((resolve) => setTimeout(resolve, listLag + 100));
-      expect(await run([{ setVariable: 'width', expression: '30 mm' }, { move: made.value.refs.w, after: made.value.refs.block }])).toEqual({
+      expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '30 mm' } }, { move: made.value.refs.w, after: made.value.refs.block }])).toEqual({
         error: { code: 'rejected', message: 'Onshape could not build the result. Extrude 1: Variable not found, is suppressed, or has not been set.' },
       });
       expect(page.features()).toEqual(['Variable 1', 'Sketch 1', 'Extrude 1']);
     }
   });
 
-  it('counts an edit of a Variable feature once what it sets changes, however Onshape writes it', async () => {
-    const page = studio({ rewrite: (expression) => expression.replace(/^(\d+)mm$/, '$1 mm') });
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const made = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
-    let started = Date.now();
-    expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '60mm' } }])).toHaveProperty('value');
-    expect(Date.now() - started).toBeLessThan(1500);
-  });
-
   it('answers a refused variable step only once the feature list shows each Variable feature as it was', async () => {
     const page = studio({ listLag: 3500 });
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const made = (await run([{ addVariable: { name: 'width', expression: '40 mm' } }, ...block])) as { value: { refs: Record<string, string> } };
+    const made = (await run([variable('width', '40 mm', 'w'), ...block])) as { value: { refs: Record<string, string> } };
     await new Promise((resolve) => setTimeout(resolve, 3600));
     expect(await run([{ edit: made.value.refs.block, parameters: { depth: '#width' } }])).toHaveProperty('value');
     await new Promise((resolve) => setTimeout(resolve, 3600));
-    expect(await run([{ deleteVariable: 'width' }])).toMatchObject({ error: { code: 'rejected' } });
-    expect(await run([{ setVariable: 'width', expression: '50 mm' }])).toHaveProperty('value');
-    // Two sets of one variable, taken back: answered once it shows as it was, not after a long wait.
+    expect(await run([{ delete: made.value.refs.w }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '50 mm' } }])).toHaveProperty('value');
+    // Two edits of one variable, taken back: answered once it shows as it was, not after a long wait.
     const fast = studio();
     const fastChanges = onshapeChanges(fast.root);
-    expect(await fastChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]) })).toHaveProperty('value');
+    const fastMade = (await fastChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('width', '40 mm', 'w')]) })) as { value: { refs: Record<string, string> } };
+    const { w } = fastMade.value.refs as { w: string };
     const started = Date.now();
-    expect(await fastChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ setVariable: 'width', expression: '60 mm' }, { setVariable: 'width', expression: '60 mm +' }]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(await fastChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: w, parameters: { lengthValue: '60 mm' } }, { edit: w, parameters: { lengthValue: '60 mm +' } }]) })).toMatchObject({ error: { code: 'rejected' } });
     expect(Date.now() - started).toBeLessThan(2500);
     expect(fast.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('40 mm');
   });
+
+  it("takes back a change the undo list shows but the model never does, rather than leave it and say it was not made", async () => {
+    const page = studio({ editsUnshown: true, listLag: 3000 });
+    const changes = onshapeChanges(page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: 'Change 1: Onshape made the change, but did not show it in time.' } });
+    expect(page.lists.undoStrings).toEqual([]);
+  }, 15_000);
+
+  it('counts a change the undo list showed, though another edit hides it before the model shows it, and says what is left', async () => {
+    const page = studio({ editsUnshown: true, listLag: 3000 });
+    const changes = onshapeChanges(page.root);
+    // The person renames something from this tab while the step waits for the model.
+    setTimeout(() => page.personEdits('Rename : Mine', true), 500);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    // It was made, so it is named as left, not as never made.
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. Another edit was sent to Onshape from this tab during the step/) } });
+  }, 15_000);
+
+  it("says so when Onshape's model never shows the undo of a refused step, rather than answer that nothing is left", async () => {
+    const page = studio({ undoUnshown: true });
+    const changes = onshapeChanges(page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('width', '40 mm', 'w'), { edit: 'w', parameters: { lengthValue: '60 mm +' } }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining("cadflow sent Onshape's undo for the 2 changes the step made, but Onshape has not shown it yet.") } });
+  }, 10_000);
 
   it('answers a refused step once its Variable features are back where they were, though an earlier change in it moved them', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'height', expression: '5 mm' } }, { addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+    const made = (await run([variable('height', '5 mm', 'h'), variable('width', '40 mm', 'w')])) as { value: { refs: Record<string, string> } };
+    const { h, w } = made.value.refs as { h: string; w: string };
     const started = Date.now();
-    expect(await run([{ deleteVariable: 'height' }, { setVariable: 'width', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(await run([{ delete: h }, { edit: w, parameters: { lengthValue: '60 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
     expect(Date.now() - started).toBeLessThan(2500);
     expect(page.features()).toEqual(['Variable 1', 'Variable 2']);
   });
@@ -1967,7 +1914,7 @@ describe('onshapeChanges', () => {
     const page = studio({ lag: 5350, listLag: 20_000 });
     const changes = onshapeChanges(page.root);
     setTimeout(() => page.personEdits('Rename : Mine', true), 5200);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]) })).toMatchObject({
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('width', '40 mm')]) })).toMatchObject({
       error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') },
     });
   });
@@ -1975,52 +1922,43 @@ describe('onshapeChanges', () => {
   it('takes back a variable whose undo entry Onshape shows only after the wait for the feature list', async () => {
     const page = studio({ lag: 5350, listLag: 5800 });
     const changes = onshapeChanges(page.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm +' } }]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('width', '40 mm +')]) })).toMatchObject({ error: { code: 'rejected' } });
     expect(page.now()).toEqual([]);
   });
 
-  it('refuses a variable added or set to an expression that fails, however late the feature list shows it', async () => {
+  it('refuses a variable added or edited to an expression that fails, however late the feature list shows it', async () => {
     for (const listLag of [300, 2300]) {
       const page = studio({ listLag });
       const changes = onshapeChanges(page.root);
       const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-      expect(await run([{ addVariable: { name: 'width', expression: '40 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
-      expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
-      expect(await run([{ setVariable: 'width', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
+      expect(await run([variable('width', '40 mm +')])).toMatchObject({ error: { code: 'rejected' } });
+      const made = (await run([variable('width', '40 mm', 'w')])) as { value: { refs: Record<string, string> } };
+      expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '60 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
+      // A Variable feature the step adds is one too, so an edit of it later in the step is strict.
+      expect(await run([variable('depth', '5 mm', 'd'), { edit: 'd', parameters: { lengthValue: '6 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
       expect(page.now().map((f) => f.parameters.find((p) => p.parameterId === 'lengthValue')!.expression)).toEqual(['40 mm']);
     }
   });
 
-  it('waits only for the newest change to show, so a variable set twice in a step takes no extra wait', async () => {
+  it('waits only for the newest change to show, so a variable edited twice in a step takes no extra wait', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+    const made = (await run([variable('width', '40 mm', 'w')])) as { value: { refs: Record<string, string> } };
+    const { w } = made.value.refs as { w: string };
     const started = Date.now();
-    expect(await run([{ setVariable: 'width', expression: '50 mm' }, { setVariable: 'width', expression: '60 mm' }, { setVariable: 'width', expression: '70 mm' }])).toHaveProperty('value');
+    expect(await run([{ edit: w, parameters: { lengthValue: '50 mm' } }, { edit: w, parameters: { lengthValue: '60 mm' } }, { edit: w, parameters: { lengthValue: '70 mm' } }])).toHaveProperty('value');
     expect(Date.now() - started).toBeLessThan(1500);
   });
 
-  it('refuses setting a variable to the expression it fails with, though that sends nothing', async () => {
+  it('deletes a Variable feature as any feature', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
-    page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression = '50 mm +';
-    page.sent.length = 0;
-    expect(await run([{ setVariable: 'width', expression: '50 mm +' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
-    expect(page.sent).toEqual([]);
-  });
-
-  it('deletes a variable by its name', async () => {
-    const page = studio();
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }, { addVariable: { name: 'depth', expression: '5 mm' } }])).toHaveProperty('value');
-    expect(await run([{ deleteVariable: 'width' }])).toHaveProperty('value');
+    const made = (await run([variable('width', '40 mm', 'w'), variable('depth', '5 mm')])) as { value: { refs: Record<string, string> } };
+    expect(await run([{ delete: made.value.refs.w }])).toHaveProperty('value');
     expect(page.now().map((f) => f.parameters.find((p) => p.parameterId === 'name')!.value)).toEqual(['depth']);
   });
-
   it('sends nothing for a change the model already shows', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
@@ -2217,23 +2155,23 @@ describe('onshapeChanges', () => {
       expect(page.lists.undoStrings).toEqual([]);
     });
 
-    it('takes back a variable an earlier part added and a later part set, to none at all', async () => {
+    it('takes back a variable an earlier part added and a later part edited, to none at all', async () => {
       const page = studio();
       const changes = onshapeChanges(page.root);
-      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
-      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]), more });
+      const { more } = parts(plan([{ edit: 'w', parameters: { lengthValue: '60 mm' } }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('width', '40 mm', 'w')]), more });
       expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
       expect(page.features()).toEqual([]);
       expect(page.lists.undoStrings).toEqual([]);
     });
 
-    it('takes back a variable a later part set, to where it was before an earlier part moved it', async () => {
+    it('takes back a variable a later part edited, to where it was before an earlier part moved it', async () => {
       const page = studio();
       const changes = onshapeChanges(page.root);
-      const seed = [{ addVariable: { name: 'height', expression: '10 mm' } }, { addVariable: { name: 'width', expression: '40 mm' } }];
-      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(seed) })).toHaveProperty('value');
-      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm +' }]));
-      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ deleteVariable: 'height' }]), more });
+      const seed = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('height', '10 mm', 'h'), variable('width', '40 mm', 'w')]) })) as { value: { refs: Record<string, string> } };
+      const { h, w } = seed.value.refs as { h: string; w: string };
+      const { more } = parts(plan([{ edit: w, parameters: { lengthValue: '60 mm +' } }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ delete: h }]), more });
       expect(answer).toMatchObject({ error: { code: 'rejected' } });
       expect(page.features()).toEqual(['Variable 1', 'Variable 2']);
     });

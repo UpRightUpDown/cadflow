@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
@@ -17,7 +17,7 @@ import { forkHost } from '@cadflow/runtime/host-process';
 import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
-import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { afterAnswer, OperationError, Operations } from '@cadflow/runtime/operations';
 import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
@@ -30,13 +30,15 @@ import { browserSettings } from './browser-settings.ts';
 import { commandLine } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
+import { pickInDialog } from './host-pick.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
-import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
+import { packageTabSchemeEntry, startPackageTabs } from './package-tabs.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
+import { serveShellPages, shellSchemeEntry } from './shell-pages.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabOf } from './tabs.ts';
 import { tabEvents } from './tab-events.ts';
@@ -65,6 +67,10 @@ const testRun = (() => {
 // start never does.
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
+// DevTools reach every page, the Onshape session among them, so an installed cadflow never opens
+// them, whoever started it. A run from source is a developer's.
+const ignoredSwitches = app.isPackaged ? ['remote-debugging-port', 'remote-debugging-pipe'].filter((name) => app.commandLine.hasSwitch(name)) : [];
+for (const name of ignoredSwitches) app.commandLine.removeSwitch(name);
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front, unless it is an unseen run, which only ends.
 if (!app.requestSingleInstanceLock({ hidden: unseen })) {
@@ -76,7 +82,8 @@ if (!app.requestSingleInstanceLock({ hidden: unseen })) {
 // Set once the first window is up.
 let started = false;
 
-registerPackageTabScheme();
+// Electron takes these once, before the app is ready.
+protocol.registerSchemesAsPrivileged([packageTabSchemeEntry, shellSchemeEntry]);
 
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
@@ -104,6 +111,7 @@ app.on('quit', () => {
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 if (held instanceof Error) log.write('warn', 'cadflow', `cadflow could not hold the user folder, so another cadflow could open it too: ${held.message}`);
+for (const name of ignoredSwitches) log.write('warn', 'cadflow', `--${name} was ignored: an installed cadflow never opens DevTools.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
@@ -151,18 +159,7 @@ const packages = new Packages({
     // runs the host runtime in host.js under Node's permission model.
     spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
-    // The dialog names the package that asks, since the person decides what it may reach.
-    pick: async ({ package: name, save, title, filters }) => {
-      if (testRun.picks) return testRun.picks.shift() ?? null;
-      const window = (shell ?? openWindow()).window;
-      const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
-      if (save) {
-        const picked = await dialog.showSaveDialog(window, { title: shown, filters });
-        return picked.canceled ? null : (picked.filePath ?? null);
-      }
-      const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
-      return picked.canceled ? null : (picked.filePaths[0] ?? null);
-    },
+    pick: pickInDialog(dialog, () => (shell ?? openWindow()).window),
   },
   // A change an outside program asked for waits in its tab for the person's answer.
   ask: (request, ended) => approvals.ask(request, ended),
@@ -228,7 +225,6 @@ const updates = new Updates({
   log,
   onChange: () => push(),
   packaged: app.isPackaged,
-  testFeed: testRun.updateFeed ?? null,
   configDir: app.getPath('userData'),
   platform: process.platform,
   version: app.getVersion(),
@@ -286,11 +282,6 @@ function push(): void {
   setImmediate(() => {
     pushQueued = false;
     if (!shell || shell.window.isDestroyed()) return;
-    // A package that stopped takes its own tabs with it, restored ones included.
-    shell.tabs.closeWhere((url) => {
-      const tab = readPackageTabUrl(url);
-      return tab !== null && !packages.runs(tab.id);
-    });
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
     const now = state(shell);
@@ -406,33 +397,17 @@ function openWindow(): ShellWindow {
           if (!contents.isDestroyed() && contents.isFocused()) shell?.focusTour();
         });
       });
-      // A reload that stops a package's code must happen: a page asking to stay is not asked.
-      let reloading = false;
       packages.pages.attach({
         id,
         url: () => (contents.isDestroyed() ? '' : contents.getURL()),
         send: (message) => {
           if (!contents.isDestroyed()) contents.send(channels.page, message);
         },
-        reload: () => {
-          if (contents.isDestroyed()) return;
-          reloading = true;
-          contents.reload();
-        },
         // Out of sight a tab is throttled: its page reads Onshape's socket seconds late and its timers
         // stretch. So it stays awake while cadflow waits on work in it.
         awake: (on) => {
           if (!contents.isDestroyed()) contents.setBackgroundThrottling(!on);
         },
-      });
-      contents.on('will-prevent-unload', (event) => {
-        if (reloading) event.preventDefault();
-      });
-      contents.on('did-navigate', () => {
-        reloading = false;
-      });
-      contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
-        if (isMainFrame) reloading = false;
       });
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);
@@ -442,6 +417,7 @@ function openWindow(): ShellWindow {
     },
     onChange: () => {
       push();
+      packages.pages.tabsChanged();
       if (shell === opened) saveSoon(opened);
       const now = opened.tabs.list();
       for (const event of tabEvents(listed, now)) outsideEvents.add(event.name, event.data, event.tab);
@@ -475,7 +451,8 @@ function openWindow(): ShellWindow {
 const browser = {
   shell: () => shell ?? openWindow(),
   log,
-  quit: () => app.quit(),
+  // An outside program that asked hears its answer before cadflow starts closing.
+  quit: () => afterAnswer(() => app.quit()),
   commands,
   settings,
   keymap,
@@ -525,6 +502,7 @@ packages.ownTabs = {
     if (id !== undefined) await shell!.tabs.close(id);
   },
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
+  closeAll: (id) => shell?.tabs.closeWhere((url) => readPackageTabUrl(url)?.id === id),
 };
 registerBrowserOperations(operations, browser);
 registerRuns(operations, { commands, programs, log, tabOpen, off: (id) => packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id) });
@@ -607,6 +585,7 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  serveShellPages(join(import.meta.dirname, '../renderer'));
   startPackageTabs(packages);
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   openWindow();
@@ -667,7 +646,7 @@ app.on('will-quit', (event) => {
   packageWatcher?.close();
   packages.closeWatchers();
   packages.hosts.stopAll();
-  // A program waiting for the next event is answered now, so closing does not wait on it.
+  // A program waiting for the next event is answered now, before outside control closes.
   outsideEvents.close();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();

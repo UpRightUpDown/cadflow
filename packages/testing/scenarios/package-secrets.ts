@@ -13,7 +13,7 @@ import { commandsRun, settingsList, settingsReset, settingsSet, shellShow } from
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage } from '../src/devtools.ts';
+import { findPage, isOverlayPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, key, press, typeText } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
   // Inside the try, so the app closes even if its screens cannot be reached.
   let opened: Awaited<ReturnType<typeof findPage>> | undefined;
   try {
-    const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
+    const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
     opened = overlay;
     await client.call(tabsOpen, { url: 'https://example.com/' });
     await client.call(packagesTurnOn, { id: 'acme.keys' });

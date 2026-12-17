@@ -4,10 +4,10 @@
 // input, and the Assembly. A document the person cannot open is refused. It only reads.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { documentIdOf, elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -16,14 +16,14 @@ const app = await launchOnshape({
   },
 });
 const { client } = app;
-const scratch = parseAddress(app.document);
+const scratch = { document: documentIdOf(app.document)!, element: elementIdOf(app.document)! };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
 const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: app.document });
-  await logLine(client, 'acme.views: Started in a tab', mark);
+  // documents.find does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const listed = (await evaluate('return await cadflow.documents.find({ limit: 5 });')) as { id: string; name: string; modifiedAt: string; latestVersion: unknown }[];
@@ -44,7 +44,7 @@ try {
   const studio = tabs.find((t) => t.elementId === scratch.element);
   assert.equal(studio?.type, 'partStudio', 'The Part Studio is listed by its tab id.');
   assert.deepEqual(studio.parts?.map((p) => p.name), ['Part 1'], 'Its part is read in the default configuration.');
-  assert.ok(tabs.some((t) => t.elementId === parseAddress(process.env.CADFLOW_SCENARIO_ASSEMBLY!).element && t.type === 'assembly'), 'The Assembly is listed.');
+  assert.ok(tabs.some((t) => t.elementId === elementIdOf(app.assembly) && t.type === 'assembly'), 'The Assembly is listed.');
 
   const refused = (await evaluate("return await cadflow.documents.versions('aaaaaaaaaaaaaaaaaaaaaaaa');")) as { code: string; message: string };
   assert.equal(refused.code, 'not-allowed', JSON.stringify(refused));
