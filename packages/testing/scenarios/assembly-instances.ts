@@ -29,9 +29,9 @@ try {
   // Every read of standard content the tab makes, as Onshape's server sees it.
   const page = await findPage(join(app.run, 'profile'), 'the Assembly', (url) => url.startsWith(app.assembly));
   const reads: string[] = [];
-  (page as unknown as { socket: WebSocket }).socket.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data)) as { method?: string; params?: { request?: { url?: string } } };
-    if (message.method === 'Network.requestWillBeSent' && message.params?.request?.url?.includes('/standardcontent')) reads.push(message.params.request.url);
+  page.on('Network.requestWillBeSent', (params) => {
+    const url = (params as { request: { url: string } }).request.url;
+    if (url.includes('/standardcontent')) reads.push(url);
   });
   await page.send('Network.enable');
 
