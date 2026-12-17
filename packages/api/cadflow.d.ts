@@ -4100,7 +4100,8 @@ export interface ScreenTools {
    * Takes the keyboard, and presses, drags and clicks of the left button over the 3D view, for
    * your package, and answers the function that gives them back. Onshape gets none of them
    * meanwhile; the other buttons still turn and move the view, and keys typed into your own
-   * interface still reach it. One package holds input at a time. Esc always gives it back, and so
+   * interface still reach it. The keys bound to closing a tab, reopening one and quitting still
+   * reach cadflow. One package holds input at a time. Esc always gives it back, and so
    * does moving to another place; then `end` runs.
    * @places partStudio, assembly
    * @throws invalid-args A handler is not a function.

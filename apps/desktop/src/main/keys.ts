@@ -119,9 +119,8 @@ export class KeyInput {
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta }, this.#layout);
       if (!chord) return;
       // A package holds the keyboard: every other key goes to the page, where Esc gives it back.
-      const holding = this.#holding.get(id) === true;
-      const usable = holding ? (command: string) => wayBack.includes(command) && this.#available(command) : this.#available;
-      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), usable);
+      const held = this.#holding.get(id) ? (command: string) => wayBack.includes(command) : undefined;
+      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available, held);
       if (result.kind === 'pass') return;
       event.preventDefault();
       if (result.kind === 'run') this.#run(result.command, result.args);
