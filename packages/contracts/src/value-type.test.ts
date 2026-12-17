@@ -45,6 +45,8 @@ describe('value types', () => {
     expect(problemWith(under, '-1 in')).toBe('the value: This length must be more than zero.');
     expect(problemWith(under, '2 parsecs')).toContain('mm, cm, m, in, ft, yd');
     expect(problemWith(under, 'two mm')).toContain('such as "2 mm"');
+    // Lengths compare in millimeters, so a length finite only in its own unit is refused here, as cadflow.lengths.parse refuses it.
+    expect(problemWith(under, '1e308 m')).toBe('the value: A length is a finite number, in millimeters too.');
     expect(typeScriptOf(under)).toBe('string');
     // An outside program's text is read in the main process: a long one is refused at once.
     const began = performance.now();

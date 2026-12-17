@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { edgeRefsType, observationType } from '@cadflow/contracts/geometry';
 import type { MainToPage, PackageRequest, PageMessage, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
@@ -2405,6 +2406,13 @@ describe("a package's typed command", () => {
     panels: [{ id: 'shop.side', title: 'Shop', place: 'side' }],
   };
 
+  it('tells an outside program which arguments a key or the palette picks, so it knows to send them', () => {
+    const args = { type: 'object', properties: { edges: edgeRefsType, observation: observationType } };
+    const picking = { ...shop, commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio'], args, picks: { edges: 'edges' } }] };
+    const { packages } = setUp({ more: { shop: picking } });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ args, picks: { edges: 'edges' } });
+  });
+
   it('belongs to a package that cannot be used, when its id starts with that package', () => {
     const { packages } = setUp();
     expect(packages.unusableOwner('acme.broken.go')).toEqual({ code: 'package-off', message: expect.stringMatching(/^acme\.broken\.go cannot run: acme\.broken cannot be used\. .+/) });
@@ -2873,6 +2881,12 @@ describe('proposals', () => {
     // With an Assembly on screen, the Part Studio the edges were named in is the wrong target.
     Object.assign(world.shown, { place: 'assembly', elementId: 'e9' });
     expect(await ask(904, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    // A version or a Drawing on screen has no model to read: the edges' tab is not on screen.
+    world.refuse = { code: 'wrong-place', message: 'The tab on screen shows a version.' };
+    expect(await ask(906, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    const revision = tab.last('packages')!.packages.find((p) => p.id === 'acme.rounds')!.revision;
+    packages.pages.receive(1, { type: 'service', call: 907, package: 'acme.rounds', revision, request: { name: 'proposals.fillet', ...fillet } });
+    expect(await tab.answer(907)).toMatchObject({ error: { code: 'wrong-place' } });
     expect(packages.proposals.list(undefined)).toHaveLength(1);
   });
 

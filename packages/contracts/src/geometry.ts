@@ -18,7 +18,8 @@ export function positiveLengthProblem(text: string): string | null {
   if (!found) return `Give a length as a number and its unit, such as "2 mm", not ${JSON.stringify(text.slice(0, 40))}.`;
   if (!Object.hasOwn(millimetersPer, found[2]!)) return `A length is in one of ${Object.keys(millimetersPer).join(', ')}, not ${found[2]}.`;
   const value = Number(found[1]);
-  if (!Number.isFinite(value)) return 'A length is a finite number.';
+  // Lengths compare in millimeters, so it must be finite there too: 1e308 m is not.
+  if (!Number.isFinite(value * millimetersPer[found[2] as keyof typeof millimetersPer])) return 'A length is a finite number, in millimeters too.';
   return value > 0 ? null : 'This length must be more than zero.';
 }
 
