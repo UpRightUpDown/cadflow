@@ -58,6 +58,18 @@ describe('KeyInput', () => {
     expect(ran).toEqual(['palette.close', 'palette.close']);
   });
 
+  it('runs the keys bound to closing a tab and reopening one even where a package holds the keyboard', () => {
+    const { input, ran } = keys();
+    const tab = page();
+    input.attach(tab.contents);
+    input.holding(tab.contents.id, true);
+    expect(tab.press('w', 'KeyW', { control: true })).toBe(true);
+    // Reopening is bound to Alt+Z here, not cadflow's own Mod+Shift+T: the binding is what counts.
+    expect(tab.press('z', 'KeyZ', { alt: true })).toBe(true);
+    expect(tab.press('t', 'KeyT', { shift: true, control: true })).toBe(false);
+    expect(ran).toEqual(['tabs.close', 'tabs.reopen']);
+  });
+
   it("runs a bound key from a tab's page and keeps it from the page", () => {
     const { input, ran } = keys();
     const tab = page();
