@@ -2503,7 +2503,7 @@ describe("a package running another package's command", () => {
       log: () => {},
       onChange: () => {},
       hosts: { spawn: () => new FakeHostProcess() },
-      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100, awake: () => () => {} },
+      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100 },
     });
     packages.load();
     return { commands, packages };
