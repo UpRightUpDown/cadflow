@@ -97,7 +97,9 @@ function settle(space: Space, took: ReadonlyMap<number, number> = new Map()): Sp
   };
   const focus = all.find((pane) => pane.id === follow(space.focus))?.id ?? all[0]!.id;
   const zoomed = findNode(space.root, follow(space.zoom));
-  return { ...space, focus, zoom: !zoomed ? null : findNode(zoomed, focus) ? zoomed.id : focus };
+  const zoom = !zoomed ? null : findNode(zoomed, focus) ? zoomed.id : focus;
+  // A zoom on what is now the whole space shows every pane, so it is no zoom.
+  return { ...space, focus, zoom: zoom === space.root!.id ? null : zoom };
 }
 
 /**
@@ -271,7 +273,7 @@ export function arrange(layout: Layout, action: LayoutAction, ids: Ids): Layout 
       return withSpace(layout, settle({ ...space, focus: all[(index + all.length) % all.length]!.id }));
     }
     case 'zoom':
-      return withSpace(layout, { ...space, zoom: space.zoom === null ? pane().id : null });
+      return withSpace(layout, { ...space, zoom: space.zoom === null && pane().id !== space.root!.id ? pane().id : null });
     case 'out': {
       if (space.zoom === null) throw new OperationError('not-available', 'No pane is zoomed in this space.');
       // One level out from a child of the whole space is the whole space.
