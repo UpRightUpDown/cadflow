@@ -628,7 +628,12 @@ describe('Packages', () => {
       const where = packages.pages.placeOf(4, 1000);
       await expect(packages.pages.placeOf(3, 1000)).resolves.toBe('none');
       packages.pages.receive(4, { type: 'hello' });
+      // While Onshape opens the document it reads onshape, which is not where the tab settles.
+      packages.pages.receive(4, { type: 'opening', waits: true });
+      packages.pages.receive(4, { type: 'place', place: 'onshape' });
       packages.pages.receive(4, { type: 'place', place: 'assembly' });
+      expect(await Promise.race([where, Promise.resolve('waiting')])).toBe('waiting');
+      packages.pages.receive(4, { type: 'opening', waits: false });
       await expect(where).resolves.toBe('assembly');
       // Loading again, it is nowhere until it says, even none; loading somewhere that is no document says none.
       shown.load(doc);
@@ -640,6 +645,11 @@ describe('Packages', () => {
       const left = packages.pages.placeOf(4, 1000);
       shown.load('https://cad.onshape.com/signin');
       await expect(left).resolves.toBe('none');
+      // A crash ends the wait at once, long before its limit.
+      shown.load(doc);
+      const crashed = packages.pages.placeOf(4, 60_000);
+      packages.pages.gone(4);
+      await expect(crashed).resolves.toBeNull();
     });
 
     it('keeps a page awake while a step runs in it, and lets it go once the step ends or the page loads again', () => {

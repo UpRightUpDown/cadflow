@@ -851,19 +851,10 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
-  // Until Onshape has a tab of the document on screen, the place is not looked at: a document with
-  // no tab open yet is `onshape`, which main would take as where the tab settled.
-  let shownOnce = false;
   // The packages with a step in parts open in this tab.
   const inParts = new Set<string>();
   function check(): void {
     if (!toolkit) return;
-    if (!shownOnce) {
-      if (!toolkit.ready()) return;
-      shownOnce = true;
-      // Said even where the tab on screen is no document model, so main does not wait on it forever.
-      if (toolkit.place() === 'none') host.send({ type: 'place', place });
-    }
     const now = toolkit.place();
     const shown = toolkit.element();
     if (now !== place) {

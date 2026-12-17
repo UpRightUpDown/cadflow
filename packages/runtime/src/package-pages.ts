@@ -286,12 +286,13 @@ export class PackagePages {
     });
   }
 
-  // Undefined while a document has not said where it is yet.
+  // Undefined while a document has not said where it is yet, or Onshape is still opening it: until
+  // then a document reads `onshape`, which is not where it settles.
   #knownPlace(id: number): PagePlace | null | undefined {
     const page = this.#pages.get(id);
-    if (!page) return null;
+    if (!page || this.#gone.has(id)) return null;
     if (!isOnshapeDocument(page.link.url())) return 'none';
-    return page.placeSaid ? page.place : undefined;
+    return page.placeSaid && !this.#opening.has(id) ? page.place : undefined;
   }
 
   #placesKnown(): void {
@@ -317,6 +318,7 @@ export class PackagePages {
       page.step = null;
     }
     this.#gone.add(id);
+    this.#placesKnown();
     this.#end(id, page, 'the tab stopped working before the command finished.');
   }
 
@@ -819,6 +821,7 @@ export class PackagePages {
       case 'opening':
         if (message.waits) this.#opening.add(id);
         else this.#opening.delete(id);
+        this.#placesKnown();
         this.#holdCalls();
         return;
       case 'input':

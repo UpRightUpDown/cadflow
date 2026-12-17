@@ -95,42 +95,6 @@ const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packa
 const codeOf = (call: string) => `try { return await ${call}; } catch (e) { return { code: e.code, message: e.message }; }`;
 
 describe('startPage', () => {
-  it('says no place before Onshape has a tab of its document on screen, though the address changed meanwhile', async () => {
-    vi.useFakeTimers();
-    try {
-      let ready = false;
-      let place: 'onshape' | 'assembly' = 'onshape';
-      const page = tab({ ready: () => ready, place: () => place });
-      const sent = [page.send(packages([])), page.send({ type: 'navigated' })];
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(page.of('place')).toEqual([]);
-      ready = true;
-      place = 'assembly';
-      await vi.advanceTimersByTimeAsync(600);
-      await Promise.all(sent);
-      expect(page.of('place')).toEqual([{ type: 'place', place: 'assembly' }]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says none once Onshape has a tab on screen that is no document model, so main does not wait on it', async () => {
-    vi.useFakeTimers();
-    try {
-      let ready = false;
-      const page = tab({ ready: () => ready, place: () => 'none' });
-      const sent = page.send(packages([]));
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(page.of('place')).toEqual([]);
-      ready = true;
-      await vi.advanceTimersByTimeAsync(600);
-      await sent;
-      expect(page.of('place')).toEqual([{ type: 'place', place: 'none' }]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('says hello, then starts each package in a world of its own', async () => {
     const page = tab();
     expect(page.sent[0]).toEqual({ type: 'hello' });
