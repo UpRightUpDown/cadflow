@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drawnNow, pageWorld } from './onshape-base.ts';
+import { pageWorld } from './onshape-base.ts';
 import { dialogsKit } from './onshape-dialogs.ts';
 import { pageKit } from './onshape-page.ts';
 
@@ -413,12 +413,13 @@ describe('onshapePage', () => {
     expect(onshapePage(root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it("reads what the view draws at once for the selection, as with a dialog's preview showing", async () => {
+  it("reads what the view draws at once for the selection, as with a dialog's preview showing, only for cadflow's own code", async () => {
     const { root, element } = page();
     geometry(element, root);
     // The view shows another version than the model's, as a feature dialog's preview does, for good.
     Object.assign(element.attributes, { microversionId: { theId: 'preview' } });
-    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
+    expect(onshapePage(root).calls()).toMatchObject({ 'partStudio.drawnGeometry': { own: true }, 'assembly.drawnGeometry': { own: true } });
+    await expect(onshapePage(root).call('partStudio.drawnGeometry', { ids: ['corner'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
   });
 
   it('refuses at once, rather than wait, to read what the view draws while it still shows another tab', async () => {
@@ -426,7 +427,7 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     // Another tab's ids may be the same, so its faces must never answer for this one's.
     studio.id = 'e0';
-    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
+    await expect(onshapePage(root).call('partStudio.drawnGeometry', { ids: ['corner'] })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
   });
 
   it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {

@@ -205,23 +205,20 @@ export interface DocumentWorkspace {
  * Where an instance or a row of a Bill of Materials comes from: Onshape's ids, and the tab's name
  * when the tab is in this workspace. A part's id is unique only within its tab, so two sources are
  * of the same part only when all their ids match, though maybe in different configurations:
- * `assembly.configuration` reads an instance's. These are read in a workspace; in a version of the
- * document, Onshape may name the version in a row's source and not in an instance's.
+ * `assembly.configuration` reads an instance's. A row of an Onshape item, such as glue, comes from
+ * no tab: its ids are `''`.
  */
 export interface PartSource {
-  /** The document's id, or `''` when Onshape's address for the part is of a shape cadflow does not read. */
+  /** The document's id. */
   documentId: string;
-  /**
-   * The version's id, or `''` when it follows a tab of a workspace or is at a point in a
-   * workspace's history, or the address is not read.
-   */
+  /** The version's id, or `''` when it follows a tab of this workspace. */
   versionId: string;
   /** The tab's id. */
   elementId: string;
   /**
    * The tab's name, such as `Part Studio 1`, when it is a tab of this workspace. It is null for a
-   * version, a point in history, another workspace or another document, and for a tab this
-   * workspace no longer has. `documents.contents` names a version's tabs.
+   * version or another document, and for a tab this workspace no longer has. `documents.contents`
+   * names a version's tabs.
    */
   tab: string | null;
   /** The part's id, or `''` for an Assembly. */
@@ -298,8 +295,9 @@ export type FeatureReference = { feature: string };
  * - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's,
  *   takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or
  *   name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs
- *   to check each value before anything is sent; one it cannot read takes its inputs by id, and
- *   so does a feature an earlier change in the same part of a step adds, which is not there yet.
+ *   to check each value before anything is sent, and refuses the step when Onshape does not offer
+ *   that Part Studio. A feature an earlier change in the same part of a step adds is not there yet,
+ *   so its reference takes its inputs by id.
  *   Inputs left out keep their values. An input passed through from this Part Studio's
  *   configuration takes the value and follows it no more. cadflow sets only a reference that
  *   points at a Part Studio already, as Onshape's dialog makes one.
@@ -925,11 +923,11 @@ export interface MassProperties {
   withoutMaterial: string[];
 }
 
-/** A row of an Assembly's Bill of Materials: a part in one configuration. */
+/** A row of an Assembly's Bill of Materials: a part in one configuration, or an Onshape item such as glue. */
 export interface BillOfMaterialsRow {
   /** The row's id. */
   id: string;
-  /** The part's name. */
+  /** The part's or item's name. */
   name: string;
   /** Its part number in this row's configuration, or `''` when it has none. */
   partNumber: string;

@@ -8,8 +8,8 @@
 
 import { call, fail, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-/** Adds shapes to the toolkit, and answers how to end a caller's shapes, or every caller's with none named. */
-export function shapesKit(world: PageWorld): { endEffects(owner: string): void } {
+/** Adds shapes to the toolkit, and ends a caller's shapes, or every caller's with none named, when effects end. */
+export function shapesKit(world: PageWorld): void {
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
   type UIElement = { updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void; removeMeshIncrements(): void; setTransform(transform: Float64Array | null): void; remove(): void };
@@ -492,9 +492,11 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     }
     return { shapes, frame };
   }
-  type Fn = { needs: string[]; run: (args: Any, owner: string) => unknown };
+  // Without `places`, it works anywhere.
+  type Fn = { places?: Place[]; needs: string[]; run: (args: Any, owner: string) => unknown };
   const functions: Record<string, Fn> = {
     'view.addShapes': {
+      places,
       needs: ['scene'],
       run: (args, owner) => {
         const { shapes, frame } = planned(args);
@@ -511,6 +513,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       },
     },
     'view.updateShapes': {
+      places,
       needs: ['scene'],
       run: (args, owner) => {
         const group = owned(args, owner);
@@ -533,6 +536,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       },
     },
     'view.moveShapes': {
+      places,
       needs: ['scene'],
       run: (args, owner) => {
         const group = owned(args, owner);
@@ -559,6 +563,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
         scene.viewer.requestDraw();
       },
     },
+    // Gone already is as good as removed, wherever it is asked for.
     'view.removeShapes': {
       needs: [],
       run: (args, owner) => {
@@ -568,7 +573,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     },
   };
 
-  function endEffects(owner: string): void {
+  world.endsEffects((owner) => {
     for (const [id, group] of groups) if (owner === '' || group.owner === owner) erase(id);
     unstick();
     try {
@@ -576,7 +581,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     } catch {
       // No view to draw again.
     }
-  }
+  });
 
   world.add({
     pieces,
@@ -586,8 +591,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
         {
           // Shapes are the caller's, and end when it stops or the tab leaves its place.
           owner: 'effect',
-          // Gone already is as good as removed, wherever it is asked for.
-          ...(name === 'view.removeShapes' ? {} : { places }),
+          ...(fn.places ? { places: fn.places } : {}),
           needs: fn.needs,
           run: (args) => {
             if (typeof args.owner !== 'string' || args.owner === '') throw new RangeError('The caller was not given.');
@@ -598,5 +602,4 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       ]),
     ),
   });
-  return { endEffects };
 }

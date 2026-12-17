@@ -154,8 +154,16 @@ const names = [
   'ui.document.GBTUiInsertableAssembly',
   ...Object.keys(defaults),
 ];
-// Onshape's spline fit, here one whose end slopes come to 0.03 across and -0.03 up.
-const fit = (points: [number, number][]) => ({ degree: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], cpts: [points[0]!, [points[0]![0] + 0.01, 0], [0, points.at(-1)![1] + 0.01], points.at(-1)!] });
+// Onshape's spline library's general fit, here one whose end slopes come to 0.03 across and -0.03
+// up. It solves through its matrix, with the vector methods it is given, which it keeps for a test.
+type Vectors = { create(): Float32Array; clone(a: number[]): Float32Array; dist(a: number[], b: number[]): number; scale(out: Float32Array, a: number[], by: number): Float32Array; subtract(out: Float32Array, a: number[], b: number[]): Float32Array };
+const fitted: { vectors?: Vectors; closed?: boolean } = {};
+const matrix = { solveGeneric: (_rows: unknown[], vectors: Vectors) => void (fitted.vectors = vectors) };
+function generalFit(points: [number, number][], vectors: Vectors, options: { closed: boolean }) {
+  matrix.solveGeneric([], vectors);
+  fitted.closed = options.closed;
+  return { degree: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], cpts: [points[0]!, [points[0]![0] + 0.01, 0], [0, points.at(-1)![1] + 0.01], points.at(-1)!] };
+}
 function classOf(name: string) {
   const made = class {
     constructor() {
@@ -225,7 +233,7 @@ const specFor = (type: string, namespace = '') => {
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -719,7 +727,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     getActiveFeatureListController: () => featureList,
     // As Onshape's part list builds a rename of a part.
     getActivePartListController: () => ({
-      partListModel: { getPartsArray: listedParts },
+      partListModel: { getPartsArray: options.partsNotArray ? () => null : listedParts },
       createRenameMessage: (fields: Fields) => make('ui.GBTUiPartProperty', { name: fields.newName, partQuery: { transientId: [fields.nodeId] }, editDescription: `Rename part : ${String(fields.newName)}` }),
     }),
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
@@ -755,13 +763,13 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return { material };
     },
   };
-  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '11' ? { BO: fit } : {}), {
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '10' ? { BO: (points: [number, number][]) => points, aG: generalFit, ...(options.twoFits ? { cG: generalFit } : {}), eq: class {} } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
     m: {
       '3': () => 'nothing here',
       '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'),
       '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }'),
-      '10': new Function('e', 't', 'n', 'var Mn=n(11); return class { commit(){ const e={}; e.editDescription=e.constructEditMessage("Insert","spline"); return (0,Mn.BO)(n,{closed:e.isClosed}) } }'),
+      '10': new Function('e', 't', 'n', 'function m(e,t,n){ return v.solveGeneric(I,t) }'),
     },
   });
   const chunks: unknown[] = [];
@@ -973,6 +981,25 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual([]);
   });
 
+  it("fits a spline with Onshape's general fit and 2D vectors in single precision, as its spline tool does", async () => {
+    const page = studio();
+    const sketch = { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [10, 10], [20, 0]], closed: false }] };
+    expect(await onshapeChanges(page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch }]) })).toHaveProperty('value');
+    const vectors = fitted.vectors!;
+    expect(fitted.closed).toBe(false);
+    expect(vectors.clone([0.1, 0.2])).toEqual(Float32Array.of(0.1, 0.2));
+    expect(vectors.create()).toEqual(new Float32Array(2));
+    expect(vectors.dist([1, 1], [4, 5])).toBe(5);
+    expect(vectors.scale(vectors.create(), [0.1, 3], 3)).toEqual(Float32Array.of(Math.fround(0.3), 9));
+    expect(vectors.subtract(vectors.create(), [0.3, 1], [0.1, 2])).toEqual(Float32Array.of(Math.fround(0.3 - 0.1), -1));
+  });
+
+  it("turns off only splines when Onshape's spline library has two functions that could be its fit", async () => {
+    const changes = onshapeChanges(studio({ twoFits: true }).root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }] } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('splineFit') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ slot: 'l', width: 1 }, { line: 'l', from: [0, 0], to: [5, 0] }] } }]) })).toHaveProperty('value');
+  });
+
   it('turns off only splines when Onshape\'s spline fit cannot be found', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root, ['splineFit']);
@@ -1077,17 +1104,15 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual([]);
   });
 
-  it("inserts from a version whose inputs it cannot read by its lists' ids, as Onshape's own query takes them, and nothing else", async () => {
-    const page = studio({ otherStudio: true, versionsUnreadable: true });
-    const changes = onshapeChanges(page.root);
+  it('refuses an insert in a configuration from a version whose inputs it cannot read, and sends nothing', async () => {
     const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
-    const run = (configuration: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration } }]) });
-    expect(await run({ List_bolt: 'M3' })).toHaveProperty('value');
-    expect(await run({ List_bolt: 'M3', Long: true })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('only list inputs there') } });
-    // A read that never answers leaves the same query to try.
+    const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) };
+    const refused = studio({ otherStudio: true, versionsUnreadable: true });
+    expect(await onshapeChanges(refused.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape offers nothing to insert from that tab') } });
+    expect(refused.sent).toEqual([]);
     const silent = studio({ otherStudio: true, versionsUnreadable: 'silent' });
-    const silentChanges = onshapeChanges(silent.root);
-    expect(await silentChanges.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) })).toHaveProperty('value');
+    expect(await onshapeChanges(silent.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'failed' } });
+    expect(silent.sent).toEqual([]);
   });
 
   it('refuses an insert into a Part Studio that Onshape offers nothing for, before anything is sent', async () => {
@@ -1462,17 +1487,17 @@ describe('onshapeChanges', () => {
     expect(refused.sent).not.toContain('ui.GBTUiCancel');
   });
 
-  it('sets a reference to a Part Studio it cannot read by its inputs\' ids, and refuses names there', async () => {
-    const page = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
-    const changes = onshapeChanges(page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { message: expect.stringContaining('so give them by id') } });
+  it('refuses to set a reference to a Part Studio it cannot read, by ids or names, and sends nothing', async () => {
+    const step = (parameters: unknown) => ({ elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: parameters } }]) });
+    const unread = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
+    const refused = { error: { code: 'invalid-args', message: "cadflow cannot read the inputs of the Part Studio importDerived's partStudio points at, so it cannot set them." } };
+    expect(await onshapeChanges(unread.root).call('partStudio.change', step({ List_src: 'Large' }))).toEqual(refused);
+    expect(await onshapeChanges(unread.root).call('partStudio.change', step({ Size: 'Small' }))).toEqual(refused);
+    expect(unread.sent).toEqual([]);
     // A reference whose source cadflow cannot make out is the same.
     const odd = studio({ derived: true, derivedFrom: 'something else' });
-    const oddRun = (step: unknown[]) => onshapeChanges(odd.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await oddRun([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
-    expect(await oddRun([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('so give them by id') } });
+    expect(await onshapeChanges(odd.root).call('partStudio.change', step({ List_src: 'Large' }))).toEqual(refused);
+    expect(odd.sent).toEqual([]);
   });
 
   it('sets a length, a checkbox and text a Derived feature takes, each as its kind takes it, and refuses a value of the wrong kind', async () => {
@@ -2560,15 +2585,17 @@ describe('onshapeChanges', () => {
     expect(limited.sent).toEqual([]);
   });
 
-  it('refuses a library or a material it cannot find, naming what is there and the names it may mean, and sends nothing', async () => {
+  it('refuses a library or a material it cannot find, naming what is there, and sends nothing', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
     const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
-    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
-    // A name spelled another way still finds the material it means.
-    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
+    // Only the exact name finds a material: one spelled another way is not guessed at.
+    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Its materials are Aluminum - 6061') } });
+    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminium - 6061. Its materials are Aluminum - 6061') } });
     expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
     expect(page.sent).toEqual([]);
+    // A name read back with spaces around it is still the library's own.
+    expect(await go({ name: ' Aluminum - 6061 ' })).toHaveProperty('value');
   });
 
   it('keeps a hidden part hidden when its color or material changes', async () => {
@@ -2812,6 +2839,12 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges(page.root, ['materialLibraries']);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialLibraries') } });
+  });
+
+  it("turns off only part changes when Onshape's part list answers no list, and keeps the rest", async () => {
+    const changes = onshapeChanges(studio({ partsNotArray: true }).root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('partProperties') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toMatchObject({ value: {} });
   });
 
   it('turns off only part changes when the material builder is missing, and keeps the rest', async () => {

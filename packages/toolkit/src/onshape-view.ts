@@ -903,7 +903,7 @@ export function viewKit(world: PageWorld): void {
   }
 
   // The effects of every caller, or of the one named.
-  function endEffects(owner: string): unknown {
+  function endEffects(owner: string): void {
     const all = owner === '';
     const mine = all ? [...highlighted.keys()] : highlighted.has(owner) ? [owner] : [];
     if (mine.length > 0) {
@@ -923,7 +923,6 @@ export function viewKit(world: PageWorld): void {
         isolating = null;
       }
     }
-    return {};
   }
 
   // `tab`: the function shows something on the tab on screen, and waits for an item not shown yet.
@@ -963,7 +962,6 @@ export function viewKit(world: PageWorld): void {
       },
     },
     'view.isolate': { owner: 'effect', needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
-    'view.endEffects': { own: true, needs: [], tab: true, run: (_, owner) => endEffects(owner) },
     'view.camera': { needs: ['viewCamera'], run: cameraNow },
     'view.setCamera': { needs: ['viewCamera'], run: setCamera },
     'view.namedViews': { needs: ['viewCamera', 'namedViews'], run: async () => Object.keys(await namedViews()) },
@@ -979,6 +977,21 @@ export function viewKit(world: PageWorld): void {
   // yet. Calls made meanwhile wait their turn, so they land in the order they were made, an end of
   // effects too.
   let waiting: Promise<unknown> | null = null;
+  const queue = (run: Promise<unknown>) => {
+    waiting = run;
+    const done = () => {
+      if (waiting === run) waiting = null;
+    };
+    run.then(done, done);
+    return run;
+  };
+  const inTurn = (run: () => unknown) => (waiting ? queue(waiting.catch(() => undefined).then(run)) : run());
+  world.endsEffects((owner) =>
+    inTurn(() => {
+      sameTab();
+      return endEffects(owner);
+    }),
+  );
   const onTab = (name: string, fn: Fn) => (given: Any) => {
     const owner = typeof given.owner === 'string' ? given.owner : '';
     const attempt = () => {
@@ -989,21 +1002,13 @@ export function viewKit(world: PageWorld): void {
     const settle = async (): Promise<unknown> => {
       for (const until = Date.now() + 10_000; ; await wait(250)) {
         // A call made for one tab never lands in another.
-        if (name !== 'view.endEffects' && elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
+        if (elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
         try {
           return attempt();
         } catch (error) {
           if (!(error instanceof NotShown) || Date.now() >= until) throw error;
         }
       }
-    };
-    const queue = (run: Promise<unknown>) => {
-      waiting = run;
-      const done = () => {
-        if (waiting === run) waiting = null;
-      };
-      run.then(done, done);
-      return run;
     };
     if (waiting) return queue(waiting.catch(() => undefined).then(settle));
     try {
@@ -1019,8 +1024,7 @@ export function viewKit(world: PageWorld): void {
       name,
       {
         ...rest,
-        // Ending effects works anywhere: they end with the tab they were shown on.
-        ...(name === 'view.endEffects' ? {} : { places }),
+        places,
         run: tab ? onTab(name, { ...rest, run }) : (given: Any) => run(given, typeof given.owner === 'string' ? given.owner : ''),
       },
     ]),

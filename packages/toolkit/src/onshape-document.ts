@@ -29,7 +29,6 @@ export function documentKit(world: PageWorld): void {
     return world.findRequire()(found[0]!);
   };
 
-  let unitsGetter: (() => unknown) | undefined;
   const bomMessages = [
     'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
     'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
@@ -48,16 +47,11 @@ export function documentKit(world: PageWorld): void {
     // The workspace's units, as Onshape's units dialog reads and shows them. Onshape keeps one for
     // the open document and updates it when the server sends the document's units.
     units: () => {
-      // The module's getter of the units model, told from its other exports by what it answers.
-      const answers = (value: unknown) => {
-        try {
-          return has((value as () => unknown)(), 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision');
-        } catch {
-          return false;
-        }
-      };
-      unitsGetter ??= Object.values(moduleWith('getAsGBTModelSettings(){')).find((value) => typeof value === 'function' && answers(value)) as (() => unknown) | undefined;
-      const model = unitsGetter?.();
+      // The module that holds the units model exports one thing, its getter, whose own source is
+      // only minified names. Any other shape is Onshape's page changing.
+      const exported = Object.values(moduleWith('getAsGBTModelSettings(){'));
+      if (exported.length !== 1 || typeof exported[0] !== 'function') throw shapeless();
+      const model = (exported[0] as () => unknown)();
       if (!has(model, 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision')) throw shapeless();
       return model;
     },
@@ -270,7 +264,11 @@ export function documentKit(world: PageWorld): void {
   // kept from before may be stale. cadflow never takes it back itself, which would stop a pane the
   // person has open.
   type Table = { nodeId: string; tableRows: Row[] };
-  type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any> };
+  // A Bill of Materials row's item: its part and configuration, and the tab it comes from, as
+  // Onshape's own pane reads them to open that tab.
+  type Source = { fullElementId?: { elementId?: unknown }; getSourceDocumentId(): unknown; getDocumentVersionId(): unknown };
+  type Item = { partId?: unknown; apiConfiguration?: unknown; itemDefinitionId?: unknown; sourceElement?: Source };
+  type Row = { Id: string; name?: string; uniqueItemId?: Item; columnIdToCell?: Record<string, Any> };
   // The id of the Bill of Materials' part number column.
   const partNumber = '57f3fb8efa3416c06701d60f';
   // Kept per connection: each workspace the tab opens has its own, and a table the one before
@@ -340,7 +338,7 @@ export function documentKit(world: PageWorld): void {
     what: 'the Bill of Materials',
   };
   const table = (elementId: string) => pushed(billOfMaterials, elementId);
-  // The open workspace and its tabs' names by id, read together. The names are extra: without
+  // The open document and its tabs' names by id, read together. The names are extra: without
   // them a source has its ids.
   const tabNames = () => {
     const model = use('documentModel') as Model & { getElements?: () => { get(key: string): unknown }[] };
@@ -351,30 +349,36 @@ export function documentKit(world: PageWorld): void {
         if (typeof id === 'string' && typeof name === 'string') names.set(id, name);
       }
     } catch {}
-    return { documentId: model.get('documentId'), workspaceId: model.get('workspaceId'), names };
+    return { documentId: model.get('documentId'), names };
   };
-  // A row's part, from the address Onshape keeps its metadata at: its document, workspace or
-  // version or point in its history, tab, id and configuration. Standard content's address has a
-  // segment of its own before the part. An address of another shape still gives the tab and part.
+  // A row's part, from its item. A tab of this workspace names no document or version, and is
+  // named by the tab bar, as an instance's is; one of a version, of another document or of standard
+  // content names both. An Onshape item, such as glue, is defined by the item list, not a tab.
   const rowOf = (row: Row, open = tabNames()) => {
-    const href = String(row.metadataUpdateHref ?? '');
-    const [, documentId = '', at = '', atId = '', history] = /\/d\/([^/]+)\/([wvm])\/([^/]+)\/(m\/[^/]+\/)?e\//.exec(href) ?? [];
-    const [, elementId = '', partId = ''] = /\/e\/([^/]+)(?:\/c\/[^/]+)?\/p\/([^/?]+)/.exec(href) ?? [];
-    const configuration = new URL(href, 'https://onshape').searchParams.get('configuration') ?? '';
+    const item = row.uniqueItemId;
+    const from = item?.sourceElement;
+    if (!item || !from || !has(from, 'getSourceDocumentId', 'getDocumentVersionId')) throw shapeless();
+    const [named, versionId, elementId] = [from.getSourceDocumentId(), from.getDocumentVersionId(), from.fullElementId?.elementId];
+    const { partId, apiConfiguration: configuration, itemDefinitionId = '' } = item;
+    const strings = [named, versionId, elementId, partId, configuration, itemDefinitionId];
+    if (!strings.every((value) => typeof value === 'string')) throw shapeless();
+    const [given, version, tabId, part, chosen] = strings as [string, string, string, string, string, string];
+    const isItem = itemDefinitionId !== '';
+    if (!isItem && tabId === '') throw shapeless();
+    // An item's ids are Onshape's own, empty: only a part of this workspace takes the open document.
+    const documentId = isItem ? given : given || String(open.documentId);
     const cell = row.columnIdToCell?.[partNumber] as { parameter?: { value?: unknown } } | undefined;
-    // A tab of the open workspace now, not at a point in its history.
-    const here = documentId === open.documentId && at === 'w' && atId === open.workspaceId && !history;
     return {
       id: row.Id,
       name: String(row.name ?? ''),
       partNumber: typeof cell?.parameter?.value === 'string' ? cell.parameter.value : '',
       source: {
         documentId,
-        versionId: at === 'v' ? atId : '',
-        elementId,
-        tab: here ? (open.names.get(elementId) ?? null) : null,
-        partId: decodeURIComponent(partId),
-        configuration: configuration === 'default' ? '' : configuration,
+        versionId: version,
+        elementId: tabId,
+        tab: !isItem && documentId === open.documentId && version === '' ? (open.names.get(tabId) ?? null) : null,
+        partId: part,
+        configuration: chosen === 'default' ? '' : chosen,
       },
     };
   };

@@ -107,4 +107,41 @@ describe('the shared base of the toolkit', () => {
     const unbound: CallFlags = { inTurn: true };
     expect([shown, unbound]).toHaveLength(2);
   });
+
+  it("ends every kit's effects in one own call, for one caller or all, and answers once a queued end is done", async () => {
+    const world = pageWorld({});
+    const ended: string[] = [];
+    let finish = () => {};
+    world.endsEffects((owner) => void ended.push(`view ${owner}`));
+    world.endsEffects((owner) => new Promise<void>((resolve) => (finish = () => (ended.push(`shapes ${owner}`), resolve()))));
+    expect(world.calls()['view.endEffects']).toEqual({ own: true });
+    const answer = world.call('view.endEffects', { owner: 'acme' });
+    expect(ended).toEqual(['view acme']);
+    finish();
+    expect(await answer).toEqual({ value: {} });
+    expect(ended).toEqual(['view acme', 'shapes acme']);
+  });
+
+  it("answers a kit's rejected end once every other kit's end is done", async () => {
+    const world = pageWorld({});
+    let finish = () => {};
+    let done = false;
+    world.endsEffects(() => Promise.reject(new RangeError('no such caller')));
+    world.endsEffects(() => new Promise<void>((resolve) => (finish = () => ((done = true), resolve()))));
+    const answer = world.call('view.endEffects', { owner: 'acme' });
+    finish();
+    expect(await answer).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(done).toBe(true);
+  });
+
+  it("ends every kit's effects though one kit's end throws, and answers that kit's error", async () => {
+    const world = pageWorld({});
+    const ended: string[] = [];
+    world.endsEffects(() => {
+      throw new RangeError('no such caller');
+    });
+    world.endsEffects((owner) => void ended.push(`shapes ${owner}`));
+    expect(await world.call('view.endEffects', { owner: 'acme' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(ended).toEqual(['shapes acme']);
+  });
 });
