@@ -12,7 +12,7 @@ import { tabsList } from '@cadflow/contracts/operations';
 import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { keysList, shellShow } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, press as pressAt } from '../src/input.ts';
 import { keyboard } from '../src/keyboard.ts';
@@ -49,8 +49,14 @@ for (const theme of ['light', 'dark'] as const) {
   const { env, press } = keyboard();
   const app = await launchApp({ theme, env, packages: ['acme.typed'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": ["acme.typed"] }\n' } });
   const { client } = app;
-  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
-  const shellPage = await findPage(join(app.run, 'profile'), 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
+  // A page not found still closes the app.
+  const [overlay, shellPage] = await Promise.all([
+    findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage),
+    findPage(join(app.run, 'profile'), 'the shell page', isShellPage),
+  ]).catch(async (error: unknown) => {
+    await app.quit();
+    throw error;
+  });
   try {
     await pick(client, overlay, 'short edges', 'acme.typed.short');
     await key(overlay, 'Enter');
