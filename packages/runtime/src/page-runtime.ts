@@ -1049,14 +1049,13 @@ export function startPage(host: PageHost): void {
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
   }
   // The workspaces cadflow's other tabs have open, which the main process reads from their addresses.
+  // It answers at once, and a call that is never answered ends with its page, so none is timed out.
   const openAsked = new Map<number, (workspaces: string[]) => void>();
   let nextOpen = 1;
-  // Null when no answer comes in time, and the toolkit then deletes nothing.
   const workspacesOpen = () =>
-    new Promise<string[] | null>((resolve) => {
+    new Promise<string[]>((resolve) => {
       const call = nextOpen++;
-      const timer = setTimeout(() => (openAsked.delete(call), resolve(null)), 5000);
-      openAsked.set(call, (workspaces) => (clearTimeout(timer), resolve(workspaces)));
+      openAsked.set(call, resolve);
       host.send({ type: 'workspacesOpen', call });
     });
   // With nobody to ask, the change goes on at once, so it keeps its place in turn.

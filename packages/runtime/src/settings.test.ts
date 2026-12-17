@@ -391,6 +391,18 @@ describe('Settings', () => {
       expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
     });
 
+    it('says why when the saved secrets cannot be opened, and still lists every setting', () => {
+      const refused = () => {
+        throw new Error('The saved secrets could not be opened');
+      };
+      const { settings } = withSecret(undefined, { read: refused, has: refused, ownedBy: refused, write: refused, forget: refused });
+      expect(() => settings.secret('acme.key')).toThrow(expect.objectContaining({ code: 'not-available', message: 'The saved secrets could not be opened' }));
+      expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved', message: 'The saved secrets could not be opened' }));
+      expect(() => settings.reset('acme.key')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+      expect(() => settings.forgetSecretsOf('acme')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+      expect(settings.list().find((s) => s.id === 'acme.key')).toMatchObject({ value: '', changed: false });
+    });
+
     it('reads only secrets as secrets', () => {
       const { settings } = withSecret();
       expect(() => settings.secret('tabs.restore')).toThrow(expect.objectContaining({ code: 'setting-not-found' }));

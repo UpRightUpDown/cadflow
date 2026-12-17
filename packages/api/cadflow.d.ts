@@ -1447,7 +1447,7 @@ export interface Secrets {
    * Answers your secret, or null while none is saved.
    * @places app
    * @throws setting-not-found Your manifest declares no secret with that id.
-   * @throws not-available Page code called it: only your host reads a secret.
+   * @throws not-available Page code called it, since only your host reads a secret, or cadflow could not open the saved secrets when it started. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const token = await cadflow.secrets.get('acme.token');
@@ -1463,7 +1463,7 @@ export interface Secrets {
    * @throws setting-not-found Your manifest declares no secret with that id.
    * @throws not-allowed Page code gave a value rather than null.
    * @throws invalid-args The value is not a text of at most 4000 characters, or null.
-   * @throws not-saved The system has no key store, or it would not save the secret. The message says why.
+   * @throws not-saved The system has no key store, it would not save the secret, or cadflow could not open the saved secrets when it started. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * await cadflow.secrets.set('acme.token', null);
