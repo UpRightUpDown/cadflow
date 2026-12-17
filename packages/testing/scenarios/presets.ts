@@ -16,9 +16,12 @@ import { commandsList, keysAdd, keysChange, keysList, keysRemove, shellShow } fr
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
+import { saw } from '../src/evidence.ts';
+import { poll } from '../src/poll.ts';
+import { button, press as pressAt } from '../src/input.ts';
 
 // A package whose command keeps every set of arguments it was run with, in its data folder.
 const source = mkdtempSync(join(tmpdir(), 'cadflow-acme-presets-'));
@@ -84,7 +87,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknow
 
 for (const theme of ['light', 'dark'] as const) {
   const portFile = join(keyboardFolder, `${theme}.port`);
-  const app = await launchApp({ env: { CADFLOW_THEME: theme, NODE_OPTIONS: `--require "${keyboard.replaceAll('\\', '/')}"`, CADFLOW_SCENARIO_KEYBOARD: portFile }, files: { 'settings.json': quietStart } });
+  const app = await launchApp({ theme, env: { NODE_OPTIONS: `--require "${keyboard.replaceAll('\\', '/')}"`, CADFLOW_SCENARIO_KEYBOARD: portFile }, files: { 'settings.json': quietStart } });
   const { client, userFolder } = app;
   const profile = join(app.run, 'profile');
   const opened: Page[] = [];
@@ -93,12 +96,12 @@ for (const theme of ['light', 'dark'] as const) {
   const runs = () => (existsSync(runsFile) ? (JSON.parse(readFileSync(runsFile, 'utf8')) as unknown[]) : []);
   // Presses a letter with Ctrl, Alt or Shift on the shell's page.
   const press = async (keys: { key: string; ctrl?: boolean; alt?: boolean; shift?: boolean }) => {
-    const port = await waitFor('the keyboard', async () => (existsSync(portFile) ? readFileSync(portFile, 'utf8') : null));
+    const port = await poll('the keyboard', async () => (existsSync(portFile) ? readFileSync(portFile, 'utf8') : null));
     const modifiers = [...(keys.ctrl ? ['control'] : []), ...(keys.alt ? ['alt'] : []), ...(keys.shift ? ['shift'] : [])];
     const answer = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body: JSON.stringify({ keyCode: keys.key.toUpperCase(), modifiers }) });
     assert.equal(await answer.text(), 'pressed');
   };
-  const ran = (count: number) => waitFor(`run ${count} of the command`, async () => (runs().length >= count ? runs() : null));
+  const ran = (count: number) => poll(`run ${count} of the command`, async () => (runs().length >= count ? runs() : null));
   try {
     const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
     opened.push(overlay);
@@ -115,20 +118,20 @@ for (const theme of ['light', 'dark'] as const) {
         ['Ctrl+Alt+J', 'you', true, { under: '0.5 mm', strict: true }],
       ],
     );
-    console.log(`  ${theme}: keys.add saved the preset in keys.json as { "id", "args" }`);
+    saw(`${theme}: keys.add saved the preset in keys.json as { "id", "args" }`);
 
     await press({ key: 'j', ctrl: true, alt: true });
     assert.deepEqual(await ran(1), [{ under: '0.5 mm', strict: true }]);
     await press({ key: 'y', alt: true, shift: true });
     assert.deepEqual(await ran(2), [{ under: '0.5 mm', strict: true }, {}]);
-    console.log(`  ${theme}: Ctrl+Alt+J ran the command with its preset; the package's own Alt+Shift+Y ran it with none`);
+    saw(`${theme}: Ctrl+Alt+J ran the command with its preset; the package's own Alt+Shift+Y ran it with none`);
 
     // The palette, the menu and the Packages screen show only the command's own keys.
     const info = (await client.call(commandsList, {})).commands.find((c) => c.id === 'acme.presets.say');
     assert.deepEqual(info?.keys, ['Alt+Shift+Y']);
     const packaged = (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.presets')?.commands.find((c) => c.id === 'acme.presets.say');
     assert.deepEqual(packaged?.keys, ['Alt+Shift+Y']);
-    console.log(`  ${theme}: commands.list and packages.list show only Alt+Shift+Y for the command, not the preset's key`);
+    saw(`${theme}: commands.list and packages.list show only Alt+Shift+Y for the command, not the preset's key`);
 
     // A long preset wraps in full under its keys, as a short one shows on one line.
     // It has no space to break at, so it wraps only because the line may break anywhere.
@@ -140,43 +143,43 @@ for (const theme of ['light', 'dark'] as const) {
         const line = [...document.querySelectorAll('p')].find((p) => p.textContent === ${JSON.stringify(text)});
         return !!line && line.scrollWidth <= line.clientWidth && line.getBoundingClientRect().height > 0;
       })()`);
-    await waitFor('the short preset', () => values('under: "0.5 mm", strict: true'));
-    await waitFor('the long preset, whole and wrapped', () => values(`note: ${JSON.stringify(note)}`));
+    await poll('the short preset', () => values('under: "0.5 mm", strict: true'));
+    await poll('the long preset, whole and wrapped', () => values(`note: ${JSON.stringify(note)}`));
     assert.ok(await overlay.read<boolean>(`document.body.innerText.includes('with a preset')`));
     await app.windowShot('keys-screen-preset');
     await client.call(shellShow, { screen: null });
     const long = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+L')!;
     await client.call(keysRemove, { keys: 'Ctrl+Alt+L', command: 'acme.presets.say', source: 'you', row: { entry: long.entry!, inText: false, args: long.args! } });
-    console.log(`  ${theme}: the Keys screen marks each preset and shows its values under its keys, a long one wrapped in full`);
+    saw(`${theme}: the Keys screen marks each preset and shows its values under its keys, a long one wrapped in full`);
 
     // cadflow's own commands, such as turning a package off, cannot have a preset.
     assert.equal(await refusal(client.call(keysAdd, { keys: 'Ctrl+Alt+K', command: 'packages.turnOff', args: { id: 'acme.presets' } })), 'cannot-take-args');
     assert.equal(await refusal(client.call(keysAdd, { keys: 'Ctrl+Alt+K', command: 'acme.presets.say', args: {} })), 'invalid-args');
-    console.log(`  ${theme}: a preset for packages.turnOff and an empty preset were refused`);
+    saw(`${theme}: a preset for packages.turnOff and an empty preset were refused`);
 
     // A program that may act sees the preset is there, not its values, and cannot write one.
     const token: string[] = [];
     const pairing = main(['pair', 'Act script', '--access', 'act', '--user-folder', userFolder], { out: (t) => token.push(t), err: () => {} });
-    await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
-    await pressButton(overlay, 'Pair');
+    await poll('the request to pair', async () => (await client.call(programsList, {})).waiting);
+    await pressAt(overlay, button('Pair'));
     assert.equal(await pairing, 0);
     program = await ControlClient.connectTo({ port: readControlFile(userFolder)!.port, token: token.join('').trim() });
     const seen = (await program.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+J');
     assert.deepEqual([seen?.argsHidden, seen?.args], [true, undefined]);
     assert.ok(!JSON.stringify(seen).includes('0.5 mm'));
     assert.equal(await refusal(program.call(keysAdd, { keys: 'Ctrl+Alt+K', command: 'acme.presets.say', args: { under: '9 mm' } })), 'not-allowed');
-    console.log(`  ${theme}: a program at act access saw argsHidden and no values, and could not add a preset`);
+    saw(`${theme}: a program at act access saw argsHidden and no values, and could not add a preset`);
 
     // An edit to keys.json since the binding was listed is refused, not applied to the new values.
     const row = { entry: listed[1]!.entry!, inText: false, args: listed[1]!.args! };
     writeFileSync(join(userFolder, 'keys.json'), keysFile.replace('"0.5 mm"', '"0.8 mm"'));
-    await waitFor('the hand edit read', async () => (await client.call(keysList, {})).bindings.some((b) => b.args?.under === '0.8 mm'));
+    await poll('the hand edit read', async () => (await client.call(keysList, {})).bindings.some((b) => b.args?.under === '0.8 mm'));
     assert.equal(await refusal(client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', row, args: { under: '1 mm' } })), 'binding-not-found');
     assert.equal(await refusal(client.call(keysRemove, { keys: 'Ctrl+Alt+J', command: 'acme.presets.say', source: 'you', row })), 'binding-not-found');
     await client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', row: { ...row, args: { under: '0.8 mm', strict: true } }, args: { under: '1 mm' } });
     await press({ key: 'j', ctrl: true, alt: true });
     assert.deepEqual((await ran(3)).at(-1), { under: '1 mm' });
-    console.log(`  ${theme}: a stale row was refused; the current one changed the preset, and the key ran with { under: "1 mm" }`);
+    saw(`${theme}: a stale row was refused; the current one changed the preset, and the key ran with { under: "1 mm" }`);
 
     // Off, the key runs nothing and keys.list says why; on again, the preset works.
     await client.call(packagesTurnOff, { id: 'acme.presets' });
@@ -186,7 +189,7 @@ for (const theme of ['light', 'dark'] as const) {
     let mark = (await client.call(eventsRead, {})).next;
     await press({ key: 'j', ctrl: true, alt: true });
     await client.call(packagesTurnOn, { id: 'acme.presets' });
-    await waitFor('the binding back', async () => (await client.call(keysList, {})).bindings.some((b) => b.keys === 'Ctrl+Alt+J' && b.runs));
+    await poll('the binding back', async () => (await client.call(keysList, {})).bindings.some((b) => b.keys === 'Ctrl+Alt+J' && b.runs));
     await press({ key: 'j', ctrl: true, alt: true });
     // Every command that finished since the key was pressed while off: none from that press.
     const finished: unknown[] = [];
@@ -200,11 +203,11 @@ for (const theme of ['light', 'dark'] as const) {
       { command: 'acme.presets.say', source: 'key' },
     ]);
     assert.deepEqual((await ran(4)).at(-1), { under: '1 mm' });
-    console.log(`  ${theme}: off, keys.list said why and the key ran nothing; on again, the key ran with its preset`);
+    saw(`${theme}: off, keys.list said why and the key ran nothing; on again, the key ran with its preset`);
 
     await client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', args: null });
     assert.match(readFileSync(join(userFolder, 'keys.json'), 'utf8'), /"command": "acme.presets.say"/);
-    console.log(`  ${theme}: args null took the preset away, leaving a plain binding`);
+    saw(`${theme}: args null took the preset away, leaving a plain binding`);
   } finally {
     await program?.close();
     for (const page of opened) page.close();
