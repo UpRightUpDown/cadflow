@@ -575,7 +575,6 @@ void app.whenReady().then(async () => {
       operations,
       userFolder: folder,
       programs,
-      functions: () => packages.outsideFunctions(),
       log: (level, message) => log.write(level, 'control', message),
     });
   } catch (error) {

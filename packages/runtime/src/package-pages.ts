@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { documentIdOf, isOnshapeDocument } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
@@ -836,22 +836,7 @@ export class PackagePages {
     return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code })) as Promise<Evaluation>;
   }
 
-  /**
-   * Shows or changes what an outside program shows in a page, in cadflow's own world there,
-   * waiting up to `wait` for the person.
-   */
-  screen(pageId: number, action: OutsideAction, args: JsonObject, wait = longestRun): Promise<unknown> {
-    const page = this.#pages.get(pageId);
-    if (!page || !page.ready || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not an Onshape document, or is still loading.'));
-    return this.#ask(pageId, 'outside control', `screen.${action}`, true, (call) => ({ type: 'screen', call, action, args }), wait);
-  }
-
-  /** Which load of a page this is, counting up each time it loads, or null once it closed. */
-  loadOf(pageId: number): number | null {
-    return this.#pages.get(pageId)?.generation ?? null;
-  }
-
-  #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage, wait = longestRun): Promise<unknown> {
+  #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
     const call = this.#nextCall++;
@@ -859,20 +844,18 @@ export class PackagePages {
     const programs = programsNow();
     const sent = message(call);
     return new Promise((resolve, reject) => {
-      // What a program shows runs no package code, so nothing else in the page is its work meanwhile.
-      const outside = sent.type === 'screen' ? [] : programs;
       // The package whose code answers it, so its time stops while that package has the person busy.
       const pkg = sent.type === 'run' || sent.type === 'eval' ? sent.package : sent.type === 'call' ? this.#source().find((p) => p.functions.some((f) => f.id === sent.function))?.id : undefined;
-      let left = wait;
+      let left = longestRun;
       let since = 0;
-      const entry = { page: page.link.id, pkg, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, held: false, expire: () => {}, stop: () => {}, name, keepCode, outside };
+      const entry = { page: page.link.id, pkg, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, held: false, expire: () => {}, stop: () => {}, name, keepCode, outside: programs };
       // Its time is counted while nothing it waits on waits for the person.
       entry.expire = () => {
         clearTimeout(entry.timer);
         since = performance.now();
         entry.timer = setTimeout(() => {
           this.#calls.delete(call);
-          reject(new OperationError('failed', `${name}: ${what} did not finish within ${wait / 1000} seconds.`));
+          reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
         }, left);
       };
       entry.stop = () => {

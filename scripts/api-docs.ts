@@ -333,7 +333,7 @@ function renderManifest(schema: Schema): string {
 // The operations' pages, each taking the operations whose names start with one of its words, such as
 // `tabs` for `tabs.open`. A new word must be placed here.
 const operationPages = [
-  { slug: 'operations', title: 'Operations: the app', description: "The operations that drive the window, its tabs and the shell, show things on Onshape's screen, and read the docs, logs and events.", words: ['app', 'window', 'tabs', 'shell', 'screen', 'toolkit', 'docs', 'logs', 'events'] },
+  { slug: 'operations', title: 'Operations: the app', description: "The operations that drive the window, its tabs and the shell, and read the docs, logs and events.", words: ['app', 'window', 'tabs', 'shell', 'toolkit', 'docs', 'logs', 'events'] },
   { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, change keys and settings, call packages' functions and pair outside programs.", words: ['commands', 'keys', 'settings', 'functions', 'programs'] },
   { slug: 'operations-packages', title: 'Operations: packages', description: 'The operations that install, load, turn on and off, check and remove packages.', words: ['packages'] },
 ];
@@ -344,7 +344,7 @@ function renderOperations(operations: OperationDefinition[], page: (typeof opera
   const out = [
     `The operations are on three pages by area: this one, ${others.join(' and ')}.`,
     '',
-    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a paired program needs: `read` only looks, `act` also runs commands and changes tabs and models, and `full` also installs packages and runs development operations. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. Over MCP, a program with act access also gets one tool for each function of the packages the person lets outside programs call. The tool is named by the function\'s id and runs as `functions.call` does.',
+    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a paired program needs: `read` only looks, `act` also runs commands and changes tabs and models, and `full` also installs packages and runs development operations. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`.',
     '',
   ];
   for (const operation of operations) {

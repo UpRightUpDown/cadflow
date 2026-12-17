@@ -1,17 +1,16 @@
 // Reading geometry in the run's branch of the scratch document. A 10 mm hole goes through its block
 // and a 16 mm boss stands beside it; outside control reads their faces and edges by id, as a
 // package would, tells the hole from the boss, and reads the block's own flat faces and edges.
-// Then it lists the block's faces by the part's name, selects its top and picks it with the pointer,
+// Then it lists the block's faces by the part's name, selects its top and has Acme views pick it with the pointer,
 // and the three answers are the same; a face selected with a feature dialog open reads the same too.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { screenPick } from '@cadflow/contracts/outside-screen';
 import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
-const app = await launchOnshape();
+const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, call } = app;
 type Point = [number, number, number];
 type Item = { kind: string; id: string; part?: string; feature?: string; surface?: string; curve?: string; hole?: boolean; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; ends?: [Point, Point]; from?: Point; to?: Point; length?: number; point?: Point };
@@ -97,7 +96,8 @@ try {
   const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(app.document.split('/e/')[0]!));
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
   const [x, y] = await tab.read<[number, number]>(`(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`);
-  const picking = client.call(screenPick, { kind: 'face', prompt: 'Pick the top of the block' });
+  // Acme views picks, as any package's page code would.
+  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block' });") as Promise<(Item & { at: Point | null }) | null>;
   picking.catch(() => {});
   const mouse = (type: string, extra: Record<string, unknown> = {}) => tab.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
   await mouse('mouseMoved', { x: x + 1 });
@@ -105,11 +105,11 @@ try {
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
   await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
   // A click while pick still reads the face picks nothing, so it clicks until the pick answers.
-  let chosen: unknown[] | undefined;
+  let chosen: (Item & { at: Point | null }) | undefined;
   let refused: { error: unknown } | undefined;
   // A pick that ends without a face answers null: the scenario fails there, as on an error.
   void picking.then(
-    (answer) => (answer.picked ? (chosen = answer.picked) : (refused = { error: new Error('The pick ended without a face.') })),
+    (answer) => (answer ? (chosen = answer) : (refused = { error: new Error('The pick ended without a face.') })),
     (error: unknown) => (refused = { error }),
   );
   const picked = await poll('the pick to take the top', async () => {
@@ -120,7 +120,7 @@ try {
     return chosen;
   }, 20_000);
   tab.close();
-  const [{ at, ...item }] = picked as [Item & { at: Point | null }];
+  const { at, ...item } = picked;
   assert.deepEqual(item, top, 'Picked, the top reads as it did by name.');
   assert.ok(at && Math.abs(at[2] - 25) < 1e-6, `The pick is on the top: ${JSON.stringify(at)}`);
   console.log(`  picked at ${JSON.stringify(at)}, the same`);

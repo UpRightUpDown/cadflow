@@ -1064,11 +1064,8 @@ describe('Packages calling each other', () => {
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
     expect(packages.list()[0]?.outside).toBe(false);
 
-    expect(packages.outsideFunctions()).toEqual([]);
     packages.allowOutside('acme.views', true);
     expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toContain('"outside": [\n    "acme.views"\n  ]');
-    // Each function it offers outside, with what a program needs to call it.
-    expect(packages.outsideFunctions()).toEqual([expect.objectContaining({ id: 'acme.views.count', description: 'Counts.', errors: expect.any(Object) })]);
     expect(packages.list()[0]).toMatchObject({ outside: true, functions: [{ id: 'acme.views.count', description: 'Counts.' }], events: [{ id: 'acme.views.turned', kind: 'after' }] });
     const answered = packages.callFunction('acme.views.count', { view: 'top' });
     const call = tab.last('call')!;
@@ -1285,20 +1282,6 @@ describe('Packages with hosts', () => {
     // Unless the tab says a program's work still runs there, as after cadflow stopped waiting on it.
     packages.pages.receive(2, { type: 'hostCall', call: 3, package: 'acme.parts', function: 'acme.parts.relabel', args: {}, outside: ['p2'] });
     expect(await vi.waitUntil(() => labels(second)[2])).toMatchObject({ outside: ['p2'] });
-  });
-
-  it("does not count a tab's host call for a program only showing something there", async () => {
-    const { packages } = withHosts();
-    const tab = page(packages, 1);
-    packages.pages.receive(1, { type: 'hello' });
-    packages.pages.setActive(() => 1);
-    packages.allowOutside('acme.parts', true);
-    // The program's question waits for the person while the person's own package works.
-    void onBehalfOf(['p1'], () => packages.pages.screen(1, 'ask', { question: 'Which?' })).catch(() => {});
-    expect(tab.last('screen')).toBeDefined();
-    packages.pages.receive(1, { type: 'hostCall', call: 1, package: 'acme.parts', function: 'acme.parts.relabel', args: {} });
-    const relabel = await vi.waitUntil(() => tab.sent.find((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label'));
-    expect(relabel).not.toHaveProperty('outside');
   });
 
   it("logs a host function that threw at its place in the developer's source, through the host file's source map", async () => {
