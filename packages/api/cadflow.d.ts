@@ -4243,7 +4243,7 @@ export interface Cadflow {
    * @example
    * const { React } = cadflow.screen;
    * const lengths = cadflow.live(() => cadflow.selection.edgeLengths(), () => panel.render());
-   * const panel = cadflow.screen.panel('acme.edges', () => {
+   * const panel = cadflow.screen.panel('acme.panel', () => {
    *   lengths.start();
    *   const { state } = lengths;
    *   return React.createElement('p', null, state.status === 'ready' ? `${state.value.edges.length} edges` : state.status);

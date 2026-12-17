@@ -2,8 +2,9 @@
 // before it builds, and `--app` prints what the app's build puts into docs.read. `--app`, and `--site`
 // with `--inputs`, print the files the docs are made from, so a dev server makes them again when one
 // changes. `--check` (npm run check:docs) fails when an API item has no doc comment or example, when
-// an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript, or when
-// the docs cannot be made. The examples run against Onshape in the api-examples scenario.
+// an example does not type-check against packages/api/cadflow.d.ts, is not plain JavaScript or shows a
+// panel acme does not declare, or when the docs cannot be made. The examples run against Onshape in
+// the api-examples scenario.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -79,6 +80,13 @@ function exampleProblems(examples: Example[]): string[] {
       AsyncFunction(example.code);
     } catch (error) {
       problems.push(`${example.where}: the example is not plain JavaScript, so page code cannot run it: ${(error as Error).message}`);
+    }
+    // cadflow refuses a panel its package's manifest does not declare, so the example would fail as it runs.
+    // An id the check cannot read is refused too, so none goes unchecked.
+    const ids = [...example.code.matchAll(/\.screen\.panel\(\s*'([^']+)'/g)].map((m) => m[1]!);
+    if (ids.length !== [...example.code.matchAll(/\.screen\.panel\(/g)].length) problems.push(`${example.where}: name each panel the example shows in single quotes, so the check can find it among acme's panels.`);
+    for (const id of ids) {
+      if (!acmeManifest.panels.some((panel) => panel.id === id)) problems.push(`${example.where}: ${id} is not one of acme's panels in packages/api/acme.ts, so cadflow refuses it as the example runs.`);
     }
   }
   for (const example of examples.filter(isJson)) {
