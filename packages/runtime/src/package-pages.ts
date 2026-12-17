@@ -254,11 +254,12 @@ export class PackagePages {
   }
 
   // A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
-  // stretch. So a page stays awake while cadflow waits on it: for a chain, a call, a step, or to say where it is.
+  // stretch. So a page stays awake while cadflow waits on it: for a chain, a call, a step, to say
+  // where it is, or for a package to start there.
   #wake(id: number): void {
     const page = this.#pages.get(id);
     if (!page) return;
-    const busy = page.step !== null || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
+    const busy = page.step !== null || this.#waiting.has(id) || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
     if (busy !== page.awake) page.link.awake((page.awake = busy));
   }
 
@@ -320,7 +321,10 @@ export class PackagePages {
     const now = look();
     if (now === true) return null;
     if (now instanceof Error) return Promise.reject(now);
-    return new Promise((resolve, reject) => this.#waiting.set(page.link.id, [...(this.#waiting.get(page.link.id) ?? []), { look, resolve, reject, loaded: page.ready }]));
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(page.link.id, [...(this.#waiting.get(page.link.id) ?? []), { look, resolve, reject, loaded: page.ready }]);
+      this.#wake(page.link.id);
+    });
   }
 
   /** The tabs changed, as when another comes on screen: what waits on a tab looks again. */
@@ -350,6 +354,7 @@ export class PackagePages {
     });
     if (left.length > 0) this.#waiting.set(id, left);
     else this.#waiting.delete(id);
+    this.#wake(id);
   }
 
   // Ends what waits on a tab, or with `loaded`, only what began once its page had loaded.
@@ -364,6 +369,7 @@ export class PackagePages {
     });
     if (left.length > 0) this.#waiting.set(id, left);
     else this.#waiting.delete(id);
+    this.#wake(id);
   }
 
   detach(id: number): void {

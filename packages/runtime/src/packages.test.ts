@@ -1254,6 +1254,24 @@ describe('Packages calling each other', () => {
     expect(other.sent).toEqual([]);
   });
 
+  it('keeps a named tab out of sight awake while a command waits for its package to start, and lets it go once the command ran', async () => {
+    const { packages, commands } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    packages.pages.setActive(() => 2);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const turned = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
+    // Out of sight, the page would start the package late: the wait keeps it awake.
+    await vi.waitFor(() => expect(tab.awake).toEqual([true]));
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+    await expect(turned).resolves.toEqual({ value: 'turned' });
+    expect(tab.awake.at(-1)).toBe(false);
+  });
+
   it("holds a package's function, command or code until the package has started in the tab, and a command until Onshape has opened the document, or answers why it never will", async () => {
     const { packages, commands } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
     const tab = page(packages, 1);
