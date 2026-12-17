@@ -69,9 +69,9 @@ function real(path: string): string {
 // A package.json that marks a TypeScript source project, read as the build reads it, or null
 // when the folder is not one. The license is npm's field, which the build does not read.
 function readProject(root: string): { project: SourceProject; text: string; origin: Origin } | null {
-  if (!isSourceProject(root)) return null;
   // Links are never copied, so a package.json that is one would leave the copy without it.
-  if (lstatSync(join(root, 'package.json')).isSymbolicLink()) throw new CopyError(`${join(root, 'package.json')} is a link. Make it a file, then copy again.`);
+  if (lstatSync(join(root, 'package.json'), { throwIfNoEntry: false })?.isSymbolicLink()) throw new CopyError(`${join(root, 'package.json')} is a link. Make it a file, then try again.`);
+  if (!isSourceProject(root)) return null;
   let project: SourceProject;
   try {
     project = readSourceProject(root);
@@ -148,9 +148,9 @@ interface Skipped {
  * The files of a source project that make up its source: the folder its entry file is in, the
  * project's own files beside it, and what else the build may read, which is every TypeScript file
  * and the tsconfigs the project's tsconfigs extend. Links are never followed, and hidden files and
- * credentials stay.
+ * credentials stay. Of the project's other files, it takes those named in also.
  */
-function sourceFiles(root: string, entry: string): { files: Map<string, Buffer>; skipped: Skipped[] } {
+function sourceFiles(root: string, entry: string, also: ReadonlySet<string> = new Set()): { files: Map<string, Buffer>; skipped: Skipped[] } {
   const normal = posix.normalize(entry.replaceAll('\\', '/'));
   if (isAbsolute(entry) || normal.startsWith('../') || normal === '..') throw new CopyError(`cadflow.source, ${entry}, is outside the project folder.`);
   const top = normal.includes('/') ? normal.split('/')[0]! : null;
@@ -195,6 +195,7 @@ function sourceFiles(root: string, entry: string): { files: Map<string, Buffer>;
       pending.push(found);
     }
   }
+  for (const path of outside) if (also.has(path)) take(path);
   // A folder beside the source with nothing of it is named once, not file by file.
   const left = (path: string) => {
     const folder = path.split('/')[0]!;
@@ -491,22 +492,6 @@ function alike(path: string, a: Buffer | undefined, b: Buffer | undefined): bool
   return x !== undefined && isDeepStrictEqual(x, y);
 }
 
-// The file at path under root, reached through no link and with every name exactly as written,
-// since a disk that ignores case would find a file renamed in case; undefined when there is none.
-function plainFile(root: string, path: string): Buffer | undefined {
-  let at = root;
-  try {
-    for (const name of path.split('/')) {
-      if (!readdirSync(at).includes(name)) return undefined;
-      at = join(at, name);
-      if (lstatSync(at).isSymbolicLink()) return undefined;
-    }
-    return lstatSync(at).isFile() ? readFileSync(at) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 // Whether anything is at a path: a file, a folder, or a link, even one to nothing.
 function occupied(path: string): boolean {
   try {
@@ -559,17 +544,14 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
 
   const base = allFiles(join(root, stateFolder, 'baseline'));
   const mine = sourceFiles(root, read.project.source).files;
-  const theirs = sourceFiles(source.root, source.project.source).files;
+  // A file of the baseline the original still has, though no longer as its source, is not one it
+  // deleted. It is read only as the copy would read source, so never a hidden file, a credential or a link.
+  const theirs = sourceFiles(source.root, source.project.source, new Set(base.keys())).files;
   const changes: FileChange[] = [];
   const yoursOnly: string[] = [];
   const results = new Map<string, Buffer | null>();
   const parts: string[] = [source.root];
   const paths = [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted();
-  // A file of the baseline the original still has, though no longer as its source, is not one it deleted.
-  for (const path of base.keys()) {
-    const kept = theirs.has(path) ? undefined : plainFile(source.root, path);
-    if (kept) theirs.set(path, kept);
-  }
   for (const path of paths) {
     const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
     if (alike(path, t, b)) {

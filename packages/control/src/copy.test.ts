@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -268,6 +268,19 @@ describe('merging the original into a copy', () => {
     rmSync(join(from, 'src/lib'), { recursive: true });
     symlinkSync(outside, join(from, 'src/lib'), 'junction');
     expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind, c.original])).toEqual([['src/lib/a.ts', 'take', 'deleted']]);
+  });
+
+  it('never reads a hidden file or a credential of the original as one it keeps, even one a cloned baseline names', () => {
+    const { from, userFolder, to } = copied();
+    write(from, { '.env': 'SECRET=top\n', 'notes/secrets.json': '{"k":"hidden-value"}\n', 'notes/plan.md': 'theirs\n' });
+    write(to, { '.cadflow-copy/baseline/.env': 'x\n', '.cadflow-copy/baseline/notes/secrets.json': 'x\n', '.cadflow-copy/baseline/notes/plan.md': 'theirs\n' });
+    const review = reviewMerge(to, { userFolder });
+    expect(JSON.stringify(review)).not.toMatch(/SECRET=top|hidden-value/);
+    // The original keeps notes/plan.md, which is not a secret, so it did not delete it.
+    expect(review.changes.map((c) => c.path)).toEqual(['.env', 'notes/secrets.json']);
+    applyMerge(to, review.review, { userFolder, resolved: ['.env', 'notes/secrets.json'] });
+    const kept = Object.keys(tree(join(to, '.cadflow-copy'))).map((path) => readFileSync(join(to, '.cadflow-copy', path), 'utf8'));
+    expect(kept.join('')).not.toMatch(/SECRET=top|hidden-value/);
   });
 
   it("renames the lockfile, and merges it by key so the original's releases do not conflict with yours", () => {
@@ -584,6 +597,8 @@ describe('building a copy', { timeout: 30_000 }, () => {
     expect(tree(from)).toEqual(before);
     // What a merge keeps in .cadflow-copy is not the copy's source, so it never makes a build stale.
     write(to, { '.cadflow-copy/incoming/src/index.ts': 'export {}\n' });
+    // Later than the build, so the check cannot pass only because both fall in one tick of the clock.
+    utimesSync(join(to, '.cadflow-copy/incoming/src/index.ts'), Date.now() / 1000 + 5, Date.now() / 1000 + 5);
     expect(packProblem(to)).toBeNull();
 
     write(from, { 'lib/below.ts': 'export const below = (value: number, under: number) => value < under - 1;\n' });
