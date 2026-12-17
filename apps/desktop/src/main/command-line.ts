@@ -153,9 +153,10 @@ type PathValue = { name: string; type: 'hex(1)' | 'hex(2)'; value: string };
 async function readPath(key: string): Promise<PathValue> {
   return parsePath(
     await withFile(async (file) => {
-      await reg(['export', `HKCU\\${key}`, file, '/y']);
+      await reg(['export', `HKCU\\${key}`, file, '/y'], dirname(file));
       return (await readFile(file)).toString('utf16le');
     }),
+    key,
   );
 }
 
@@ -163,17 +164,21 @@ async function readPath(key: string): Promise<PathValue> {
 async function writePath(key: string, path: PathValue): Promise<void> {
   await withFile(async (file) => {
     await writeFile(file, pathFile(key, path), 'utf16le');
-    await reg(['import', file]);
+    await reg(['import', file], dirname(file));
   });
 }
 
-/** Path as a key's export gives it, as REG_SZ (`hex(1)`) or REG_EXPAND_SZ (`hex(2)`); an empty REG_EXPAND_SZ when there is none. */
-export function parsePath(text: string): PathValue {
+/** Path as the export of `key` under HKEY_CURRENT_USER gives it, as REG_SZ (`hex(1)`) or REG_EXPAND_SZ (`hex(2)`); an empty REG_EXPAND_SZ when there is none. */
+export function parsePath(text: string, key: string): PathValue {
   // A long value goes on over lines that end in a backslash, and the key's subkeys follow its values. A
   // REG_SZ with a line break is written out as it is, so only a key's own heading ends the key.
   const heading = /^\[HKEY_/;
   const lines = text.replace(/\\\r?\n\s*/g, '').split(/\r?\n/);
-  for (const line of lines.slice(lines.findIndex((each) => heading.test(each)) + 1)) {
+  const start = lines.findIndex((each) => heading.test(each));
+  // reg export names the key as it was asked for. An export of another key, or an empty one, read as
+  // this key's would put that key's Path, or none, in place of the person's.
+  if (lines[start]?.toLowerCase() !== `[hkey_current_user\\${key}]`.toLowerCase()) throw new OperationError('failed', 'cadflow could not read your PATH, so it left it alone.');
+  for (const line of lines.slice(start + 1)) {
     if (heading.test(line)) break;
     const found = /^"((?:[^"\\]|\\.)*)"=(.*)$/.exec(line);
     if (!found || unescape(found[1]!).toLowerCase() !== 'path') continue;
@@ -207,10 +212,13 @@ async function withFile<T>(use: (file: string) => Promise<T>): Promise<T> {
   }
 }
 
-async function reg(args: string[]): Promise<void> {
+// reg export writes a scratch file in the temp folder, named from the clock, so two exports started in
+// the same tick, by any program, share it: one fails, or ends well with the other's key or nothing in
+// its file. With `folder`, cadflow's own, as its temp folder, it shares nothing.
+async function reg(args: string[], folder: string): Promise<void> {
   try {
     // By its full path: Windows would look for a bare name in the folder cadflow runs in first.
-    await run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true });
+    await run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true, env: { ...process.env, TEMP: folder, TMP: folder } });
   } catch (error) {
     const said = String((error as { stderr?: unknown }).stderr ?? '').trim();
     throw new OperationError('failed', `cadflow could not change your PATH${said ? `: ${said}` : '.'}`, { cause: error });
