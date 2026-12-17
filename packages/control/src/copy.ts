@@ -543,10 +543,11 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   if (source.origin.id !== recorded.id) throw new CopyError(`${source.root} is ${source.origin.id}, but this is a copy of ${recorded.id}. Name the original with --from.`);
 
   const base = allFiles(join(root, stateFolder, 'baseline'));
-  const mine = sourceFiles(root, read.project.source).files;
-  // A file of the baseline the original still has, though no longer as its source, is not one it
-  // deleted. It is read only as the copy would read source, so never a hidden file, a credential or a link.
-  const theirs = sourceFiles(source.root, source.project.source, new Set(base.keys())).files;
+  // A file of the baseline either side still has, though no longer as its source, is not one that
+  // side deleted. It is read only as source is, so never a hidden file, a credential or a link.
+  const kept = new Set(base.keys());
+  const mine = sourceFiles(root, read.project.source, kept).files;
+  const theirs = sourceFiles(source.root, source.project.source, kept).files;
   const changes: FileChange[] = [];
   const yoursOnly: string[] = [];
   const results = new Map<string, Buffer | null>();

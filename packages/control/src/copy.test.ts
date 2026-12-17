@@ -423,7 +423,25 @@ describe('merging the original into a copy', () => {
     // You stop extending it but keep it; the original changes it.
     write(to, { 'tsconfig.json': '{ "compilerOptions": { "strict": false } }\n' });
     write(from, { 'configs/base.json': '{ "compilerOptions": { "strict": false } }\n' });
-    expect(reviewMerge(to, { userFolder }).changes.find((c) => c.path === 'configs/base.json')).toMatchObject({ kind: 'conflict', why: 'in-the-way' });
+    expect(reviewMerge(to, { userFolder }).changes.find((c) => c.path === 'configs/base.json')).toMatchObject({ kind: 'take', original: 'changed' });
+  });
+
+  it('counts a file the original left behind when it moved its source as one you never changed, until you change it', { timeout: 30_000 }, () => {
+    const { from, userFolder, to } = setup();
+    write(from, { 'src/data.json': '{"under":2}\n', 'src/page.css': 'a {}\n' });
+    copySource({ from, to, id: 'mine.edges', userFolder });
+    const moved = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+    moved.cadflow.source = 'lib/index.ts';
+    write(from, { 'package.json': JSON.stringify(moved, null, 2), 'lib/index.ts': index });
+    rmSync(join(from, 'src/index.ts'));
+    applyMerge(to, reviewMerge(to, { userFolder }).review, { userFolder });
+    expect(reviewMerge(to, { userFolder })).toMatchObject({ changes: [], yoursOnly: [] });
+    write(from, { 'src/page.css': 'b {}\n' });
+    expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind])).toEqual([['src/page.css', 'take']]);
+    rmSync(join(from, 'src/page.css'));
+    expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind, c.original])).toEqual([['src/page.css', 'take', 'deleted']]);
+    write(to, { 'src/data.json': '{"under":3}\n' });
+    expect(reviewMerge(to, { userFolder }).yoursOnly).toEqual(['src/data.json']);
   });
 
   it('never writes over a file that is not your source, as when the original moves its source folder', () => {
