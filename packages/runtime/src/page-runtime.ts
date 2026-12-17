@@ -8,6 +8,7 @@ import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-ch
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
+import { planVariableStudioChanges, variableStudioKinds } from '@cadflow/toolkit/variable-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
 import { codeUrl, framesOf, guardCode } from './package-code.ts';
@@ -414,7 +415,6 @@ const bootstrap = `(() => {
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
-      setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
@@ -487,9 +487,7 @@ const bootstrap = `(() => {
       open: (url) => service({ name: 'tabs.open', url: String(url) }),
     }),
     variableStudio: Object.freeze({
-      addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
-      deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
-      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
+      change: (changes, options) => step('variableStudio.change', changes, options),
       variables: () => toolkit('variableStudio.variables'),
     }),
     view: Object.freeze({
@@ -622,18 +620,18 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   const key = Object.keys(change).find((each) => kinds.includes(each)) ?? Object.keys(change)[0] ?? 'change';
   const value = change[key] ?? '';
   if (key === 'rename') return `Rename ${String(value)} to ${String(change.name)}`;
+  if (key === 'set') return `Set ${cut(String(value))} to ${cut(String(change.expression))}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
   const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
 }
+// Each step's kinds of change, by the function that sends it.
+const changeKinds: Record<string, readonly string[]> = { 'partStudio.change': partStudioKinds, 'assembly.change': assemblyKinds, 'variableStudio.change': variableStudioKinds };
 function described(name: string, args: unknown): string[] {
   const given = isJsonObject(args) ? args : {};
   const lines = (() => {
-    if (name === 'partStudio.change' || name === 'assembly.change') return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, name === 'assembly.change' ? assemblyKinds : partStudioKinds)) : [];
-    if (name === 'document.setUnits') return [`Set units: ${Object.entries(isJsonObject(given.units) ? given.units : {}).map(([kind, unit]) => `${kind} ${String(unit)}`).join(', ')}`];
-    if (name === 'variableStudio.setVariable') return [`Set ${String(given.name)} to ${String(given.expression)}`];
-    if (name === 'variableStudio.addVariable') return [`Add variable ${String(given.name)} = ${String(given.expression)}`];
-    if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
+    const kinds = Object.hasOwn(changeKinds, name) ? changeKinds[name] : undefined;
+    if (kinds) return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, kinds)) : [];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
     if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
     if (name === 'document.deleteWorkspace') return [`Delete the workspace ${String(given.workspace)}`];
@@ -991,9 +989,10 @@ export function startPage(host: PageHost): void {
   const offerings = (): Offering[] => [...running.values()].filter((r) => r.alive).map((r) => ({ pkg: r.pkg, functions: r.functions }));
   // The toolkit as a package reaches it, directly or as cadflow's functions. A step of changes to the
   // model goes first through the model.changing chain, which can change or stop it.
-  const planners: Record<string, { place: 'partStudio' | 'assembly'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }> = {
+  const planners: Record<string, { place: 'partStudio' | 'assembly' | 'variableStudio'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }> = {
     'partStudio.change': { place: 'partStudio', plan: planChanges },
     'assembly.change': { place: 'assembly', plan: planAssemblyChanges },
+    'variableStudio.change': { place: 'variableStudio', plan: planVariableStudioChanges },
   };
   // Steps of changes and Onshape's commands and closes go one after another in a tab: each waits
   // on Onshape's server between its own messages, and one started then would land in the other.

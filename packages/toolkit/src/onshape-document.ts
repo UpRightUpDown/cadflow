@@ -6,21 +6,16 @@
 import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, sendToOnshape, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
 export function documentKit(world: PageWorld): void {
-  type Units = { getAsGBTModelSettings(): { defaultUnits: { units: Record<number, string> } }; getWorkspaceUnitsDisplayPrecision(): unknown };
+  type Units = { getAsGBTModelSettings(): { defaultUnits: { units: Record<number, string> } } };
   type Model = { get(key: string): unknown; getActiveElement(): unknown };
   const { use, btTs, messageClass } = world;
-  // How long Onshape may take to send the document back with its new units, and to open a workspace.
+  // How long Onshape may take to show what it was asked for, such as a workspace it opens.
   const showsWithin = 10_000;
   // How long Onshape may take to answer one call.
   const answerWithin = 20_000;
 
-  // Onshape's number for each kind of quantity its units dialog sets, and the units it offers.
+  // Onshape's number for each kind of quantity its units dialog shows.
   const kinds = { length: 3, angle: 4, mass: 5 } as const;
-  const offered: Record<keyof typeof kinds, string[]> = {
-    length: ['millimeter', 'centimeter', 'meter', 'inch', 'foot', 'yard'],
-    angle: ['degree', 'radian'],
-    mass: ['kilogram', 'gram', 'pound', 'ounce'],
-  };
 
   // The exports of the one module whose source holds `needle`, read before it is required.
   const moduleWith = (needle: string) => {
@@ -33,14 +28,7 @@ export function documentKit(world: PageWorld): void {
     'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
     'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
   ];
-  const variableMessages = [
-    'ui.GBTUiVariableTableSubscriptionCall',
-    'ui.GBTUiVariableTableData',
-    'partstudio.GBTUiVariableTableEditCells',
-    'ui.GBTUiTableChangeCell',
-    'partstudio.GBTUiVariableTableAddVariables',
-    'partstudio.GBTUiVariableTableDeleteVariable',
-  ];
+  const variableMessages = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData'];
   const measureMessages = ['ui.GBTUiMeasureCall', 'bsedit.GBTMIndividualQuery', 'assembly.GBTMIndividualQueryWithOccurrence'];
   const massMessages = ['ui.GBTUiMassPropCall', 'ui.assembly.GBTUiAssemblyMassPropCall', 'assembly.GBTOccurrence'];
   const pieces = piecesIn(inDocument, {
@@ -52,24 +40,16 @@ export function documentKit(world: PageWorld): void {
       const exported = Object.values(moduleWith('getAsGBTModelSettings(){'));
       if (exported.length !== 1 || typeof exported[0] !== 'function') throw shapeless();
       const model = (exported[0] as () => unknown)();
-      if (!has(model, 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision')) throw shapeless();
+      if (!has(model, 'getAsGBTModelSettings')) throw shapeless();
       return model;
     },
-    // The message the units dialog sends, from the module that holds all of Onshape's messages.
-    unitsMessage: () => messageClass('ui.document.GBTUiChangeUnits'),
     // An Assembly's Bill of Materials, as its pane gets it: a subscription the server answers by
     // pushing the table. Only an Assembly's tab has it.
     billOfMaterials: () => {
       for (const name of bomMessages) messageClass(name);
       return elementConnection();
     },
-    // The document's own connection, which the units dialog sends on.
-    documentConnection: () => {
-      const controller = documentController();
-      if (!has(controller.connection, 'send')) throw shapeless();
-      return controller.connection;
-    },
-    // A Variable Studio's table of variables, as its table gets and edits it, as the Bill of Materials is.
+    // A Variable Studio's table of variables, as its table gets it, as the Bill of Materials is.
     variableTable: () => {
       for (const name of variableMessages) messageClass(name);
       return elementConnection();
@@ -177,50 +157,6 @@ export function documentKit(world: PageWorld): void {
       if (Date.now() >= end) return false;
       await wait(50);
     }
-  }
-
-  async function setUnits(args: Any): Promise<unknown> {
-    const asked = args.units;
-    if (typeof asked !== 'object' || asked === null || Array.isArray(asked)) throw new RangeError('Give setUnits the units to change, such as { length: "millimeter" }.');
-    const entries = Object.entries(asked as Any);
-    if (entries.length === 0) throw new RangeError('Give setUnits at least one of length, angle or mass.');
-    for (const [kind, unit] of entries) {
-      if (!Object.hasOwn(kinds, kind)) throw new RangeError(`setUnits sets length, angle and mass, not ${kind}.`);
-      const choices = offered[kind as keyof typeof kinds];
-      if (typeof unit !== 'string' || !choices.includes(unit)) throw new RangeError(`Onshape's ${kind} units are ${choices.join(', ')}.`);
-    }
-    const model = use('documentModel') as Model;
-    // Asked for in one workspace, sent to no other, and read back only from it.
-    const workspace = args.workspaceId;
-    if (typeof workspace !== 'string') throw fail('wrong-place', 'No workspace was open when the units were asked for, so nothing was changed.');
-    if (model.get('workspaceId') !== workspace) throw fail('wrong-place', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its units.');
-    const wanted = { ...unitsNow(), ...(asked as Record<string, string>) };
-    // Read back only from the workspace they were sent to. A tab between workspaces has no model.
-    const shows = () => {
-      let now: unknown;
-      try {
-        now = (use('documentModel') as Model).get('workspaceId');
-      } catch (error) {
-        if (!(error instanceof Missing)) throw error;
-      }
-      if (now !== workspace) throw fail('failed', 'Another workspace opened in this tab before Onshape showed the new units, so cadflow cannot tell whether they changed. Read them in that workspace with document.units.');
-      return JSON.stringify(unitsNow()) === JSON.stringify(wanted);
-    };
-    if (shows()) return wanted;
-    const units = use('units') as Units;
-    // The whole map, as the dialog sends it: Onshape takes every unit from the message, and works
-    // out area and volume from the length itself.
-    const message = new (use('unitsMessage') as new () => Any & { defaultUnits: { units: Record<number, string> }; constructEditMessage(what: string, detail: string): string })();
-    message.editDescription = message.constructEditMessage('Change', 'Document units');
-    message.defaultUnits.units = { ...units.getAsGBTModelSettings().defaultUnits.units };
-    for (const [kind, unit] of entries) message.defaultUnits.units[kinds[kind as keyof typeof kinds]] = unit as string;
-    const places = units.getWorkspaceUnitsDisplayPrecision();
-    if (typeof places === 'object' && places !== null && Object.keys(places).length > 0) message.unitsDisplayDecimalPlaces = places;
-    // Onshape answers nothing: the document comes back with the new units, and the model shows them.
-    sendToOnshape(use('documentConnection'), 'send', message);
-    if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape did not show the new units in time. They may still change: read them again with document.units.');
-    return wanted;
   }
 
   // Onshape answers every workspace at once, as a list; deleted ones it lists by another call.
@@ -497,181 +433,6 @@ export function documentKit(world: PageWorld): void {
     return String(parameter?.expression ?? parameter?.value ?? '');
   };
   const variableOf = (row: Row) => ({ name: row.Id, type: cellText(row, 'variableType').toLowerCase(), expression: cellText(row, 'value'), description: cellText(row, 'description') });
-  // What every change to a Variable Studio starts from: the studio and workspace asked for, its
-  // table read afresh, and whether they are still the ones on screen. Each wait on Onshape may end
-  // with another tab or workspace open: every write goes only to the studio and workspace asked
-  // for, on the connection read from.
-  async function studioAsked(args: Any) {
-    const { workspaceId, elementId: asked } = args;
-    const model = use('documentModel') as Model;
-    if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Variable Studio was open when the variable was asked for, so nothing was changed.');
-    if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
-    // Any other tab on screen now, a Variable Studio or not, is the wrong place.
-    const onScreen = model.getActiveElement() as { get(key: string): unknown } | null;
-    if (!onScreen || String(onScreen.get('elementId')) !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
-    const { elementId, name: tabName } = studioId();
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
-    const read = await pushed(variableTable, elementId);
-    const latest = () => read.kept.tables.get(`${variableTable.data} ${elementId}`)!;
-    const here = () => {
-      try {
-        return (use('documentModel') as Model).get('workspaceId') === workspaceId && studioId().elementId === elementId && keptFor(use('variableTable') as object) === read.kept;
-      } catch {
-        return false;
-      }
-    };
-    const find = (name: string) => latest().tableRows.find((r) => r.Id === name);
-    const names = () => latest().tableRows.map((r) => r.Id).join(', ') || 'none';
-    // The answer of an edit the table sends, which says whether Onshape took it.
-    const send = async (message: Any, what: string) => {
-      const answer = ((await ask(use('variableTable'), message, what)) ?? {}) as { message?: unknown; allEditsFailed?: unknown };
-      if (answer.allEditsFailed === true) throw fail('rejected', `Onshape refused it: ${String(answer.message || 'nothing was changed')}`);
-      return typeof answer.message === 'string' ? answer.message : '';
-    };
-    // Waits for what the table shows, failing if another tab or workspace opened meanwhile.
-    const showing = async (look: () => boolean, what: string) => {
-      const shows = () => {
-        if (!here()) throw fail('failed', `Another tab or workspace opened before Onshape showed ${what}, so cadflow cannot tell what it is. Read it again with variableStudio.variables.`);
-        return look();
-      };
-      if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${what} in time. Read it again with variableStudio.variables.`);
-    };
-    const edit = (rowId: string, columnId: string, cell: Any) => {
-      if (typeof latest().nodeId !== 'string') throw shapeless();
-      const message = Object.assign(new (messageClass('partstudio.GBTUiVariableTableEditCells'))(), { elementId, referenceId: 'localVariableTable', edit: null });
-      message.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: latest().nodeId, rowId, columnId, cell })];
-      message.editDescription = `Edit table: ${tabName}`;
-      return message;
-    };
-    return { elementId, tabName, here, find, names, send, showing, edit };
-  }
-  type Studio = Awaited<ReturnType<typeof studioAsked>>;
-  // The Variable Feature that sets `name`, once it was built as `type` with `text`: Onshape pushes
-  // the table before the feature rebuilds.
-  const built = (name: string, text: string, type: string) =>
-    (((use('documentModel') as Model).getActiveElement() as { nodes?: { get(key: string): unknown }[] } | null)?.nodes ?? []).find((n) => {
-      const parameters = (n.get('featureMsg') as { parameters?: { parameterId?: string; value?: unknown; expression?: unknown }[] } | undefined)?.parameters ?? [];
-      // A length variable holds its expression in lengthValue, an angle in angleValue, and so on.
-      const typed = `${type.toLowerCase()}Value`;
-      return (
-        n.get('featureType') === 'assignVariable' &&
-        parameters.some((p) => p.parameterId === 'name' && p.value === name) &&
-        parameters.some((p) => p.parameterId === 'variableType' && p.value === type) &&
-        parameters.some((p) => p.parameterId === typed && p.expression === text)
-      );
-    });
-  const why = (feature: { get(key: string): unknown }) => String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
-  // The row's own value cell with an expression, as the table sends a typed cell. Answers the
-  // feature it built, which may fail.
-  async function sendExpression(studio: Studio, name: string, text: string, after: string, code: 'wrong-place' | 'failed') {
-    if (!studio.here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
-    const cell = studio.find(name)?.columnIdToCell?.value;
-    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
-    const changed = cell.clone();
-    changed.parameter.expression = text;
-    const answer = await studio.send(studio.edit(name, 'value', changed), `#${name} may still change: read it again with variableStudio.variables.`);
-    if (answer) throw fail('rejected', `Onshape refused it: ${answer}`);
-    const type = () => cellText(studio.find(name) ?? ({} as Row), 'variableType');
-    await studio.showing(() => {
-      const now = studio.find(name);
-      return now !== undefined && cellText(now, 'value') === text && built(name, text, type()) !== undefined;
-    }, `#${name} as ${text}`);
-    return built(name, text, type())!;
-  }
-  const isName = (name: unknown): name is string => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name);
-  const isExpression = (expression: unknown): expression is string => typeof expression === 'string' && expression.trim() !== '' && expression.length <= 500;
-  async function setVariable(args: Any): Promise<unknown> {
-    const { name, expression } = args;
-    if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give setVariable the name of a variable without its #, such as width.');
-    if (!isExpression(expression)) throw new RangeError("Give setVariable the variable's expression, such as '40 mm'.");
-    const studio = await studioAsked(args);
-    const row = studio.find(name);
-    if (!row) throw fail('not-found', `${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
-    if (cellText(row, 'value') === expression.trim()) {
-      // Already so: nothing is sent, but an expression Onshape cannot build is no success. The
-      // feature may still be rebuilding with what the table shows.
-      const rebuilt = () => {
-        if (!studio.here()) throw fail('failed', `Another tab or workspace opened while #${name} was read, so cadflow cannot tell whether it builds.`);
-        return built(name, expression.trim(), cellText(row, 'variableType')) !== undefined;
-      };
-      if (!(await until(rebuilt, showsWithin))) throw fail('failed', `Onshape did not build #${name} with ${expression.trim()} in time. Read it again with variableStudio.variables.`);
-      const feature = built(name, expression.trim(), cellText(row, 'variableType'))!;
-      if (feature.get('hasRegenError') === 3) throw fail('rejected', `#${name} is ${expression.trim()} already, and Onshape cannot build it: ${why(feature)}.`);
-      return variableOf(row);
-    }
-    const was = cellText(row, 'value');
-    // Onshape takes an expression it cannot read and leaves the variable's feature failing: that one
-    // is set back to what it was and refused. The setting back is a second entry in the undo list.
-    const feature = await sendExpression(studio, name, expression.trim(), 'before the variable was sent', 'wrong-place');
-    if (feature.get('hasRegenError') === 3) {
-      // Onshape's reason, read before the setting back rebuilds the feature.
-      const reason = why(feature);
-      const back = await sendExpression(studio, name, was, `before #${name} was set back to ${was}`, 'failed');
-      const still = back.get('hasRegenError') === 3 ? ` It still fails: ${why(back)}.` : '';
-      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${reason}. It is ${was} again.${still}`);
-    }
-    return variableOf(studio.find(name)!);
-  }
-  // Deletes the Variable feature that sets `name`, as the table's Delete does. Onshape answers the
-  // same for a feature it does not have, so it counts as done only once the row is gone.
-  async function sendDelete(studio: Studio, name: string, after: string, code: 'wrong-place' | 'failed') {
-    const feature = (studio.find(name) as { rowMetadata?: { lastWritingFeatureNodeId?: unknown } } | undefined)?.rowMetadata?.lastWritingFeatureNodeId;
-    if (typeof feature !== 'string' || !feature) throw shapeless();
-    if (!studio.here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
-    const message = Object.assign(new (messageClass('partstudio.GBTUiVariableTableDeleteVariable'))(), { elementId: studio.elementId, referenceId: 'localVariableTable', variableFeatureNodeId: feature, editDescription: `Delete variable ${name}` });
-    const answer = await studio.send(message, `#${name} may still be deleted: read the variables again with variableStudio.variables.`);
-    if (answer) throw fail('rejected', `Onshape refused it: ${answer}`);
-    await studio.showing(() => studio.find(name) === undefined, `#${name} gone`);
-  }
-  const typeNames: Record<string, string> = { length: 'LENGTH', angle: 'ANGLE', number: 'NUMBER', any: 'ANY' };
-  async function addVariable(args: Any): Promise<unknown> {
-    const { name, expression, type = 'length' } = args;
-    if (!isName(name)) throw new RangeError('Give addVariable a name without its #, of letters, digits and _, not starting with a digit, such as width.');
-    if (!isExpression(expression)) throw new RangeError("Give addVariable the variable's expression, such as '40 mm'.");
-    if (typeof type !== 'string' || !Object.hasOwn(typeNames, type)) throw new RangeError(`Give addVariable a type of ${Object.keys(typeNames).join(', ')}, or none for a length.`);
-    const studio = await studioAsked(args);
-    // Onshape renames a new variable whose name is taken: cadflow refuses it instead.
-    if (studio.find(name)) throw new RangeError(`${studio.tabName} has a variable ${name} already: set it with setVariable.`);
-    if (!studio.here()) throw fail('wrong-place', 'Another tab or workspace opened before the variable was sent, so nothing was changed.');
-    // A new row, as typing a name in the table's last row makes: a length with no expression.
-    const add = Object.assign(new (messageClass('partstudio.GBTUiVariableTableAddVariables'))(), { elementId: studio.elementId, referenceId: 'localVariableTable', names: [name], editDescription: `Create variable ${name} from variable table` });
-    const answer = await studio.send(add, `#${name} may still be added: read the variables with variableStudio.variables.`);
-    if (answer) throw fail('failed', `Onshape answered: ${answer} Read the variables again with variableStudio.variables.`);
-    await studio.showing(() => studio.find(name) !== undefined, `#${name}`);
-    // From here a variable Onshape refuses its type or expression, or cannot build, is taken out
-    // again, so a refused add leaves nothing behind.
-    const takeOut = async (reason: string): Promise<never> => {
-      await sendDelete(studio, name, `before #${name} was taken out again`, 'failed');
-      throw fail('rejected', `${reason.replace(/\.?$/, '.')} #${name} was taken out again.`);
-    };
-    let feature: { get(key: string): unknown };
-    try {
-      if (type !== 'length') {
-        const cell = studio.find(name)!.columnIdToCell?.variableType;
-        if (!cell || typeof cell.clone !== 'function') throw shapeless();
-        const changed = cell.clone();
-        changed.parameter.value = typeNames[type];
-        if (!studio.here()) throw fail('failed', `Another tab or workspace opened before #${name} was made ${type}, so nothing more was changed.`);
-        const refused = await studio.send(studio.edit(name, 'variableType', changed), `#${name} may still change: read it again with variableStudio.variables.`);
-        if (refused) throw fail('rejected', `Onshape refused it: ${refused}`);
-        await studio.showing(() => cellText(studio.find(name) ?? ({} as Row), 'variableType') === typeNames[type], `#${name} as ${type}`);
-      }
-      feature = await sendExpression(studio, name, expression.trim(), `before #${name} was given ${expression.trim()}`, 'failed');
-    } catch (error) {
-      if (error instanceof Failure && (error as Failure & { code: string }).code === 'rejected') return takeOut(error.message);
-      throw error;
-    }
-    if (feature.get('hasRegenError') === 3) return takeOut(`Onshape could not use ${expression.trim()} for #${name}: ${why(feature)}.`);
-    return variableOf(studio.find(name)!);
-  }
-  async function deleteVariable(args: Any): Promise<unknown> {
-    const { name } = args;
-    if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give deleteVariable the name of a variable without its #, such as width.');
-    const studio = await studioAsked(args);
-    if (!studio.find(name)) throw fail('not-found', `${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
-    await sendDelete(studio, name, 'before the variable was sent', 'wrong-place');
-    return undefined;
-  }
   async function addVariableStudio(args: Any): Promise<unknown> {
     const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
     if (typeof args.workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the Variable Studio was asked for, so nothing was made.');
@@ -964,7 +725,6 @@ export function documentKit(world: PageWorld): void {
     'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
-    'document.setUnits': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'units', 'unitsMessage', 'documentConnection'], run: setUnits },
     'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })) },
     'document.switchWorkspace': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
     'document.branch': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'], run: makeBranch },
@@ -974,9 +734,6 @@ export function documentKit(world: PageWorld): void {
         return (await table(assemblyId())).table.tableRows.map((row) => rowOf(row, open));
       } },
     'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf) },
-    'variableStudio.setVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: setVariable },
-    'variableStudio.addVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: addVariable },
-    'variableStudio.deleteVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: deleteVariable },
     'document.addVariableStudio': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'newTab'], run: addVariableStudio },
   };
 

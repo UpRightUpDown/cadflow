@@ -1669,12 +1669,11 @@ describe('startPage', () => {
       ]);
     });
 
-    it("reads the document's name, reads and sets its units and opens a workspace through the toolkit", async () => {
-      const read = await changing('', 'Promise.all([cadflow.document.name(), cadflow.document.units(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+    it("reads the document's name and units and opens a workspace through the toolkit", async () => {
+      const read = await changing('', 'Promise.all([cadflow.document.name(), cadflow.document.units(), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
       expect(read.plans).toEqual([
         { name: 'document.name', args: {} },
         { name: 'document.units', args: {} },
-        { name: 'document.setUnits', args: { units: { length: 'millimeter' } } },
         { name: 'document.switchWorkspace', args: { workspace: 'e92963ac762de8cd0e8c40cf' } },
       ]);
     });
@@ -1762,7 +1761,7 @@ describe('startPage', () => {
       expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
     });
 
-    it('changes units and workspaces after a step before them, bound to the workspace open when each was asked for', async () => {
+    it('adds a Variable Studio after a step before it, bound to the workspace open when it was asked for', async () => {
       const calls: string[] = [];
       const sent: unknown[] = [];
       const page = tab({
@@ -1775,14 +1774,14 @@ describe('startPage', () => {
           return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: {} })), 30));
         },
       });
-      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const units = cadflow.document.setUnits({ length: 'inch' }); return [await step, await units];`;
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const studio = cadflow.document.addVariableStudio(); return [await step, await studio];`;
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
-      expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start document.setUnits', 'end document.setUnits']);
-      expect(sent).toEqual([expect.objectContaining({ elementId: 'e1', workspaceId: 'w1' }), { units: { length: 'inch' }, workspaceId: 'w1' }]);
+      expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start document.addVariableStudio', 'end document.addVariableStudio']);
+      expect(sent).toEqual([expect.objectContaining({ elementId: 'e1', workspaceId: 'w1' }), { workspaceId: 'w1' }]);
     });
 
-    it('binds a variable to the Variable Studio and workspace on screen when it was asked for, and a new studio to the workspace', async () => {
+    it('binds a Variable Studio step to the studio and workspace on screen when it was asked for, and a new studio to the workspace', async () => {
       const sent: unknown[] = [];
       let shown = 'v1';
       const page = tab({
@@ -1794,14 +1793,12 @@ describe('startPage', () => {
           return new Promise((resolve) => setTimeout(() => resolve({ value: {} }), 30));
         },
       });
-      const code = `const studio = cadflow.document.addVariableStudio(); const set = cadflow.variableStudio.setVariable('width', '40 mm'); const add = cadflow.variableStudio.addVariable('tilt', '5 deg', 'angle'); const gone = cadflow.variableStudio.deleteVariable('depth'); return [await studio, await set, await add, await gone];`;
+      const code = `const studio = cadflow.document.addVariableStudio(); const step = cadflow.variableStudio.change([{ set: 'width', expression: '40 mm' }, { add: { name: 'tilt', expression: '5 deg', type: 'angle' } }, { delete: 'depth' }]); return [await studio, await step];`;
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(sent).toEqual([
         ['document.addVariableStudio', { workspaceId: 'w1' }],
-        ['variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' }],
-        ['variableStudio.addVariable', { name: 'tilt', expression: '5 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' }],
-        ['variableStudio.deleteVariable', { name: 'depth', workspaceId: 'w1', elementId: 'v1' }],
+        ['variableStudio.change', expect.objectContaining({ plan: [{ set: 'width', expression: '40 mm' }, { add: { name: 'tilt', expression: '5 deg', type: 'ANGLE' } }, { delete: 'depth' }], workspaceId: 'w1', elementId: 'v1' })],
       ]);
     });
 
@@ -2213,9 +2210,9 @@ describe('changes for outside programs', () => {
   it('sends nothing when the person refuses, and answers refused with their reason', async () => {
     const { page, names } = recording();
     await page.send(packages([]));
-    await page.send({ type: 'call', call: 1, function: 'cadflow.document.setUnits', args: { units: { length: 'inch' } }, outside: ['p1'] });
+    await page.send({ type: 'call', call: 1, function: 'cadflow.document.addVariableStudio', args: {}, outside: ['p1'] });
     await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
-    expect(page.of('ask')[0]!.what).toEqual(['Set units: length inch']);
+    expect(page.of('ask')[0]!.what).toEqual(['Add a Variable Studio']);
     await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: false, reason: 'You refused it.' });
     await vi.waitFor(() => expect(page.of('error')).toEqual([{ type: 'error', call: 1, code: 'refused', message: 'You refused it.' }]));
     expect(names()).toEqual([]);
@@ -2236,10 +2233,10 @@ describe('changes for outside programs', () => {
     await page.send(packages([]));
     await page.send({ type: 'call', call: 1, function: 'cadflow.document.info', args: {}, outside: ['p1'] });
     await page.send({ type: 'call', call: 2, function: 'cadflow.view.fit', args: {}, outside: ['p1'] });
-    await page.send({ type: 'call', call: 3, function: 'cadflow.document.setUnits', args: { units: { length: 'inch' } } });
+    await page.send({ type: 'call', call: 3, function: 'cadflow.document.addVariableStudio', args: {} });
     await vi.waitFor(() => expect(page.of('result')).toHaveLength(3));
     expect(page.of('ask')).toEqual([]);
-    expect(names()).toEqual(['document.info', 'view.fit', 'document.setUnits']);
+    expect(names()).toEqual(['document.info', 'view.fit', 'document.addVariableStudio']);
   });
 
   it('asks about every change any package makes while an outside call into package code runs, and none after', async () => {

@@ -379,6 +379,21 @@ export interface Variable {
 }
 
 /**
+ * One change to the variables of the Variable Studio on screen, as `variableStudio.change` takes
+ * it. A variable is named without its `#`, and a name an earlier change in the step adds or deletes
+ * is named as that change leaves it.
+ *
+ * `add` adds a row to the table, as typing a name in its last row does, then gives it its type,
+ * a length unless you give another, and its expression. Its name is letters, digits and `_`, not
+ * starting with a digit. `set` sets a variable's expression, as typing in its row does, and
+ * `delete` deletes it, as Delete on its row does.
+ */
+export type VariableStudioChange =
+  | { add: { name: string; expression: string; type?: VariableType } }
+  | { set: string; expression: string }
+  | { delete: string };
+
+/**
  * A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox,
  * a number or text, with its default as `Configuration` gives values.
  */
@@ -709,7 +724,7 @@ export interface Step<C> {
   change(changes: C[]): Promise<ChangeResult>;
 }
 
-/** Where a step of `partStudio.change` or `assembly.change` goes. */
+/** Where a step of `partStudio.change`, `assembly.change` or `variableStudio.change` goes. */
 export interface StepOptions {
   /**
    * The tab the step is for, by the name it shows or its id, as in its address after `/e/`. A step
@@ -719,9 +734,9 @@ export interface StepOptions {
   tab?: string;
 }
 
-/** What `partStudio.change` and `assembly.change` answer: what the step added. */
+/** What `partStudio.change`, `assembly.change` and `variableStudio.change` answer: what the step added. */
 export interface ChangeResult {
-  /** The ids of the features, sketches and folders, or the instances, mates, mate connectors and folders, the step added, in order. */
+  /** The ids of the features, sketches and folders, or the instances, mates, mate connectors and folders, or the names of the variables, the step added, in order. */
   added: string[];
   /** The id of each thing the step gave a `ref`, by its ref. */
   refs: { [ref: string]: string };
@@ -1330,7 +1345,10 @@ export interface AssemblyPattern {
  * A step about to be sent to Onshape, as `model.changing` carries it: the changes, as the package
  * wrote them, for the place they go to. A handler can pass on changed ones.
  */
-export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
+export type ModelChangingEvent =
+  | { place: 'partStudio'; changes: Change[]; package: string }
+  | { place: 'assembly'; changes: AssemblyChange[]; package: string }
+  | { place: 'variableStudio'; changes: VariableStudioChange[]; package: string };
 
 /**
  * Your package's commands. The manifest declares each one, with its id, title, places and keys,
@@ -1542,7 +1560,7 @@ export interface EventMap extends PackageEvents {
   'selection.changed': { ids: string[] };
   /** After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. */
   'pointer.moved': { over: string | null };
-  /** Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `canceled`. */
+  /** Before: a package, or an outside program as the package `outside`, is about to change the Part Studio, Assembly or Variable Studio on screen, with `partStudio.change`, `assembly.change` or `variableStudio.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `canceled`. */
   'model.changing': ModelChangingEvent;
   /** After: the model changed, by an edit or an undo, by anyone. */
   'model.changed': { elementId: string };
@@ -1665,8 +1683,6 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.name': { args: Record<string, never>; result: string };
   /** The same as `cadflow.document.units()`. */
   'cadflow.document.units': { args: Record<string, never>; result: Units };
-  /** The same as `cadflow.document.setUnits(units)`. */
-  'cadflow.document.setUnits': { args: { units: Partial<Units> }; result: Units };
   /** The same as `cadflow.document.tabs()`. */
   'cadflow.document.tabs': { args: Record<string, never>; result: DocumentTab[] };
   /** The same as `cadflow.document.workspaces()`. */
@@ -1689,12 +1705,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.import': { args: ImportOptions & { file: FileToImport }; result: ImportResult };
   /** The same as `cadflow.variableStudio.variables()`. */
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: Variable[] };
-  /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
-  'cadflow.variableStudio.setVariable': { args: { name: string; expression: string }; result: Variable };
-  /** The same as `cadflow.variableStudio.addVariable(name, expression, type)`. */
-  'cadflow.variableStudio.addVariable': { args: { name: string; expression: string; type?: VariableType }; result: Variable };
-  /** The same as `cadflow.variableStudio.deleteVariable(name)`. */
-  'cadflow.variableStudio.deleteVariable': { args: { name: string }; result: void };
+  /** The same as `cadflow.variableStudio.change(changes, { tab })`. */
+  'cadflow.variableStudio.change': { args: { changes: VariableStudioChange[]; tab?: string }; result: ChangeResult };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.feature(id)`. */
@@ -2064,24 +2076,6 @@ export interface DocumentTools {
    */
   units(): Promise<Units>;
   /**
-   * Sets the units of the open workspace, as Onshape's Workspace units dialog does, and answers
-   * them once Onshape shows them. Units left out stay as they are. Onshape works out the units of
-   * area and volume from the length. The change is not a step: it has no entry in Onshape's undo
-   * list, so set the units back to take it back.
-   * @places onshape
-   * @throws invalid-args A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
-   * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the units were sent. Nothing was changed.
-   * @throws failed Onshape did not show the new units in time, another workspace opened in the tab before they were shown, Onshape refused the call, or the tab left the documents before Onshape opened it. The message says why.
-   * @throws not-available Onshape's page has changed and cadflow cannot find its units.
-   * @throws off Your package was turned off or stopped while its code still ran.
-   * @example
-   * const before = await cadflow.document.units();
-   * await cadflow.document.setUnits({ length: 'millimeter' });
-   * await cadflow.document.setUnits({ length: before.length });
-   */
-  setUnits(units: Partial<Units>): Promise<Units>;
-  /**
    * Opens another workspace of the open document in this tab, by its name or id, as Onshape's
    * Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also
    * makes it the workspace the document opens in next time.
@@ -2155,7 +2149,8 @@ export interface DocumentTools {
   deleteWorkspace(workspace: string): Promise<void>;
   /**
    * Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping
-   * the tab on screen, and answers its id and name. Adding a tab has no entry in Onshape's undo list.
+   * the tab on screen, and answers its id and name. A new tab is not a step: Onshape keeps it in no
+   * undo list, as it keeps no workspace, so delete the tab in Onshape to take it back.
    * @places onshape
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the Variable Studio was made. Nothing was made.
@@ -2308,7 +2303,7 @@ export interface VersionAssembly {
 /** A Part Studio or Assembly in a version of a document. */
 export type VersionTab = VersionPartStudio | VersionAssembly;
 
-/** Read, set, add and delete the variables of the Variable Studio on screen. */
+/** Read and change the variables of the Variable Studio on screen. */
 export interface VariableStudioTools {
   /**
    * Answers the variables of the Variable Studio on screen, as its table lists them.
@@ -2323,62 +2318,43 @@ export interface VariableStudioTools {
    */
   variables(): Promise<Variable[]>;
   /**
-   * Sets a variable of the Variable Studio on screen to an expression, as typing in its table
-   * does, and answers it once Onshape shows it and its Variable feature is built with it. It is one
-   * entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back. An
-   * expression Onshape cannot build is set back and refused, which leaves two entries.
+   * Changes the variables of the Variable Studio on screen with one step: the changes, in order,
+   * each sent as its table sends it. One Ctrl+Z takes the whole step back and one Ctrl+Y puts it
+   * back, while nothing else was changed since. Before anything is sent, the step goes through the
+   * `model.changing` chain, and every change is checked against the table's variables as the changes
+   * before it leave them, so a name that is not there, or is there already, fails with nothing sent.
+   *
+   * Each change counts once the table shows it, and an expression once its Variable feature is
+   * built with it. If Onshape refuses a change, or the step leaves a variable failing that did not
+   * fail before, as an expression Onshape cannot read does, cadflow takes back what the step made,
+   * and the call fails with Onshape's own message. It takes back only the step's own entries in
+   * Onshape's undo list: if you edited the model meanwhile, it takes back nothing and says so. A
+   * variable set to the expression it holds sends nothing.
+   *
+   * With `tab`, the step is for that Variable Studio, and fails with nothing changed when it is not
+   * the tab on screen. Given a function in place of the changes, the step comes in parts, as
+   * `partStudio.change`'s does. The answer's `added` is the names of the variables the step added.
    * @places variableStudio
-   * @throws invalid-args The expression is empty.
-   * @throws not-found The Variable Studio has no variable by that name.
+   * @throws invalid-args A change is not in a shape this function takes, a name is not one, or a variable to add is there already. The message names it.
+   * @throws not-found A variable to set or delete is not there by that name, or a tab is not there by the name or id given. The message lists what is there.
+   * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+   * @throws busy Onshape is busy with an earlier change. Try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
-   * @throws wrong-place The tab on screen is not a Variable Studio, or another tab or workspace opened before the expression was sent. Nothing was changed.
-   * @throws failed Onshape did not answer or show the new expression in time, or another tab or workspace opened after it was sent. The message says why.
+   * @throws rejected Onshape refused a change, or the step left a variable failing. Nothing of the step is left. The message is Onshape's own.
+   * @throws wrong-place The tab on screen is not a Variable Studio, or not the tab `tab` names. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
+   * @throws failed Onshape did not answer or show a change in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const [first] = await cadflow.variableStudio.variables();
-   * if (first) await cadflow.variableStudio.setVariable(first.name, first.expression);
+   * const { added } = await cadflow.variableStudio.change([
+   *   { add: { name: 'depth', expression: '12 mm' } },
+   *   { add: { name: 'tilt', expression: '5 deg', type: 'angle' } },
+   * ]);
+   * await cadflow.variableStudio.change([{ set: 'depth', expression: '#tilt / 1 deg * 2 mm' }]);
+   * cadflow.log((await cadflow.variableStudio.variables()).map((v) => `#${v.name} = ${v.expression}`).join(', '));
+   * await cadflow.variableStudio.change(added.map((name) => ({ delete: name })));
    */
-  setVariable(name: string, expression: string): Promise<Variable>;
-  /**
-   * Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table
-   * does, then gives it its type and expression, and answers it once its Variable feature is built
-   * with them. Each is an entry in Onshape's undo list: the new row, its type unless it is a length,
-   * and its expression. A variable whose type or expression Onshape refuses or cannot build is
-   * taken out again and refused.
-   * @places variableStudio
-   * @param name Its name without the `#`: letters, digits and `_`, not starting with a digit.
-   * @param type What it holds. Left out, a length, as the table makes one.
-   * @throws invalid-args It has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
-   * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused the variable, or refused or could not build its type or expression and it was taken out again. The message says which.
-   * @throws wrong-place The tab on screen is not a Variable Studio, or another tab or workspace opened before the variable was sent. Nothing was changed.
-   * @throws failed Onshape did not answer or show the variable in time, or another tab or workspace opened after it was sent. The message says why.
-   * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
-   * @throws off Your package was turned off or stopped while its code still ran.
-   * @example
-   * const depth = await cadflow.variableStudio.addVariable('depth', '12 mm');
-   * cadflow.log(`#${depth.name} = ${depth.expression}`);
-   */
-  addVariable(name: string, expression: string, type?: VariableType): Promise<Variable>;
-  /**
-   * Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does,
-   * and answers once the table no longer shows it. It is one entry in Onshape's undo list, named by
-   * Onshape, so the person's Ctrl+Z takes it back.
-   * @places variableStudio
-   * @throws not-found The Variable Studio has no variable by that name.
-   * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused to delete it.
-   * @throws wrong-place The tab on screen is not a Variable Studio, or another tab or workspace opened before the delete was sent. Nothing was changed.
-   * @throws failed Onshape did not answer or take the row away in time, or another tab or workspace opened after the delete was sent. The message says why.
-   * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
-   * @throws off Your package was turned off or stopped while its code still ran.
-   * @example
-   * const spare = await cadflow.variableStudio.addVariable('spare', '1 mm');
-   * await cadflow.variableStudio.deleteVariable(spare.name);
-   */
-  deleteVariable(name: string): Promise<void>;
+  change(changes: VariableStudioChange[] | ((step: Step<VariableStudioChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 }
 
 /** The Part Studio on screen. Part of the toolkit. Reading never changes the model. */
@@ -4019,7 +3995,7 @@ export interface Cadflow {
   readonly partStudio: PartStudioTools;
   /** Read and change the Assembly on screen. */
   readonly assembly: AssemblyTools;
-  /** Read, set, add and delete the variables of the Variable Studio on screen. */
+  /** Read and change the variables of the Variable Studio on screen. */
   readonly variableStudio: VariableStudioTools;
   /** Turn and fit the 3D view, read and set its camera, named views, render mode, section, and highlight or isolate what is in it. */
   readonly view: ViewTools;

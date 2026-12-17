@@ -1,14 +1,16 @@
-// Changing the Part Studio or Assembly on screen: the toolkit's code that sends changes, so it
-// names Onshape's internals. In apps/docs/src/content/docs/contribute/internals/onshape/,
-// changing-the-model.mdoc, changing-the-model-assembly.mdoc and changing-the-model-parts-and-tabs.mdoc
-// say what it relies on.
+// Changing the Part Studio, Assembly or Variable Studio on screen: the toolkit's code that sends
+// changes, so it names Onshape's internals. In apps/docs/src/content/docs/contribute/internals/onshape/,
+// changing-the-model.mdoc, changing-the-model-assembly.mdoc, changing-the-model-parts-and-tabs.mdoc
+// and documents-and-tabs.mdoc say what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says, and takes a plan from
-// part-studio-changes.ts or assembly-changes.ts, which was checked before it got here.
+// part-studio-changes.ts, assembly-changes.ts or variable-studio-changes.ts, which was checked
+// before it got here.
 
 import type { PlannedAssemblyChange, PlannedConnector, PlannedSettings, StandardContent } from './assembly-changes.ts';
 import { call, fail, Failure, has, Missing, oneNamed, sendToOnshape, shapeless, tryAgain, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
+import type { PlannedStudioChange } from './variable-studio-changes.ts';
 
 export function changesKit(world: PageWorld): void {
   type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
@@ -69,6 +71,14 @@ export function changesKit(world: PageWorld): void {
     ],
     partProperties: ['ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiPartProperty'],
     variableStudios: ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableVariableStudioReference'],
+    variableRows: [
+      'ui.GBTUiVariableTableSubscriptionCall',
+      'ui.GBTUiVariableTableData',
+      'partstudio.GBTUiVariableTableEditCells',
+      'ui.GBTUiTableChangeCell',
+      'partstudio.GBTUiVariableTableAddVariables',
+      'partstudio.GBTUiVariableTableDeleteVariable',
+    ],
     configurations: [
       'ui.configuration.GBTUiAddConfigurationParameter',
       'ui.configuration.GBTUiAddConfigurationEnumOption',
@@ -232,6 +242,11 @@ export function changesKit(world: PageWorld): void {
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
       classesFor('variableStudios');
+      if (!has(use('connection'), 'getObservableForMessageType')) throw shapeless();
+    },
+    // A Variable Studio's own table, as its pane reads and edits it.
+    variableRows: () => {
+      classesFor('variableRows');
       if (!has(use('connection'), 'getObservableForMessageType')) throw shapeless();
     },
     // The Part Studio's configuration inputs, as Onshape's configuration panel keeps and builds
@@ -398,12 +413,14 @@ export function changesKit(world: PageWorld): void {
     if (!has(found, 'getRollbackBarNodeId', 'locationBeforeNode') || !Array.isArray(found.nodes)) throw new Missing('The Part Studio was not found.');
     return found as Any & Node & { nodes: Node[] };
   };
-  type Kind = 'partStudio' | 'assembly';
+  type Kind = 'partStudio' | 'assembly' | 'variableStudio';
   const placeNow = (): Kind | null => {
     const here = world.place();
-    return here === 'partStudio' || here === 'assembly' ? here : null;
+    return here === 'partStudio' || here === 'assembly' || here === 'variableStudio' ? here : null;
   };
-  const tabName: Record<Kind, string> = { partStudio: 'Part Studio', assembly: 'Assembly' };
+  const tabName: Record<Kind, string> = { partStudio: 'Part Studio', assembly: 'Assembly', variableStudio: 'Variable Studio' };
+  // Onshape's number for each kind of tab, as its elementType.
+  const tabType: Record<Kind, number> = { partStudio: 0, assembly: 1, variableStudio: 8 };
   // Letters and digits, as the ids Onshape's own panels make.
   const randomId = (length: number) => {
     const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -418,8 +435,8 @@ export function changesKit(world: PageWorld): void {
   // Onshape's promise has no time limit of its own.
   // The messages steps sent, so an edit anything else sends while a step runs is told apart.
   const sending = new WeakSet<object>();
-  // The variable tables of each Part Studio, as the server pushes them: its own, and one per
-  // Variable Studio it uses, by the studio's name. A fresh read asks again, as the variable table
+  // The variable tables of each Part Studio or Variable Studio, as the server pushes them: its own,
+  // and one per Variable Studio it uses, by the studio's name. A fresh read asks again, as the variable table
   // pane does when it opens, and waits for a push after that; the person closing the pane takes the
   // subscription back. Kept per connection, so a late push on the workspace before answers nothing.
   type VariableTableMsg = { tableId?: string; title?: string };
@@ -448,7 +465,7 @@ export function changesKit(world: PageWorld): void {
     if (fresh) {
       const before = found.pushes.get(elementId) ?? 0;
       await send(make('ui.GBTUiVariableTableSubscriptionCall', { elementId, unsubscribe: false }));
-      if (!(await until(() => (found.pushes.get(elementId) ?? 0) > before, 10_000))) throw fail('failed', "Onshape did not send the Part Studio's variable tables in time.");
+      if (!(await until(() => (found.pushes.get(elementId) ?? 0) > before, 10_000))) throw fail('failed', "Onshape did not send the tab's variable tables in time.");
     }
     return found.tables.get(elementId) ?? [];
   }
@@ -3664,6 +3681,119 @@ export function changesKit(world: PageWorld): void {
     return prepared;
   }
 
+  // A Variable Studio's changes, each one entry in the undo list, as its table's own edits send
+  // them. Each counts only once the table shows it, so the next reads the table as it is. A change
+  // is checked against the names as the changes before it in the step leave them, so a name that is
+  // not there, or is there already, is refused before anything is sent.
+  type Row = { Id: string; columnIdToCell?: Record<string, { parameter?: { expression?: unknown; value?: unknown }; clone?(): { parameter: Record<string, unknown> } }>; rowMetadata?: { lastWritingFeatureNodeId?: unknown } };
+  type Table = VariableTableMsg & { nodeId?: unknown; tableRows?: Row[] };
+  const localTable = (elementId: string) =>
+    (pushedOn.get(use('connection') as object)?.tables.get(elementId) as Table[] | undefined)?.find((t) => t.tableId === 'localVariableTable');
+  const rowsOf = (elementId: string) => localTable(elementId)?.tableRows ?? [];
+  const cellText = (row: Row | undefined, column: string) => {
+    const parameter = row?.columnIdToCell?.[column]?.parameter;
+    return String(parameter?.expression ?? parameter?.value ?? '');
+  };
+  // The studio's Variable features, which Onshape builds a moment after it pushes the table.
+  const studioFeatures = () => ((active().nodes ?? []) as Node[]).filter((n) => n.get('featureType') === 'assignVariable');
+  const featureParameter = (n: Node, id: string) => ((n.get('featureMsg') as { parameters?: { parameterId?: string; value?: unknown; expression?: unknown }[] } | undefined)?.parameters ?? []).find((p) => p.parameterId === id);
+  // The Variable feature that sets `name`, once it is built as `type` with `text`: a length's
+  // expression is in lengthValue, an angle's in angleValue, and so on.
+  const builtWith = (name: string, text: string, type: string) =>
+    studioFeatures().find(
+      (n) => featureParameter(n, 'name')?.value === name && featureParameter(n, 'variableType')?.value === type && featureParameter(n, `${type.toLowerCase()}Value`)?.expression === text,
+    );
+  const studioFailing = () => new Set(studioFeatures().filter((n) => n.get('hasRegenError') === 3).map((n) => String(n.get('featureId'))));
+  const studioFeatureName = (id: string) => {
+    const found = studioFeatures().find((n) => String(n.get('featureId')) === id);
+    return [`#${String(found ? featureParameter(found, 'name')?.value : id)}`, String(found?.get('regenErrorMsg') ?? '')];
+  };
+
+  function prepareStudio(plan: PlannedStudioChange[], elementId: string, names: Set<string>, added: string[]): Prepared[] {
+    const studio = String(active().get('name'));
+    const find = (name: string) => rowsOf(elementId).find((row) => row.Id === name);
+    const listed = () => [...names].join(', ') || 'none';
+    // An edit of one cell of a row, as typing in the table sends it: the row's own cell, cloned.
+    const cellEdit = (name: string, column: string, field: 'expression' | 'value', text: string): Prepared => {
+      let was: string;
+      const holds = () => cellText(find(name), column) === text;
+      const edit: Prepared = {
+        start() {
+          const row = find(name);
+          if (!row) throw fail('not-found', `${studio} has no variable ${name}. Its variables are ${rowsOf(elementId).map((r) => r.Id).join(', ') || 'none'}.`);
+          const cell = row.columnIdToCell?.[column];
+          if (!cell || typeof cell.clone !== 'function') throw shapeless();
+          if (holds()) return null;
+          was = cellText(row, column);
+          const changed = cell.clone();
+          changed.parameter[field] = text;
+          const nodeId = localTable(elementId)?.nodeId;
+          if (typeof nodeId !== 'string') throw shapeless();
+          const message = make('partstudio.GBTUiVariableTableEditCells', { elementId, referenceId: 'localVariableTable', edit: null, editDescription: `Edit table: ${studio}` });
+          message.edits = [make('ui.GBTUiTableChangeCell', { tableNodeId: nodeId, rowId: name, columnId: column, cell: changed })];
+          return { description: String(message.editDescription), send: () => sendToTable(message) };
+        },
+        landed: holds,
+        strict: true,
+        // A row the step added is gone again, or holds what it held before.
+        restored: () => !find(name) || cellText(find(name), column) === was,
+      };
+      if (column !== 'value') return edit;
+      // An expression counts once its Variable feature is built with it, so the step's check of
+      // what fails reads the build.
+      return { ...edit, landed: () => holds() && builtWith(name, text, cellText(find(name), 'variableType')) !== undefined };
+    };
+    return plan.flatMap((change): Prepared[] => {
+      if ('add' in change) {
+        const { name, expression, type } = change.add;
+        if (names.has(name)) throw new RangeError(`${studio} has a variable ${name} already: set it with { set: '${name}', expression }.`);
+        names.add(name);
+        added.push(name);
+        // A new row, as typing a name in the table's last row makes: a length with no expression.
+        const row: Prepared = {
+          start() {
+            // Onshape renames a new variable whose name is taken: cadflow refuses it instead.
+            if (find(name)) throw new RangeError(`${studio} has a variable ${name} already.`);
+            const message = make('partstudio.GBTUiVariableTableAddVariables', { elementId, referenceId: 'localVariableTable', names: [name], editDescription: `Create variable ${name} from variable table` });
+            return { description: String(message.editDescription), send: () => sendToTable(message) };
+          },
+          landed: () => find(name) !== undefined,
+          strict: true,
+          restored: () => find(name) === undefined,
+        };
+        return [row, ...(type === 'LENGTH' ? [] : [cellEdit(name, 'variableType', 'value', type)]), cellEdit(name, 'value', 'expression', expression)];
+      }
+      if ('set' in change) {
+        if (!names.has(change.set)) throw fail('not-found', `${studio} has no variable ${change.set}. Its variables are ${listed()}.`);
+        return [cellEdit(change.set, 'value', 'expression', change.expression)];
+      }
+      const name = change.delete;
+      if (!names.has(name)) throw fail('not-found', `${studio} has no variable ${name}. Its variables are ${listed()}.`);
+      names.delete(name);
+      // Onshape answers the same for a feature it does not have, so it counts once the row is gone.
+      return [
+        {
+          start() {
+            const feature = find(name)?.rowMetadata?.lastWritingFeatureNodeId;
+            if (typeof feature !== 'string' || !feature) throw shapeless();
+            const message = make('partstudio.GBTUiVariableTableDeleteVariable', { elementId, referenceId: 'localVariableTable', variableFeatureNodeId: feature, editDescription: `Delete variable ${name}` });
+            return { description: String(message.editDescription), send: () => sendToTable(message) };
+          },
+          landed: () => find(name) === undefined,
+          strict: true,
+          restored: () => find(name) !== undefined,
+        },
+      ];
+    });
+  }
+  // The table's answer says whether Onshape took an edit. A new row it had to rename is still made,
+  // so the step's take-back finds it in the undo list.
+  async function sendToTable(message: Msg): Promise<void> {
+    const answer = ((await send(message)) ?? {}) as { message?: unknown; allEditsFailed?: unknown };
+    const said = typeof answer.message === 'string' ? answer.message : '';
+    if (answer.allEditsFailed === true || said) throw fail('rejected', `Onshape refused it: ${said || 'nothing was changed'}`);
+  }
+
   // Takes back what a failed step made, with Onshape's own undo: only the changes it knows it made,
   // only while their entries are the newest in the undo list, on top of the list as it was before,
   // and only when nothing else sent an edit from this tab during the step. Otherwise it leaves the
@@ -3672,7 +3802,11 @@ export function changesKit(world: PageWorld): void {
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, a configuration input renamed or deleted, and an input passed through, which Onshape names in its own words.`;
+    // A Variable Studio's changes are its table's own edits, which Onshape names itself.
+    const where =
+      tab === tabName.variableStudio
+        ? "Onshape names each in its undo list as its variable table's own edits: Create variable, Edit table or Delete variable."
+        : `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, a configuration input renamed or deleted, and an input passed through, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
@@ -3747,7 +3881,7 @@ export function changesKit(world: PageWorld): void {
     return { entries };
   }
 
-  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string, progress: (done: number, of: number) => void, more?: StepMore): Promise<StepResult> {
+  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[] | PlannedStudioChange[], target: string, by: string, progress: (done: number, of: number) => void, more?: StepMore): Promise<StepResult> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const where = tabName[kind];
     // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
@@ -3775,6 +3909,8 @@ export function changesKit(world: PageWorld): void {
     // One for the whole step, so each read it makes is made once, whatever part asks for it.
     const inPartStudio = kind === 'partStudio' ? insertables(elementId, 'partStudio') : undefined;
     let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly) : [];
+    // A Variable Studio's step reads its table afresh, and is planned from it once no call waits.
+    if (kind === 'variableStudio') await variableTables(elementId, true);
     // A reference's configuration names the other Part Studio's inputs and options by id or name,
     // as an insert does: they are read before each part of the step and given to the edit by id. A
     // feature an earlier change in the same part adds is not there yet, so its reference takes ids.
@@ -3813,8 +3949,9 @@ export function changesKit(world: PageWorld): void {
     const libraries = reads('material libraries');
     const fromLibraries = kind === 'partStudio' ? await libraryMaterials(plan as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
     // A mate or feature that fails to build, which did not before, makes the step refused.
-    const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
+    const failingNow = kind === 'partStudio' ? failing : kind === 'assembly' ? failingInAssembly : studioFailing;
     const nameOf = (id: string) => {
+      if (kind === 'variableStudio') return studioFeatureName(id);
       if (kind === 'assembly') {
         const found = featureNode(id);
         if (found) return [String(found.name_ ?? id), String(found.regenErrorMsg ?? '')];
@@ -3840,6 +3977,9 @@ export function changesKit(world: PageWorld): void {
     editOpen();
     const kept = { parts: new Map<string, string>(), variables: new Map<string, string>() };
     if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts, fromLibraries, kept);
+    // The studio's variables by name, as the step's changes leave them.
+    const studioNames = new Set(kind === 'variableStudio' ? rowsOf(elementId).map((row) => row.Id) : []);
+    if (kind === 'variableStudio') prepared = prepareStudio(plan as PlannedStudioChange[], elementId, studioNames, added);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -3864,6 +4004,8 @@ export function changesKit(world: PageWorld): void {
     };
     // What the step has added so far, by id and by ref.
     const result = (): StepResult => {
+      // A variable is known by its name, which needs no ref.
+      if (kind === 'variableStudio') return { added: [...added], refs: {} };
       if (kind === 'assembly') return { added: [...added], refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
       // Only added features are known by more than their id: by their ref, if they have one. An input's
       // ref may be its id, which Onshape makes from its name.
@@ -3874,7 +4016,7 @@ export function changesKit(world: PageWorld): void {
     // A step in parts asks the package's function for its next part with what the last one added,
     // and waits for it no longer than a minute, or until the person stops the step. Once the
     // package has sent the part, the time the person takes to allow it is not the package's.
-    const nextPart = async (part: StepResult, done: number): Promise<PlannedChange[] | PlannedAssemblyChange[] | null> => {
+    const nextPart = async (part: StepResult, done: number): Promise<PlannedChange[] | PlannedAssemblyChange[] | PlannedStudioChange[] | null> => {
       if (stopAsked) throw stopped(done, done);
       let timer: ReturnType<typeof setTimeout> | undefined;
       let settled = false;
@@ -3911,7 +4053,7 @@ export function changesKit(world: PageWorld): void {
       const given = answer as { plan?: unknown; error?: { code?: unknown; message?: unknown } };
       if (given.error) throw fail(String(given.error.code), String(given.error.message));
       if (!Array.isArray(given.plan)) throw fail('failed', 'The package sent changes cadflow cannot read.');
-      return given.plan as PlannedChange[] | PlannedAssemblyChange[];
+      return given.plan as PlannedChange[] | PlannedAssemblyChange[] | PlannedStudioChange[];
     };
     // Every part's changes, for the check at the end.
     const all: Prepared[] = [];
@@ -4073,6 +4215,7 @@ export function changesKit(world: PageWorld): void {
       await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
       editOpen();
       if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, nextMaterials, kept);
+      if (kind === 'variableStudio') prepared = prepareStudio(next as PlannedStudioChange[], elementId, studioNames, added);
       progress(offset, offset + prepared.length);
       }
       const failingAfter = [...failingNow()].filter((id) => !failingBefore.has(id)).map(nameOf);
@@ -4111,7 +4254,7 @@ export function changesKit(world: PageWorld): void {
         // A strict change taken back counts as undone once the part list, in this tab, has shown it and
         // then the part as it was: one it never showed would look undone before the undo arrives.
         const parts = strict.some((pending) => !pending.onFeatureList);
-        const [list, what] = parts ? ['part list', 'parts'] : ['feature list', 'features'];
+        const [list, what] = kind === 'variableStudio' ? ['variable table', 'variables'] : parts ? ['part list', 'parts'] : ['feature list', 'features'];
         const restored = () => {
           if (!onTab(elementId)) throw new Error(`The tab on screen changed before Onshape's ${list} showed the undo. Look at the ${what} before you change them again.`);
           look();
@@ -4292,6 +4435,7 @@ export function changesKit(world: PageWorld): void {
   const needs: Record<Kind, string[]> = {
     partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecLookup', 'undoList'],
     assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecLookup', 'undoList', 'assemblyView'],
+    variableStudio: ['messageClasses', 'documentController', 'connection', 'undoList', 'variableRows'],
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
@@ -4315,8 +4459,10 @@ export function changesKit(world: PageWorld): void {
       'mateMoves',
       'mateUnpacks',
     ],
+    variableStudio: [],
   };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
+    if (kind === 'variableStudio') return [];
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c);
     if (kind === 'assembly') {
@@ -4391,17 +4537,17 @@ export function changesKit(world: PageWorld): void {
 
   function change(kind: Kind): ToolkitFunction {
     const name = `${kind}.change`;
-    const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
+    const where = kind === 'assembly' ? 'an Assembly' : `a ${tabName[kind]}`;
     return {
       document: true,
       needs: (args) => [...needs[kind], ...extrasFor(kind, args.plan)],
       run(args) {
-        const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
+        const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[] | PlannedStudioChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
         if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
         // A step changes only the tab on screen. A tab given by its name or id must be that one: a
         // step never shows another tab, and never lands in the one on screen in its place.
         if (typeof tab === 'string') {
-          const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === (kind === 'partStudio' ? 0 : 1));
+          const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === tabType[kind]);
           const tabId = oneNamed(tab, tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })), [tabName[kind], `${tabName[kind]}s`], 'This document');
           if (tabId !== elementId) throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
         }
@@ -4439,7 +4585,7 @@ export function changesKit(world: PageWorld): void {
     };
   }
 
-  const kinds: Kind[] = ['partStudio', 'assembly'];
+  const kinds: Kind[] = ['partStudio', 'assembly', 'variableStudio'];
   const inAssemblyOnly: Place[] = ['assembly'];
   // Only the pieces an undo uses, by the place on screen: a broken one elsewhere leaves it working.
   const undoNeeds = () => {
@@ -4451,6 +4597,7 @@ export function changesKit(world: PageWorld): void {
     functions: {
       'partStudio.change': change('partStudio'),
       'assembly.change': change('assembly'),
+      'variableStudio.change': change('variableStudio'),
       'step.stop': {
         own: true,
         needs: [],

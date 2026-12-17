@@ -1982,8 +1982,8 @@ describe('changes outside programs ask for', () => {
   it("says which programs a call is for as it reaches a tab, and nothing for the person's own", () => {
     const { packages } = setUp();
     const tab = ready(packages);
-    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
-    expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.setUnits', outside: ['p1'] });
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})).catch(() => {});
+    expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.addVariableStudio', outside: ['p1'] });
     void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
     expect(tab.last('call')).not.toHaveProperty('outside');
   });
@@ -2010,7 +2010,7 @@ describe('changes outside programs ask for', () => {
       let answer: (value: { allowed: boolean }) => void = () => {};
       const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
       ready(packages);
-      const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
+      const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {}));
       const failed = call.catch((error: unknown) => error);
       packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
       await vi.advanceTimersByTimeAsync(120_000);
@@ -2035,9 +2035,9 @@ describe('changes outside programs ask for', () => {
       packages.pages.receive(2, { type: 'hello' });
       // The program's call in tab 1 went through a host to tab 2, where its change waits.
       const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
-      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
-      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
-      const person = failure(packages.pages.callFunction('cadflow.document.setUnits', { units: {} }));
+      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
+      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
+      const person = failure(packages.pages.callFunction('cadflow.document.addVariableStudio', {}));
       packages.pages.receive(2, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
       await vi.advanceTimersByTimeAsync(61_000);
       expect(await other).toMatchObject({ code: 'failed' });
@@ -2058,7 +2058,7 @@ describe('changes outside programs ask for', () => {
       const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
       ready(packages);
       const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
-      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
+      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
       const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.info', {})));
       await vi.advanceTimersByTimeAsync(40_000);
       packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
@@ -2083,7 +2083,7 @@ describe('changes outside programs ask for', () => {
     packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const runs = () => tab.sent.filter((m): m is Extract<MainToPage, { type: 'run' }> => m.type === 'run' && m.command === 'acme.views.turn');
-    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })).catch(() => {});
+    void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})).catch(() => {});
     packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
     expect(await vi.waitUntil(() => runs()[0])).toMatchObject({ outside: ['p1'] });
     const call = tab.last('call')!;

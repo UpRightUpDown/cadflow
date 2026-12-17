@@ -1,5 +1,5 @@
 // A paired program's changes wait for the person, on the scratch document's own branch, in light
-// and dark. A program at act access asks first: its change of units waits under the address bar,
+// and dark. A program at act access asks first: its rename of a feature waits under the address bar,
 // Refuse sends nothing and Allow sends it, and reading never asks. Neither the program nor the
 // control file's token can answer for the person, or bind a key that would. Read only, chosen from the palette for this
 // document, refuses at once; Always allow here lets the next change through without asking.
@@ -17,8 +17,6 @@ import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
-
-type Units = { length: string; angle: string; mass: string };
 
 async function pair(userFolder: string, overlay: Page, client: ControlClient): Promise<string> {
   const out: string[] = [];
@@ -49,8 +47,11 @@ for (const theme of ['light', 'dark'] as const) {
     program = await ControlClient.connectTo({ port, token: await pair(userFolder, overlay, client) });
     await client.call(commandsRun, { id: 'screen.close' });
 
-    const units = async () => (await client.call(functionsCall, { id: 'cadflow.document.units' })).result as Units;
-    const setUnits = (length: string) => program!.call(functionsCall, { id: 'cadflow.document.setUnits', args: { units: { length } } });
+    // A rename is a step, so it waits for the person; naming the feature back takes it back.
+    const [first] = (await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result as { id: string; name: string }[];
+    assert.ok(first, 'The branch starts with features.');
+    const nameNow = async () => ((await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result as { id: string; name: string }[]).find((f) => f.id === first.id)?.name;
+    const rename = (name: string) => program!.call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes: [{ rename: first.id, name }] } });
     const barShows = () => shell.read<boolean>(`document.body.innerText.includes('wants to change')`);
     // The palette runs commands through the shell, as the person does.
     const palette = (id: string) => overlay.read(`window.cadflow.call('commands.run', { id: ${JSON.stringify(id)} })`);
@@ -59,11 +60,11 @@ for (const theme of ['light', 'dark'] as const) {
     assert.ok((await program.call(functionsCall, { id: 'cadflow.document.info' })).result);
     assert.equal(await barShows(), false);
 
-    const start = await units();
-    const other = start.length === 'millimeter' ? 'inch' : 'millimeter';
+    const start = first.name;
+    const other = `${start} renamed`;
 
     // Asked first: the change waits under the address bar, and nobody but the person can answer.
-    const refused = setUnits(other);
+    const refused = rename(other);
     await poll('the approval bar', barShows);
     await app.windowShot('approval-bar');
     assert.equal(await refusal(program.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
@@ -75,18 +76,19 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await refusal(program.call(keysRemove, { keys: 'Ctrl+T', command: 'tabs.new' })), 'not-allowed');
     await press(shell, button('Refuse'));
     assert.equal((await refused).error?.code, 'refused', JSON.stringify(await refused));
-    assert.deepEqual(await units(), start, 'A refused change sends nothing.');
+    assert.equal(await nameNow(), start, 'A refused change sends nothing.');
     await poll('the bar to go', async () => !(await barShows()));
 
-    const allowed = setUnits(other);
+    const allowed = rename(other);
     await poll('the approval bar', barShows);
     await press(shell, button('Allow'));
-    assert.deepEqual((await allowed).result, { ...start, length: other });
-    saw(`${theme}: refused, then allowed, a change of length to ${other}; reading never asked`);
+    assert.ok((await allowed).result, JSON.stringify(await allowed));
+    assert.equal(await nameNow(), other);
+    saw(`${theme}: refused, then allowed, a rename of ${start} to ${other}; reading never asked`);
 
     // Read only in this document, chosen from the palette, refuses at once.
     await palette('outside.readHere');
-    const readOnly = await setUnits(start.length);
+    const readOnly = await rename(start);
     assert.equal(readOnly.error?.code, 'refused');
     assert.match(readOnly.error?.message ?? '', /may only read this document/);
     assert.equal(await barShows(), false);
@@ -99,12 +101,13 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Always allow here lets this change and the next through.
     await palette('outside.askHere');
-    const always = setUnits(start.length);
+    const always = rename(start);
     await poll('the approval bar', barShows);
     await press(shell, button('Always allow here'));
-    assert.deepEqual((await always).result, start);
-    assert.deepEqual((await setUnits(other)).result, { ...start, length: other });
-    assert.deepEqual((await setUnits(start.length)).result, start);
+    assert.ok((await always).result, JSON.stringify(await always));
+    assert.ok((await rename(other)).result);
+    assert.ok((await rename(start)).result);
+    assert.equal(await nameNow(), start);
     assert.equal(await barShows(), false);
     saw(`${theme}: read only refused at once; always allow here let the next changes through`);
   } finally {
