@@ -13,7 +13,7 @@ import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
 import { mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
-import { Hosts, type HostLimits, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
+import { Hosts, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
 import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
@@ -194,7 +194,7 @@ export class Packages {
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     /** How a package's host process is started; without it, no host runs. */
-    hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string; pick?: (request: PickRequest) => Promise<string | null> };
+    hosts?: { spawn: (spec: HostSpec) => HostProcess; profileFolder?: string; pick?: (request: PickRequest) => Promise<string | null> };
     /** Asks the person about a change outside programs asked for in a tab. Left out, every such change is refused. */
     ask?: Asker;
     desktop?: Desktop;
@@ -235,7 +235,6 @@ export class Packages {
         (() => {
           throw new OperationError('not-available', 'Hosts cannot start here.');
         }),
-      ...(options.hosts?.limits ? { limits: options.hosts.limits } : {}),
       log: options.log,
       say: (text, tone) => this.pages.say(text, tone),
       packageLog: this.#packageLog,
