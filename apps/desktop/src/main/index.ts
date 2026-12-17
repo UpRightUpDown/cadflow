@@ -176,6 +176,7 @@ const packages = new Packages({
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
+packages.pages.setAddresses(() => shell?.tabs.list().map((tab) => tab.url) ?? []);
 packages.pages.setClipboard((text) => clipboard.writeText(text));
 const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json'));
 // The View menu's Put panels back is offered only while a place is kept, so the menu hears each change.

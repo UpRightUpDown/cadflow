@@ -22,7 +22,7 @@ const title: Record<Access, string> = { read: 'Read', act: 'Act', full: 'Full' }
 const choices: { value: Changes; label: string; says: string }[] = [
   { value: 'read', label: 'Read only', says: 'Looks at your models and changes nothing.' },
   { value: 'ask', label: 'Ask first', says: 'Each change waits for you to allow it.' },
-  { value: 'allow', label: 'Allow', says: 'Changes your models without asking.' },
+  { value: 'allow', label: 'Allow', says: 'Changes your models without asking, and can delete workspaces.' },
 ];
 
 function when(iso: string): string {

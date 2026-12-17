@@ -54,7 +54,7 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
   const reaches = manifest.page
     ? [{ kind: 'pages', text: 'Your Onshape document tabs, as you: its code runs inside them, where it can do anything you can in Onshape and send what it reads to any site.' }]
     : [];
-  const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [] };
+  const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [], workspaces: false };
   // Page code reaches sites and Onshape without a host; * reaches Onshape too, since a page's policy cannot leave one site out.
   const any = [`Any site on the internet${manifest.host ? ', this computer and your network' : ''}.`, ...(manifest.page ? ['Onshape included: its page code can change anything you can in Onshape.'] : [])].join(' ');
   const sites = (): void => {
@@ -62,6 +62,7 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
       reaches.push(host === '*' ? { kind: 'network:*', text: any } : { kind: `network:${host}`, text: `The internet, at ${host} only.` });
     }
     if (asks.onshape) reaches.push({ kind: 'onshape', text: 'Everything you can do in Onshape, in every document you can open, as you.' });
+    if (asks.workspaces) reaches.push({ kind: 'workspaces', text: 'Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.' });
   };
   if (!manifest.host) {
     sites();

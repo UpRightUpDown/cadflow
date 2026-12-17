@@ -21,7 +21,7 @@ const pkg = (id: string): PagePackage => ({
     { id: `${id}.side`, title: 'Side', place: 'side' },
     { id: `${id}.float`, title: 'Float', place: 'float', corner: 'top-left' },
   ],
-  asks: { network: [], onshape: false },
+  asks: { network: [], onshape: false, workspaces: false },
 });
 
 // A page with a 3D view at (0, 0) to (800, 600), or the one given, and what the screen did to it.
@@ -336,7 +336,7 @@ describe("PageScreen, a package's stylesheet", () => {
       error: { code: 'not-allowed', message: "This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com." },
     });
     expect(styles['acme.a']).toBe('.a { color: red }');
-    const b = screen.raw({ ...pkg('acme.b'), asks: { network: ['example.com'], onshape: false } }, () => true);
+    const b = screen.raw({ ...pkg('acme.b'), asks: { network: ['example.com'], onshape: false, workspaces: false } }, () => true);
     expect(b.css('.a { background: url(https://example.com/a.png) }')).toEqual({ value: undefined });
   });
 

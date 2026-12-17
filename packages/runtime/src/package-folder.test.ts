@@ -155,6 +155,13 @@ describe('reachesOf', () => {
     expect(reachesOf(hostOnly).at(-1)?.text).toBe('Any site on the internet, this computer and your network.');
   });
 
+  it('names deleting workspaces, which only page code can ask for', () => {
+    const m = manifest.parse({ ...base, page: 'page.js', asks: { workspaces: true } });
+    expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['pages', 'workspaces']);
+    expect(reachesOf(m).at(-1)?.text).toBe('Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.');
+    expect(manifest.safeParse({ ...base, host: 'host.js', asks: { workspaces: true } }).error?.issues).toEqual([expect.objectContaining({ path: ['asks', 'workspaces'] })]);
+  });
+
   it('asks for no folder when there is no host to read it', () => {
     const m = manifest.parse({ ...base, page: 'page.js', settings: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }] });
     expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['pages']);

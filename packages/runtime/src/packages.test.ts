@@ -700,6 +700,22 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'test.break', args: {}, source: 'key', error: { code: 'failed', message: 'test.break failed inside cadflow.' } } });
     });
 
+    it('tells a tab which workspaces every tab has open, read from their addresses now and from the tab strip', () => {
+      const { packages } = setUp({});
+      const w = (id: string) => `https://cad.onshape.com/documents/0123456789abcdef01234567/w/${id}/e/0123456789abcdef01234567`;
+      const asking = page(packages, 1, w('aaaaaaaaaaaaaaaaaaaaaaaa'));
+      const other = page(packages, 2, w('bbbbbbbbbbbbbbbbbbbbbbbb'));
+      page(packages, 3, w('bbbbbbbbbbbbbbbbbbbbbbbb'));
+      page(packages, 4, 'https://example.com/w/cccccccccccccccccccccccc');
+      packages.pages.receive(1, { type: 'workspacesOpen', call: 7 });
+      expect(asking.last('workspacesOpen')).toEqual({ type: 'workspacesOpen', call: 7, workspaces: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'] });
+      other.go(w('dddddddddddddddddddddddd'));
+      // A restored tab not yet shown has no page, but the tab strip has its address.
+      packages.pages.setAddresses(() => [w('eeeeeeeeeeeeeeeeeeeeeeee')]);
+      packages.pages.receive(1, { type: 'workspacesOpen', call: 8 });
+      expect(asking.last('workspacesOpen')).toEqual({ type: 'workspacesOpen', call: 8, workspaces: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'dddddddddddddddddddddddd', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'eeeeeeeeeeeeeeeeeeeeeeee'] });
+    });
+
     it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {
       const paneled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
       const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: paneled } });

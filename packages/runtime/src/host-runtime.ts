@@ -237,6 +237,8 @@ const bootstrap = `'use strict';
       }),
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
+        branch: pageOnlyAsync('document.branch'),
+        deleteWorkspace: pageOnlyAsync('document.deleteWorkspace'),
         import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),

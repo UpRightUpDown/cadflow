@@ -420,6 +420,8 @@ const bootstrap = `(() => {
     }),
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),
+      branch: (version, name) => toolkit('document.branch', { version, name }),
+      deleteWorkspace: (workspace) => toolkit('document.deleteWorkspace', { workspace }),
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
@@ -576,7 +578,7 @@ const off = (name: string) => ({ error: { code: 'off', message: `${name} is turn
 // Who reaches the toolkit: a package, or an outside program, which a function's caller and a step's
 // package name `outside`, an id no package may take. An outside program's call carries the paired
 // programs it is for; none is the person's own, through the control file.
-type ToolkitCaller = Pick<PagePackage, 'id' | 'name'> & { programs?: readonly string[] };
+type ToolkitCaller = Pick<PagePackage, 'id' | 'name'> & { asks?: Partial<PagePackage['asks']>; programs?: readonly string[] };
 const outside: ToolkitCaller = { id: 'outside', name: 'outside control' };
 
 // The toolkit's functions that leave the model as it is: they read, or change only the view or the
@@ -646,6 +648,8 @@ function described(name: string, args: unknown): string[] {
     if (name === 'variableStudio.addVariable') return [`Add variable ${String(given.name)} = ${String(given.expression)}`];
     if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
+    if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
+    if (name === 'document.deleteWorkspace') return [`Delete the workspace ${String(given.workspace)}`];
     if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
     if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
     if (name === 'onshape.closeDialog') return ['Close the open dialog'];
@@ -1040,7 +1044,8 @@ export function startPage(host: PageHost): void {
   // or gives for them when it cannot ask. Null is allowed; otherwise the refusal to answer with.
   const asks = new Map<number, (answer: { allowed: boolean; reason?: string }) => void>();
   let nextAsk = 1;
-  async function refusal(programs: readonly string[], what: string[], onAsked?: (ask: number) => void): Promise<ToolkitAnswer | null> {
+  async function refusal(programs: readonly string[], asked: string[] | Promise<string[]>, onAsked?: (ask: number) => void): Promise<ToolkitAnswer | null> {
+    const what = await asked;
     // An ask names at most this many programs; leaving one out could skip its read only, so refuse.
     if (programs.length > 20) return { error: { code: 'refused', message: 'Too many programs are at work in this tab at once for cadflow to ask about this change.' } };
     const ask = nextAsk++;
@@ -1056,13 +1061,29 @@ export function startPage(host: PageHost): void {
     });
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
   }
+  // The workspaces cadflow's other tabs have open, which the main process reads from their addresses.
+  const openAsked = new Map<number, (workspaces: string[]) => void>();
+  let nextOpen = 1;
+  // Null when no answer comes in time, and the toolkit then deletes nothing.
+  const workspacesOpen = () =>
+    new Promise<string[] | null>((resolve) => {
+      const call = nextOpen++;
+      const timer = setTimeout(() => (openAsked.delete(call), resolve(null)), 5000);
+      openAsked.set(call, (workspaces) => (clearTimeout(timer), resolve(workspaces)));
+      host.send({ type: 'workspacesOpen', call });
+    });
   // With nobody to ask, the change goes on at once, so it keeps its place in turn.
   // `onAsked` hears the ask's id, for a step that ends while its part waits to take the ask back.
-  const gated = (asking: readonly string[], what: () => string[], then: () => ToolkitAnswer | Promise<ToolkitAnswer>, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> =>
+  const gated = (asking: readonly string[], what: () => string[] | Promise<string[]>, then: () => ToolkitAnswer | Promise<ToolkitAnswer>, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> =>
     asking.length === 0 ? then() : refusal(asking, what(), onAsked).then((refused) => refused ?? then());
 
   function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown, asking: readonly string[] = leaves(name) ? [] : askingFor(pkg)): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
+    // Undo cannot bring a deleted workspace back, so only a package whose manifest asks may delete one.
+    // Outside control is the person's own, or a paired program the person is asked about.
+    if (name === 'document.deleteWorkspace' && pkg.id !== outside.id && pkg.asks?.workspaces !== true) {
+      return { error: { code: 'not-allowed', message: `${pkg.name} cannot delete workspaces: its manifest does not ask for workspaces.` } };
+    }
     // How the call is sent is the toolkit's to say, on each of its functions.
     const flags = Object.hasOwn(toolkit.calls, name) ? toolkit.calls[name]! : {};
     // Pinning, ending effects, stopping a step and reading what is drawn now are cadflow's own: the page runtime's, or the person's through the main process.
@@ -1079,7 +1100,8 @@ export function startPage(host: PageHost): void {
     const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
       inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
     // A change that would be busy is not asked about first; it is looked at again after the answer.
-    const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, () => described(name, given), () => ownTurn(fn)));
+    const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>, what: () => string[] | Promise<string[]> = () => described(name, given)) =>
+      inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, what, () => ownTurn(fn));
     // What a caller shows in the view is theirs, taken back when they stop or the tab changes.
     // Whether the person is asked first is the runtime's own list to decide, never a flag.
     if (flags.owner) {
@@ -1107,6 +1129,26 @@ export function startPage(host: PageHost): void {
           ...(flags.bound === 'from' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
           ...(flags.bound === 'tab' ? { elementId: toolkit.element() } : {}),
         } as JsonObject;
+      }
+      if (name === 'document.deleteWorkspace') {
+        // The toolkit reads the workspaces cadflow's tabs have open right before it deletes, and
+        // deletes nothing for a caller that stopped meanwhile.
+        const keep = async () => {
+          const open = await workspacesOpen();
+          return alive(pkg) ? open : null;
+        };
+        const send = () => (alive(pkg) ? toolkit!.call(name, { ...given, keep }) : off(pkg.name));
+        if (asking.length === 0) return gatedTurn(given, send);
+        // The person is asked about one workspace by its id and name, and the id they saw is the one
+        // deleted; one that cannot be named so is refused without asking.
+        return Promise.resolve(toolkit.call('document.workspaces', {})).then((listed): ToolkitAnswer | Promise<ToolkitAnswer> => {
+          if ('error' in listed) return listed;
+          const found = Array.isArray(listed.value) ? (listed.value as { id: string; name: string }[]).filter((w) => w.id === given.workspace || w.name === given.workspace) : [];
+          if (found.length !== 1) return { error: { code: 'not-found', message: `This document has ${found.length === 0 ? 'no workspace' : 'several workspaces'} named ${String(given.workspace)}: give one of its workspaces' ids, as document.workspaces answers them.` } };
+          const [{ id, name: called }] = found as [{ id: string; name: string }];
+          given = { ...given, workspace: id };
+          return gatedTurn(given, send, () => [`Delete the workspace ${id}, ${called.slice(0, 200)}`]);
+        });
       }
       const send = () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name));
       // A call that does not wait its turn, as an import that can take minutes, holds up nothing after it.
@@ -1565,7 +1607,7 @@ export function startPage(host: PageHost): void {
   // What packages' hosts show in this tab runs in a world of cadflow's own, made when one first
   // shows something, as a package named cadflow, an id no package may take. A world that could not
   // be made is tried again the next time.
-  const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], asks: { network: [], onshape: false } };
+  const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], asks: { network: [], onshape: false, workspaces: false } };
   type Show = (tasks: HostTaskNote[]) => void;
   let cadflowWorld: Promise<Show | null> | null = null;
   // The latest of the hosts' notes, which the world shows once it is made.
@@ -1761,6 +1803,10 @@ export function startPage(host: PageHost): void {
         break;
       case 'panelPlaces':
         screen.setPanelPlaces(message.panels);
+        break;
+      case 'workspacesOpen':
+        openAsked.get(message.call)?.(message.workspaces);
+        openAsked.delete(message.call);
         break;
     }
   });

@@ -12,7 +12,7 @@ import { evidenceFolder, keepPicture, keepRecording } from './evidence.ts';
 import { encodeGif, readPng } from './gif.ts';
 import { startSignedIn } from './onshape-session.ts';
 import { poll, Stop } from './poll.ts';
-import { deleteBranch, inWorkspace, makeBranch, parseAddress } from './scratch-branch.ts';
+import { deleteBranch, inWorkspace, makeBranch, parseAddress, startVersion } from './scratch-branch.ts';
 
 interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
@@ -188,12 +188,13 @@ export async function launchOnshape(
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
   if (parseAddress(document).document !== parseAddress(assembly).document) throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be tabs of the same document.');
   const app = await launchApp({ ...options, onshape: document });
-  const profile = join(app.run, 'profile');
+  const name = `scenario ${basename(app.run)}`;
   let branch: string;
-  let startVersion: string;
   try {
-    ({ workspace: branch, version: startVersion } = await makeBranch(app.client, profile, document, `scenario ${basename(app.run)}`));
+    branch = await makeBranch(app.client, document, name);
   } catch (error) {
+    // The branch may be made and only its opening failed: its name is the run's alone.
+    await deleteBranch(app.client, document, name).catch(() => undefined);
     await app.quit().catch(() => undefined);
     throw error;
   }
@@ -204,7 +205,7 @@ export async function launchOnshape(
     startVersion,
     async quit() {
       try {
-        await deleteBranch(app.client, profile, document, branch);
+        await deleteBranch(app.client, document, branch);
       } finally {
         await app.quit();
       }
