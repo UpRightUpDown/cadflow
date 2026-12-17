@@ -429,6 +429,10 @@ describe('Packages', () => {
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
     packages.pages.receive(1, { type: 'opening', waits: false });
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place' });
+    // A tab whose kind is known is the wrong place, however long its features take to load.
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    packages.pages.receive(1, { type: 'opening', waits: true });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {

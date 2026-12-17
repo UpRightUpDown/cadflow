@@ -803,7 +803,7 @@ export class PackagePages {
     if (page.place === 'none') return opening;
     const inPlace = places.includes('onshape') || places.includes(page.place as Place);
     // The document model comes a while before its tab, which reads as 'onshape' until then.
-    if (!inPlace && this.#opening.has(this.#active()!)) return opening;
+    if (!inPlace && page.place === 'onshape' && this.#opening.has(page.link.id)) return opening;
     return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in the active tab.` };
   }
 
