@@ -13,7 +13,7 @@ import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll, Stop } from '../src/poll.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.measure', 'globex.panel'],
@@ -154,28 +154,13 @@ try {
   await poll('the Assembly on screen', async () => (await page.read<string>('location.href')).includes(elementIdOf(assembly)!), 30_000);
   // The page runtime takes it away by itself, before anything asks for it again.
   await poll('the shapes gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
-  const ended = await poll('the shapes ended', async () => {
-    const answer = (await evaluate('globex.panel', 'try { await cadflow.view.moveShapes(globalThis.mark, { origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
-    return answer === 'not-found' ? answer : undefined;
-  }, 30_000);
+  const ended = (await evaluate('globex.panel', 'try { await cadflow.view.moveShapes(globalThis.mark, { origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
+  assert.equal(ended, 'not-found');
   saw(`after the tab moved to the Assembly, moving the shapes: ${ended}`);
 
-  // 8. In the Assembly, a copy of an instance draws beside it. Onshape switches its tab a moment
-  // after the address changes, and a change says wrong-place until it has.
-  // A try refused with one of `waitOn` is tried again. Any other failure, or one of outside control,
-  // ends it, so a change is never sent twice.
-  const until = (what: string, code: string, waitOn: string[]) =>
-    poll(what, async () => {
-      const answer = (await evaluate('globex.panel', `try { return { ok: true, value: await (async () => { ${code} })() }; } catch (error) { return { ok: false, code: error.code, message: error.message }; }`).catch((error: unknown) => {
-        throw new Stop(String(error));
-      })) as { ok: boolean; value?: unknown; code?: string; message?: string };
-      if (answer.ok) return answer;
-      if (answer.code !== undefined && waitOn.includes(answer.code)) return null;
-      throw new Stop(`${answer.code}: ${answer.message}`);
-    }, 30_000);
-  const inserted = (await until('the Assembly to take the instance', `return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a;`, ['wrong-place'])).value as string;
-  // The view draws the instance a moment after the change answers: until then it is not-found.
-  await until('the instance copy to draw', `({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); return true;`, ['not-found']);
+  // 8. In the Assembly, a copy of an instance draws beside it, once the view has drawn the instance.
+  const inserted = (await evaluate('globex.panel', `return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a;`)) as string;
+  await evaluate('globex.panel', `({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); return null;`);
   await evaluate('globex.panel', 'await cadflow.view.fit(); return null;');
   await drawn('globex.panel');
   await app.screenshot('assembly-copy');

@@ -15,7 +15,7 @@ import { workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll, Stop } from '../src/poll.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client, call } = app;
@@ -35,19 +35,10 @@ type Tree = {
 const near = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < 1e-3);
 const change = async (changes: unknown[]) => (await call('cadflow.assembly.change', { changes })) as { added: string[]; refs: Record<string, string> };
 const tree = async () => (await call('cadflow.assembly.tree')) as Tree;
-// Pictures show the whole Assembly, so the parts that moved are in them. The fit turns the camera
-// over the next moment, and the 3D view places what moved after the tree shows it, so the picture
-// waits for a fit that leaves the camera where the last one did, to within near's tolerance.
-const numbers = (value: unknown): number[] => (typeof value === 'number' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(numbers) : []);
+// Pictures show the whole Assembly, so the parts that moved are in them: a fit waits for the view
+// to place what moved.
 const picture = async (name: string) => {
-  let last: number[] = [];
-  await poll('the view to settle', async () => {
-    await call('cadflow.view.fit');
-    const camera = numbers(await call('cadflow.view.camera'));
-    const settled = camera.length > 0 && near(camera, last);
-    last = camera;
-    return settled;
-  }, 20_000);
+  await call('cadflow.view.fit');
   await app.screenshot(name);
 };
 const mate = async (id: string) => (await tree()).mates.find((m) => m.id === id)!;
@@ -148,17 +139,7 @@ try {
 
   // The block grows 10 mm taller in its Part Studio; the hole goes through it all, and the bolt follows its rim up.
   await client.call(tabsOpen, { url: app.document });
-  // tabs.open can answer before the tab's place is known, and a change says wrong-place until it is.
-  let said = '';
-  await poll('the Part Studio to take the edit', async () => {
-    const answer = await call('cadflow.partStudio.change', { changes: [{ edit: block.id, parameters: { depth: '35 mm' } }] }).then(
-      () => ({ error: undefined }),
-      (error: { code?: string; message: string }) => ({ error: { code: error.code ?? 'failed', message: error.message } }),
-    );
-    if (answer.error && answer.error.code !== 'wrong-place') throw new Stop(`${answer.error.code} ${answer.error.message}`);
-    if (answer.error && answer.error.message !== said) console.log(`  waiting: ${(said = answer.error.message)}`);
-    return answer.error ? undefined : true;
-  }, 30_000);
+  await call('cadflow.partStudio.change', { changes: [{ edit: block.id, parameters: { depth: '35 mm' } }] });
   await client.call(tabsOpen, { url: app.assembly });
   const followed = await poll('the bolt to follow the rim', async () => {
     const at = await boltAt().catch(() => null);
