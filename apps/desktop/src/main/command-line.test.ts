@@ -65,6 +65,10 @@ describe('the Path value in a reg file', () => {
     expect(() => parsePath('', 'Environment')).toThrow(/left it alone/);
   });
 
+  it('takes the key whatever its case, as Windows names keys', () => {
+    expect(parsePath(exported.replace('\\Environment]', '\\environment]'), 'Environment')).toEqual(parsePath(exported, 'Environment'));
+  });
+
   it('writes what it reads', () => {
     const path = parsePath(exported, 'Environment');
     expect(parsePath(pathFile('Environment', path), 'Environment')).toEqual(path);
@@ -92,10 +96,12 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
 
   function exported(): string {
     const scratch = mkdtempSync(join(tmpdir(), 'cadflow-reg-'));
-    execFileSync(reg, ['export', `HKCU\\${key}`, join(scratch, 'key.reg'), '/y'], { stdio: 'ignore', env: { ...process.env, TEMP: scratch, TMP: scratch } });
-    const text = readFileSync(join(scratch, 'key.reg'), 'utf16le');
-    rmSync(scratch, { recursive: true });
-    return text;
+    try {
+      execFileSync(reg, ['export', `HKCU\\${key}`, join(scratch, 'key.reg'), '/y'], { stdio: 'ignore', env: { ...process.env, TEMP: scratch, TMP: scratch } });
+      return readFileSync(join(scratch, 'key.reg'), 'utf16le');
+    } finally {
+      rmSync(scratch, { recursive: true });
+    }
   }
 
   // Vitest stops waiting for a test at its timeout but leaves it running, so the key goes only once the

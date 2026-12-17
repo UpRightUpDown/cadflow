@@ -208,7 +208,8 @@ async function withFile<T>(use: (file: string) => Promise<T>): Promise<T> {
   try {
     return await use(join(folder, 'path.reg'));
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    // A scanner may hold the file a moment after reg.exe is done with it.
+    await rm(folder, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
