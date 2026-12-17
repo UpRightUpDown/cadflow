@@ -51,7 +51,8 @@ export function Palette({ state }: { state: ShellState }) {
   // slower answer never replaces a page opened since, and going back, Esc or a click outside runs
   // nothing. While a close that runs a command is pending, another Enter waits for it.
   const asked = useRef(0);
-  const closing = useRef(false);
+  // The ticket of the close pending now, if any.
+  const closing = useRef<number | null>(null);
   const newest = (ticket: number) => mounted.current && ticket === asked.current;
   const cancel = () => void asked.current++;
   const dismiss = () => {
@@ -60,10 +61,11 @@ export function Palette({ state }: { state: ShellState }) {
   };
   // The palette closes first, so a command that opens a screen or focuses a page keeps it. If a
   // package stops the close, the palette stays and nothing runs behind it. Answers whether it closed.
-  const closeThenRun = async (id: string, args?: JsonObject): Promise<boolean> => {
-    const ticket = asked.current;
-    closing.current = true;
-    const closed = await close().finally(() => (closing.current = false));
+  // `ticket` is the one taken when the person asked, before anything was awaited.
+  const closeThenRun = async (id: string, args?: JsonObject, ticket = asked.current): Promise<boolean> => {
+    if (ticket !== asked.current) return false;
+    closing.current = ticket;
+    const closed = await close().finally(() => closing.current === ticket && (closing.current = null));
     if (closed && ticket === asked.current) void run(id, args);
     return closed;
   };
@@ -79,7 +81,8 @@ export function Palette({ state }: { state: ShellState }) {
     }
   };
   const choose = async (command: CommandInfo) => {
-    if (closing.current) return;
+    // A close cancelled by Back, Esc or a click outside holds nothing up.
+    if (closing.current !== null && closing.current === asked.current) return;
     const ticket = ++asked.current;
     setFailure(null);
     if (command.package) {
@@ -99,7 +102,7 @@ export function Palette({ state }: { state: ShellState }) {
       onPointerDown={(event) => event.target === event.currentTarget && dismiss()}>
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg raised">
         {opened ? (
-          <CommandPage key={opened.command.id} state={state} opened={opened} closeThenRun={closeThenRun} onBack={() => (cancel(), setOpened(null))} />
+          <CommandPage key={opened.command.id} state={state} opened={opened} ticket={() => asked.current} closeThenRun={closeThenRun} onBack={() => (cancel(), setOpened(null))} />
         ) : (
           <div
             // It takes the focus a click on its empty part lets go of, so Esc and Tab still reach it.
@@ -158,12 +161,14 @@ const placeable = (outcome: Outcome | null) => (outcome?.kind === 'error' ? give
 function CommandPage({
   state,
   opened,
+  ticket,
   closeThenRun,
   onBack,
 }: {
   state: ShellState;
   opened: Opened;
-  closeThenRun: (id: string, args?: JsonObject) => Promise<boolean>;
+  ticket: () => number;
+  closeThenRun: (id: string, args?: JsonObject, ticket?: number) => Promise<boolean>;
   onBack: () => void;
 }) {
   const { command } = opened;
@@ -198,6 +203,7 @@ function CommandPage({
 
   const submit = async () => {
     const given = args();
+    const mine = ticket();
     // Set first, so a second Enter while it is described or runs waits for this one.
     setRunning(true);
     if (!command.result) {
@@ -206,13 +212,13 @@ function CommandPage({
       // changed since the page opened, or a value that does not fit, is said here.
       const now = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, outcomeOf);
       // Gone back to the list, or closed, while it was described: it does not run, and nothing is said.
-      if (!live.current) return;
+      if (!live.current || mine !== ticket()) return;
       if ('kind' in now) return settle(now);
       if (now.unavailable) return settle({ kind: 'error', code: now.unavailable.code, message: now.unavailable.message, fields: [] });
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
       if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
       // If a package stops the close, the page stays and nothing ran.
-      void closeThenRun(command.id, given).then((closed) => closed || setRunning(false));
+      void closeThenRun(command.id, given, mine).then((closed) => closed || setRunning(false));
       return;
     }
     void runOf(command.id, given).then(settle);
