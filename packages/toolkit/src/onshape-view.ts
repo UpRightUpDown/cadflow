@@ -979,24 +979,27 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   };
 
   // A function that shows something on the tab on screen looks again for an item not shown yet, once
-  // the view shows the model as it is. Calls made meanwhile wait their turn, so they land in the
-  // order they were made, an end of effects too.
-  let waiting: Promise<unknown> | null = null;
-  const queue = (run: Promise<unknown>) => {
-    waiting = run;
+  // the view shows the model as it is. A caller's calls made meanwhile wait their turn, so they land
+  // in the order they were made, its end of effects too; an end of every caller's effects waits for
+  // every caller's, and every caller's later calls wait for it. A caller that stops ends its wait.
+  const pending = new Map<string, Promise<unknown>>();
+  const ahead = (owner: string) => (owner === '' ? [...pending.values()] : [pending.get(owner), pending.get('')].filter((run) => run !== undefined));
+  const queue = (owner: string, run: Promise<unknown>) => {
+    pending.set(owner, run);
     const done = () => {
-      if (waiting === run) waiting = null;
+      if (pending.get(owner) === run) pending.delete(owner);
     };
     run.then(done, done);
     return run;
   };
-  const inTurn = (run: () => unknown) => (waiting ? queue(waiting.catch(() => undefined).then(run)) : run());
-  world.endsEffects((owner) =>
-    inTurn(() => {
+  const after = (owner: string, run: () => unknown) => queue(owner, Promise.all(ahead(owner).map((before) => before.catch(() => undefined))).then(run));
+  world.endsEffects((owner) => {
+    const end = () => {
       sameTab();
       return endEffects(owner);
-    }),
-  );
+    };
+    return ahead(owner).length > 0 ? after(owner, end) : end();
+  });
   const onTab = (name: string, fn: Fn) => (given: Any) => {
     const owner = typeof given.owner === 'string' ? given.owner : '';
     const attempt = () => {
@@ -1016,15 +1019,15 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       } catch (error) {
         if (!(error instanceof NotShown)) throw error;
       }
-      await untilDrawn(name);
+      await untilDrawn(name, owner);
       here();
       return attempt();
     };
-    if (waiting) return queue(waiting.catch(() => undefined).then(later));
+    if (ahead(owner).length > 0) return after(owner, later);
     try {
       return attempt();
     } catch (error) {
-      if (error instanceof NotShown) return queue(later());
+      if (error instanceof NotShown) return queue(owner, later());
       throw error;
     }
   };

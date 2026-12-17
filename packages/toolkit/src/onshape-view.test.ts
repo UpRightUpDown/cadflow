@@ -3,7 +3,7 @@ import { pageWorld } from './onshape-base.ts';
 import { viewKit } from './onshape-view.ts';
 
 // The view has drawn the model unless a test says otherwise.
-const onshapeView = (root: unknown, off: string[] = [], drawn: (what: string) => Promise<void> = () => Promise.resolve()) => {
+const onshapeView = (root: unknown, off: string[] = [], drawn: (what: string, owner?: string) => Promise<void> = () => Promise.resolve()) => {
   const world = pageWorld(root);
   for (const piece of off) world.off.set(piece, 'Not found.');
   viewKit(world, drawn);
@@ -229,7 +229,7 @@ class SelectionList {
   }
 }
 
-function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}, drawn?: (what: string) => Promise<void>) {
+function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}, drawn?: (what: string, owner?: string) => Promise<void>) {
   const known = new Set(['JHD', 'JJD', 'JHC']);
   const selection = (id: string, occurrence?: string): Selection => ({
     id,
@@ -398,6 +398,18 @@ describe('view.highlight', () => {
     expect(await first).toEqual({ value: undefined });
     expect(await second).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD outline']);
+  });
+
+  it("keeps one package's wait for the view from holding up another's highlights or their end, and waits for the package", async () => {
+    const owners: (string | undefined)[] = [];
+    const { view, shown } = effectsPage(0, [], () => {}, (_what, owner) => new Promise(() => void owners.push(owner)));
+    void view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    await Promise.resolve();
+    expect(owners).toEqual(['acme']);
+    expect(await view.call('view.highlight', { owner: 'other', items: ['JHD'] })).toEqual({ value: undefined });
+    expect(shown()).toEqual(['COMMENT JHD']);
+    await view.call('view.endEffects', { owner: 'other' });
+    expect(shown()).toEqual([]);
   });
 
   it('refuses an item the view does not show once it shows the model as it is, without waiting again', async () => {

@@ -16,11 +16,12 @@ export type WatchPage = (kind: Watch, fn: (data: unknown) => void) => (() => voi
 
 /**
  * Waits, however long it takes, until the 3D view shows the tab on screen as it is now, for `what`
- * to turn, fit or name what the view draws. Fails if another tab comes on screen first.
+ * to turn, fit or name what the view draws. Fails if another tab comes on screen first, or the
+ * `owner` it waits for stops.
  */
-export type WaitDrawn = (what: string) => Promise<void>;
+export type WaitDrawn = (what: string, owner?: string) => Promise<void>;
 /** The pieces the wait for the view to draw looks at, besides the view's geometry of the place on screen. */
-export const drawnNeeds = ['activeElement', 'modelVersion', 'viewEvents'];
+export const drawnNeeds = ['activeElement', 'modelVersion', 'viewEvents', 'tabChanges'];
 
 export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage; drawn: WaitDrawn } {
   type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
@@ -91,6 +92,15 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         const events = has(viewer, 'getEventDispatcher') ? call(viewer, 'getEventDispatcher') : null;
         if (!has(events, 'on', 'off')) throw shapeless();
         return events;
+      },
+    },
+    // The open document, which tells as another tab comes on screen.
+    tabChanges: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const document = use('documentModel');
+        if (!has(document, 'on', 'off')) throw shapeless();
+        return document;
       },
     },
     // Onshape's lists of what is selected and what is under the pointer (its preselection), each
@@ -454,39 +464,60 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     return at(studio, viewer);
   }
 
-  // The waits for the view to draw, each ended when another tab comes on screen, as the page
-  // runtime then ends every caller's effects.
-  const waiting = new Set<() => void>();
+  // The waits for the view to draw. Each ends when another tab comes on screen, which Onshape tells
+  // of, and a caller's own end when it stops. When the page runtime ends every caller's effects, as
+  // it notices a new tab a moment late, each looks again: one made for the new tab goes on waiting.
+  const waiting = new Set<{ owner: string; look: () => void; leave: () => void }>();
   world.endsEffects((owner) => {
-    if (owner === '') for (const leave of waiting) leave();
+    for (const wait of waiting) {
+      if (owner === '') wait.look();
+      else if (wait.owner === owner) wait.leave();
+    }
   });
-  // The view's events as it draws anew, and the model's as it changes, are each a moment to look again.
+  type Events = { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+  // The view's events as it draws anew, the model's as it changes, and the document's as another tab
+  // comes on screen are each a moment to look again, then once more after Onshape's own handling of
+  // the event, in case it sets what it tells of after telling.
   const drawEvents = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'DISPLAYED_PART_STUDIO', 'ELEMENT_VIEW_INITIALIZED', 'ASSEMBLY_DATA_PROCESSED'];
   // With a feature's dialog open the view shows its preview, which never is the model as it is, so
   // then the view showing the tab is enough.
-  const drawn: WaitDrawn = (what) => {
-    const element = use('modelVersion') as { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
-    const events = use('viewEvents') as { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+  const drawn: WaitDrawn = (what, owner = '') => {
+    const document = use('tabChanges') as Events & { getActiveElement: () => unknown };
+    const element = use('modelVersion') as Events;
+    const events = use('viewEvents') as Events;
     const elementId = get(element, 'elementId');
     return new Promise((resolve, reject) => {
+      let after: ReturnType<typeof setTimeout> | undefined;
       const end = (then: () => void) => {
-        waiting.delete(leave);
-        element.off('change:microversionId', look);
-        for (const name of drawEvents) events.off(name, look);
+        waiting.delete(wait);
+        clearTimeout(after);
+        document.off('change:activeElement', heard);
+        element.off('change:microversionId', heard);
+        for (const name of drawEvents) events.off(name, heard);
         then();
       };
       const leave = () => end(() => reject(fail('wrong-place', `The tab on screen changed before Onshape drew it, so ${what} did nothing.`)));
       function look() {
+        if (!waiting.has(wait)) return;
         try {
-          if (get(use('activeElement'), 'elementId') !== elementId) leave();
+          // No tab at all is Onshape between two tabs.
+          const active = document.getActiveElement();
+          if (active == null || get(active, 'elementId') !== elementId) leave();
           else if (viewShows(elementId, Boolean(get(element, 'idEditingFeature')))) end(resolve);
         } catch (error) {
           end(() => reject(error));
         }
       }
-      waiting.add(leave);
-      element.on('change:microversionId', look);
-      for (const name of drawEvents) events.on(name, look);
+      function heard() {
+        look();
+        clearTimeout(after);
+        if (waiting.has(wait)) after = setTimeout(look);
+      }
+      const wait = { owner, look, leave };
+      waiting.add(wait);
+      document.on('change:activeElement', heard);
+      element.on('change:microversionId', heard);
+      for (const name of drawEvents) events.on(name, heard);
       look();
     });
   };

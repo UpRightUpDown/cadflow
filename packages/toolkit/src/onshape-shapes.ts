@@ -254,15 +254,18 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     }
   }
   // An item the view has not drawn yet, such as an instance a change just made, is looked for once
-  // more after the view shows the model as it is.
-  const shownOrLater = (name: string, run: () => unknown) => {
+  // more after the view shows the model as it is, unless its caller stops first.
+  const shownOrLater = (name: string, owner: string, run: () => unknown) => {
     try {
       return run();
     } catch (error) {
       if (!(error instanceof NotShown)) throw error;
-      return untilDrawn(name).then(run);
+      return untilDrawn(name, owner).then(run);
     }
   };
+  // The newest update of each group: an update that waited for the view gives way to a later one.
+  const updates = new Map<string, number>();
+  let updated = 0;
 
   const empty = (node: Node) => {
     for (const child of (node.children ?? []).slice()) child.remove();
@@ -412,6 +415,7 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     const group = groups.get(id);
     if (!group) return;
     groups.delete(id);
+    updates.delete(id);
     // Each part goes by itself: what one leaves behind must not keep the rest.
     try {
       group.element?.remove();
@@ -512,7 +516,7 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       places,
       needs: ['scene'],
       run: (args, owner) =>
-        shownOrLater('view.addShapes', () => {
+        shownOrLater('view.addShapes', owner, () => {
           const { shapes, frame } = planned(args);
           const id = `shapes${++made}`;
           const group: Group = { owner, shapes, frame, element: null, copies: [] };
@@ -529,9 +533,12 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     'view.updateShapes': {
       places,
       needs: ['scene'],
-      run: (args, owner) =>
-        shownOrLater('view.updateShapes', () => {
+      run: (args, owner) => {
+        const turn = ++updated;
+        if (typeof args.id === 'string') updates.set(args.id, turn);
+        return shownOrLater('view.updateShapes', owner, () => {
           const group = owned(args, owner);
+          if (updates.get(group.id) !== turn) return;
           const before = { shapes: group.shapes, frame: group.frame };
           const next = planned(args);
           // Without a frame it stays where it is.
@@ -548,7 +555,8 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
             }
             throw error;
           }
-        }),
+        });
+      },
     },
     'view.moveShapes': {
       places,

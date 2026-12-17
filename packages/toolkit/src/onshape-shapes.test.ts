@@ -4,7 +4,7 @@ import { shapesKit } from './onshape-shapes.ts';
 
 // The shapes kit on a base of its own.
 // The view has drawn the model unless a test says otherwise.
-const onshapeShapes = (root: unknown, off: string[] = [], drawn: (what: string) => Promise<void> = () => Promise.resolve()) => {
+const onshapeShapes = (root: unknown, off: string[] = [], drawn: (what: string, owner?: string) => Promise<void> = () => Promise.resolve()) => {
   const world = pageWorld(root);
   for (const piece of off) world.off.set(piece, 'Not found.');
   shapesKit(world, drawn);
@@ -385,6 +385,19 @@ describe('onshapeShapes', () => {
     p.occurrences.get(17)!.visibility = 1;
     draw();
     expect(await answer).toMatchObject({ value: { id: expect.any(String) } });
+  });
+
+  it('waits for the view on behalf of its caller, so a caller that stops while its copy waits adds nothing', async () => {
+    let stop = () => {};
+    const owners: (string | undefined)[] = [];
+    const p = page(1);
+    p.occurrences.get(17)!.visibility = 0;
+    const kit = onshapeShapes(p.root, [], (_what, owner) => new Promise((_resolve, reject) => ((stop = () => reject(new Error('stopped'))), owners.push(owner))));
+    const answer = kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'sub1' } });
+    expect(owners).toEqual(['acme.bolt']);
+    p.occurrences.get(17)!.visibility = 1;
+    stop();
+    expect(await answer).toMatchObject({ error: expect.anything() });
   });
 
   it('refuses a copy of something the tab on screen does not show once it shows the model as it is', async () => {

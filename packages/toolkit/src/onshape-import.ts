@@ -205,15 +205,27 @@ export function importKit(world: PageWorld): void {
           subscription?.unsubscribe();
           resolve(value);
         };
-        const timer = setTimeout(() => end(arrived()), tabsWithin);
-        // Runs inside Onshape's own handling of its tabs: never throws.
-        subscription = call(call(model, 'getNewElementsObservable'), 'subscribe', () => {
+        const timer = setTimeout(() => {
           try {
-            if (arrived()) end(true);
+            end(arrived());
           } catch {
-            // Looked at again with the next tab, or when the time is up.
+            // The document's tabs are gone with it.
+            end(false);
           }
-        }) as Subscription;
+        }, tabsWithin);
+        // Runs inside Onshape's own handling of its tabs: never throws.
+        try {
+          subscription = call(call(model, 'getNewElementsObservable'), 'subscribe', () => {
+            try {
+              if (arrived()) end(true);
+            } catch {
+              // Looked at again with the next tab, or when the time is up.
+            }
+          }) as Subscription;
+        } catch {
+          // Without Onshape's word of new tabs, they are looked for once the time is up.
+          return;
+        }
         // Onshape may tell of a tab as it is listened to, before there is a subscription to end.
         if (ended) subscription.unsubscribe();
       });
