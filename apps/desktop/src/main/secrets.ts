@@ -18,51 +18,41 @@ const file = z.record(z.string(), z.object({ owner: z.string().nullable(), seale
 export function secretStore(profile: string, warn: (message: string) => void): SecretStore {
   const path = join(profile, 'secrets.json');
   let kept: z.infer<typeof file> = {};
-  // A file that cannot be opened, unlike one that cannot be read, may open later with every secret
-  // in it: until it does, nothing is written over it.
-  let unopened: unknown = null;
-  const open = () => {
-    let text: string;
-    try {
-      text = readFileSync(path, 'utf8');
-      unopened = null;
-    } catch (error) {
-      // Only a file that is not there holds no secrets; a folder that cannot be read may.
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        unopened = error;
-        return;
-      }
-      text = '{}';
-      unopened = null;
+  // Only a file that is not there holds no secrets. One that cannot be opened, or sits in a folder
+  // that cannot be read, may hold every one, so this run neither reads it nor writes over it.
+  let unopened: string | null = null;
+  let text = '{}';
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // Packages hear the refusal, so it names only the error's code; the log has the whole error.
+    if (code !== 'ENOENT') {
+      unopened = `The saved secrets could not be opened (${code ?? 'unknown error'}), so cadflow reads and changes none of them until it starts again.`;
+      warn(`${unopened} ${String(error)}`);
     }
+  }
+  if (!unopened) {
     try {
       kept = file.parse(JSON.parse(text));
     } catch (error) {
       warn(`The saved secrets could not be read, so each one needs setting again: ${String(error)}`);
     }
-  };
-  open();
-  // Each use tries again, so a file held for a moment at startup hides nothing for long.
-  const reopen = () => {
-    if (unopened) open();
-  };
-  if (unopened) warn(`The saved secrets could not be opened, so cadflow changes none of them until it can: ${String(unopened)}`);
-  const writable = () => {
-    reopen();
-    if (unopened) throw new Error(`The saved secrets could not be opened, so cadflow changes none of them until it can: ${String(unopened)}`);
+  }
+  const opened = () => {
+    if (unopened) throw new Error(unopened);
   };
   return {
-    // While the file cannot be opened, any id may be kept, so a clear goes on to write and is refused.
     has: (id) => {
-      reopen();
-      return unopened !== null || Object.hasOwn(kept, id);
+      opened();
+      return Object.hasOwn(kept, id);
     },
     ownedBy: (owner) => {
-      reopen();
+      opened();
       return Object.entries(kept).flatMap(([id, entry]) => (entry.owner === owner ? [id] : []));
     },
     read: (id) => {
-      reopen();
+      opened();
       const sealed = Object.hasOwn(kept, id) ? kept[id]?.sealed : undefined;
       if (sealed === undefined || !encrypts()) return null;
       try {
@@ -74,7 +64,7 @@ export function secretStore(profile: string, warn: (message: string) => void): S
     },
     // The whole file is written anew, so no copy of a cleared secret stays in it.
     write: (id, value, owner) => {
-      writable();
+      opened();
       const next = { ...kept };
       if (value === null) delete next[id];
       else if (encrypts()) next[id] = { owner, sealed: safeStorage.encryptString(value).toString('base64') };
@@ -82,9 +72,8 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       writeWhole(path, JSON.stringify(next));
       kept = next;
     },
-    // Refused while the file cannot be opened: what it holds for the package cannot be known.
     forget: (owner) => {
-      writable();
+      opened();
       const ids = Object.keys(kept).filter((id) => kept[id]?.owner === owner);
       if (ids.length === 0) return [];
       const next = { ...kept };
