@@ -103,7 +103,8 @@ cadflow.commands.handle('acme.studioStep', async () => {
   const withUse = await read();
   const deleteRefused = await cadflow.variableStudio.change([{ delete: 'base' }]).then(() => null, (error) => error.code);
   const afterDelete = await read();
-  await cadflow.variableStudio.change([...added, ...more].toReversed().map((name) => ({ delete: name })));
+  const there = new Set((await cadflow.variableStudio.variables()).map((v) => v.name));
+  await cadflow.variableStudio.change([...added, ...more].toReversed().filter((name) => there.has(name)).map((name) => ({ delete: name })));
   return { before, changed, entries, undone, redone, refused, after, withUse, deleteRefused, afterDelete, left: await read() };
 });
 cadflow.commands.handle('acme.assemblyItems', async () => {
