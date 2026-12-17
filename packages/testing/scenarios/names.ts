@@ -10,7 +10,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -40,8 +39,6 @@ const named = <T extends { name: string }>(list: T[], name: string) => list.find
 
 try {
   await open(document);
-  // A Part Studio's feature list is empty for a moment after its tab opens.
-  await poll(() => 'the Part Studio showing its features', async () => (await features()).length > 0, 15_000);
   const { elementName: studio } = (await evaluate('return await cadflow.document.info();')) as { elementName: string };
 
   // A block, which the step names by the refs it gives; from here on, only names.

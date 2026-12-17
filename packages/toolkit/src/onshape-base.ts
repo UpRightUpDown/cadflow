@@ -289,10 +289,23 @@ export function pageWorld(root: unknown = globalThis) {
     if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
   };
 
-  /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
+  /** Whether Onshape has the tab of the document on screen. What the self-test turned off does not count. */
+  function shown(): unknown {
+    try {
+      return pieces.activeElement!.find();
+    } catch {
+      return undefined;
+    }
+  }
+  /** Whether a document is open with its tab on screen and what the tab shows has loaded, so the self-test can run. */
   function ready(): boolean {
     try {
-      return pieces.activeElement!.find() !== undefined;
+      const element = shown() as { featuresInitialized?: unknown } | undefined;
+      if (element === undefined) return false;
+      // A Part Studio's feature list, and with it its part list, reads empty until Onshape has loaded
+      // it and set its own flag. An empty Part Studio still lists its default features, so it is set
+      // there too. Without the flag the featureList piece fails the self-test, and readiness goes on.
+      return place() !== 'partStudio' || element.featuresInitialized !== false;
     } catch {
       return false;
     }
@@ -376,9 +389,10 @@ export function pageWorld(root: unknown = globalThis) {
       const given = (typeof args === 'object' && args !== null ? args : {}) as Any;
       try {
         need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
-        // The page runtime holds such a call until the document is open; one that comes anyway finds
-        // no place to read, which is no reason to call it the wrong place.
-        if (ofDocument(fn) && !ready()) throw fail('not-available', `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`);
+        // The page runtime holds such a call until the document is open; one that comes anyway with no
+        // tab on screen finds no place to read, which is no reason to call it the wrong place. One sent
+        // in turn after a step may meet a tab still loading, which each function tells for itself.
+        if (ofDocument(fn) && shown() === undefined) throw fail('not-available', `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
           // The place is read through these two: with one off, it is not known, so say which.

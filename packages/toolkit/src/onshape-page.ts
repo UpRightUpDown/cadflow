@@ -33,7 +33,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     featureList: {
       places: ['partStudio'],
       find: () => {
-        const nodes = (use('activeElement') as { nodes?: unknown }).nodes;
+        const element = use('activeElement') as { nodes?: unknown; featuresInitialized?: unknown };
+        const nodes = element.nodes;
+        // Readiness waits on this flag, so it is checked here, where its loss is told.
+        if (typeof element.featuresInitialized !== 'boolean') throw new Missing('Found, but not in the shape cadflow expects.');
         const fits = (node: unknown) =>
           has(node, 'get') && typeof get(node, 'featureId') === 'string' && typeof get(node, 'name') === 'string' && typeof get(node, 'hasRegenError') === 'number';
         if (!Array.isArray(nodes)) throw new Missing('Not found.');

@@ -376,6 +376,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const rollbackBar = fixed({ featureId: '', isRollbackBar: true, nodeId: 'RB' });
   const element = {
     get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null })[key],
+    featuresInitialized: true,
     get nodes() {
       const list = shown();
       return [defaultNode, ...list.map((f) => node(list, f)), rollbackBar];

@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
 const { client, call } = app;
@@ -18,10 +17,6 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 try {
   await client.call(tabsOpen, { url: app.document });
-  await poll('the feature list', async () => {
-    const features = await call('cadflow.partStudio.features').catch(() => null);
-    return Array.isArray(features) && features.length > 0;
-  }, 20_000);
   // The branch's block runs 0 to 40 mm in x, 0 to 20 in y and 0 to 25 in z. Onshape makes a new
   // extrude on the top plane add outwards, so the hole is turned into a cut through the block after.
   const { refs } = (await call('cadflow.partStudio.change', {
@@ -51,7 +46,6 @@ try {
 
   // In the Assembly, the block twice, one 60 mm above the other.
   await client.call(tabsOpen, { url: app.assembly });
-  await poll('the Assembly to answer', () => call('cadflow.assembly.tree').then(() => true, () => false), 20_000);
   await call('cadflow.assembly.change', {
     changes: [
       { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'low' } },
