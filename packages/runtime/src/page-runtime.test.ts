@@ -2219,6 +2219,7 @@ describe('startPage', () => {
       expect(await tries(fillet("['E1']"), [])).toMatchObject({ code: 'not-allowed', message: expect.stringContaining('proposes') });
       expect(await tries(fillet("['E1']", "{ value: 0, unit: 'mm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius') });
       expect(await tries(fillet("['E1']", "{ value: 2, unit: 'furlong' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius.unit') });
+      expect(await tries(fillet("['E1']", "{ value: 1e308, unit: 'm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('millimeters') });
       expect(await tries(fillet('[]'))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('at least one edge') });
       expect(await tries(fillet("['E1', 'E1']"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('each edge once') });
     });

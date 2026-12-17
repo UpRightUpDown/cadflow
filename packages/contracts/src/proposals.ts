@@ -8,8 +8,11 @@ import { tabId } from './operations.ts';
 // apply one: apps/docs/src/content/docs/contribute/internals/proposals.mdoc says why.
 
 type LengthUnit = keyof typeof millimetersPer;
-/** A length as plain data: a finite number and one of the units a length can be given in. */
-const length = z.object({ value: z.number().finite(), unit: z.enum(Object.keys(millimetersPer) as [LengthUnit, ...LengthUnit[]]) }).strict();
+/** A length as plain data: a number finite in millimeters too, as `cadflow.lengths` needs, and one of the units a length can be given in. */
+const length = z
+  .object({ value: z.number().finite(), unit: z.enum(Object.keys(millimetersPer) as [LengthUnit, ...LengthUnit[]]) })
+  .strict()
+  .refine((l) => Number.isFinite(l.value * millimetersPer[l.unit]), 'Give a length that is a finite number in millimeters too');
 
 /** The kinds of change a package can propose, which its manifest's `proposes` names. */
 export const proposalKind = z.enum(['fillet']);
