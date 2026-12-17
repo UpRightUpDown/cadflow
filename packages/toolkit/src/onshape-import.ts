@@ -31,7 +31,7 @@ export function importKit(world: PageWorld): void {
     // The document's tabs, which tell what an import made.
     documentTabs: () => {
       const model = use('documentModel');
-      if (!has(model, 'getElements')) throw shapeless();
+      if (!has(model, 'getElements', 'getNewElementsObservable')) throw shapeless();
       return model;
     },
     // The dialog's own service: it uploads the file with the dialog's answers, and its uploads by id.
@@ -189,13 +189,34 @@ export function importKit(world: PageWorld): void {
       lingers = true;
       lingering = until.catch(() => undefined).finally(cleanUp).catch(() => undefined);
     };
-    // The tab the notification links to reaches the page a moment later; the rest come with it.
-    const arrives = async (link: string | undefined) => {
+    // The tab the notification links to reaches the page a moment later, as Onshape tells of its new
+    // tabs; the rest come with it.
+    const arrives = (link: string | undefined) => {
       const linked = /\/e\/([0-9a-f]{24})/.exec(link ?? '')?.[1];
       const arrived = () => !linked || tabsOf(model).some((tab) => tab.elementId === linked);
-      const end = Date.now() + tabsWithin;
-      while (!arrived() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 200));
-      return arrived();
+      if (arrived()) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        let ended = false;
+        let subscription: Subscription | undefined;
+        const end = (value: boolean) => {
+          if (ended) return;
+          ended = true;
+          clearTimeout(timer);
+          subscription?.unsubscribe();
+          resolve(value);
+        };
+        const timer = setTimeout(() => end(arrived()), tabsWithin);
+        // Runs inside Onshape's own handling of its tabs: never throws.
+        subscription = call(call(model, 'getNewElementsObservable'), 'subscribe', () => {
+          try {
+            if (arrived()) end(true);
+          } catch {
+            // Looked at again with the next tab, or when the time is up.
+          }
+        }) as Subscription;
+        // Onshape may tell of a tab as it is listened to, before there is a subscription to end.
+        if (ended) subscription.unsubscribe();
+      });
     };
     const poll = setInterval(() => call(bus, 'broadcast', 'TRANSLATE_REQUESTED'), pollAgainEvery);
     const timers: ReturnType<typeof setTimeout>[] = [];

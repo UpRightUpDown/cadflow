@@ -35,6 +35,14 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
   const model = {
     get: (key: string) => ({ documentId: doc, workspaceId: ws, canEdit: options.canEdit ?? true })[key],
     getElements: () => tabs.map((tab) => ({ get: (key: string) => tab[key as keyof Tab] })),
+    // Onshape tells of each tab that reaches the page.
+    getNewElementsObservable: () => ({
+      subscribe: (listener: Listener) => {
+        if (!listeners.has('newElements')) listeners.set('newElements', new Set());
+        listeners.get('newElements')!.add(listener);
+        return { unsubscribe: () => listeners.get('newElements')!.delete(listener) };
+      },
+    }),
     // The Part Studio is on screen, as when the person imports.
     getActiveElement: () => ({ get: (key: string) => tabs[0]![key as keyof Tab] }),
   };
@@ -66,7 +74,11 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
           // The notification links to the first tab the import made.
           const linked = options.tabLost ? tab(0xfff) : (options.makes?.[0]?.elementId ?? made);
           // The new tabs reach the page with the notification, or a second after it.
-          const add = () => tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
+          const add = () => {
+            const added = options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }];
+            tabs.push(...added);
+            emit('newElements', added);
+          };
           if (!failed && !options.tabLost) {
             if (options.tabsLate) setTimeout(add, 1000);
             else add();

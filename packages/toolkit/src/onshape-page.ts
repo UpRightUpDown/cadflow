@@ -461,7 +461,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     if (owner === '') for (const leave of waiting) leave();
   });
   // The view's events as it draws anew, and the model's as it changes, are each a moment to look again.
-  const drawEvents = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'ASSEMBLY_DATA_PROCESSED'];
+  const drawEvents = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'DISPLAYED_PART_STUDIO', 'ELEMENT_VIEW_INITIALIZED', 'ASSEMBLY_DATA_PROCESSED'];
   // With a feature's dialog open the view shows its preview, which never is the model as it is, so
   // then the view showing the tab is enough.
   const drawn: WaitDrawn = (what) => {
