@@ -54,7 +54,7 @@ for (const theme of ['light', 'dark'] as const) {
     findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage),
     findPage(join(app.run, 'profile'), 'the shell page', isShellPage),
   ]).catch(async (error: unknown) => {
-    await app.quit();
+    await app.quit().catch(() => undefined);
     throw error;
   });
   try {
