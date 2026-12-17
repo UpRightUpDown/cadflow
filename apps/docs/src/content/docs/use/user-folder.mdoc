@@ -15,7 +15,7 @@ The user folder holds everything you choose in cadflow: your settings, your keys
   - programs.json the outside programs you paired
   - control.json how outside programs reach cadflow, while it runs
   - packages/ one folder for each package
-  - .staging/ packages while cadflow checks them
+  - .staging/ packages cadflow is checking, updating or removing
   - data/ files that packages' hosts keep
   - logs/ one file a day
 {% /filetree %}
@@ -94,7 +94,7 @@ One folder for each package. A package cadflow installed from GitHub holds `cadf
 
 ## `.staging`
 
-The packages cadflow is checking before it installs them, and those it is removing. It sits in the user folder, beside `packages`. cadflow empties it when it starts.
+The packages cadflow is checking before it installs them, and those it is updating or removing. It sits in the user folder, beside `packages`. When cadflow starts, it puts back a package folder that an update or a removal left there part way, and empties the rest.
 
 ## `data`
 

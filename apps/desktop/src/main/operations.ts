@@ -178,8 +178,8 @@ export function registerBrowserOperations(
     installs.decline(id);
     return {};
   });
-  operations.handle(packagesRemove, async ({ id, settings: andSettings }) => {
-    await installs.remove(id, andSettings);
+  operations.handle(packagesRemove, async ({ id }) => {
+    await installs.remove(id);
     return {};
   });
   // Private repositories show only to callers with full access, who can install them anyway; a

@@ -2,7 +2,7 @@
 // only that one is kept; it is encrypted in the profile and never in settings.json; the package's
 // host reads it back and another package's cannot; an outside program needs full access to set or
 // clear one and never sees it; Clear takes it out of the profile; and so does removing the
-// package, even when its other settings stay.
+// package.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -106,7 +106,7 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
     console.log('  Clear takes it out of the profile, and the host reads null');
 
-    // Removed with its settings kept, it still takes every secret with it.
+    // Removing it takes every secret with it.
     await client.call(settingsSet, { id: 'acme.keys.token', value: typed });
     await client.call(settingsSet, { id: 'acme.keys.refresh', value: 'refresh-77' });
     await client.call(shellShow, { screen: 'packages' });
@@ -117,12 +117,12 @@ for (const theme of ['light', 'dark'] as const) {
       })()`),
     );
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await overlay.send('Input.dispatchMouseEvent', { type, x: bin.x, y: bin.y, button: 'left', clickCount: 1 });
-    await waitFor('the question to remove', () => overlay.read<boolean>(`document.body.innerText.includes('but its secrets are cleared')`));
+    await waitFor('the question to remove', () => overlay.read<boolean>(`document.body.innerText.includes('Its settings and secrets are cleared.')`));
     await app.windowShot('package-secrets-remove');
     await pressButton(overlay, 'Remove');
     await waitFor('Acme keys to be removed', async () => !(await client.call(packagesList, {})).packages.some((p) => p.id === 'acme.keys'));
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
-    console.log('  removing the package, keeping its settings, clears both its secrets too');
+    console.log('  removing the package clears both its secrets');
   } finally {
     opened?.close();
     await app.quit();

@@ -175,45 +175,7 @@ describe('Settings', () => {
     expect(settings.problems.map((p) => p.message)).toEqual(['cadflow has no setting named tabs.such.', 'cadflow has no setting named acme.views.veiw.']);
   });
 
-  const renamed: SettingDefinition = {
-    id: 'acme.notes.view',
-    was: 'acme.notes.side',
-    title: 'View',
-    description: '',
-    group: 'Acme notes',
-    package: 'acme.notes',
-    type: 'choice',
-    options: [
-      { value: 'top', label: 'Top' },
-      { value: 'front', label: 'Front' },
-    ],
-    default: 'front',
-  };
-
-  it("moves the person's value from a setting's old id to its new one, when it fits", () => {
-    const { settings, path } = settingsIn(`{
-  // mine
-  "acme.notes.side": "top",
-  "tabs.restore": false
-}`);
-    settings.define([renamed]);
-    expect(settings.get('acme.notes.view')).toBe('top');
-    expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'tabs.restore': false, 'acme.notes.view': 'top' });
-    expect(readFileSync(path, 'utf8')).toContain('// mine');
-  });
-
-  it("leaves a value that does not fit the renamed setting, and one the new id already has", () => {
-    const misfit = settingsIn('{ "acme.notes.side": "left" }');
-    misfit.settings.define([renamed]);
-    expect(misfit.settings.get('acme.notes.view')).toBe('front');
-    expect(readFileSync(misfit.path, 'utf8')).toContain('"acme.notes.side": "left"');
-    const both = settingsIn('{ "acme.notes.side": "top", "acme.notes.view": "front" }');
-    both.settings.define([renamed]);
-    expect(both.settings.get('acme.notes.view')).toBe('front');
-    expect(readFileSync(both.path, 'utf8')).toContain('"acme.notes.side": "top"');
-  });
-
-  it("forgets every value of the settings it is given, and only those", () => {
+  it("forgets every value of the settings it picks, and only those", () => {
     const { settings, path } = settingsIn(`{
   // mine
   "acme.notes.view": "top",
@@ -222,7 +184,7 @@ describe('Settings', () => {
   "acme.notes.view": "front",
   "acme.notes.old": 2
 }`);
-    settings.forget(['acme.notes.view', 'acme.notes.old']);
+    settings.forget((id) => id.startsWith('acme.notes.'));
     expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'acme.notesy.view': 1, 'tabs.restore': false });
     expect(settings.get('tabs.restore')).toBe(false);
   });
@@ -371,60 +333,6 @@ describe('Settings', () => {
       return { settings, path, secrets };
     }
 
-    it('seals a token kept as plain text under its old id, and takes it out of settings.json', () => {
-      const { settings, path } = withSecret('{ "acme.oldkey": "sk-plain" }');
-      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
-      expect(settings.secret('acme.token')).toBe('sk-plain');
-      expect(readFileSync(path, 'utf8')).not.toContain('sk-plain');
-      expect(settings.problems).toEqual([]);
-    });
-
-    it('seals the newer token when settings.json changes while it is sealed', () => {
-      const secrets = store();
-      const { write } = secrets;
-      let saved = false;
-      const { settings, path } = withSecret('{ "acme.oldkey": "sk-A" }', secrets);
-      // As an editor saving in between: the file changes after the first token is sealed.
-      secrets.write = (id, value, owner) => {
-        write(id, value, owner);
-        if (!saved) writeFileSync(path, '{ "acme.oldkey": "sk-B" }');
-        saved = true;
-      };
-      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
-      expect(settings.secret('acme.token')).toBe('sk-B');
-      expect(readFileSync(path, 'utf8')).not.toContain('sk-');
-    });
-
-    it('moves a renamed secret whole, even where the store cannot take one out', () => {
-      const { settings, secrets } = withSecret();
-      settings.set('acme.key', 'sk-old');
-      const { write } = secrets;
-      secrets.write = (id, value, owner) => {
-        if (value === null) throw new Error('Cannot remove.');
-        write(id, value, owner);
-      };
-      settings.define([{ ...secret, id: 'acme.token', was: 'acme.key' }]);
-      expect(settings.secret('acme.token')).toBe('sk-old');
-      expect(secrets.has('acme.key')).toBe(false);
-    });
-
-    it('names a token left as plain text under its old id when settings.json cannot be saved after sealing it', () => {
-      const secrets = store();
-      let saves = 0;
-      const { settings, path } = withSecret('{ "acme.oldkey": "sk-plain" }', {
-        ...secrets,
-        // An editor saving the file each time the token is sealed, so cadflow's save never lands.
-        write(id, value, owner) {
-          secrets.write(id, value, owner);
-          writeFileSync(path, `{ "acme.oldkey": "sk-plain", "elsewhere.n": ${++saves} }`);
-        },
-      });
-      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
-      expect(settings.secret('acme.token')).toBe('sk-plain');
-      expect(readFileSync(path, 'utf8')).toContain('sk-plain');
-      expect(settings.problems.map((p) => p.message)).toContainEqual(expect.stringMatching(/^acme\.oldkey is the old name of the secret acme\.token\b.*take it out of this file/));
-    });
-
     it("reads a secret only for the package it was given to, after a restart too", () => {
       // What a removal whose clear failed leaves behind: acme.x's token, still in the store.
       const secrets = store();
@@ -436,15 +344,6 @@ describe('Settings', () => {
       const owner = withSecret(undefined, secrets).settings;
       owner.define([{ ...secret, id: 'acme.x.token', package: 'acme.x' }]);
       expect(owner.secret('acme.x.token')).toBe('sk-x');
-    });
-
-    it('moves a renamed secret to its new id in the key store, once, and never into settings.json', () => {
-      const { settings, path, secrets } = withSecret();
-      settings.set('acme.key', 'sk-old');
-      settings.define([{ ...secret, id: 'acme.token', was: 'acme.key' }]);
-      expect(settings.secret('acme.token')).toBe('sk-old');
-      expect(secrets.has('acme.key')).toBe(false);
-      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-old');
     });
 
     it('keeps a secret in the key store, never in settings.json, and shows only that one is set', () => {
@@ -477,15 +376,6 @@ describe('Settings', () => {
       settings.set('acme.notes.key', 'sk-notes');
       settings.forgetSecretsOf('acme');
       expect([...secrets.kept.keys()]).toEqual(['acme.notes.key']);
-    });
-
-    it("never moves another package's secret to a renamed one", () => {
-      const { settings, secrets } = withSecret();
-      settings.define([{ ...secret, id: 'acme.parts.token', package: 'acme.parts' }]);
-      settings.set('acme.parts.token', 'sk-parts');
-      settings.define([{ ...secret, id: 'acme.x', was: 'acme.parts.token' }]);
-      expect(settings.secret('acme.x')).toBeNull();
-      expect(secrets.kept.get('acme.parts.token')?.value).toBe('sk-parts');
     });
 
     it('ignores a secret written in settings.json, and says where it belongs', () => {

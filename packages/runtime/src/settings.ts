@@ -27,8 +27,6 @@ export interface SecretStore {
    * with a null value. Throws, keeping nothing, when it cannot.
    */
   write(id: string, value: string | null, owner: string | null): void;
-  /** Gives a kept value a new id, in one save, so the old id and the new never both hold it. */
-  move(from: string, to: string): void;
   /** Removes every value kept for this package, in one save, and answers their ids. Throws, removing none, when it cannot. */
   forget(owner: string): string[];
 }
@@ -92,8 +90,6 @@ export class Settings {
     this.#text = text;
     const { root, problems, lineOf } = this.#file.parse(text);
     const values = new Map<string, SettingValue>();
-    // How many times each name is written, whether or not cadflow knows it.
-    const raw = new Map<string, number>();
     if (root !== undefined && root.type !== 'object') {
       problems.push({ file: this.#file.name, line: 1, message: 'The file must hold one object, in { }. The defaults are in use.' });
     } else {
@@ -105,7 +101,6 @@ export class Settings {
         const value: unknown = getNodeValue(valueNode);
         return [{ id, line: lineOf(key.offset), definition, value, fits: definition !== undefined && fits(definition, value) }];
       });
-      for (const { id } of entries) raw.set(id, (raw.get(id) ?? 0) + 1);
       // Of a name written more than once, the last copy that fits is in use.
       for (const [i, { id, line, definition, value, fits: good }] of entries.entries()) {
         const others = entries.filter((other, j) => j !== i && other.id === id);
@@ -113,11 +108,7 @@ export class Settings {
           const inUse = good || others.some((other) => other.fits) ? ' The last one that fits is in use.' : '';
           problems.push({ file: this.#file.name, line, message: `${id} is set more than once.${inUse}` });
         }
-        const renamed = definition ? undefined : [...this.#definitions.values()].find((d) => d.type === 'secret' && d.was === id);
-        if (renamed) {
-          // Its token is sealed when the package is read; one a failed save leaves behind is named here.
-          problems.push({ file: this.#file.name, line, message: `${id} is the old name of the secret ${renamed.id}, which cadflow keeps in your system's key store. Make sure it is set on the Settings screen, then take it out of this file.` });
-        } else if (!definition) {
+        if (!definition) {
           if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
         } else if (definition.type === 'secret') {
           problems.push({ file: this.#file.name, line, message: `${id} is a secret, which cadflow keeps in your system's key store and never reads from here. Set it on the Settings screen, and take it out of this file.` });
@@ -129,7 +120,6 @@ export class Settings {
         }
       }
     }
-    this.#raw = raw;
     this.problems = problems.toSorted((a, b) => (a.line ?? 0) - (b.line ?? 0));
     const changed = [...this.#definitions.keys()].filter((id) => !this.#known.has(id) || !sameValue(this.#value(id, values), this.#value(id, this.#values)));
     this.#known = new Set(this.#definitions.keys());
@@ -139,10 +129,9 @@ export class Settings {
 
   // The settings whose values listeners have heard, so one that a package adds counts as changed.
   #known = new Set<string>();
-  #raw = new Map<string, number>();
 
   // A name nothing defines is a mistake when it is cadflow's, or an installed package's. Any other
-  // is a value kept for a package that is not installed, ready for when it comes back.
+  // may belong to a package whose folder cannot be read just now, so it is left alone.
   #mistaken(id: string): boolean {
     // A package's setting ids are its own id, a dot and a name.
     if (!id.includes('.') || reservedIds.includes(id.split('.')[0]!)) return true;
@@ -153,7 +142,7 @@ export class Settings {
    * Adds settings, as a package does while it is installed, and answers a function that takes them
    * away again. The file's values for them apply at once, as if just read.
    */
-  define(definitions: readonly SettingDefinition[], carry = true): () => void {
+  define(definitions: readonly SettingDefinition[]): () => void {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
     for (const d of definitions) {
       if (d.type === 'secret') continue;
@@ -162,86 +151,23 @@ export class Settings {
     }
     for (const d of definitions) this.#definitions.set(d.id, d);
     this.load(this.#text);
-    if (carry) this.#carry(definitions);
     return () => {
       for (const d of definitions) if (this.#definitions.get(d.id) === d) this.#definitions.delete(d.id);
       this.load(this.#text);
     };
   }
 
-  /** Carries the values of these settings from their old ids, as define does, for settings defined without it. */
-  carry(ids: readonly string[]): void {
-    this.#carry(ids.flatMap((id) => this.#definitions.get(id) ?? []));
-  }
-
-  // Moves the person's value from a renamed setting's old id to its new one, once, when it fits and
-  // the new one has none. A file cadflow cannot write leaves the value where it is, for next time.
-  #carry(definitions: readonly SettingDefinition[]): void {
-    // A secret moves in the key store; settings.json never holds one.
-    for (const d of definitions) {
-      // Only its own: another package's id can start with this one's, and its leftover is no value.
-      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.ownedBy(d.package ?? null).includes(d.was) || this.#keeps(d.id)) continue;
-      try {
-        this.#secrets.move(d.was, d.id);
-      } catch {
-        // Left for the next time the package is read.
-      }
-    }
-    const moves = definitions.flatMap((d) => (d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
-    if (moves.length === 0) return;
-    const value = (text: string, id: string): unknown => {
-      const node = this.#file.parse(text).root?.children?.find((property) => property.children?.[0]?.value === id)?.children?.[1];
-      return node ? getNodeValue(node) : undefined;
-    };
-    // An editor's save in between has this worked out again: what this attempt sealed is no reason
-    // to leave the newer token unsealed.
-    const sealedHere = new Set<string>();
+  /** Removes the values of the settings it picks from the file, every copy, as removing a package does. */
+  forget(picks: (id: string) => boolean): void {
+    const held = (text: string | null) =>
+      (this.#file.parse(text).root?.children ?? []).flatMap((property) => {
+        const id = property.children?.[0]?.value;
+        return typeof id === 'string' && picks(id) ? [id] : [];
+      });
+    // A file that holds none of them stays as it is, even one with a mistake in it, or none at all.
+    if (held(this.#file.readText()).length === 0) return;
     try {
-      const text = this.#file.update((current) =>
-        moves.flatMap((d) => {
-          const old = value(current, d.was);
-          // A token kept as plain text before is sealed, unless one is kept already, and its text goes.
-          if (d.type === 'secret') {
-            if (!this.#secrets) return [];
-            const token = fits(d, old) && old !== '' ? (old as string) : null;
-            try {
-              // A token taken out in that save takes back what this attempt sealed.
-              if (token === null && sealedHere.has(d.id)) this.#secrets.write(d.id, null, d.package ?? null);
-              if (token !== null && (!this.#keeps(d.id) || sealedHere.has(d.id))) {
-                this.#secrets.write(d.id, token, d.package ?? null);
-                sealedHere.add(d.id);
-              }
-            } catch {
-              return [];
-            }
-            return fits(d, old) ? [{ path: [d.was], value: undefined }] : [];
-          }
-          if (!fits(d, old) || value(current, d.id) !== undefined) return [];
-          return [
-            { path: [d.id], value: old },
-            { path: [d.was], value: undefined },
-          ];
-        }),
-      );
-      this.load(text);
-    } catch {
-      // Left for the next time the package is read.
-    }
-  }
-
-  /**
-   * Removes the values of these settings from the file, every copy, as removing a package with its
-   * settings does. Only ids a package declares are given: another package's id can start
-   * with the same words.
-   */
-  forget(ids: readonly string[]): void {
-    try {
-      const text = this.#file.update((current) =>
-        (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
-          const id = property.children?.[0]?.value;
-          return typeof id === 'string' && ids.includes(id) ? [{ path: [id], value: undefined }] : [];
-        }),
-      );
+      const text = this.#file.update((current) => held(current).map((id) => ({ path: [id], value: undefined })));
       this.load(text);
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
@@ -273,12 +199,11 @@ export class Settings {
   }
 
   /**
-   * Clears every secret kept for this package, declared still or not: a removed package's
-   * definitions are gone by then, and a folder's manifest may have dropped one. Answers whether
-   * there were any. Throws not-saved, clearing none, when they cannot be cleared.
+   * Clears every secret kept for this package, declared still or not: a folder's manifest may have
+   * dropped one. Throws not-saved, clearing none, when they cannot be cleared.
    */
-  forgetSecretsOf(pkg: string): boolean {
-    if (!this.#secrets) return false;
+  forgetSecretsOf(pkg: string): void {
+    if (!this.#secrets) return;
     let ids: string[];
     try {
       ids = this.#secrets.forget(pkg);
@@ -287,7 +212,6 @@ export class Settings {
     }
     const heard = ids.filter((id) => this.#definitions.has(id));
     if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
-    return ids.length > 0;
   }
 
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */

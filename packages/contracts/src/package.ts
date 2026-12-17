@@ -100,11 +100,6 @@ const settingCommon = {
   id: ownId.describe("The setting's id: your package's id, a dot, then a name of its own, such as acme.view"),
   title: z.string().min(1).max(80).describe('What the Settings screen shows, such as View to turn to'),
   description: z.string().max(300).default('').describe('One or two sentences under the title on the Settings screen'),
-  was: ownId
-    .optional()
-    .describe(
-      "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting",
-    ),
   section: z
     .string()
     .min(1)
@@ -586,12 +581,6 @@ export const manifest = z
       }
     }
     const ids = new Set(m.settings.map((s) => s.id));
-    for (const [index, { was }] of m.settings.entries()) {
-      if (was === undefined) continue;
-      if (!was.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `Start it with the package's id: ${m.id}.` });
-      if (ids.has(was)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is still a setting of this package` });
-      if (m.settings.findIndex((s) => s.was === was) !== index) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is named as an old id twice` });
-    }
     for (const [index, { id, when }] of m.settings.entries()) {
       if (when === undefined) continue;
       if (when.setting === id) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: 'A setting cannot wait on itself' });
@@ -644,7 +633,7 @@ export const packageInfo = z.object({
   ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
-  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which removing the package clears even when its other settings stay") })),
+  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which cadflow keeps in the system's key store and removing the package clears") })),
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),

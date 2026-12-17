@@ -2,8 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync, unwatchFile, watch, wa
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { problemText, type Problem } from '@cadflow/contracts/operations';
-import { getNodeValue, parse } from 'jsonc-parser';
-import { z } from 'zod';
+import { parse } from 'jsonc-parser';
 import { isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
@@ -43,10 +42,6 @@ interface Installed {
 /** packages.json as written. */
 interface PackagesFile {
   on: string[];
-  /** The setting ids kept from each removed package, by package id. */
-  kept: Map<string, string[]>;
-  /** Whether "kept" is an object, or missing, so an entry can be written into it. */
-  keptIsObject: boolean;
   /** Folders the person picked, each loaded in place, with each one's place in the file's list. */
   foldersAt: { path: string; at: number }[];
   foldersLength: number | null;
@@ -56,7 +51,12 @@ interface PackagesFile {
   unknownLines: Map<string, number>;
 }
 
-const keptIds = z.array(z.string());
+/** What packages.json said of a package before forget took it out, so restore can put it back. */
+export interface Forgotten {
+  onAt: number | null;
+  outside: boolean;
+  folder: { path: string; at: number } | null;
+}
 
 // How often, in milliseconds, the built output of a folder loaded in place is looked at.
 const builtOutputEvery = 250;
@@ -159,8 +159,8 @@ export class Packages {
   readonly #desktop: Desktop | null;
 
   /**
-   * The package an install is placing and turning on, which may yet be taken back: its renamed
-   * settings do not carry their values and no tab starts it until the install clears this.
+   * The package an install is placing and turning on, which may yet be taken back: no tab starts
+   * it until the install clears this.
    */
   installing: string | null = null;
   #holding = false;
@@ -438,31 +438,27 @@ export class Packages {
    * Takes a package out of packages.json, as removing it does: off, not allowed outside, and its
    * folder no longer loaded in place, in one save. Its folder on disk is the caller's to remove.
    */
-  forget(id: string, folder?: string, kept?: readonly string[] | null): { onAt: number | null; outside: boolean } {
-    let was = { onAt: null as number | null, outside: false };
-    this.#save(({ on, outsideAt, foldersAt, kept: keptNow, keptIsObject }) => {
-      was = { onAt: on.includes(id) ? on.indexOf(id) : null, outside: outsideAt.some((entry) => entry.id === id) };
+  forget(id: string, folder?: string): Forgotten {
+    let was: Forgotten = { onAt: null, outside: false, folder: null };
+    this.#save(({ on, outsideAt, foldersAt }) => {
+      was = { onAt: on.includes(id) ? on.indexOf(id) : null, outside: outsideAt.some((entry) => entry.id === id), folder: foldersAt.find((entry) => entry.path === folder) ?? null };
       const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
-      // The ids of the settings whose values stay, kept with them, so a later removal with its
-      // settings can clear them even after a version that dropped some. Null clears the list.
-      const union = [...new Set([...(keptNow.get(id) ?? []), ...(kept ?? [])])];
-      // A "kept" a hand edit made into something else than an object is replaced, as its problem says.
-      const set: Edit[] = !keptIsObject ? [{ path: ['kept'], value: union.length > 0 ? { [id]: union } : {} }] : union.length > 0 ? [{ path: ['kept', id], value: union }] : [];
-      const keep: Edit[] = kept === undefined ? [] : kept === null ? (keptNow.has(id) ? [{ path: ['kept', id], value: undefined }] : []) : set;
       return [
         ...drop('on', at(on, id)),
         ...drop('outside', outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at)),
         ...(folder === undefined ? [] : drop('folders', foldersAt.filter((entry) => entry.path === folder).map((entry) => entry.at))),
-        ...keep,
       ];
     });
     return was;
   }
 
-  /** Puts a package back on, at its place in the order, and allowed outside, as forget found it, when its removal cannot finish. */
-  restore(id: string, was: { onAt: number | null; outside: boolean }): void {
-    this.#save(({ on, outsideAt, outsideLength }) => {
+  /**
+   * Puts a package back on, at its place in the order, allowed outside and loaded from its folder,
+   * as forget found it, when its removal cannot finish.
+   */
+  restore(id: string, was: Forgotten): void {
+    this.#save(({ on, outsideAt, outsideLength, foldersAt, foldersLength }) => {
       const edits: Edit[] = [];
       if (was.onAt !== null && !on.includes(id)) {
         const at = Math.min(was.onAt, on.length);
@@ -470,6 +466,11 @@ export class Packages {
       }
       if (was.outside && !outsideAt.some((entry) => entry.id === id)) {
         edits.push(outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', outsideLength], value: id, insertAt: outsideLength });
+      }
+      const folder = was.folder;
+      if (folder && !foldersAt.some((entry) => entry.path === folder.path)) {
+        const at = Math.min(folder.at, foldersLength ?? 0);
+        edits.push(foldersLength === null ? { path: ['folders'], value: [folder.path] } : { path: ['folders', at], value: folder.path, insertAt: at });
       }
       return edits;
     });
@@ -484,11 +485,6 @@ export class Packages {
         .toReversed()
         .map((at): Edit => ({ path: ['folders', at], value: undefined })),
     );
-  }
-
-  /** The ids of the settings kept from an earlier removal of this package. */
-  kept(id: string): string[] {
-    return this.#parse(this.#file.readText()).kept.get(id) ?? [];
   }
 
   /**
@@ -886,19 +882,8 @@ ${code}
       problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry in "folders" is the full path to a package folder, in quotes.' });
       return [];
     });
-    const keptNode = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'kept')?.children?.[1] : undefined;
-    if (keptNode !== undefined && keptNode.type !== 'object') problems.push({ file: this.#file.name, line: lineOf(keptNode.offset), message: '"kept" holds, for each package id, a list of setting ids. It is ignored, and replaced the next time a package is removed.' });
-    const kept = new Map<string, string[]>();
-    for (const property of keptNode?.type === 'object' ? (keptNode.children ?? []) : []) {
-      const [key, value] = property.children ?? [];
-      const ids = value ? keptIds.safeParse(getNodeValue(value)) : null;
-      if (typeof key?.value === 'string' && ids?.success) kept.set(key.value, ids.data);
-      else problems.push({ file: this.#file.name, line: lineOf(property.offset), message: 'Each entry in "kept" is a package id and a list of setting ids. This one is ignored.' });
-    }
     return {
       on,
-      kept,
-      keptIsObject: keptNode === undefined || keptNode.type === 'object',
       foldersAt,
       foldersLength: folders?.type === 'array' ? (folders.children ?? []).length : null,
       // Each id with its place in the file's list, which may hold other values a hand edit put there.
@@ -969,7 +954,6 @@ ${code}
         try {
           p.removeSettings = this.#settings.define(
             m.settings.map((s) => ({ ...s, group: m.name, package: p.id, ...(s.type === 'folder' ? { check: (path: string) => chosenFolderProblem(path, this.#guarded) === null } : {}) })),
-            p.id !== this.installing,
           );
         } catch (error) {
           p.problem = { file: `${p.entry.where}/manifest.json`, message: String((error as Error).message) };

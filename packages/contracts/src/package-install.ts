@@ -75,14 +75,11 @@ export const packagesDecline = defineOperation({
 export const packagesRemove = defineOperation({
   name: 'packages.remove',
   description:
-    "Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Its secrets are cleared either way.",
+    "Remove a package with its settings and secrets: clear the person's values for its settings and its secrets, turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays.",
   access: 'full',
-  args: z.object({
-    id: z.string(),
-    settings: z.boolean().default(false).describe("Also remove the person's values for its settings from settings.json"),
-  }),
+  args: z.object({ id: z.string() }),
   result: z.object({}),
-  errors: { ...packageNotFound, 'not-saved': 'The package, its secrets, its settings or packages.json could not be changed. The message says whether the package is still installed, and whether its secrets are cleared.' },
+  errors: { ...packageNotFound, 'not-saved': 'packages.json, its folder, its settings or its secrets could not be changed. The package stays installed with its secrets, its settings may be cleared, and removing it again tries again.' },
 });
 
 export const packagesSearch = defineOperation({
