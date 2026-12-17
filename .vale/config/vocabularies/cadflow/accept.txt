@@ -34,7 +34,6 @@ svgo
 (?i)ui
 undoable
 (?i)unpair(ing)?
-unpartitioned
 unsuppress
 viewport
 Wireframe

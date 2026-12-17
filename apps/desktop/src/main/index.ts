@@ -29,7 +29,7 @@ import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
-import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
+import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { ghPrograms } from './gh.ts';
 import { IdleWatch } from './idle.ts';
@@ -85,8 +85,6 @@ const firstRun = isNew(folder);
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
-// Only an installed build encrypts cookies (apps/docs/src/content/docs/contribute/internals/release.mdoc). Read before Chromium opens its cookie store.
-const encrypting = cookiesToEncrypt(app.getPath('userData'), app.isPackaged, (message) => log.write('warn', 'cadflow', message));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
 // macOS gets its menu bar from the commands, built with the window (see updateMenu).
@@ -616,12 +614,6 @@ let control: ControlServer | null = null;
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
   startPackageTabs(packages);
-  // Onshape opens even if this fails.
-  if (encrypting) {
-    await encryptStoredCookies(session.defaultSession, app.getPath('userData'), encrypting, (message) => log.write('warn', 'cadflow', message)).catch((error: unknown) =>
-      log.write('error', 'cadflow', `Stored cookies could not be encrypted: ${String(error)}`),
-    );
-  }
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url, details.statusCode, details.webContentsId));
   openWindow();
