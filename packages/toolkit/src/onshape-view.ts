@@ -6,7 +6,7 @@
 // It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
 // person's own settings, and nothing sends anything to Onshape but the named views' read.
 
-import { call, fail, has, Missing, oneNamed, shapeless, wait, type Any, type CallFlags, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, oneNamed, sendToOnshape, shapeless, wait, type Any, type CallFlags, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
 
 export function viewKit(world: PageWorld): void {
   type Vector = [number, number, number];
@@ -314,7 +314,7 @@ export function viewKit(world: PageWorld): void {
         .then(start)
         .then(
           (value) => (clearTimeout(timer), resolve(value)),
-          (error: unknown) => (clearTimeout(timer), reject(fail('failed', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
+          (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('failed', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
         );
     });
 
@@ -408,7 +408,7 @@ export function viewKit(world: PageWorld): void {
   async function namedViews(): Promise<Record<string, NamedView>> {
     const connection = use('namedViews');
     const ask = Object.assign(new (messageClass('ui.GBTUiGetNamedViewsCall'))(), { elementId: documentModel().getActiveElement()?.get('elementId') });
-    const answer = (await bounded(() => call(connection, 'callAndPromise', ask), 'The named views could not be read.')) as { namedViews?: unknown };
+    const answer = (await bounded(() => sendToOnshape(connection, 'callAndPromise', ask), 'The named views could not be read.')) as { namedViews?: unknown };
     if (typeof answer?.namedViews !== 'object' || answer.namedViews === null) throw fail('failed', 'Onshape answered without the named views.');
     return answer.namedViews as Record<string, NamedView>;
   }

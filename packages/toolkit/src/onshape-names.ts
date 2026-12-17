@@ -1,6 +1,7 @@
-// Names that belong to Onshape's page. Only packages/toolkit may say them. Every internal
-// hangs from a root below or is one of Onshape's `BT…` classes or `…Service` services, so
-// these patterns catch any reach into the page without a list of the names under them.
+// Names that belong to Onshape's page, which the `onshape-only-in-toolkit` lint rule refuses
+// outside packages/toolkit. Every internal hangs from a root below or is one of Onshape's `BT…`
+// classes or `…Service` services, so these patterns catch any reach into the page without a list
+// of the names under them.
 const roots = ['webpackChunkNewton', 'btTs', 'bt.model.main', 'angular'];
 
 const escape = (name: string) => name.replaceAll('.', '\\.');

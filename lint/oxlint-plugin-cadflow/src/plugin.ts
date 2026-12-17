@@ -1,5 +1,4 @@
 import { layerImports } from './layer-imports.ts';
-import { noWedgingMessages } from './no-wedging-messages.ts';
 import { iconStroke } from './icon-stroke.ts';
 import { noBarrelFiles } from './no-barrel-files.ts';
 import { noFakeInput } from './no-fake-input.ts';
@@ -14,7 +13,6 @@ export default {
   rules: {
     'layer-imports': layerImports,
     'onshape-only-in-toolkit': onshapeOnlyInToolkit,
-    'no-wedging-messages': noWedgingMessages,
     'tokens-only': tokensOnly,
     'tooltips-from-ui': tooltipsFromUi,
     'icon-stroke': iconStroke,

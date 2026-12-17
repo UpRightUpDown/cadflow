@@ -39,7 +39,6 @@
     ],
     "cadflow/layer-imports": "error",
     "cadflow/onshape-only-in-toolkit": "error",
-    "cadflow/no-wedging-messages": "error",
     "cadflow/tokens-only": "error",
     "cadflow/tooltips-from-ui": "error",
     "cadflow/icon-stroke": "error",
@@ -51,15 +50,6 @@
     "react/react-in-jsx-scope": "off"
   },
   "overrides": [
-    {
-      "files": [
-        "lint/**"
-      ],
-      "rules": {
-        "cadflow/onshape-only-in-toolkit": "off",
-        "cadflow/no-wedging-messages": "off"
-      }
-    },
     {
       "files": ["packages/ui/src/window.ts"],
       "rules": {

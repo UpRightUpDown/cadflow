@@ -5,7 +5,6 @@
   "rules": {
     "cadflow/layer-imports": "error",
     "cadflow/onshape-only-in-toolkit": "error",
-    "cadflow/no-wedging-messages": "error",
     "cadflow/tokens-only": "error",
     "cadflow/tooltips-from-ui": "error",
     "cadflow/icon-stroke": "error",

@@ -48,21 +48,11 @@ describe('oxlint-plugin-cadflow', () => {
   });
 
   it('reports an Onshape name outside the toolkit', () => {
-    const names = lines('names-onshape.ts').join('\n');
-    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'btTs']) {
-      expect(names).toContain(`${name} is internal to Onshape`);
-    }
+    expect(flagged('names-onshape.ts', 'onshape-only-in-toolkit')).toEqual([1, 2, 3]);
   });
 
   it('lets the toolkit name Onshape and call nothing above it', () => {
     expect(lines('toolkit/src/page.ts')).toEqual([]);
-  });
-
-  it('reports a message that wedges an element, even in the toolkit', () => {
-    const found = lines('toolkit/src/wedges.ts').join('\n');
-    expect(found).toContain('GBTUniqueMatrixTransformOccurrences wedges');
-    const reported = [...found.matchAll(/wedges\.ts:(\d+):/g)].map((match) => Number(match[1]));
-    expect(reported).toEqual([1, 2, 3, 6, 9, 11, 12, 14, 15, 16]);
   });
 
   it('reports a color that does not come from the tokens, in screen code only', () => {

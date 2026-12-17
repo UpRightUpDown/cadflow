@@ -58,8 +58,27 @@ export const shapeless = () => new Missing('Found, but not in the shape cadflow 
 /** Whether `value` has a method of each name. */
 export const has = (value: unknown, ...names: string[]) =>
   (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-export const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+type Sends = 'callAndPromise' | 'send' | 'sendUndoRedo';
+const callAny = (target: unknown, name: string, args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+/** Calls `target[name]`. A message goes to Onshape through `sendToOnshape` instead, so `call` takes no method that sends one. */
+export const call = <N extends string>(target: unknown, name: N extends Sends ? never : N, ...args: unknown[]) => callAny(target, name, args);
 export const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
+
+/**
+ * Hands `message` to one of Onshape's connections, or to its undo, by `method`: the one way the
+ * toolkit sends Onshape a message. It refuses the messages Onshape never answers, after which every
+ * later call to that tab waits for minutes, even across a reload. A drag started with no measuring
+ * call is one: its end is never answered.
+ */
+export function sendToOnshape(target: unknown, method: Sends, message: object, ...rest: unknown[]): unknown {
+  const named = message as { getMessageName?: () => unknown; measureDuringDragCall?: unknown };
+  const name = typeof named.getMessageName === 'function' ? named.getMessageName() : undefined;
+  const drag = typeof name === 'string' && name.startsWith('ui.assembly.drag.') && 'measureDuringDragCall' in named && named.measureDuringDragCall == null;
+  if (name === 'assembly.GBTUniqueMatrixTransformOccurrences' || drag) {
+    throw fail('failed', `cadflow did not send ${String(name)}${drag ? ' without a measureDuringDragCall' : ''}: Onshape never answers it, and every later change to this tab would wait for minutes.`);
+  }
+  return callAny(target, method, [message, ...rest]);
+}
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
 // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,

@@ -1,6 +1,6 @@
 import type { Rule } from './rule.ts';
 import { repoRootOf, workspaceOf } from './layers.ts';
-import { onshapeNameIn } from './onshape-names.ts';
+import { onshapeNameIn } from '@cadflow/toolkit/onshape-names';
 
 export const onshapeOnlyInToolkit: Rule = {
   meta: { type: 'problem', docs: { description: 'Only packages/toolkit names anything inside Onshape' } },
