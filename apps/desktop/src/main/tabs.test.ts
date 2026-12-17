@@ -4,8 +4,15 @@ import { pageLayout } from '@cadflow/ui/layout';
 import type { BrowserWindow } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// A page that draws its first frame only after `blank` pictures, as a page just opened does.
-let blank = 0;
+// When a page draws the frame a picture waits for, whether its picture is empty, and the pictures taken.
+let frame: Promise<void> = Promise.resolve();
+let emptyPicture = false;
+let pictures = 0;
+// Whether a picture never comes back.
+let pictureHangs = false;
+// Whether pages are still loading: then, as in Electron, the page's own executeJavaScript waits for
+// loading to end and its main frame's does not.
+let loading = false;
 let nextPage = 1;
 const image = (empty: boolean) => ({ isEmpty: () => empty, getSize: () => ({ width: 10, height: 10 }), toPNG: () => Buffer.from('') });
 const made: FakeView[] = [];
@@ -35,13 +42,19 @@ class FakeView {
     isDestroyed: () => false,
     getURL: () => this.url,
     getTitle: () => '',
-    isLoading: () => false,
+    isLoading: () => loading,
     navigationHistory: { canGoBack: () => false, canGoForward: () => false },
     // As in Chromium, a page that takes the keyboard says so at once.
     focus: () => takeKeyboard(this),
     isFocused: () => keyboard === this,
     close: () => {},
-    capturePage: async () => image(blank-- > 0),
+    executeJavaScript: async (_code: string): Promise<unknown> => (loading ? new Promise(() => {}) : frame),
+    mainFrame: { executeJavaScript: async (_code: string): Promise<unknown> => frame },
+    capturePage: async () => {
+      pictures++;
+      if (pictureHangs) await new Promise(() => {});
+      return image(emptyPicture);
+    },
   });
   opens?: (details: { url: string; disposition: string }) => unknown;
   setVisible(visible: boolean) {
@@ -132,32 +145,98 @@ beforeEach(() => {
   mainFocused = false;
   size = { width: 800, height: 600 };
   shellHidden = false;
+  frame = Promise.resolve();
+  emptyPicture = false;
+  pictures = 0;
+  loading = false;
+  pictureHangs = false;
 });
 
 describe('Tabs.captureImage', () => {
-  it('waits for a page just opened to draw its first frame', async () => {
+  // A frame the test draws when it says.
+  const later = () => {
+    let draw!: () => void;
+    frame = new Promise((resolve) => (draw = resolve));
+    return draw;
+  };
+
+  it('takes one picture, once the page has drawn a frame', async () => {
     const strip = tabs();
     await strip.open('https://example.com/');
-    blank = 2;
+    const draw = later();
+    const picture = strip.captureImage();
+    await Promise.resolve();
+    expect(pictures).toBe(0);
+    draw();
+    expect((await picture).isEmpty()).toBe(false);
+    expect(pictures).toBe(1);
+  });
+
+  it('pictures a page still loading once it has drawn', async () => {
+    const strip = tabs();
+    await strip.open('https://example.com/');
+    loading = true;
     expect((await strip.captureImage()).isEmpty()).toBe(false);
+  });
+
+  it('fails as not drawn when the page draws no frame, without a picture', async () => {
+    vi.useFakeTimers();
+    try {
+      const strip = tabs();
+      await strip.open('https://example.com/');
+      frame = new Promise(() => {});
+      const failed = strip.captureImage().catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      expect(await failed).toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('not drawn') });
+      expect(pictures).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails as not drawn after 5 s when the picture never comes back', async () => {
+    vi.useFakeTimers();
+    try {
+      const strip = tabs();
+      await strip.open('https://example.com/');
+      pictureHangs = true;
+      let failed: unknown;
+      void strip.captureImage().catch((error: unknown) => (failed = error));
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(failed).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('not drawn') });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails as not drawn when the picture comes back empty, without trying again', async () => {
+    const strip = tabs();
+    await strip.open('https://example.com/');
+    emptyPicture = true;
+    await expect(strip.captureImage()).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('not drawn') });
+    expect(pictures).toBe(1);
   });
 
   it('fails as not on screen when another tab comes on screen while it waits, rather than picture a hidden page', async () => {
     const strip = tabs();
     const first = await strip.open('https://example.com/');
     const second = await strip.open('https://example.org/', { background: true });
-    blank = 1;
+    const draw = later();
     const picture = strip.captureImage(first.id);
     strip.switch(second.id);
+    draw();
     await expect(picture).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('switch to it first') });
   });
 
   it('fails as minimized when the window is minimized while it waits', async () => {
     const strip = tabs();
     await strip.open('https://example.com/');
-    blank = 1;
+    const draw = later();
     const picture = strip.captureImage();
     minimized = true;
+    draw();
     await expect(picture).rejects.toMatchObject({ code: 'not-on-screen', message: expect.stringContaining('minimized') });
     minimized = false;
   });
