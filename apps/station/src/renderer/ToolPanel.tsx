@@ -42,7 +42,7 @@ function ArgsForm({ tool, target, run, elsewhere }: { tool: Tool; target: Target
   const [text, setText] = useState('{}');
   const [mistake, setMistake] = useState<string | null>(null);
   const running = run !== null && going(run);
-  const problems = problemsByField(fields ?? [], run?.error ? givenProblems({ code: run.error.code, fields: run.error.fields ?? [] }) : []);
+  const problems = problemsByField(fields ?? [], run?.error ? givenProblems(run.error) : []);
   const submit = () => {
     const send = (args: Record<string, Json>) => void ask({ type: 'run', tool: description.id, target, args });
     if (fields) return send(argsOf(fields, entries));
