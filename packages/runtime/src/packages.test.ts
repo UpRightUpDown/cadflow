@@ -1723,6 +1723,8 @@ describe('Packages with tabs of their own', () => {
     expect(logged).toContain('acme.tabs: opened');
     packages.turnOff('acme.tabs');
     expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toMatchObject({ error: { code: 'package-off' } });
+    // Its own commands.run names its own package being off as revoked, as page and host code do.
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {} })).toMatchObject({ error: { code: 'revoked' } });
   });
 
   it("runs its package's own commands for a tab, and no other", async () => {

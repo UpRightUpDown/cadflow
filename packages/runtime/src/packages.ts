@@ -1165,6 +1165,8 @@ ${code}
       if (revoked && !stoppedBy) return { error: failureOf(revoked, id) };
       return { value: { ...(value === undefined ? {} : { result: value }), ...(stoppedBy ? { stoppedBy } : {}) } };
     } catch (error) {
+      // The command never ran, whatever a handler that caught the refusal answered.
+      if (revoked) return { error: failureOf(revoked, id) };
       // Its package went off while its chain ran.
       if (error instanceof OperationError && error.code === 'command-not-found') return failure('package-off', `${callee.title} cannot run: its package went off while it waited.`);
       return { error: failureOf(error, id) };
