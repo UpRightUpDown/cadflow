@@ -1594,11 +1594,11 @@ export interface CommandFinishedEvent {
  * rest happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
-  /** Before: a command is about to run, asked for by a key, the shell, an outside program or a package's code. A command for an Onshape document runs in the active tab, the tab its caller named or, from a package's page code, that code's tab; one that works anywhere is heard in the active tab. The commands that manage packages, such as `packages.turnOff`, and Stop what is running, `app.stop`, skip it, so no package can stop one; and so do those only the person runs. */
+  /** Before: a command is about to run, asked for by a key, the shell, an outside program or a package's code. A command for an Onshape document runs in the active tab, the tab its caller named or, from a package's page code, that code's tab; one that works anywhere is heard in the active tab. The commands that manage packages, such as `packages.turnOff`, Stop what is running, `app.stop`, and closing a tab, reopening one and quitting cadflow skip it, so no package can stop one; and so do those only the person runs. */
   'command.running': CommandEvent;
   /** After: a command finished, with its result or its error. Told where its `command.running` was: for a command for an Onshape document, the active tab, the tab its caller named or a package's page code's tab, and for one that works anywhere, the active tab. For every command but those only the person runs. */
   'command.finished': CommandFinishedEvent;
-  /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
+  /** After: the tab is closing, because the person or a program asked. Nothing a package does keeps it open, so save what matters as the person works. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };
   /** After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. */
   'place.changed': { place: Exclude<Place, 'tab'> | 'none'; previous: Exclude<Place, 'tab'> | 'none' };
@@ -1633,7 +1633,7 @@ export interface EventMap extends PackageEvents {
 export type EventName = keyof EventMap;
 
 /** The events whose handlers run as a chain, just before something happens. */
-export type BeforeEventName = 'command.running' | 'tab.closing' | 'model.changing' | keyof PackageBeforeEvents;
+export type BeforeEventName = 'command.running' | 'model.changing' | keyof PackageBeforeEvents;
 
 /** What a before-event's chain ended with, as `cadflow.events.emit` answers it. */
 export interface Emitted {

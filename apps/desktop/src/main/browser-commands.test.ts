@@ -240,4 +240,11 @@ describe('registerBrowserCommands', () => {
       ['packages.agree', 'full', true],
     ]);
   });
+
+  it("runs closing a tab, reopening one and quitting with no package's chain, so none can stop them", () => {
+    const specs: { id: string; unchained?: boolean }[] = [];
+    registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
+    const wayBack = ['tabs.close', 'tabs.reopen', 'app.quit'];
+    expect(specs.filter((spec) => wayBack.includes(spec.id)).map(({ id, unchained }) => [id, unchained])).toEqual(wayBack.map((id) => [id, true]));
+  });
 });

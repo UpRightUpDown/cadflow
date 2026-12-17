@@ -427,7 +427,7 @@ function openWindow(): ShellWindow {
     },
     // No address: one can carry private details, and the log is kept for days.
     onPageClosed: () => log.write('info', 'cadflow', 'A page closed its own tab.'),
-    closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
+    closing: (contents, id) => packages.pages.tell(contents.id, 'tab.closing', { tab: id }),
   });
   shell = opened;
   // A package's tab is left out if its package no longer runs, so nothing opens only to close; the

@@ -2,8 +2,8 @@
 // page through their chains: it changes the view Acme turns to, and holds both when asked, without
 // either knowing about it. Two packages on the same command run in the person's order, which the
 // person can change with no restart. A handler that throws or hangs is skipped, the command still
-// runs, and one notice names the package. A package can keep a tab from closing. Packages hear the
-// place change, the document open and another package turn on.
+// runs, and one notice names the package. Packages hear the place change, the document open, another
+// package turn on and their tab close, which none can stop.
 import assert from 'node:assert/strict';
 import { logsRead, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesMove, packagesTurnOn } from '@cadflow/contracts/package';
@@ -89,16 +89,6 @@ try {
   saw('held: acme.views.turn and page.reload never ran');
   await client.call(settingsSet, { id: 'globex.watch.hold', value: false });
 
-  // A package can keep a tab from closing.
-  await client.call(settingsSet, { id: 'globex.watch.keepTabs', value: true });
-  const tab = (await client.call(tabsList, {})).tabs.find((t) => t.active)!;
-  assert.deepEqual(await client.call(tabsClose, { id: tab.id }), { stoppedBy: 'globex.watch' });
-  assert.ok((await client.call(tabsList, {})).tabs.some((t) => t.id === tab.id));
-  // tabs.close ran as the command it is, so its chain heard it as it hears the key.
-  saw(`logged: ${await logLine(client, 'globex.watch: tabs.close finished', mark)}`);
-  saw('Globex kept the document tab open');
-  await client.call(settingsSet, { id: 'globex.watch.keepTabs', value: false });
-
   // A handler that throws, and one that never answers, are skipped; the command still runs.
   mark = await logMark(client);
   await client.call(packagesTurnOn, { id: 'initech.flaky' });
@@ -116,6 +106,14 @@ try {
   const told = (await client.call(logsRead, { after: mark, grep: 'initech.flaky: Its handler' })).lines;
   assert.equal(told.length, 1);
   saw('told once, though its handlers failed four times');
+
+  // Closing is the person's way back: Globex hears its tab close and cannot keep it open.
+  mark = await logMark(client);
+  const tab = (await client.call(tabsList, {})).tabs.find((t) => t.active)!;
+  assert.deepEqual(await client.call(tabsClose, { id: tab.id }), {});
+  assert.ok(!(await client.call(tabsList, {})).tabs.some((t) => t.id === tab.id));
+  saw(`logged: ${await logLine(client, `globex.watch: Tab ${tab.id} is closing`, mark)}`);
+  saw('the document tab closed');
 } finally {
   await app.quit();
 }

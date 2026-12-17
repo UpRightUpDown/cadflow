@@ -30,13 +30,6 @@
         { "value": "right", "label": "Right" }
       ],
       "default": "chosen"
-    },
-    {
-      "id": "globex.watch.keepTabs",
-      "title": "Keep document tabs open",
-      "description": "Stops a tab with a document in it from closing.",
-      "type": "boolean",
-      "default": false
     }
   ]
 }

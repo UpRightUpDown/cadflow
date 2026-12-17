@@ -141,7 +141,7 @@ function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
     },
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: () => {}, newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
 }
 
 beforeEach(() => {

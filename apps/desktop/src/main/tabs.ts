@@ -92,11 +92,8 @@ interface TabsOptions {
   onContents: (contents: WebContents) => void;
   /** Each new tab's page, which packages may run in. */
   onPage: (contents: WebContents) => void;
-  /**
-   * A tab is about to close because the person or a program asked: its packages' chain for
-   * tab.closing runs first, and can stop it.
-   */
-  closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
+  /** A tab is about to close because the person or a program asked: its packages hear tab.closing. */
+  closing: (contents: WebContents, id: number) => void;
   /** A window for a package's tab of its own, at that place when it has one. */
   newWindow: (bounds?: Rectangle) => BrowserWindow;
   /** Brings a window to the front: a package's, or the main one. */
@@ -364,16 +361,11 @@ export class Tabs {
     if (next !== this.#layout) this.#update(next);
   }
 
-  /** Closes a tab, unless a package in it stops that; then answers which package did. */
-  async close(id: number): Promise<{ stoppedBy?: string }> {
+  /** Closes a tab. Its packages hear it is closing, and nothing they do keeps it open. */
+  close(id: number): void {
     const live = this.#live(this.#entry(id));
-    if (live) {
-      const { stoppedBy } = await this.#options.closing(live, id);
-      if (stoppedBy) return { stoppedBy };
-    }
-    // Asked twice, or closed by its own page meanwhile.
-    if (this.#entries.has(id)) this.#remove(id, true);
-    return {};
+    if (live) this.#options.closing(live, id);
+    this.#remove(id, true);
   }
 
   // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.

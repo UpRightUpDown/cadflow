@@ -934,6 +934,16 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'document.closed', event: { documentId: 'fedcba9876543210fedcba98', inThisTab: false } });
     });
 
+    it('tells only the closing tab that it is closing', () => {
+      const { packages, tab } = listening(['tab.closing']);
+      const other = page(packages, 2, doc);
+      packages.pages.receive(2, { type: 'hello' });
+      packages.pages.receive(2, { type: 'listening', listeners: [{ name: 'tab.closing', filter: null }] });
+      packages.pages.tell(1, 'tab.closing', { tab: 7 });
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'tab.closing', event: { tab: 7 } });
+      expect(other.last('event')).toBeUndefined();
+    });
+
     it('tells listening tabs when a package is turned on or off, whoever did it, after a package turned off has stopped', () => {
       const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": [] }' });
       writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"] }');

@@ -359,9 +359,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await (await connect()).call(tabsSwitch, { id: id(arg) });
       print(answer, tabLine(answer.tab));
     } else if (command === 'tabs' && sub === 'close') {
-      const answer = await (await connect()).call(tabsClose, { id: id(arg) });
-      if (answer.stoppedBy) throw new ControlError('stopped', 0, `${answer.stoppedBy} kept the tab open.`);
-      print(answer, 'Closed.\n');
+      print(await (await connect()).call(tabsClose, { id: id(arg) }), 'Closed.\n');
     } else if (command === 'tabs' && sub === 'navigate' && arg) {
       const answer = await (await connect()).call(tabsNavigate, { to: positionals.slice(2).join(' '), ...(values.tab ? { id: id(values.tab) } : {}) });
       print(answer, tabLine(answer.tab));
@@ -403,12 +401,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       }
     } else if (command === 'quit') {
       const connected = await connect();
-      // A package's chain can hold app.quit while you close the window: cadflow closed all the same.
-      const answer = await connected.call(appQuit, {}).catch((error: unknown) => {
-        if (error instanceof ControlError && error.code === 'closed') return { stoppedBy: undefined };
-        throw error;
-      });
-      if (answer.stoppedBy) throw new ControlError('stopped', 0, `${answer.stoppedBy} kept cadflow open.`);
+      await connected.call(appQuit, {});
       await connected.closed;
       print({}, 'cadflow closed.\n');
     } else if (command === 'docs') {
