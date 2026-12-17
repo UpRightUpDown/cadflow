@@ -40,7 +40,9 @@ const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))
 // leaves one the run can find and delete, and no other run's.
 const runMark = randomUUID().slice(0, 8);
 const branchNamed = /(\.document\.branch\([^,]+, ')([^']+)'/g;
-const branches = [...new Set(examples.flatMap((example) => [...example.code.matchAll(branchNamed)].map((m) => `${m[2]!} ${runMark}`)))];
+const named = examples.flatMap((example) => [...example.code.matchAll(branchNamed)].map((m) => `${m[2]!} ${runMark}`));
+assert.equal(named.length, examples.flatMap((example) => [...example.code.matchAll(/\.document\.branch\(/g)]).length, 'Every example that branches names its workspace in quotes, so the run can mark it.');
+const branches = [...new Set(named)];
 const manifest = {
   ...acmeManifest,
   // An example deletes the workspace it branched.
@@ -119,7 +121,7 @@ const { client } = app;
 // What was there before the run, which it leaves. Without it, the run tidies nothing.
 let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
-// The run's own workspace, which the tab opened in.
+// The run's own workspace.
 let home: string | null = null;
 let inStudioTab = false;
 let inAssemblyTab = false;
@@ -135,7 +137,11 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
-  home = (await client.call(commandsRun, { id: 'acme.workspace' })).result as string;
+  // Onshape opens another workspace when it cannot load the one asked for: the examples run, and
+  // the run takes things out, only in its own.
+  const landed = (await client.call(commandsRun, { id: 'acme.workspace' })).result as string;
+  assert.ok(document.includes(`/w/${landed}/`), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
+  home = landed;
 
   // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.
   const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
