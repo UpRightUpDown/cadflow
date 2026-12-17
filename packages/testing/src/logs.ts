@@ -8,10 +8,10 @@ export async function logMark(client: ControlClient): Promise<number> {
 
 /**
  * Waits for a log line containing `text`, written after the line numbered `after`, and answers
- * its source and message. The app holds the read until such a line comes, so nothing here polls.
- * Given `within` ms, it gives up after about that long, so a run that never logs still cleans up.
+ * its source and message. The app holds each read until such a line comes, so nothing here polls.
+ * It gives up after about `within` ms, so a line that never comes fails the run and names the line.
  */
-export async function logLine(client: ControlClient, text: string, after: number, within = Infinity): Promise<string> {
+export async function logLine(client: ControlClient, text: string, after: number, within = 120_000): Promise<string> {
   for (const end = Date.now() + within; Date.now() < end; ) {
     const { lines, next } = await client.call(logsRead, { after, grep: text, wait: true });
     if (lines[0]) return `${lines[0].source}: ${lines[0].message}`;
