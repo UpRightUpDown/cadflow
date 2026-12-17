@@ -320,18 +320,12 @@ describe('tab keys', () => {
     expect(did).toEqual(['close 3']);
   });
 
-  it('does not close the focused tab if a package strips the requested id', async () => {
+  it('closes the tab asked for, as no package in the chain can name another', async () => {
     const { commands, did, run } = setUp();
-    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: {} }) }));
-    await expect(run('tabs.close', { id: 3 }, 'outside')).rejects.toMatchObject({ code: 'not-available' });
-    expect(did).toEqual([]);
-  });
-
-  it('closes the tab a package in the chain names instead', async () => {
-    const { commands, did, run } = setUp();
-    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { id: 1 } }) }));
+    // As the tab's chain does: a package's handler would change the arguments, but an unchained command skips it.
+    commands.setChain(async (event, final, how) => ({ value: await final(how.unchained ? event : { ...event, args: { id: 1 } }) }));
     await run('tabs.close', { id: 3 }, 'outside');
-    expect(did).toEqual(['close 1']);
+    expect(did).toEqual(['close 3']);
   });
 
   it('step through and reorder the tabs of the focused pane only', async () => {

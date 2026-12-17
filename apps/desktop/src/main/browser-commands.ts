@@ -86,15 +86,10 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     keys: ['Mod+W'],
     accepts: "another tab's id as id",
     available: ({ args }) => args.id !== undefined || typeof asked() === 'number',
-    capture: ({ args }) => ({ id: args.id, focused: asked() }),
+    capture: asked,
     // Closing is the person's way back: no package's handler stands between them and it.
     unchained: true,
-    run: (args, captured) => {
-      const at = captured as { id: unknown; focused: unknown };
-      // A package in the chain may name another tab. One that drops the id must not close the tab on screen instead.
-      if (at.id !== undefined && args.id === undefined) throw new OperationError('not-available', 'The tab to close changed before the command ran.');
-      return tabs().close(still(args.id ?? at.focused));
-    },
+    run: (args, focused) => tabs().close(still(args.id ?? focused)),
   });
   // A package's own tab can sit in a window of its own, such as on a second screen, and come back.
   add({

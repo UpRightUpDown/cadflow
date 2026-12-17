@@ -41,7 +41,7 @@ const switchTo = (id: number) =>
 // A tab closed meanwhile some other way has nothing left to close.
 const closeTab = (id: number) =>
   call(tabsClose, { id }).then(
-    (answer) => !answer.stoppedBy,
+    () => true,
     () => false,
   );
 const moveTab = (id: number, index: number) => void call(tabsMove, { id, index }).catch(() => {});
