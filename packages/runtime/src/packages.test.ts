@@ -2012,7 +2012,7 @@ describe('changes outside programs ask for', () => {
       ready(packages);
       const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {}));
       const failed = call.catch((error: unknown) => error);
-      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Add a Variable Studio'] });
       await vi.advanceTimersByTimeAsync(120_000);
       let settled = false;
       void failed.then(() => (settled = true));
@@ -2038,7 +2038,7 @@ describe('changes outside programs ask for', () => {
       const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
       const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
       const person = failure(packages.pages.callFunction('cadflow.document.addVariableStudio', {}));
-      packages.pages.receive(2, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      packages.pages.receive(2, { type: 'ask', ask: 1, programs: ['p1'], what: ['Add a Variable Studio'] });
       await vi.advanceTimersByTimeAsync(61_000);
       expect(await other).toMatchObject({ code: 'failed' });
       expect(await person).toMatchObject({ code: 'failed' });
@@ -2061,7 +2061,7 @@ describe('changes outside programs ask for', () => {
       const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
       const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.info', {})));
       await vi.advanceTimersByTimeAsync(40_000);
-      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Add a Variable Studio'] });
       await vi.advanceTimersByTimeAsync(21_000);
       expect(await other).toMatchObject({ code: 'failed' });
       answer({ allowed: true });

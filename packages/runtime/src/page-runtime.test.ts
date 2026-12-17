@@ -2228,6 +2228,20 @@ describe('changes for outside programs', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
   });
 
+  it("describes a Variable Studio step by each variable's name and what it is given", async () => {
+    const { page } = recording();
+    await page.send(packages([]));
+    await page.send({
+      type: 'call',
+      call: 1,
+      function: 'cadflow.variableStudio.change',
+      args: { changes: [{ add: { name: 'tilt', expression: '5 deg', type: 'angle' } }, { set: 'width', expression: '40 mm' }, { delete: 'depth' }] },
+      outside: ['p1'],
+    });
+    await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+    expect(page.of('ask')[0]!.what).toEqual(['Add variable tilt = 5 deg', 'Set width to 40 mm', 'Delete depth']);
+  });
+
   it('never asks about reading or the view, nor about a call with no program, which is the person', async () => {
     const { page, names } = recording();
     await page.send(packages([]));

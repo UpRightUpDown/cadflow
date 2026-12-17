@@ -55,9 +55,9 @@ const classes = new Map(
   }),
 );
 
-function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 'variableType' | 'delete'; canEdit?: boolean; beforeSend?: (name: string) => void } = {}) {
+function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 'variableType' | 'delete'; canEdit?: boolean; beforeSend?: (name: string) => void; also?: Variable[] } = {}) {
   const sent: string[] = [];
-  const base: Variable[] = [{ name: 'width', type: 'LENGTH', expression: '40 mm', id: 'Fwidth' }];
+  const base: Variable[] = [{ name: 'width', type: 'LENGTH', expression: '40 mm', id: 'Fwidth' }, ...(options.also ?? [])];
   // Onshape's undo list: each entry with the table after it.
   const entries: { description: string; variables: Variable[] }[] = [];
   let at = 0;
@@ -130,12 +130,14 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
   const outgoing = new Set<{ next: (message: unknown) => void }>();
   const tell = (message: unknown) => outgoing.forEach((watcher) => watcher.next({ callId: 1, call: message }));
   const listeners = new Map<string, ((message: unknown) => void)[]>();
-  // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
+  // A Variable feature fails on an expression Onshape cannot read, here one ending in +, or one
+  // that uses a variable the build does not have.
   const node = (v: Variable) => {
+    const uses = [...v.expression.matchAll(/#(\w+)/g)].map((m) => m[1]);
     const attributes: Fields = {
       featureId: v.id,
       featureType: 'assignVariable',
-      hasRegenError: v.expression.endsWith('+') ? 3 : 0,
+      hasRegenError: v.expression.endsWith('+') || uses.some((name) => !built.some((b) => b.name === name)) ? 3 : 0,
       regenErrorMsg: 'Error regenerating.',
       featureMsg: { parameters: [{ parameterId: 'name', value: v.name }, { parameterId: 'variableType', value: v.type }, { parameterId: `${v.type.toLowerCase()}Value`, expression: v.expression }] },
     };
@@ -196,8 +198,8 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
   };
   const variables = () => now().map((v) => `#${v.name} = ${v.expression}${v.type === 'LENGTH' ? '' : ` (${v.type.toLowerCase()})`}`);
   // Ctrl+Z and Ctrl+Y, as Onshape sends them.
-  const undo = () => controller.sendUndoRedo(Object.assign(new (classes.get('ui.GBTUiUndo')!)(), { undoSteps: 1 }) as Message);
-  const redo = () => controller.sendUndoRedo(Object.assign(new (classes.get('ui.GBTUiRedo')!)(), { redoSteps: 1 }) as Message);
+  const undo = () => controller.sendUndoRedo(Object.assign(new (classes.get('ui.GBTUiUndo')!)() as Message, { undoSteps: 1 }));
+  const redo = () => controller.sendUndoRedo(Object.assign(new (classes.get('ui.GBTUiRedo')!)() as Message, { redoSteps: 1 }));
   // An edit the person makes in Onshape from this tab, as cadflow's step runs.
   const personEdits = (description: string) => {
     tell({ editDescription: description });
@@ -261,15 +263,33 @@ describe('variableStudio.change', () => {
   });
 
   it('takes back the whole step when an expression leaves its variable failing, though Onshape took it', async () => {
-    for (const buildLag of [0, 300]) {
+    // Touching one variable twice in a step, as a delete and add does to change its type, still
+    // counts as taken back once the variable is as the step found it.
+    const steps = [
+      [{ add: { name: 'depth', expression: '12 mm' } }, { set: 'width', expression: '60 mm +' }],
+      [{ set: 'width', expression: '50 mm' }, { set: 'width', expression: '60 mm +' }],
+      [{ delete: 'width' }, { add: { name: 'width', expression: '5 deg +', type: 'angle' } }],
+    ];
+    for (const [buildLag, changes] of [[0, steps[0]!], ...steps.map((each) => [300, each] as const)] as const) {
       const page = studio({ buildLag });
-      const changes = kit(page.root);
-      expect(await step(changes, [{ add: { name: 'depth', expression: '12 mm' } }, { set: 'width', expression: '60 mm +' }])).toEqual({
-        error: { code: 'rejected', message: 'Onshape could not build the result. #width: Error regenerating.' },
-      });
+      const kitNow = kit(page.root);
+      expect(await step(kitNow, changes)).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. #width: Error regenerating.' } });
       expect(page.variables()).toEqual(['#width = 40 mm']);
       expect(page.lists.undoStrings).toEqual([]);
+      // The step answers once the studio builds again, so the next one does not count the failure as old.
+      expect(await step(kitNow, [{ set: 'width', expression: '70 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
     }
+  }, 20_000);
+
+  it('takes back a delete that leaves a variable using it failing, once Onshape has built the studio', async () => {
+    const page = studio({ buildLag: 300, also: [{ name: 'depth', type: 'LENGTH', expression: '#width / 2', id: 'Fdepth' }] });
+    expect(await step(kit(page.root), [{ delete: 'width' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. #depth: Error regenerating.' } });
+    expect(page.variables()).toEqual(['#width = 40 mm', '#depth = #width / 2']);
+  });
+
+  it('answers only the variables the step added and left there', async () => {
+    const page = studio();
+    expect(await step(kit(page.root), [{ add: { name: 'spare', expression: '1 mm' } }, { add: { name: 'depth', expression: '2 mm' } }, { delete: 'spare' }])).toEqual({ value: { added: ['depth'], refs: {} } });
   });
 
   it('takes back what the step made when Onshape refuses a type, an expression or a delete', async () => {

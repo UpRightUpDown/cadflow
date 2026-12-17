@@ -2329,7 +2329,7 @@ export interface VariableStudioTools {
    * fail before, as an expression Onshape cannot read does, cadflow takes back what the step made,
    * and the call fails with Onshape's own message. It takes back only the step's own entries in
    * Onshape's undo list: if you edited the model meanwhile, it takes back nothing and says so. A
-   * variable set to the expression it holds sends nothing.
+   * variable set to the expression it holds sends nothing, even one that fails already.
    *
    * With `tab`, the step is for that Variable Studio, and fails with nothing changed when it is not
    * the tab on screen. Given a function in place of the changes, the step comes in parts, as
@@ -2347,8 +2347,8 @@ export interface VariableStudioTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { added } = await cadflow.variableStudio.change([
-   *   { add: { name: 'depth', expression: '12 mm' } },
    *   { add: { name: 'tilt', expression: '5 deg', type: 'angle' } },
+   *   { add: { name: 'depth', expression: '12 mm' } },
    * ]);
    * await cadflow.variableStudio.change([{ set: 'depth', expression: '#tilt / 1 deg * 2 mm' }]);
    * cadflow.log((await cadflow.variableStudio.variables()).map((v) => `#${v.name} = ${v.expression}`).join(', '));
@@ -3345,11 +3345,11 @@ export interface OnshapeTools {
    * in Onshape's undo list, or the whole step a package's `change` made when that step is on top,
    * whoever made it. Answers once the model shows the undo, so a read right after sees it, with the
    * entries it took back, newest first, as the undo list shows them.
-   * @places partStudio, assembly
+   * @places partStudio, assembly, variableStudio
    * @throws rejected There is nothing to undo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed before the undo was sent. Nothing was undone.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or it changed before the undo was sent. Nothing was undone.
    * @throws not-available Onshape's page has changed and cadflow cannot find what undoing needs.
    * @throws failed Onshape did not show the undo in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3362,11 +3362,11 @@ export interface OnshapeTools {
    * Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that
    * one undo took back. Answers once the model shows the redo, so a read right after sees it, with
    * the entries it put back, newest first, as the undo list shows them.
-   * @places partStudio, assembly
+   * @places partStudio, assembly, variableStudio
    * @throws rejected There is nothing to redo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed before the redo was sent. Nothing was redone.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or it changed before the redo was sent. Nothing was redone.
    * @throws not-available Onshape's page has changed and cadflow cannot find what redoing needs.
    * @throws failed Onshape did not show the redo in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.

@@ -621,6 +621,8 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   const value = change[key] ?? '';
   if (key === 'rename') return `Rename ${String(value)} to ${String(change.name)}`;
   if (key === 'set') return `Set ${cut(String(value))} to ${cut(String(change.expression))}`;
+  // A Variable Studio's new variable, which the person decides on by what it holds.
+  if (key === 'add' && isJsonObject(value) && typeof value.expression === 'string') return `Add variable ${cut(String(value.name))} = ${cut(value.expression)}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
   const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
