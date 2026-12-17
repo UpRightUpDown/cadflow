@@ -314,7 +314,7 @@ export class PackagePages {
     if (!page || this.#gone.has(page.link.id)) return null;
     const look = (): boolean | Error => {
       // A call for the tab on screen does not go to another one switched to meanwhile.
-      if (named === undefined && this.activeId() !== tab) return new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+      if (named === undefined && this.activeId() !== tab) return new OperationError('not-on-screen', 'Another tab came on screen before the call could run.');
       return page.ready && this.#canCall(page, pkg, opened);
     };
     const now = look();

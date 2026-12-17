@@ -1311,7 +1311,7 @@ describe('Packages calling each other', () => {
     unstarted.load(doc);
     active = 5;
     packages.pages.tabsChanged();
-    await expect(unopened).rejects.toMatchObject({ code: 'not-available', message: 'The tab is not on screen; switch to it first.' });
+    await expect(unopened).rejects.toMatchObject({ code: 'not-available', message: 'Another tab came on screen before the call could run.' });
     const counting = packages.callFunction('acme.views.count', {});
     active = 3;
     packages.pages.tabsChanged();
