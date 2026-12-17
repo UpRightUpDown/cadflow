@@ -36,7 +36,9 @@ export const lengthsCode = `(() => {
   const compare = (a, b) => { const [x, y] = [millimeters(a), millimeters(b)]; return x < y ? -1 : x > y ? 1 : 0; };
   const convert = (given, unit) => {
     if (typeof unit !== 'string' || !Object.hasOwn(per, unit)) throw wrong('Convert a length to one of ' + units + '.');
-    return Object.freeze({ value: round(millimeters(given) / per[unit]), unit });
+    // Rounded once, after the division, so the last figure is the exact one.
+    const length = parse(given);
+    return Object.freeze({ value: round((length.value * per[length.unit]) / per[unit]), unit });
   };
   return Object.freeze({ compare, convert, parse });
 })()`;

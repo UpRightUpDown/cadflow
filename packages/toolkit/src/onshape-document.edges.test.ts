@@ -11,7 +11,7 @@ type Answer = { error: number; measurements: { measurementType: number; value: n
 const edge = (meters: number): Answer => ({ error: 0, measurements: [{ measurementType: 10, value: meters }] });
 type State = { microversion: string; element: string; elementType: number; configuration: Record<string, string>; broken: boolean; sent: { ids: unknown; path: unknown; elementId: unknown }[] };
 
-function edgePage(options: { elementType?: number; answers?: Record<string, Answer>; configured?: boolean; workspaceId?: string | null; during?: (page: State) => void; silent?: boolean; fail?: string[] } = {}) {
+function edgePage(options: { elementType?: number; answers?: Record<string, Answer>; configured?: boolean | 'odd'; workspaceId?: string | null; during?: (page: State) => void; silent?: boolean; fail?: string[] } = {}) {
   const state: State = { microversion: 'mv1', element: options.elementType === 1 ? 'a1' : 'p1', elementType: options.elementType ?? 0, configuration: {}, broken: false, sent: [] };
   const answers: Record<string, Answer> = options.answers ?? { E1: edge(0.00031), E2: edge(0.0005), F1: { error: 0, measurements: [{ measurementType: 19, value: 1e-6 }] }, P1: { error: 17, measurements: [] } };
   const message = (name: string) =>
@@ -46,7 +46,7 @@ function edgePage(options: { elementType?: number; answers?: Record<string, Answ
     btTs: {
       injector: {
         ConfigurationsService: {
-          getElementConfiguration: () => ({ configurationParameters: options.configured ? [{}] : [] }),
+          getElementConfiguration: () => ({ configurationParameters: options.configured === 'odd' ? {} : options.configured ? [{}] : [] }),
           getElementConfigurationPlainObject: () => ({ ...state.configuration }),
         },
       },
@@ -76,6 +76,11 @@ describe('model.observation', () => {
   it('observes an Assembly with no configuration, and refuses a configured one it cannot tell apart', async () => {
     expect(await edgePage({ elementType: 1 }).world.call('model.observation', {})).toEqual({ value: { ...seen, elementId: 'a1', place: 'assembly' } });
     expect(await edgePage({ elementType: 1, configured: true }).world.call('model.observation', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(await edgePage({ elementType: 1, configured: 'odd' }).world.call('model.observation', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('shape') } });
+  });
+
+  it('looks for the configurations it reads in an Assembly as in a Part Studio', () => {
+    expect(edgePage({ elementType: 1 }).world.selfTest(false).map((check) => check.piece)).toContain('configurations');
   });
 
   it('refuses a version, which has no workspace, and a place that is no Part Studio or Assembly', async () => {
@@ -149,7 +154,11 @@ describe('model.edgeLengths', () => {
     const { world, state } = edgePage();
     expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: { ...seen, elementId: 'p2' } })).toMatchObject({ error: { code: 'wrong-target' } });
     expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: { ...seen, documentId: 'd2' } })).toMatchObject({ error: { code: 'wrong-target' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: ['I1'] }], observation: { ...seen, place: 'assembly' } })).toMatchObject({ error: { code: 'wrong-target' } });
     expect(state.sent).toHaveLength(0);
+    // Another tab is wrong-target even where its own configuration cannot be read.
+    const configured = edgePage({ elementType: 1, configured: true });
+    expect(await configured.world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: seen })).toMatchObject({ error: { code: 'wrong-target' } });
   });
 
   it('fails as stale when the model changes while it reads, and as wrong-target when another tab shows', async () => {
@@ -194,6 +203,8 @@ describe('model.edgeLengths', () => {
     expect(await world.call('model.edgeLengths', { edges: 'E1' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [{ id: '' }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: [] }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E'.repeat(201) }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: Array.from({ length: 51 }, () => 'I1') }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, place: 'drawing' } })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, microversion: 'm'.repeat(201) } })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: Array.from({ length: 10_001 }, () => ({ id: 'E1' })) })).toMatchObject({ error: { code: 'invalid-args' } });

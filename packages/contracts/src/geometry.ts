@@ -14,10 +14,10 @@ const id = z.string().min(1).max(200);
  * document. Every change anywhere in the workspace moves the document's microversion, by anyone
  * and in any tab, which a tab that uses another, as an Assembly uses its Part Studios, needs; a
  * configuration switch does not. The configuration is the value of each of the tab's inputs,
- * defaults included, as JSON sorted by input id, or '' for a tab without inputs. The toolkit's
- * own check of an observation it is given holds to the same shape.
+ * defaults included, as JSON sorted by input id, or '' for a tab without inputs. The toolkit
+ * checks an observation it is given with this.
  */
-const observation = z
+export const observation = z
   .object({
     documentId: id,
     workspaceId: id,
@@ -30,5 +30,5 @@ const observation = z
 export type Observation = z.infer<typeof observation>;
 
 /** A face, edge or vertex by Onshape's id for it, with the path of its instance from the top of an Assembly. */
-const edgeRef = z.object({ id, path: z.array(id).min(1).max(50).optional() });
+export const edgeRef = z.object({ id, path: z.array(id).min(1).max(50).optional() });
 export type EdgeRef = z.infer<typeof edgeRef>;

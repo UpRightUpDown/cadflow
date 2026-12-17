@@ -907,7 +907,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
+    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
   });
 
   describe('watch', () => {
@@ -971,8 +971,9 @@ describe('onshapePage', () => {
       model.edited();
       await settled();
       expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }, { elementId: 'e1' }]);
-      // A change heard just before the watch stops is still told, once.
+      // A change heard just before the watch stops is still told, once, though it is stopped twice.
       element.edited();
+      stop?.();
       stop?.();
       await settled();
       expect(seen).toHaveLength(4);

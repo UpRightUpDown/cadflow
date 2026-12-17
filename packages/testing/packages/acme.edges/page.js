@@ -49,7 +49,7 @@ function Found({ found }) {
     { className: 'flex flex-col gap-2' },
     h('p', { role: 'status' }, short.length === 0 ? `No edge is ${than}.` : `${short.length} of ${edges} ${edges === 1 ? 'edge is' : 'edges are'} ${than}.`),
     short.length > 0 &&
-      h('ul', { className: 'flex flex-col gap-1', 'aria-label': 'Short edges' }, short.map((e) => h('li', { key: e.edge.id, className: 'flex justify-between gap-2' }, h('span', { className: 'font-mono' }, e.edge.id), h('span', { className: 'tabular-nums' }, shown(e.length, limit))))),
+      h('ul', { className: 'flex flex-col gap-1', 'aria-label': 'Short edges' }, short.map((e) => h('li', { key: [...(e.edge.path ?? []), e.edge.id].join('/'), className: 'flex justify-between gap-2' }, h('span', { className: 'font-mono' }, e.edge.id), h('span', { className: 'tabular-nums' }, shown(e.length, limit))))),
     !complete && h('p', { className: 'text-destructive' }, `${unmeasured.length} ${unmeasured.length === 1 ? 'edge was' : 'edges were'} not measured, so this list may be missing some: ${unmeasured.map((e) => `${e.edge.id} ${why[e.error.code] ?? e.error.code}`).join(', ')}.`),
     skipped.length > 0 && h('p', { className: 'text-muted-foreground' }, `${skipped.length} selected ${skipped.length === 1 ? 'item is not an edge' : 'items are not edges'}, so ${skipped.length === 1 ? 'it was' : 'they were'} left out.`),
   );

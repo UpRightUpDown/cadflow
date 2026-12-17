@@ -1196,12 +1196,14 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
           if (!heard.every(([emitter]) => typeof emitter?.on === 'function' && typeof emitter.off === 'function')) return null;
           for (const [emitter, event] of heard) emitter.on(event, changed);
           return () => {
+            if (!watching) return;
             watching = false;
             for (const [emitter, event] of heard) emitter.off(event, changed);
             // A change heard before the stop is still told, as a watch stops and starts again on
             // every switch of tab, and the change would fall between the two.
             if (gathering === undefined) return;
             clearTimeout(gathering);
+            gathering = undefined;
             setTimeout(report, 0);
           };
         }

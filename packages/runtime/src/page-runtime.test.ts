@@ -2577,23 +2577,30 @@ describe('reads of the model', () => {
     expect(watching.filter((w) => w.startsWith('stop'))).toHaveLength(4);
   });
 
-  it('tells nothing of a live read stopped in the same turn it started', async () => {
+  it('reads and tells nothing of a live read stopped in the same turn it started, and tells a restart once', async () => {
     const page = tab({ watch: () => () => {} });
     await page.send(
       packages([
         pkg(
           'acme.a',
-          `globalThis.states = [];
-           globalThis.live = cadflow.live(() => new Promise(() => {}), (state) => states.push(state.status));
+          `globalThis.reads = 0;
+           globalThis.states = [];
+           globalThis.live = cadflow.live(() => (reads++, new Promise(() => {})), (state) => states.push(state.status));
            live.start();
            live.stop();`,
         ),
       ]),
     );
     await page.settle();
-    const world = page.worlds[0]!.context as { states: string[]; live: { state: { status: string } } };
+    const world = page.worlds[0]!.context as { reads: number; states: string[]; live: { start(): void; stop(): void; state: { status: string } } };
     expect(world.live.state.status).toBe('stopped');
     expect(world.states).toEqual([]);
+    expect(world.reads).toBe(0);
+    world.live.start();
+    world.live.stop();
+    world.live.start();
+    await page.settle();
+    expect(world.states).toEqual(['reading']);
   });
 
   it('holds a stale read until the change it saw is told, keeping the last answer, and tells it only if none comes', async () => {

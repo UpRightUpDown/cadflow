@@ -4238,9 +4238,8 @@ export interface Cadflow {
    * tab, so a slow read in one tab never shows in another. Start it when your panel shows and stop
    * it when it closes; a read that should go on with no panel is yours to start and stop.
    * @places onshape
-   * @throws invalid-args `read` or `onState` is not a function, or `events` is not a list of event names.
+   * @throws invalid-args `read` or `onState` is not a function, or `events` is not a non-empty list of event names.
    * @throws unknown-event `start` was given an event cadflow does not have.
-   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { React } = cadflow.screen;
    * const lengths = cadflow.live(() => cadflow.selection.edgeLengths(), () => panel.render());

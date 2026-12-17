@@ -383,15 +383,16 @@ const bootstrap = `(() => {
     let state = Object.freeze({ status: 'stopped' });
     let holding = null;
     // A failing onState is the package's own error, reported as any it leaves uncaught. A state
-    // told just before a stop is not passed on after it.
-    const tell = (next) => { state = Object.freeze(next); const told = state; void Promise.resolve().then(() => { if (stops) onState(told); }); };
+    // told before a stop is not passed on after it, even when it starts again.
+    const tell = (next) => { state = Object.freeze(next); const told = state; const session = stops; void Promise.resolve().then(() => { if (stops === session) onState(told); }); };
     const run = () => {
       if (!stops || reading) return;
       reading = true;
       const asked = version;
       // The last answer stays while the next is read, so what shows it need not blank.
       if (state.status !== 'reading') tell(state.status === 'ready' ? { status: 'reading', value: state.value } : { status: 'reading' });
-      Promise.resolve().then(() => read()).then(
+      // A read stopped in the turn it began is never made.
+      Promise.resolve().then(() => (stops ? read() : undefined)).then(
         (value) => ({ status: 'ready', value }),
         (error) => ({ status: 'failed', error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
       ).then((outcome) => {
@@ -407,7 +408,7 @@ const bootstrap = `(() => {
         tell(outcome);
       });
     };
-    const changed = () => { version++; run(); };
+    const changed = () => { version++; clearTimeout(holding); holding = null; run(); };
     const stop = () => {
       if (!stops) return;
       const ending = stops;
