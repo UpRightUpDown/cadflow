@@ -214,8 +214,9 @@ try {
   console.log('  after an edit: the old observation reads stale and proposes nothing; a new one reads the same edges');
 
   // With the Assembly on screen, the Part Studio's observation is the wrong target: nothing is read in its place.
+  const opening = await logMark(client);
   await client.call(tabsOpen, { url: app.assembly });
-  await logLine(client, 'shop: Started in a tab', mark);
+  await logLine(client, 'shop: Started in a tab', opening);
   // Until cadflow has the Assembly's place, the command answers that it cannot run here yet.
   let last: Awaited<ReturnType<typeof shortEdges>> = null;
   const elsewhere = await poll(() => `the Assembly to answer, which last said ${last?.code}: ${last?.message}`, async () => {
@@ -239,6 +240,8 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', off);
   assert.ok(!(await screens()).includes('edges are shorter'), 'The panel went with the package.');
   assert.equal((await shortEdges({ edges, observation: now.observation }))?.code, 'package-off');
+  // The self-test can pass before Onshape lists the features again, so the picture waits for them.
+  await poll('Onshape to list the features again', async () => ((await call('cadflow.partStudio.features')) as unknown[]).length > 0, 30_000);
   await app.screenshot('ts-short-edges-off');
   await client.call(packagesTurnOn, { id: 'shop' });
   console.log('  the panel closed and opened ten times; turned off, the panel went and Find short edges said package-off');
