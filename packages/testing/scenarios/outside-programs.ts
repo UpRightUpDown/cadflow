@@ -10,7 +10,6 @@ import { findPage, isOverlayPage, onOnshape } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"], "outside": ["acme.views"] }\n' } });
 const { client, userFolder } = app;
@@ -34,14 +33,10 @@ const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isO
   throw error;
 });
 try {
-  const mark = await logMark(client);
   await onOnshape(
     client,
     join(app.run, 'profile'),
     async () => {
-      // view.setCamera does not wait for Onshape to open the document, as a change does.
-      await logLine(client, 'toolkit: The self-test found everything', mark);
-
       // Over MCP, functions.call runs one of Acme's functions and answers what Acme gave.
       const called = (await mcp('tools/call', { name: 'functions.call', arguments: { id: 'acme.views.view', args: {} } })) as { structuredContent?: unknown; isError?: boolean };
       assert.equal(called.isError, undefined);
@@ -49,8 +44,6 @@ try {
       saw(`MCP functions.call acme.views.view: ${JSON.stringify(called.structuredContent)}`);
 
       // Reading Acme's events has the tab send them; a turn sends the before-event and the after-event.
-      // The turns wait until Onshape has drawn the model, as the self-test can finish first.
-      await app.untilModelDrawn('acme.views');
       let { next } = await client.call(eventsRead, { names: ['acme.views.turning', 'acme.views.turned'] });
       for (const view of ['front', 'top']) await client.call(commandsRun, { id: 'acme.views.turn', args: { view } });
       const heard = await poll('Acme views\' events', async () => {

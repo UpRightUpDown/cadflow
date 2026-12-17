@@ -38,6 +38,24 @@ cadflow.commands.handle('acme.weigh', async () => {
 });
 ```
 
+## Measure edges against what you observed
+
+`selection.edgeLengths` measures the selected edges, and `model.edgeLengths` the edges you name. Each edge is measured on its own by Onshape's Measure tool, so a length is always Onshape's, never one your code or a caller passed in. Every edge you ask for comes back, in order, with its `length` or an `error`: `not-an-edge`, `not-found`, `limit` for an edge past what one read measures, or `failed`. `complete` is true only when every edge has its length, so a list with gaps never passes for a whole one. What is selected that is not an edge is in `skipped`, so you can tell a selection with no edges in it from no selection, and both from edges that are all long enough.
+
+Each answer names its `observation`: the document, workspace, tab, configuration and microversion it read. The microversion is the document's, which Onshape moves with every edit in any tab, so an Assembly's observation goes stale when a Part Studio it uses changes. An undo puts the model back, and Onshape may give back its old microversion too, so an observation from before the edit may be stale or may hold again. A configuration switch changes the geometry without an edit, so it counts too, and switching back makes the same observation again. Give the observation to a later read and that read sees the same model or fails: `stale` when the model or configuration moved, `wrong-target` when another tab shows. It never reads the tab that shows now in its place. An Assembly with configuration inputs is not observed yet, and answers `not-available`.
+
+A `Length` is plain data, `{ value, unit }`, the same in page code, host code and an outside program. `cadflow.lengths` reads one from text, compares two across units and converts one. Comparing rounds both to 12 significant figures in millimeters, so `'0.0787401574803 in'` is `'2 mm'`, and `1.99999999999 mm` is less. Say whether a limit counts as within: `< 0` for strictly under, `<= 0` for under or at it.
+
+```ts
+cadflow.commands.handle('acme.short', async () => {
+  const read = await cadflow.selection.edgeLengths();
+  const under = cadflow.lengths.parse('2 mm', { positive: true });
+  const short = read.edges.filter((e) => 'length' in e && cadflow.lengths.compare(e.length, under) < 0);
+  if (read.edges.length === 0) return cadflow.notify('Select edges to measure them.');
+  cadflow.notify(`${short.length} of ${read.edges.length} edges are shorter than ${under.value} ${under.unit}${read.complete ? '' : ', and some could not be measured'}.`);
+});
+```
+
 ## Control the view
 
 ```ts

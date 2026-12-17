@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import { packageRequest, type Frame } from '@cadflow/contracts/page';
 import { isJsonObject } from './chain.ts';
+import { lengthsCode } from './lengths.ts';
 import { commandArgsNotAnObject, notAnObject } from './functions.ts';
 import { OperationError } from './operations.ts';
 import { framesOf, guardHostCode, hostCodeProblem } from './package-code.ts';
@@ -207,6 +208,7 @@ const bootstrap = `'use strict';
     const log = (level) => (...parts) => { send({ op: 'log', level, message: parts.map(describe).join(' ') }); };
     const pageOnly = (name) => () => { throw fail('not-available', 'cadflow.' + name + ' works in page code, in a document tab, not in the host.'); };
     const pageOnlyAsync = (name) => () => P.reject(fail('not-available', 'cadflow.' + name + ' works in page code, in a document tab, not in the host.'));
+    const lengths = ${lengthsCode};
     const handle = (map, kind, declared) => (id, fn) => {
       if (!own(id)) throw fail('not-yours', S(id) + ' is not one of ' + start.id + "'s " + kind + 's.');
       if (!declared.includes(id)) throw fail(kind === 'function' ? 'function-not-found' : 'command-not-found', start.id + "'s manifest declares no host " + kind + ' named ' + id + '.');
@@ -277,7 +279,13 @@ const bootstrap = `'use strict';
         call: (id, args) => ask('call', { function: S(id), args: args === undefined ? {} : args }),
         handle: handle(functions, 'function', start.functions),
       }),
+      lengths,
+      live: pageOnly('live'),
       log: log('info'),
+      model: freeze({
+        edgeLengths: pageOnlyAsync('model.edgeLengths'),
+        observation: pageOnlyAsync('model.observation'),
+      }),
       net: freeze({
         fetch: (url, init) => {
           const { method, headers, body, as } = init || {};
@@ -327,6 +335,7 @@ const bootstrap = `'use strict';
         set: (id, value) => ask('service', { request: { name: 'secrets.set', id: S(id), value } }),
       }),
       selection: freeze({
+        edgeLengths: pageOnlyAsync('selection.edgeLengths'),
         items: pageOnlyAsync('selection.items'),
         pointer: pageOnlyAsync('selection.pointer'),
         set: pageOnlyAsync('selection.set'),

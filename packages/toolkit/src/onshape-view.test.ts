@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { viewKit } from './onshape-view.ts';
 
-const onshapeView = (root: unknown, off: string[] = []) => {
+// The view has drawn the model unless a test says otherwise.
+const onshapeView = (root: unknown, off: string[] = [], drawn: (what: string, owner?: string) => Promise<void> = () => Promise.resolve()) => {
   const world = pageWorld(root);
   for (const piece of off) world.off.set(piece, 'Not found.');
-  viewKit(world);
+  viewKit(world, drawn);
   return world;
 };
 
@@ -57,7 +58,7 @@ function page(elementType = 0) {
   // A tab with no 3D view, such as a Drawing, has no active viewer.
   let shown = true;
   let elementId = 'e1';
-  const workspaceId = 'w1';
+  let workspaceId = 'w1';
   const element = { get: (key: string) => ({ elementId, elementType })[key], definition };
   const root = {
     btTs: {
@@ -82,7 +83,7 @@ function page(elementType = 0) {
       },
     },
   };
-  return { root, camera, sections, lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), viewer };
+  return { root, camera, sections, lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), openWorkspace: (id: string) => (workspaceId = id), viewer };
 }
 
 describe('onshapeView', () => {
@@ -94,6 +95,13 @@ describe('onshapeView', () => {
     expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
     p.lock();
     expect(view.call('view.setRenderMode', { mode: 'hiddenEdgesVisible' })).toMatchObject({ error: { code: 'rejected' } });
+  });
+
+  it('shows no named view of one workspace in another that opened while it read the named views', async () => {
+    const p = page();
+    const answer = onshapeView(p.root).call('view.showNamedView', { name: 'Wide' });
+    p.openWorkspace('w2');
+    await expect(answer).resolves.toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('shows a named view and answers once Onshape shows it', async () => {
@@ -228,7 +236,7 @@ class SelectionList {
   }
 }
 
-function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}) {
+function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}, drawn?: (what: string, owner?: string) => Promise<void>) {
   const known = new Set(['JHD', 'JJD', 'JHC']);
   const selection = (id: string, occurrence?: string): Selection => ({
     id,
@@ -320,11 +328,11 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
     getViewerPreferences: () => preferences,
     requestDraw: () => {},
   };
-  const tab = { id: 'e1' };
+  const tab = { id: 'e1', workspace: 'w1' };
   const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } }, ...shownBy },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? tab.workspace : null), getActiveElement: () => element }) } } }, ...shownBy },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: {
         SelectionList,
@@ -344,7 +352,7 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
   // The kinds whose color is not their own.
   const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
   change(reference.highlights);
-  return { view: onshapeView(root, off), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
+  return { view: onshapeView(root, off, drawn), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
 }
 
 describe('view.highlight', () => {
@@ -382,17 +390,81 @@ describe('view.highlight', () => {
     expect(shown()).toEqual([]);
   });
 
-  it('waits for an item Onshape draws a moment later, as just after the tab opens, and keeps later calls in order', async () => {
-    vi.useFakeTimers();
-    const { view, shown, known } = effectsPage();
+  it('looks again for an item not shown yet once the view shows the model as it is, as just after the tab opens, and keeps later calls in order', async () => {
+    let draw = () => {};
+    const waited: string[] = [];
+    const { view, shown, known } = effectsPage(0, [], () => {}, (what) => new Promise((resolve) => ((draw = resolve), waited.push(what))));
     const first = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     const second = view.call('view.highlight', { owner: 'acme', items: ['JHD'], outline: true });
-    expect(shown()).toEqual([]);
     known.add('JKL');
-    await vi.advanceTimersByTimeAsync(250);
+    await Promise.resolve();
+    // Nothing shows, the later call neither, until the view has drawn.
+    expect(shown()).toEqual([]);
+    expect(waited).toEqual(['view.highlight']);
+    draw();
     expect(await first).toEqual({ value: undefined });
     expect(await second).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD outline']);
+  });
+
+  it("keeps one package's wait for the view from holding up another's highlights or their end, and waits for the package", async () => {
+    const owners: (string | undefined)[] = [];
+    const { view, shown } = effectsPage(0, [], () => {}, (_what, owner) => new Promise(() => void owners.push(owner)));
+    void view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    await Promise.resolve();
+    expect(owners).toEqual(['acme']);
+    expect(await view.call('view.highlight', { owner: 'other', items: ['JHD'] })).toEqual({ value: undefined });
+    expect(shown()).toEqual(['COMMENT JHD']);
+    await view.call('view.endEffects', { owner: 'other' });
+    expect(shown()).toEqual([]);
+  });
+
+  it("keeps a highlight that waited for the view when every caller's effects end before it lands, as a moment after a new tab shows", async () => {
+    let draw = () => {};
+    const { view, shown, known } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
+    const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    await Promise.resolve();
+    view.call('view.endEffects', {});
+    known.add('JKL');
+    draw();
+    expect(await answer).toEqual({ value: undefined });
+    expect(shown()).toEqual(['COMMENT JKL']);
+  });
+
+  it("refuses a caller's call queued behind its wait once that caller's effects end, without waiting again", async () => {
+    let leave = () => {};
+    const waited: string[] = [];
+    const { view, shown } = effectsPage(0, [], () => {}, (what) => new Promise((_resolve, reject) => ((leave = () => reject(new Error('left'))), waited.push(what))));
+    const first = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    const queued = view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
+    await Promise.resolve();
+    view.call('view.endEffects', { owner: 'acme' });
+    leave();
+    await first;
+    expect(await queued).toMatchObject({ error: { code: 'wrong-place' } });
+    expect([waited, shown()]).toEqual([['view.highlight'], []]);
+  });
+
+  it('refuses a call queued behind a wait once Onshape opens another workspace, whose tabs have the same ids', async () => {
+    let leave = () => {};
+    const { view, shown, tab } = effectsPage(0, [], () => {}, () => new Promise((_resolve, reject) => (leave = () => reject(new Error('left')))));
+    void view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    const queued = view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
+    await Promise.resolve();
+    tab.workspace = 'w2';
+    leave();
+    expect(await queued).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(shown()).toEqual([]);
+  });
+
+  it('refuses an item the view does not show once it shows the model as it is, without waiting again', async () => {
+    let draw = () => {};
+    const { view, shown } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
+    const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    await Promise.resolve();
+    draw();
+    expect(await answer).toEqual({ error: { code: 'invalid-args', message: 'Onshape shows nothing with the id JKL in this tab.' } });
+    expect(shown()).toEqual([]);
   });
 
   it("drops an item gone since from the highlight, without holding up another package's", () => {
@@ -406,12 +478,13 @@ describe('view.highlight', () => {
   });
 
   it('shows nothing when the tab changes while it waits for an item', async () => {
-    vi.useFakeTimers();
-    const { view, shown, known, tab } = effectsPage();
+    let draw = () => {};
+    const { view, shown, known, tab } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
     const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    await Promise.resolve();
     tab.id = 'e2';
     known.add('JKL');
-    await vi.advanceTimersByTimeAsync(250);
+    draw();
     expect(await answer).toMatchObject({ error: { code: 'wrong-place' } });
     expect(shown()).toEqual([]);
   });
@@ -792,10 +865,10 @@ function picturePage(elementType = 0) {
 }
 
 describe('pictures of the view', () => {
-  it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', () => {
+  it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', async () => {
     const p = picturePage();
     const view = onshapeView(p.root);
-    const answer = view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] }) as { value: { format: string; data: string; width: number; height: number } };
+    const answer = (await view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] })) as { value: { format: string; data: string; width: number; height: number } };
     expect(answer.value).toMatchObject({ format: 'png', width: 800, height: 600 });
     expect(p.drawn(answer.value.data)).toEqual({ camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 }, shown: ['JHD'], cube: false });
     // The person's view is drawn again, in the same moment, as it was: camera, parts and view cube.
@@ -803,48 +876,48 @@ describe('pictures of the view', () => {
     expect(p.camera).toMatchObject({ eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1 });
   });
 
-  it("fits what the picture shows when its camera has no eye, keeping the camera's turn", () => {
+  it("fits what the picture shows when its camera has no eye, keeping the camera's turn", async () => {
     const p = picturePage();
     const view = onshapeView(p.root);
-    const answer = view.call('view.picture', { camera: { direction: [0, 1, 0], up: [0, 0, 1] } }) as { value: { data: string } };
+    const answer = (await view.call('view.picture', { camera: { direction: [0, 1, 0], up: [0, 0, 1] } })) as { value: { data: string } };
     expect(p.drawn(answer.value.data).camera).toEqual({ eye: [0, -1, 0], direction: [0, 1, 0], up: [0, 0, 1], top: 0.05, bottom: -0.05 });
   });
 
-  it('puts the parts and the view cube back even when the picture cannot be drawn', () => {
+  it('puts the parts and the view cube back even when the picture cannot be drawn', async () => {
     const p = picturePage();
     const view = onshapeView(p.root);
     p.failDraw();
-    expect(view.call('view.picture', { items: ['JID'] })).toMatchObject({ error: { code: 'failed' } });
+    expect(await view.call('view.picture', { items: ['JID'] })).toMatchObject({ error: { code: 'failed' } });
     expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
     expect(p.cube()).toBe(true);
     expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
   });
 
-  it('shows every instance of a subassembly it is given, and leaves the other instances out', () => {
+  it('shows every instance of a subassembly it is given, and leaves the other instances out', async () => {
     const p = picturePage(1);
     const view = onshapeView(p.root);
-    const answer = view.call('view.picture', { items: ['M2'] }) as { value: { data: string } };
+    const answer = (await view.call('view.picture', { items: ['M2'] })) as { value: { data: string } };
     expect(p.drawn(answer.value.data).shown).toEqual(['M2', 'M2.I1', 'M2.I2']);
     expect(p.visibility).toEqual({ M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 });
-    expect(view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it('takes items as view.highlight does: a face of an instance shows the whole instance', () => {
+  it('takes items as view.highlight does: a face of an instance shows the whole instance', async () => {
     const p = picturePage(1);
     const view = onshapeView(p.root);
-    const answer = view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] }) as { value: { data: string } };
+    const answer = (await view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] })) as { value: { data: string } };
     // The subassembly that holds the instance stays shown, and its other instance does not.
     expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2', 'M2.I1']);
-    const picked = view.call('view.picture', { items: [{ path: ['M2', 'I2'], id: 'JHD' }, { kind: 'face', id: 'JHC', path: ['M1'] }] }) as { value: { data: string } };
+    const picked = (await view.call('view.picture', { items: [{ path: ['M2', 'I2'], id: 'JHD' }, { kind: 'face', id: 'JHC', path: ['M1'] }] })) as { value: { data: string } };
     expect(p.drawn(picked.value.data).shown).toEqual(['M1', 'M2', 'M2.I2']);
   });
 
-  it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', () => {
+  it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', async () => {
     const p = picturePage();
     const view = onshapeView(p.root);
-    expect(view.call('view.picture', { items: [{ instance: 'M1', id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(view.call('view.picture', { items: ['JZZ'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ') } });
-    expect(view.call('view.picture', { size: 3 })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await view.call('view.picture', { items: [{ instance: 'M1', id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await view.call('view.picture', { items: ['JZZ'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ') } });
+    expect(await view.call('view.picture', { size: 3 })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(p.draws).toEqual([]);
   });
 });
