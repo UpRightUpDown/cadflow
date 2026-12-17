@@ -1231,6 +1231,11 @@ export function startPage(host: PageHost): void {
     const workspaceId = workspaceNow();
     // The tab the step is for, when it is given, by its name or id: the toolkit refuses one not on screen.
     const tab = (args as { tab?: unknown } | null)?.tab;
+    // A step that cannot go where it is sent is refused here, so no package hears of a change that
+    // never happens and nobody is asked to approve one.
+    const aimed = toolkit.call('step.aim', { change: name, elementId, workspaceId, ...(tab === undefined ? {} : { tab }) });
+    // The error names what the package called.
+    if (!(aimed instanceof Promise) && 'error' in aimed) return { error: { ...aimed.error, message: aimed.error.message.replaceAll('step.aim', name) } };
     // The main process hears how far the step has got, so the person sees it and can stop it.
     const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of } });
     // Sends planned changes to the toolkit in the tab's turn: the whole step, or with `more` its first part.

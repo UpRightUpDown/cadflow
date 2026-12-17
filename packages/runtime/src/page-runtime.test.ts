@@ -32,8 +32,10 @@ const calls = onshapeToolkit({ addEventListener: () => {} }).toolkit.calls;
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, screen?: PageHost['screen']) {
+// `aim` answers where a step is sent, before it goes anywhere; without it every step may go.
+function tab({ aim, ...toolkit }: Partial<OnshapePage> & { aim?: (args: unknown) => ReturnType<OnshapePage['call']> } = {}, worldsWait?: () => Promise<void>, screen?: PageHost['screen']) {
   const sent: PageMessage[] = [];
+  const answer: OnshapePage['call'] = toolkit.call ?? ((name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }));
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
   const host: PageHost = {
@@ -41,7 +43,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
     toolkit: () => ({
-      toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls, ...toolkit },
+      toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls, ...toolkit, call: (name, args) => (name === 'step.aim' ? (aim?.(args) ?? { value: null }) : answer(name, args)) },
       screen: screenKit(),
     }),
     world: async (id, name, api, scripts, policy) => {
@@ -1291,6 +1293,45 @@ describe('startPage', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    // Where it goes is looked at only once the document is open: a step that never gets there is
+    // told to no package and asked of no one.
+    it('holds a step asked for before the document opens, and fails it when the tab leaves, with no package told and nothing asked', async () => {
+      vi.useFakeTimers();
+      try {
+        const aims: unknown[] = [];
+        const sent: string[] = [];
+        const heard = [pkg('globex.b', "cadflow.events.on('model.changing', (event, next) => { cadflow.log('heard of it'); return next(); });")];
+        const page = tab({ ready: () => false, element: () => null, aim: (args) => (aims.push(args), { value: null }), call: (name: string) => (sent.push(name), { value: { added: ['F1'], refs: {} } }) });
+        await step(page.send(packages(heard)));
+        await step(page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude, tab: 'e1' }, outside: ['p1'] }), 2000);
+        expect(page.of('error')).toEqual([]);
+        await step(page.send({ ...packages(heard), onshape: false } as MainToPage));
+        expect(page.of('error')).toEqual([expect.objectContaining({ call: 1, code: 'failed', message: 'partStudio.change did nothing: the tab left the document before Onshape opened it.' })]);
+        expect([aims, sent, page.of('ask'), page.of('log')]).toEqual([[], [], [], []]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('refuses a step that cannot go where it is sent before any package hears of it or anyone is asked', async () => {
+      const aims: unknown[] = [];
+      const sent: string[] = [];
+      const refused = { code: 'wrong-place', message: 'partStudio.change changes only the tab on screen, and e2 is not on screen, so nothing was changed. Open it, then send the step.' };
+      const page = tab({ element: () => 'e1', workspace: () => 'w1', aim: (args) => (aims.push(args), { error: refused }), call: (name: string) => (sent.push(name), { value: { added: ['F1'], refs: {} } }) });
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('model.changing', (event, next) => { cadflow.log('heard of it'); return next(); });"), pkg('acme.a', `globalThis.out = (async () => { ${codeOf(`cadflow.partStudio.change(${JSON.stringify(extrude)}, { tab: 'e2' })`)} })(); globalThis.inParts = (async () => { ${codeOf(`cadflow.partStudio.change(async (step) => { globalThis.ran = true; await step.change(${JSON.stringify(extrude)}); }, { tab: 'e2' })`)} })();`)]));
+      const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
+      expect(await (world.out as Promise<unknown>)).toEqual(refused);
+      expect(await (world.inParts as Promise<unknown>)).toEqual(refused);
+      expect(world.ran).toBeUndefined();
+      // An outside program's step would be asked about.
+      await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude, tab: 'e2' }, outside: ['p1'] });
+      await vi.waitFor(() => expect(page.of('error')).toEqual([{ type: 'error', call: 1, ...refused }]));
+      expect(page.of('ask')).toEqual([]);
+      expect(page.of('log')).toEqual([]);
+      expect(sent).toEqual([]);
+      expect(aims).toEqual([{ change: 'partStudio.change', elementId: 'e1', workspaceId: 'w1', tab: 'e2' }, { change: 'partStudio.change', elementId: 'e1', workspaceId: 'w1', tab: 'e2' }, { change: 'partStudio.change', elementId: 'e1', workspaceId: 'w1', tab: 'e2' }]);
     });
 
     describe('a step in parts', () => {

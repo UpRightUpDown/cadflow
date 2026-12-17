@@ -1051,6 +1051,21 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 7, plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  it('says where a step may go before it is sent, for the runtime to refuse it before anyone hears of it', () => {
+    const page = twoTabs();
+    const changes = onshapeChanges(page.root);
+    const aim = (args: object) => changes.call('step.aim', { elementId: 'e1', workspaceId: 'w1', ...args });
+    expect(aim({ change: 'partStudio.change' })).toEqual({ value: null });
+    expect(aim({ change: 'partStudio.change', tab: 'e1' })).toEqual({ value: null });
+    expect(aim({ change: 'partStudio.change', tab: 'e2' })).toEqual({ error: { code: 'wrong-place', message: 'partStudio.change changes only the tab on screen, and e2 is not on screen, so nothing was changed. Open it, then send the step.' } });
+    expect(aim({ change: 'assembly.change' })).toEqual({ error: { code: 'wrong-place', message: 'assembly.change works only in an Assembly, and the tab on screen is not one.' } });
+    expect(aim({ change: 'partStudio.change', workspaceId: undefined })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(aim({ change: 'onshape.undo' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(page.sent).toEqual([]);
+    // Only cadflow's page runtime asks it, and only once Onshape has opened the document, as for the step.
+    expect(changes.calls()['step.aim']).toEqual({ own: true, document: true });
+  });
+
   it('names features, folders, parts, inputs and options as Onshape shows them, and refuses a name that none or several have', async () => {
     const page = studio();
     const changes = onshapeChanges(page.root);
