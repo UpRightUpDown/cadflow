@@ -55,6 +55,7 @@ const manifest = {
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
     { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['variableStudio'] },
+    { id: 'acme.studioStep', title: 'Undo, redo and refuse a step in the Variable Studio', places: ['variableStudio'] },
     { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
     { id: 'acme.workspace', title: 'Say the open workspace', places: ['onshape'] },
     { id: 'acme.goHome', title: "Go back to the run's workspace and delete what examples branched", places: ['onshape'] },
@@ -84,6 +85,28 @@ cadflow.commands.handle('acme.goHome', async (args) => {
   return { left };
 });
 cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
+// One step of several table edits, which one undo takes back and one redo puts back, then steps
+// Onshape takes but cannot build, which cadflow takes back: a variable set to what is not there,
+// and a delete of a variable another uses. It deletes what it added.
+cadflow.commands.handle('acme.studioStep', async () => {
+  const read = async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression);
+  const before = await read();
+  const { added } = await cadflow.variableStudio.change([{ add: { name: 'roundTrip', expression: '3 deg', type: 'angle' } }, { set: 'roundTrip', expression: '4 deg' }]);
+  const changed = await read();
+  const { entries } = await cadflow.onshape.undo();
+  const undone = await read();
+  await cadflow.onshape.redo();
+  const redone = await read();
+  const refused = await cadflow.variableStudio.change([{ set: 'roundTrip', expression: '#noSuchVariable * 2' }]).then(() => null, (error) => error.code);
+  const after = await read();
+  const { added: more } = await cadflow.variableStudio.change([{ add: { name: 'base', expression: '2 mm' } }, { add: { name: 'uses', expression: '#base * 2' } }]);
+  const withUse = await read();
+  const deleteRefused = await cadflow.variableStudio.change([{ delete: 'base' }]).then(() => null, (error) => error.code);
+  const afterDelete = await read();
+  const there = new Set((await cadflow.variableStudio.variables()).map((v) => v.name));
+  await cadflow.variableStudio.change([...added, ...more].toReversed().filter((name) => there.has(name)).map((name) => ({ delete: name })));
+  return { before, changed, entries, undone, redone, refused, after, withUse, deleteRefused, afterDelete, left: await read() };
+});
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
   return [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
@@ -220,7 +243,21 @@ try {
       await client.call(tabsSwitch, { id: before.find((tab) => tab.active)!.id });
     }
     // What the Variable Studio's examples left in it, as its table shows it.
-    if (index === lastInStudio) saw(`the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
+    if (index === lastInStudio) {
+      saw(`the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
+      const studio = (await client.call(commandsRun, { id: 'acme.studioStep' })).result as Record<'before' | 'changed' | 'entries' | 'undone' | 'redone' | 'after' | 'withUse' | 'afterDelete' | 'left', string[]> & { refused: string | null; deleteRefused: string | null };
+      // The row, its type and two expressions: four entries in Onshape's undo list, one Ctrl+Z.
+      assert.equal(studio.entries.length, 4, JSON.stringify(studio.entries));
+      assert.deepEqual(studio.changed, [...studio.before, '#roundTrip = 4 deg']);
+      assert.deepEqual(studio.undone, studio.before, 'One undo took back the whole step.');
+      assert.deepEqual(studio.redone, studio.changed, 'One redo put it back.');
+      assert.equal(studio.refused, 'rejected');
+      assert.deepEqual(studio.after, studio.changed, 'The step Onshape could not build was taken back.');
+      assert.equal(studio.deleteRefused, 'rejected');
+      assert.deepEqual(studio.afterDelete, studio.withUse, 'The delete of a variable another uses was taken back.');
+      assert.deepEqual(studio.left, studio.before);
+      saw(`a Variable Studio step undid as one: ${JSON.stringify(studio.entries)}; a variable it could not build, and a delete of a variable another uses, were refused and taken back`);
+    }
   }
   // The setting.changed examples only registered listeners: a change to a setting calls them.
   const changed = await logMark(client);

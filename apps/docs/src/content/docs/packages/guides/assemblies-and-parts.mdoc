@@ -63,7 +63,17 @@ cadflow.commands.handle('acme.addSize', async () => {
 });
 ```
 
-In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables and `cadflow.variableStudio.setVariable(name, expression)` sets one, as typing in its table does, with Onshape's own undo entry. `cadflow.variableStudio.addVariable(name, expression, type)` adds one, a length unless you give another type, and `cadflow.variableStudio.deleteVariable(name)` deletes one, each as its table does. `cadflow.document.addVariableStudio()` adds a Variable Studio to the document, and the change `{ useVariableStudio: '<name or id>' }` makes a Part Studio use every variable in it.
+In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables and `cadflow.variableStudio.change([...])` changes them in one step, with one undo, as its table does: `{ add: { name, expression, type } }` adds one, a length unless you give another type, `{ set: name, expression }` gives one a new expression, and `{ delete: name }` deletes one. `cadflow.document.addVariableStudio()` adds a Variable Studio to the document, and the change `{ useVariableStudio: '<name or id>' }` makes a Part Studio use every variable in it.
+
+```ts
+cadflow.commands.handle('acme.sizes', async () => {
+  await cadflow.variableStudio.change([
+    { add: { name: 'width', expression: '40 mm' } },
+    { add: { name: 'tilt', expression: '5 deg', type: 'angle' } },
+    { add: { name: 'depth', expression: '#width / 2' } },
+  ]);
+});
+```
 
 ## Parts: names, materials and colors
 

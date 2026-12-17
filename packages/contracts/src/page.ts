@@ -266,7 +266,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   // The person pressed Cancel on a progress note of a package's host.
   z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
   // How far the step of changes running in this page has got, or null once it ends.
-  z.object({ type: z.literal('step'), step: z.object({ package: packageField, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
+  z.object({ type: z.literal('step'), step: z.object({ package: packageField, place: z.enum(['partStudio', 'assembly', 'variableStudio']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

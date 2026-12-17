@@ -242,7 +242,6 @@ const bootstrap = `'use strict';
         import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
-        setUnits: pageOnlyAsync('document.setUnits'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
         tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
@@ -345,9 +344,7 @@ const bootstrap = `'use strict';
         open: (url) => ask('service', { request: { name: 'tabs.open', url: S(url) } }),
       }),
       variableStudio: freeze({
-        addVariable: pageOnlyAsync('variableStudio.addVariable'),
-        deleteVariable: pageOnlyAsync('variableStudio.deleteVariable'),
-        setVariable: pageOnlyAsync('variableStudio.setVariable'),
+        change: pageOnlyAsync('variableStudio.change'),
         variables: pageOnlyAsync('variableStudio.variables'),
       }),
       view: freeze({

@@ -965,7 +965,7 @@ export class PackagePages {
     const step = this.#activePage()?.step;
     if (!step) return null;
     const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
-    const where = step.place === 'partStudio' ? 'the Part Studio' : 'the Assembly';
+    const where = { partStudio: 'the Part Studio', assembly: 'the Assembly', variableStudio: 'the Variable Studio' }[step.place];
     return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
   }
 
