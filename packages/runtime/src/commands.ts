@@ -167,6 +167,7 @@ export class Commands {
       ...(available ? {} : { unavailable: whyNot(spec) }),
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
+      ...(spec.accepts ? { accepts: spec.accepts } : {}),
       ...(spec.args ? { args: spec.args } : {}),
       ...(spec.defaults ? { defaults: { ...spec.defaults } } : {}),
       ...(spec.result ? { result: spec.result } : {}),

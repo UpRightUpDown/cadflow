@@ -198,6 +198,7 @@ const commandDescription = z.object({
   defaults: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('The value of each argument a caller may leave out'),
   result: valueType.optional().describe('What it answers. Without it, any JSON'),
   takes: z.string().optional().describe('What it must be given, which the palette and keys cannot give, so they do not offer it: words for one of cadflow\'s own commands, the required arguments without a default for a package\'s'),
+  accepts: z.string().optional().describe("What it may also be given, such as a tab's id as id. Without it, it acts on what is on screen"),
   access: z.enum(['read', 'act', 'full']).describe('The access an outside program needs to run it'),
   person: z.boolean().describe('Only the person runs it, from a key or the palette'),
   chained: z.boolean().describe("Whether packages' command.running handlers run before it, and can change its arguments or stop it"),

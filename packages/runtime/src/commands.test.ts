@@ -337,6 +337,8 @@ describe('a typed command', () => {
       chained: true,
     });
     expect(commands.describe('app.approve', [])).toMatchObject({ access: 'full', person: true, chained: false, available: true });
+    commands.register({ id: 'tabs.close', title: 'Close tab', accepts: "a tab's id as id", run: () => {} });
+    expect(commands.describe('tabs.close', [])).toMatchObject({ accepts: "a tab's id as id" });
     expect(commands.describe('none', [])).toBeUndefined();
     expect(ran).not.toHaveBeenCalled();
   });
