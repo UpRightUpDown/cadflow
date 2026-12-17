@@ -163,6 +163,7 @@ try {
       await logLine(client, 'acme: Started in a tab', opened);
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inStudioTab = true;
+      await inOwnWorkspace();
       assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
       console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
     }
