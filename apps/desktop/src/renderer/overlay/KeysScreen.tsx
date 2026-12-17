@@ -76,8 +76,8 @@ const entryOf = (binding: Binding) => (binding.entry === undefined ? {} : { entr
 const presetText = (args: NonNullable<Binding['args']>) => Object.entries(args).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join(', ');
 
 /**
- * Every binding with its command, keys, place and source, where any of them can
- * be changed, added or removed.
+ * Every binding with its command, keys, the places it runs in and its source, where
+ * any of them can be changed, added or removed.
  */
 export function KeysScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);

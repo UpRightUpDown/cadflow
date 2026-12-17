@@ -1395,7 +1395,7 @@ const offWords: Record<'off' | 'waiting' | 'invalid', string> = {
   invalid: 'cannot be used: its manifest has a mistake',
 };
 
-/** A typed command's required arguments that have no default, which the palette and keys cannot give. */
+/** A typed command's required arguments that have no default: what the palette's form asks for and a key's preset must give. */
 const takes = (c: Manifest['commands'][number]): string | undefined => {
   const needed = (c.args?.required ?? []).filter((name) => !c.defaults || !Object.hasOwn(c.defaults, name));
   return needed.length > 0 ? needed.join(', ') : undefined;
