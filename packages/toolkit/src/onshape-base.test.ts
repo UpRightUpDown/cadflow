@@ -98,9 +98,9 @@ describe('the shared base of the toolkit', () => {
     world.add({ functions: { 'a.shown': { owner: 'effect', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
     expect(world.calls()).toMatchObject({ 'a.shown': { owner: 'effect' }, 'a.write': { bound: 'tab', inTurn: true } });
     expect(world.calls()['a.read']).toBeUndefined();
-    // A function of the document, by its places, its needs or its own word, waits for the document.
-    world.add({ functions: { 'a.place': { places: ['partStudio'], needs: [], run: () => 1 }, 'a.model': { needs: ['documentModel'], run: () => 1 }, 'a.said': { document: true, needs: () => [], run: () => 1 } } });
-    expect([world.calls()['a.place'], world.calls()['a.model'], world.calls()['a.said']]).toEqual([{ document: true }, { document: true }, { document: true }]);
+    // A function of the document, by its places, any piece it needs or its own word, waits for the document.
+    world.add({ functions: { 'a.place': { places: ['partStudio'], needs: [], run: () => 1 }, 'a.model': { needs: ['documentModel'], run: () => 1 }, 'a.service': { needs: ['documentServices'], run: () => 1 }, 'a.said': { document: true, needs: () => [], run: () => 1 } } });
+    expect([world.calls()['a.place'], world.calls()['a.model'], world.calls()['a.service'], world.calls()['a.said']]).toEqual([{ document: true }, { document: true }, { document: true }, { document: true }]);
     // @ts-expect-error: an effect the caller shows does not wait its turn.
     const shown: CallFlags = { owner: 'effect', inTurn: true };
     // @ts-expect-error: only a call bound to what was open waits its turn.

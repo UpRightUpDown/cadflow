@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -22,13 +21,10 @@ const shot = async (name: string) => {
 };
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  // view.setCamera does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-
   const camera = { eye: [150, -250, 120], direction: [-0.45, 0.75, -0.48], up: [0, 0, 1], perspective: false, height: 200 };
-  const set = (await app.untilModelDrawn('acme.views', camera)) as { height: number };
+  // The turn waits for Onshape to draw the model.
+  const set = (await app.evaluate('acme.views', `return await cadflow.view.setCamera(${JSON.stringify(camera)});`)) as { height: number };
   assert.ok(Math.abs(set.height - 200) < 0.01, JSON.stringify(set));
   saw(`camera set and read back: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
   const named = (await evaluate('return await cadflow.view.namedViews();')) as string[];

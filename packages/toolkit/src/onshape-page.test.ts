@@ -58,15 +58,20 @@ function page(elementType = 0, dataType = '') {
   };
   const selected = selectionList();
   const hovered = selectionList();
-  const documentChanges = new Map<string, Set<() => void>>();
+  // The tab on screen, which the document tells of as another comes on screen.
+  let active: { attributes: Record<string, unknown>; get: (key: string) => unknown } = element;
   const model = {
     ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }),
-    getActiveElement: () => element,
+    getActiveElement: () => active,
     getElements: () => [element],
-    on: (name: string, fn: () => void) => documentChanges.set(name, (documentChanges.get(name) ?? new Set()).add(fn)),
-    off: (name: string, fn: () => void) => documentChanges.get(name)?.delete(fn),
+    on: (name: string, fn: () => void) => heard.set(name, (heard.get(name) ?? new Set()).add(fn)),
+    off: (name: string, fn: () => void) => heard.get(name)?.delete(fn),
     edited: () => {
-      for (const fn of documentChanges.get('change:microversionId') ?? []) fn();
+      for (const fn of heard.get('change:microversionId') ?? []) fn();
+    },
+    show: (tab: typeof active) => {
+      active = tab;
+      for (const fn of heard.get('change:activeElement') ?? []) fn();
     },
   };
   let shown = 'Trimetric';
@@ -93,6 +98,16 @@ function page(elementType = 0, dataType = '') {
     // The Part Studio as the view drew it, with no parts, and where it draws each sketch's entities.
     getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} }, sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } } }) }),
     hasPendingBodiesToLoad: () => false,
+    // The view's own events, which it fires as it draws.
+    getEventDispatcher: () => events,
+  };
+  const heard = new Map<string, Set<() => void>>();
+  const events = {
+    on: (name: string, fn: () => void) => heard.set(name, (heard.get(name) ?? new Set()).add(fn)),
+    off: (name: string, fn: () => void) => heard.get(name)?.delete(fn),
+    fire: (name: string) => {
+      for (const fn of heard.get(name) ?? []) fn();
+    },
   };
   const partList = { parts: [] as unknown[], getPartsArray: () => partList.parts };
   const root = {
@@ -125,7 +140,7 @@ function page(elementType = 0, dataType = '') {
       getElementConfigurationPlainObject: (id: string) => (id === 'e1' ? configuration.values : null),
     },
   };
-  return { root, turned, element, model, selected, hovered, changes, documentChanges, configuration, partList };
+  return { root, turned, element, model, selected, hovered, changes, configuration, partList, events, heard };
 }
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
@@ -793,6 +808,99 @@ describe('onshapePage', () => {
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  // The view as drawn at `version`, which the view's own event says it has caught up to.
+  const drawnAt = (root: { btTs: { graphics: { viewer: { getActiveViewer: () => unknown } } } }, version: string) =>
+    Object.assign(root.btTs.graphics.viewer.getActiveViewer() as object, {
+      getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: version } }, bodyComponent: { idToMetaData: {} } } }) }),
+    });
+
+  it('fits once the view shows the model as it is, however long that takes, looking again as the view draws', async () => {
+    const { root, turned, events, heard } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    let answer: unknown;
+    void (toolkit.call('view.fit', {}) as Promise<unknown>).then((a) => (answer = a));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([answer, turned]).toEqual([undefined, []]);
+    drawnAt(root, 'm1');
+    events.fire('NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED');
+    await vi.advanceTimersByTimeAsync(100);
+    expect([answer, turned]).toEqual([{ value: undefined }, ['fit']]);
+    // Nothing is left listening.
+    expect([...heard.values()].every((fns) => fns.size === 0)).toBe(true);
+  });
+
+  it('ends a wait for the view to draw when Onshape shows another tab, and nothing is left listening', async () => {
+    const { root, turned, model, heard } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    const answer = toolkit.call('view.turnTo', { view: 'top' });
+    model.show(backbone({ elementId: 'e2', elementType: 0, microversionId: { theId: 'n1' } }));
+    await expect(answer).resolves.toEqual({ error: { code: 'wrong-place', message: 'The tab on screen changed before Onshape drew it, so view.turnTo did nothing.' } });
+    expect(turned).toEqual([]);
+    expect([...heard.values()].every((fns) => fns.size === 0)).toBe(true);
+  });
+
+  it('ends a wait for the view to draw when Onshape opens another workspace, whose tabs have the same ids', async () => {
+    const { root, events, model } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    const answer = toolkit.drawn('view.fit');
+    const Model = root.btTs.ui.model.document.Model as { getOpenDocumentModel: () => unknown };
+    Model.getOpenDocumentModel = () => ({ ...model });
+    events.fire('NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED');
+    await expect(answer).rejects.toMatchObject({ code: 'wrong-place' });
+  });
+
+  it("goes on waiting for the tab on screen when every caller's effects end, as they do a moment after a new tab shows", async () => {
+    const { root, turned, events } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    let answer: unknown;
+    void (toolkit.call('view.fit', {}) as Promise<unknown>).then((a) => (answer = a));
+    toolkit.call('view.endEffects', {});
+    await vi.advanceTimersByTimeAsync(100);
+    expect(answer).toBeUndefined();
+    drawnAt(root, 'm1');
+    events.fire('BODIES_LOADED');
+    await vi.advanceTimersByTimeAsync(100);
+    expect([answer, turned]).toEqual([{ value: undefined }, ['fit']]);
+  });
+
+  it('ends a wait for the view to draw when the caller it waits for stops, and only that one', async () => {
+    const { root, events } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    const ended = toolkit.drawn('view.addShapes', 'acme.ends');
+    const going = toolkit.drawn('view.addShapes', 'acme.goes');
+    toolkit.call('view.endEffects', { owner: 'acme.ends' });
+    await expect(ended).rejects.toMatchObject({ code: 'wrong-place' });
+    drawnAt(root, 'm1');
+    events.fire('NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED');
+    await expect(going).resolves.toBeUndefined();
+  });
+
+  it('looks again once Onshape has handled the event that tells the view drew, in case it sets the version after telling', async () => {
+    const { root, events } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    let done = false;
+    void toolkit.drawn('view.fit').then(() => (done = true));
+    events.fire('DISPLAYED_PART_STUDIO');
+    drawnAt(root, 'm1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+  });
+
+  it("waits only for the view to show the tab while a feature's dialog is open, as its preview is never the model as it is", async () => {
+    const { root, turned, element } = page();
+    drawnAt(root, 'preview');
+    element.attributes.idEditingFeature = 'F9';
+    const toolkit = onshapePage(root);
+    await expect(toolkit.call('view.fit', {})).resolves.toEqual({ value: undefined });
+    expect(turned).toEqual(['fit']);
+  });
+
   it('asks Onshape to turn even when the canvas already shows that view', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage(root);
@@ -837,6 +945,8 @@ describe('onshapePage', () => {
       { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },
       { piece: 'viewer', ok: false, message: 'Not found.' },
+      { piece: 'viewEvents', ok: false, message: 'Not found.' },
+      { piece: 'tabChanges', ok: true },
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
@@ -907,7 +1017,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
+    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'viewEvents', 'tabChanges', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
   });
 
   describe('watch', () => {
@@ -951,7 +1061,7 @@ describe('onshapePage', () => {
     });
 
     it('tells of each change to the model once: an edit, a configuration switch, and a change elsewhere in the document', async () => {
-      const { root, element, model, changes, documentChanges } = page();
+      const { root, element, model, changes, heard } = page();
       const seen: unknown[] = [];
       // Past the moment the watch gathers one change in.
       const settled = () => vi.advanceTimersByTimeAsync(100);
@@ -980,7 +1090,7 @@ describe('onshapePage', () => {
       element.edited();
       await settled();
       expect(seen).toHaveLength(4);
-      expect([...changes.values(), ...documentChanges.values()].every((heard) => heard.size === 0)).toBe(true);
+      expect([...changes.values(), ...heard.values()].every((fns) => fns.size === 0)).toBe(true);
     });
 
     it('tells of each feature dialog once it shows whole, with its parameters, even when the same feature opens again', async () => {

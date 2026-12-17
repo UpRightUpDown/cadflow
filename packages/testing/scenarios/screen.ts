@@ -56,7 +56,6 @@ let block: { block: string; sketch: string } | null = null;
 try {
   await client.call(tabsOpen, { url: document });
   block = (await run('acme.blocks.add')) as { block: string; sketch: string };
-  await app.untilModelDrawn('acme.measure');
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
 
   // The panel beside the document, and the document making room for it, shown and closed by its

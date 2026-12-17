@@ -66,7 +66,6 @@ try {
     { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'outline', from: [80, 0], to: [120, 20] }] } },
     { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
   ]); return null;`);
-  await app.untilModelDrawn('acme.notes');
   await evaluate('await cadflow.view.fit(); return null;');
   // The block's part shows in the list a moment after the change.
   const parts = await poll(
@@ -185,7 +184,6 @@ try {
   // The same marks on two instances in the Assembly.
   await client.call(tabsOpen, { url: assembly });
   const pair = (await run('acme.pairs.add')) as { base: string; top: string };
-  await app.untilModelDrawn('acme.notes');
   await evaluate('await cadflow.view.fit(); return null;');
   assert.deepEqual(await run('acme.notes.mark', { question: [pair.top], change: [pair.base] }), { question: 1, change: 1 });
   await drawn();

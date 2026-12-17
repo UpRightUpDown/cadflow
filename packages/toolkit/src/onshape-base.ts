@@ -358,9 +358,12 @@ export function pageWorld(root: unknown = globalThis) {
       return false;
     }
   }
-  // A function of the open document or the tab on screen, which the page runtime holds until Onshape
-  // has opened the document.
+  // A function of the open document or the tab on screen.
   const ofDocument = (fn: ToolkitFunction) => fn.document === true || fn.places !== undefined || (Array.isArray(fn.needs) && (fn.needs.includes('documentModel') || fn.needs.includes('activeElement')));
+  // What the page runtime holds until Onshape has opened the document: those, and any function that
+  // needs a piece of Onshape's page. Every piece is looked for in a document, so until then a piece
+  // not found yet would read as off.
+  const held = (fn: ToolkitFunction) => ofDocument(fn) || typeof fn.needs === 'function' || fn.needs.length > 0;
 
   return {
     root: any,
@@ -387,7 +390,7 @@ export function pageWorld(root: unknown = globalThis) {
       // Only an entry's own flags count, whatever the page has added to every object.
       for (const [name, fn] of Object.entries(functions)) {
         const flags: Record<string, unknown> = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
-        if (ofDocument(fn)) flags.document = true;
+        if (held(fn)) flags.document = true;
         if (Object.keys(flags).length > 0) flagged[name] = flags as SentFlags;
       }
       return flagged;

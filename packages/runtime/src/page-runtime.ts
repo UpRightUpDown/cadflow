@@ -1175,7 +1175,13 @@ export function startPage(host: PageHost): void {
         // A caller that stopped while the person decided holds nothing.
         if (!alive(pkg)) return off(pkg.name);
         withEffects.add(pkg.id);
-        return toolkit!.call(name, given);
+        const answer = toolkit!.call(name, given);
+        if (!(answer instanceof Promise)) return answer;
+        // One that waited for the view may land after the tab's effects ended: what it shows ends with the next tab.
+        return answer.then((done) => {
+          if ('value' in done && alive(pkg)) withEffects.add(pkg.id);
+          return done;
+        });
       });
     }
     if (flags.bound) {

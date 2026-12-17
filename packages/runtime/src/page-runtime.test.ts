@@ -553,6 +553,31 @@ describe('startPage', () => {
     }
   });
 
+  it('ends an effect that landed after a tab change once the next tab shows, as one that waited for the view does', async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: string[] = [];
+      let place: 'none' | 'partStudio' | 'assembly' = 'partStudio';
+      let land = () => {};
+      const page = tab({
+        place: () => place,
+        call: (name) => (calls.push(name), name === 'view.highlight' ? new Promise((resolve) => (land = () => resolve({ value: null }))) : { value: {} }),
+      });
+      await step(page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.view.highlight(['JHD']));")])));
+      const ran = page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+      await step(Promise.resolve(), 100);
+      place = 'assembly';
+      await step(page.send({ type: 'navigated' }));
+      land();
+      await step(ran, 100);
+      place = 'partStudio';
+      await step(page.send({ type: 'navigated' }));
+      expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.highlight', 'view.endEffects', 'view.endEffects']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports the place, and a piece still missing once the self-test stops looking', async () => {
     vi.useFakeTimers();
     try {

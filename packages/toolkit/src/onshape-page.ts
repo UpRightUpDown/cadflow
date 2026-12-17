@@ -2,7 +2,7 @@
 // watched. apps/docs/src/content/docs/contribute/internals/onshape/index.mdoc says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
-import { fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { Dialogs } from './onshape-dialogs.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
@@ -14,7 +14,16 @@ export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';
  */
 export type WatchPage = (kind: Watch, fn: (data: unknown) => void) => (() => void) | null;
 
-export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage } {
+/**
+ * Waits, however long it takes, until the 3D view shows the tab on screen as it is now, for `what`
+ * to turn, fit or name what the view draws. Fails if another tab comes on screen first, or the
+ * `owner` it waits for stops.
+ */
+export type WaitDrawn = (what: string, owner?: string) => Promise<void>;
+/** The pieces the wait for the view to draw looks at, besides the view's geometry of the place on screen. */
+export const drawnNeeds = ['activeElement', 'modelVersion', 'viewEvents', 'tabChanges'];
+
+export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage; drawn: WaitDrawn } {
   type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
   const { root: any, use, btTs, place } = world;
 
@@ -73,6 +82,25 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         const viewer = typeof viewers?.getActiveViewer === 'function' ? (viewers.getActiveViewer as () => unknown)() : undefined;
         if (viewer == null || typeof viewer !== 'object') throw new Missing('Not found.');
         return viewer;
+      },
+    },
+    // The 3D view's own events, which it fires as it draws a tab's model anew.
+    viewEvents: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        const events = has(viewer, 'getEventDispatcher') ? call(viewer, 'getEventDispatcher') : null;
+        if (!has(events, 'on', 'off')) throw shapeless();
+        return events;
+      },
+    },
+    // The open document, which tells as another tab comes on screen.
+    tabChanges: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const document = use('documentModel');
+        if (!has(document, 'on', 'off')) throw shapeless();
+        return document;
       },
     },
     // Onshape's lists of what is selected and what is under the pointer (its preselection), each
@@ -412,31 +440,110 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     const point = pointsOf(meta)[0];
     return point ? { kind: 'vertex', id, point: inMm(frame.at(point)) } : null;
   };
+  type Shown = { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } };
+  type StudioGeometry = { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
+  type AssemblyGeometry = { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: Drawn['manager'] & { assemblies: Record<string, (Shown & { occurrences?: Drawn['occurrences'] }) | undefined> } };
+  // Whether the 3D view shows the tab `elementId` as it is now: at the model's version, with nothing
+  // left to load. `now`: whether it shows that tab at all. The view draws another tab, or a change,
+  // a moment after the feature list or tree shows it.
+  function viewShows(elementId: unknown, now: boolean): boolean {
+    const version = (get(use('activeElement'), 'microversionId') as { theId?: unknown } | undefined)?.theId;
+    const at = (shown: Shown, viewer: { hasPendingBodiesToLoad: () => boolean }) => now || (shown.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
+    if (place() === 'assembly') {
+      const { viewer, manager } = use('assemblyGeometry') as AssemblyGeometry;
+      const shown = manager.assemblies[String(elementId)];
+      return shown != null && at(shown, viewer);
+    }
+    const { viewer, manager } = use('partGeometry') as StudioGeometry;
+    const studio = manager.displayedPartStudio;
+    if (studio == null || studio.id !== elementId) return false;
+    // The tab's own Part Studio in another shape is Onshape's page changing, not the view catching up.
+    if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
+      throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
+    }
+    return at(studio, viewer);
+  }
+
+  // The waits for the view to draw. Each ends when another tab comes on screen, which Onshape tells
+  // of, and a caller's own end when it stops. When the page runtime ends every caller's effects, as
+  // it notices a new tab a moment late, each looks again: one made for the new tab goes on waiting.
+  const waiting = new Set<{ owner: string; look: () => void; leave: () => void }>();
+  world.endsEffects((owner) => {
+    for (const wait of waiting) {
+      if (owner === '') wait.look();
+      else if (wait.owner === owner) wait.leave();
+    }
+  });
+  type Events = { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+  // The view's events as it draws anew, the model's as it changes, and the document's as another tab
+  // comes on screen are each a moment to look again, then once more after Onshape's own handling of
+  // the event, in case it sets what it tells of after telling.
+  const drawEvents = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'DISPLAYED_PART_STUDIO', 'ELEMENT_VIEW_INITIALIZED', 'ASSEMBLY_DATA_PROCESSED'];
+  // With a feature's dialog open the view shows its preview, which never is the model as it is, so
+  // then the view showing the tab is enough.
+  const drawn: WaitDrawn = (what, owner = '') => {
+    const document = use('tabChanges') as Events & { getActiveElement: () => unknown };
+    const element = use('modelVersion') as Events;
+    const events = use('viewEvents') as Events;
+    const elementId = get(element, 'elementId');
+    return new Promise((resolve, reject) => {
+      let after: ReturnType<typeof setTimeout> | undefined;
+      const end = (then: () => void) => {
+        waiting.delete(wait);
+        clearTimeout(after);
+        document.off('change:activeElement', heard);
+        element.off('change:microversionId', heard);
+        for (const name of drawEvents) events.off(name, heard);
+        then();
+      };
+      const leave = () => end(() => reject(fail('wrong-place', `The tab on screen changed before Onshape drew it, so ${what} did nothing.`)));
+      function look() {
+        if (!waiting.has(wait)) return;
+        try {
+          // Opening another workspace makes a new document, whose tabs have the same ids.
+          let open: unknown = null;
+          try {
+            open = use('documentModel');
+          } catch {
+            // No document is open.
+          }
+          if (open !== document) return leave();
+          // No tab at all is Onshape between two tabs.
+          const active = document.getActiveElement();
+          if (active == null || get(active, 'elementId') !== elementId) leave();
+          else if (viewShows(elementId, Boolean(get(element, 'idEditingFeature')))) end(resolve);
+        } catch (error) {
+          end(() => reject(error));
+        }
+      }
+      function heard() {
+        look();
+        clearTimeout(after);
+        if (waiting.has(wait)) after = setTimeout(look);
+      }
+      const wait = { owner, look, leave };
+      waiting.add(wait);
+      document.on('change:activeElement', heard);
+      element.on('change:microversionId', heard);
+      for (const name of drawEvents) events.on(name, heard);
+      look();
+    });
+  };
+
   // The Part Studio on screen as the 3D view drew it, once the view shows the model as it is now.
-  // The view draws another tab, or a change, a moment after the feature list shows it, and ids are
-  // only unique within a tab, so the read is of the tab on screen as it was asked. `now` reads what
-  // the view draws at once, as the selection and the pointer are on it: with a feature's dialog open,
-  // the view shows its preview, which never is the model as it is. It never waits: while the view
-  // still shows another tab, whose ids may be the same, it refuses.
+  // Ids are only unique within a tab, so the read is of the tab on screen as it was asked. `now`
+  // reads what the view draws at once, as the selection and the pointer are on it: with a feature's
+  // dialog open, the view shows its preview, which never is the model as it is. It never waits:
+  // while the view still shows another tab, whose ids may be the same, it refuses.
   const notShown = () => fail('failed', 'The 3D view does not show the tab on screen yet.');
   const drawnStudio = (now = false): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
     const elementId = get(use('activeElement'), 'elementId');
-    const found = () => use('partGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
     const current = () => {
-      const element = use('activeElement');
-      if (get(element, 'elementId') !== elementId) throw fail('failed', 'The tab on screen changed while cadflow read its geometry.');
-      const { viewer, manager } = found();
-      const studio = manager.displayedPartStudio;
-      const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-      if (studio == null || studio.id !== elementId) return false;
-      // The tab's own Part Studio in another shape is Onshape's page changing, not the view catching up.
-      if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
-        throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
-      }
-      return now || (studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad());
+      if (get(use('activeElement'), 'elementId') !== elementId) throw fail('failed', 'The tab on screen changed while cadflow read its geometry.');
+      return viewShows(elementId, now);
     };
     const read = () => {
-      const studio = found().manager.displayedPartStudio!;
+      const studio = (use('partGeometry') as StudioGeometry).manager.displayedPartStudio!;
       return { studio, meta: studio.bodyComponent!.idToMetaData!, bodies: studio.bodyComponent!.bodyMetaData ?? {} };
     };
     if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
@@ -446,16 +553,11 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
   type Drawn = { manager: { getPartStudioDataFromOccurrence: (occurrence: unknown) => Studio | null }; occurrences: Record<string, Occurrence | undefined> };
   const drawnAssembly = (now = false): Promise<Drawn> => {
     const elementId = String(get(use('activeElement'), 'elementId'));
-    const found = () => use('assemblyGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: Drawn['manager'] & { assemblies: Record<string, { occurrences?: Drawn['occurrences']; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | undefined> } };
     const current = () => {
-      const element = use('activeElement');
-      if (get(element, 'elementId') !== elementId) throw fail('failed', 'The tab on screen changed while cadflow read its geometry.');
-      const { viewer, manager } = found();
-      const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-      const shown = manager.assemblies[elementId];
-      return (now && shown != null) || (shown?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
+      if (get(use('activeElement'), 'elementId') !== elementId) throw fail('failed', 'The tab on screen changed while cadflow read its geometry.');
+      return viewShows(elementId, now);
     };
-    const read = () => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] });
+    const read = () => ({ manager: (use('assemblyGeometry') as AssemblyGeometry).manager, occurrences: use('occurrences') as Drawn['occurrences'] });
     if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
     return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
@@ -1124,12 +1226,12 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     },
     'view.turnTo': {
       places: ['partStudio', 'assembly'],
-      needs: ['documentModel', 'activeElement', 'viewer', 'standardViews', 'shownView', 'cameraAnimation'],
+      needs: ['documentModel', 'activeElement', 'viewer', 'standardViews', 'shownView', 'cameraAnimation', ...drawnNeeds],
       run: (args) => {
         const view = args.view;
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
         const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view] && still();
-        return viewStill().then(() => {
+        return drawn('view.turnTo').then(viewStill).then(() => {
           (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
           return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
         });
@@ -1137,8 +1239,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     },
     'view.fit': {
       places: ['partStudio', 'assembly'],
-      needs: ['documentModel', 'activeElement', 'viewer', 'zoomFit', 'cameraAnimation'],
+      needs: ['documentModel', 'activeElement', 'viewer', 'zoomFit', 'cameraAnimation', ...drawnNeeds],
       run: async () => {
+        // What a fit frames is what the view has placed, so it fits once the view shows the model as it is.
+        await drawn('view.fit');
         await viewStill();
         (use('zoomFit') as { zoomFit: () => void }).zoomFit();
         return settle(still, undefined, 'Onshape did not finish fitting the view in time.');
@@ -1148,6 +1252,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
 
   world.add({ pieces, functions });
   return {
+    drawn,
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.

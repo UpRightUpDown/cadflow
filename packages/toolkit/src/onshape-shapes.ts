@@ -6,10 +6,11 @@
 // turns off only shapes. Nothing here sends anything to Onshape or touches the model: shapes live
 // in this page's renderer alone, and clicks pass through them.
 
-import { call, fail, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import type { WaitDrawn } from './onshape-page.ts';
 
 /** Adds shapes to the toolkit, and ends a caller's shapes, or every caller's with none named, when effects end. */
-export function shapesKit(world: PageWorld): void {
+export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
   type UIElement = { updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void; removeMeshIncrements(): void; setTransform(transform: Float64Array | null): void; remove(): void };
@@ -196,7 +197,9 @@ export function shapesKit(world: PageWorld): void {
   // The shapes of each call that added them, a group, by id, with whose it is: an interface element
   // for its meshes, and for each occurrence a copy draws an occurrence of its own, on its tab.
   type Copy = { name: string; id: number; node: Node; of: number; look: Built['look']; viewer: Viewer };
-  type Group = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
+  // `shaped` and `moved` are the turns of the update that last changed its shapes and of the call that
+  // last placed it, so an update that waited for the view never undoes a later one.
+  type Group = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[]; shaped: number; moved: number };
   const groups = new Map<string, Group>();
   let made = 0;
   let shownIn: { element: unknown; workspace: unknown; viewer: unknown } | null = null;
@@ -245,11 +248,25 @@ export function shapesKit(world: PageWorld): void {
     walk(manager.getElementRootNode());
     return found;
   }
+  // An item to copy that the view does not draw, which may be one it has not drawn yet.
+  class NotShown extends Failure {}
   function checkCopy(manager: Manager, viewer: Viewer, item: string): void {
     if (heldBy(manager, viewer, item).size === 0) {
-      throw fail('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
+      throw new NotShown('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
     }
   }
+  // An item the view has not drawn yet, such as an instance a change just made, is looked for once
+  // more after the view shows the model as it is, unless its caller stops first.
+  const shownOrLater = (name: string, owner: string, run: () => unknown) => {
+    try {
+      return run();
+    } catch (error) {
+      if (!(error instanceof NotShown)) throw error;
+      return untilDrawn(name, owner).then(run);
+    }
+  };
+  // Each update and move of shapes in the order they were asked for.
+  let turns = 0;
 
   const empty = (node: Node) => {
     for (const child of (node.children ?? []).slice()) child.remove();
@@ -498,41 +515,49 @@ export function shapesKit(world: PageWorld): void {
     'view.addShapes': {
       places,
       needs: ['scene'],
-      run: (args, owner) => {
-        const { shapes, frame } = planned(args);
-        const id = `shapes${++made}`;
-        const group: Group = { owner, shapes, frame, element: null, copies: [] };
-        groups.set(id, group);
-        try {
-          show(group, use('scene') as Scene);
-        } catch (error) {
-          erase(id);
-          throw error;
-        }
-        return { id };
-      },
+      run: (args, owner) =>
+        shownOrLater('view.addShapes', owner, () => {
+          const { shapes, frame } = planned(args);
+          const id = `shapes${++made}`;
+          const group: Group = { owner, shapes, frame, element: null, copies: [], shaped: 0, moved: 0 };
+          groups.set(id, group);
+          try {
+            show(group, use('scene') as Scene);
+          } catch (error) {
+            erase(id);
+            throw error;
+          }
+          return { id };
+        }),
     },
     'view.updateShapes': {
       places,
       needs: ['scene'],
       run: (args, owner) => {
-        const group = owned(args, owner);
-        const before = { shapes: group.shapes, frame: group.frame };
-        const next = planned(args);
-        // Without a frame it stays where it is.
-        Object.assign(group, { shapes: next.shapes, frame: args.frame === undefined ? group.frame : next.frame });
-        try {
-          show(group, use('scene') as Scene);
-        } catch (error) {
-          // Shows what it showed before, or ends: never half of each.
-          Object.assign(group, before);
+        const turn = ++turns;
+        return shownOrLater('view.updateShapes', owner, () => {
+          const group = owned(args, owner);
+          const before = { shapes: group.shapes, frame: group.frame, shaped: group.shaped, moved: group.moved };
+          // Without a frame, or moved since it was asked for, it stays where it is; changed since, it
+          // keeps its newer shapes.
+          const placed = args.frame !== undefined && group.moved < turn;
+          const shaped = group.shaped < turn;
+          if (!placed && !shaped) return;
+          const next = shaped ? planned(args) : { shapes: group.shapes, frame: frameOf(args.frame) };
+          Object.assign(group, { shapes: shaped ? next.shapes : group.shapes, frame: placed ? next.frame : group.frame, shaped: shaped ? turn : group.shaped, moved: placed ? turn : group.moved });
           try {
             show(group, use('scene') as Scene);
-          } catch {
-            erase(group.id);
+          } catch (error) {
+            // Shows what it showed before, or ends: never half of each.
+            Object.assign(group, before);
+            try {
+              show(group, use('scene') as Scene);
+            } catch {
+              erase(group.id);
+            }
+            throw error;
           }
-          throw error;
-        }
+        });
       },
     },
     'view.moveShapes': {
@@ -550,7 +575,7 @@ export function shapesKit(world: PageWorld): void {
         const before = group.frame;
         try {
           placeAt(frame);
-          group.frame = frame;
+          Object.assign(group, { frame, moved: ++turns });
         } catch (error) {
           // Back where it was, or gone: never part of it in each place.
           try {
