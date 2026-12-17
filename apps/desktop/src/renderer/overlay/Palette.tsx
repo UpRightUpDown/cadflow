@@ -47,13 +47,19 @@ export function Palette({ state }: { state: ShellState }) {
     return () => void (mounted.current = false);
   }, []);
 
-  // Only the newest Enter or Tab acts once its command is described, so a slower answer never
-  // replaces a page opened since, and two quick Enters run the command once.
+  // Only the newest Enter or Tab acts once its command is described or the palette has closed, so a
+  // slower answer never replaces a page opened since, two quick Enters run the command once, and a
+  // palette closed with Esc or a click outside runs nothing.
   const asked = useRef(0);
   const newest = (ticket: number) => mounted.current && ticket === asked.current;
+  const dismiss = () => {
+    asked.current++;
+    void close();
+  };
 
   const open = async (id: string) => {
     const ticket = ++asked.current;
+    setFailure(null);
     try {
       const { command } = await call(commandsDescribe, { id });
       if (newest(ticket)) setOpened({ command });
@@ -63,6 +69,7 @@ export function Palette({ state }: { state: ShellState }) {
   };
   const choose = async (command: CommandInfo) => {
     const ticket = ++asked.current;
+    setFailure(null);
     if (command.package) {
       // A package's command may need arguments or answer something, which only its description says.
       const described = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, () => null);
@@ -71,7 +78,7 @@ export function Palette({ state }: { state: ShellState }) {
     }
     // The palette closes first, so a command that opens a screen or focuses a page keeps it.
     // If a package stops the close, the palette stays and nothing runs behind it.
-    void close().then((closed) => closed && run(command.id));
+    void close().then((closed) => closed && ticket === asked.current && run(command.id));
   };
 
   return (
@@ -79,7 +86,7 @@ export function Palette({ state }: { state: ShellState }) {
       // Below the shell's rows, so they stay readable.
       className="h-full overflow-hidden bg-scrim pt-[88px]"
       data-tour-step={state.tour ?? undefined}
-      onPointerDown={(event) => event.target === event.currentTarget && close()}>
+      onPointerDown={(event) => event.target === event.currentTarget && dismiss()}>
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg raised">
         {opened ? (
           <CommandPage key={opened.command.id} state={state} opened={opened} onBack={() => setOpened(null)} />
@@ -89,7 +96,7 @@ export function Palette({ state }: { state: ShellState }) {
             tabIndex={-1}
             className="outline-none"
             onKeyDown={(event) => {
-              if (event.key === 'Escape') close();
+              if (event.key === 'Escape') dismiss();
               if (event.key === 'Tab' && !event.shiftKey && selected && event.target instanceof HTMLInputElement) {
                 event.preventDefault();
                 void open(selected);
