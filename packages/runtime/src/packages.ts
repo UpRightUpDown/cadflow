@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, realpathSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
-import { extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { problemText, type Problem } from '@cadflow/contracts/operations';
 import { parse } from 'jsonc-parser';
 import { isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
-import type { Frame, JsonObject, NoticeOptions, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
+import type { Frame, JsonObject, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
@@ -14,7 +14,7 @@ import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
 import { mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
-import { chosenFolderProblem, grantsOf, pickedFileProblem, within, type Guarded } from './package-hosts.ts';
+import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
@@ -99,15 +99,8 @@ export interface Desktop {
   openTab(url: string): Promise<number>;
   /** The ids of the tabs open now. */
   tabs(): number[];
-  /** Shows the computer's own notification, unless cadflow's window is in front. */
-  alert(title: string, text: string): void;
-  /** Plays a short sound, given as a data address. */
-  play(sound: string): void;
 }
 
-// The sounds a package may play with a notice, by the file's extension, and how large one may be.
-const soundTypes: Record<string, string> = { '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
-const largestSound = 1024 * 1024;
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
 // at a time however slowly each loads; so it may have this many it opened open at once.
 const mostTabsOpen = 10;
@@ -226,7 +219,7 @@ export class Packages {
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
       ...(options.ask ? { ask: options.ask } : {}),
-      notify: (pkg, text, given) => this.#notify(pkg, text, given),
+      notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request) => this.#serve(pkg, request, 'page'),
       // Run for the programs whose call runs in its tab, it is theirs, as its package's code clicked it.
       // No caller waits for the answer, so a failure also goes in the package's log, even one run as outside.
@@ -252,7 +245,7 @@ export class Packages {
       onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancelable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancelable }))),
       callOut: (from, id, args) => this.#callOut(from, id, args),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
-      notify: (pkg, text, given) => this.#notify(pkg, text, given),
+      notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Stops the step of changes in the tab on screen, which takes back what it made, or else the
@@ -1081,34 +1074,10 @@ ${code}
     return { id, needs: this.#find(id)?.entry.manifest?.needs ?? [] };
   }
 
-  /** A package's notice: in the shell, and as it asked, as the computer's notification and with a sound from its folder. */
-  #notify(id: string, text: string, given: NoticeOptions): void {
+  /** A package's notice in the shell, after its name. */
+  #notify(id: string, text: string): void {
     const name = this.#find(id)?.entry.manifest?.name ?? id;
     this.pages.say(`${name}: ${text}`, 'info');
-    if (given.system) this.#desktop?.alert(name, text);
-    if (given.sound === undefined) return;
-    const sound = this.#sound(id, given.sound);
-    if (typeof sound === 'string') this.#desktop?.play(sound);
-    else this.#log('warn', id, `Its notice played no sound: ${sound.problem}`);
-  }
-
-  // A sound file in the package's own folder, by its real path, so a link cannot lead out of it.
-  #sound(id: string, path: string): string | { problem: string } {
-    const folder = this.#find(id)?.entry.path;
-    const type = soundTypes[extname(path).toLowerCase()];
-    if (!folder) return { problem: 'the package is not installed.' };
-    if (!type) return { problem: `${path} is not a .wav, .mp3 or .ogg file.` };
-    try {
-      const file = realpathSync.native(resolve(folder, path));
-      if (!within(realpathSync.native(folder), file)) return { problem: `${path} is outside the package's folder.` };
-      const found = statSync(file);
-      // A pipe or a device would hold the main process until something writes to it.
-      if (!found.isFile()) return { problem: `${path} is not a file.` };
-      if (found.size > largestSound) return { problem: `${path} is larger than 1 MB.` };
-      return `data:${type};base64,${readFileSync(file).toString('base64')}`;
-    } catch {
-      return { problem: `${path} cannot be read in the package's folder.` };
-    }
   }
 
   /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */

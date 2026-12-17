@@ -51,5 +51,3 @@ cadflow.events.on('selection.changed', (event) => cadflow.log(`${event.ids.lengt
 cadflow.events.on('pointer.moved', (event) => cadflow.log(event.over ? 'The pointer is over the model.' : 'The pointer left the model.'));
 cadflow.events.on('model.changed', () => cadflow.log('The model changed.'));
 cadflow.events.on('package.changed', (event) => cadflow.log(`${event.package} was turned ${event.on ? 'on' : 'off'}.`));
-cadflow.events.on('person.idle', () => cadflow.log('The person went idle.'));
-cadflow.events.on('person.active', () => cadflow.log('The person is back.'));

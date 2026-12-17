@@ -1540,14 +1540,6 @@ export interface Tabs {
   open(url: string): Promise<number>;
 }
 
-/** How a notice reaches the person besides cadflow's shell. */
-export interface NoticeOptions {
-  /** Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. */
-  system?: boolean;
-  /** Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. */
-  sound?: string;
-}
-
 /** A command about to run, as `command.running` carries it. */
 export interface CommandEvent {
   /** The command's id, such as `acme.count` or `tabs.new`. */
@@ -1597,10 +1589,6 @@ export interface EventMap extends PackageEvents {
   'setting.changed': { id: string; value: SettingValue };
   /** After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. */
   'package.changed': { package: string; on: boolean };
-  /** After: no input anywhere on the computer for five minutes. */
-  'person.idle': Record<string, never>;
-  /** After: input came again after the person was idle. */
-  'person.active': Record<string, never>;
   /** After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. */
   'selection.changed': { ids: string[] };
   /** After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. */
@@ -4358,17 +4346,13 @@ export interface Cadflow {
   readonly clipboard: Clipboard;
   /**
    * Shows the person a short notice in cadflow's shell, after your package's name. Text past 300
-   * characters is cut. With `system`, it also reaches the person while cadflow is not in front, as
-   * the computer's own notification; with `sound`, a sound from your folder plays with it. Your own
-   * tab shows only the text, in cadflow's shell.
+   * characters is cut.
    * @places onshape, app, tab
-   * @throws invalid-args The options are not `system` and `sound` as `NoticeOptions` says.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.notify('Acme is ready.');
-   * cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
    */
-  notify(text: string, options?: NoticeOptions): void;
+  notify(text: string): void;
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
    * person never sees it. A developer reads it through outside control, with `cadflow logs`.

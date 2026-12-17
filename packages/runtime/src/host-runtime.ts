@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
-import { noticeOptions, packageRequest, type Frame } from '@cadflow/contracts/page';
+import { packageRequest, type Frame } from '@cadflow/contracts/page';
 import { isJsonObject } from './chain.ts';
 import { notAnObject } from './functions.ts';
 import { OperationError } from './operations.ts';
@@ -172,14 +172,6 @@ const bootstrap = `'use strict';
     const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
     // A file the person picked, as files.pick answered it, in place of a path.
     const picked = (path) => path !== null && typeof path === 'object' && typeof path.picked === 'number';
-    const noticeOf = (options) => {
-      if (options === undefined) return {};
-      const wrong = () => fail('invalid-args', 'notify takes { system, sound }: system is true or false, and sound is the path of a sound file in your package.');
-      if (typeof options !== 'object' || options === null) throw wrong();
-      const { system, sound, ...rest } = options;
-      if (Object.keys(rest).length > 0 || (system !== undefined && typeof system !== 'boolean') || (sound !== undefined && (typeof sound !== 'string' || sound.length === 0 || sound.length > 200))) throw wrong();
-      return { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) };
-    };
     const commands = new M();
     const functions = new M();
     const timers = new M();
@@ -298,7 +290,7 @@ const bootstrap = `'use strict';
           return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }), ...(as === undefined ? {} : { as: S(as) }) });
         },
       }),
-      notify: (text, options) => { send({ op: 'notice', text: S(text), ...noticeOf(options) }); },
+      notify: (text) => { send({ op: 'notice', text: S(text) }); },
       onshape: freeze({
         closeDialog: pageOnlyAsync('onshape.closeDialog'),
         commands: pageOnlyAsync('onshape.commands'),
@@ -445,7 +437,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string(), stack: z.string().optional() }),
   z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
-  z.object({ op: z.literal('notice'), text: z.string(), ...noticeOptions.shape }),
+  z.object({ op: z.literal('notice'), text: z.string() }),
   z.object({ op: z.literal('service'), id, request: z.unknown() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
@@ -534,7 +526,7 @@ export function startHost(port: HostPort): void {
       case 'log':
         return port.post({ type: 'log', level: m.level, message: m.message });
       case 'notice':
-        return port.post({ type: 'notice', text: m.text, ...(m.system === undefined ? {} : { system: m.system }), ...(m.sound === undefined ? {} : { sound: m.sound }) });
+        return port.post({ type: 'notice', text: m.text });
       case 'service': {
         const asked = packageRequest.safeParse(m.request);
         if (!asked.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.`)));

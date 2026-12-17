@@ -16,8 +16,6 @@ export const outsideEventNames = [
   'document.closed',
   'package.changed',
   'setting.changed',
-  'person.idle',
-  'person.active',
   'place.changed',
   'model.changed',
   'selection.changed',
@@ -33,10 +31,6 @@ const readableName = z.union([outsideEventName, packageEventName]);
 export const watchedOutside = ['model.changed', 'selection.changed'] as const satisfies readonly OutsideEventName[];
 export type WatchedOutside = (typeof watchedOutside)[number];
 
-/** The events cadflow looks for only while someone hears them: a tab's, and the person going idle. */
-export const heardOnDemand = [...watchedOutside, 'person.idle', 'person.active'] as const satisfies readonly OutsideEventName[];
-export type HeardOnDemand = (typeof heardOnDemand)[number];
-
 const outsideEvent = z.object({
   seq: z.number().int(),
   time: z.string(),
@@ -49,7 +43,7 @@ export type OutsideEvent = z.infer<typeof outsideEvent>;
 export const eventsRead = defineOperation({
   name: 'events.read',
   description:
-    'Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Also the events that packages declare, by their ids such as acme.views.turned, from the packages the person lets outside programs call: an after-event once it is sent, a before-event once its handlers let it go ahead, with what they changed. Pass `next` back as `after` with `wait` to follow them. model.changed, selection.changed and packages\' events come only while a program reads them.',
+    'Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, and the place, the model and the selection changed. Also the events that packages declare, by their ids such as acme.views.turned, from the packages the person lets outside programs call: an after-event once it is sent, a before-event once its handlers let it go ahead, with what they changed. Pass `next` back as `after` with `wait` to follow them. model.changed, selection.changed and packages\' events come only while a program reads them.',
   access: 'read',
   args: z.object({
     after: z.number().int().min(-1).optional().describe('Only events after this seq. Without it, the latest events'),

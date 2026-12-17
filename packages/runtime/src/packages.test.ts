@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -48,7 +47,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   const levels: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
-  const desktop = { opened: [] as string[], closed: [] as number[], alerts: [] as [string, string][], played: [] as string[] };
+  const desktop = { opened: [] as string[], closed: [] as number[] };
   const packages = new Packages({
     userFolder: folder,
     commands,
@@ -63,8 +62,6 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
     desktop: {
       openTab: async (url) => desktop.opened.push(url) + 10,
       tabs: () => desktop.opened.map((_, index) => index + 11).filter((tab) => !desktop.closed.includes(tab)),
-      alert: (title, text) => desktop.alerts.push([title, text]),
-      play: (sound) => desktop.played.push(sound),
     },
   });
   packages.load();
@@ -1615,13 +1612,13 @@ describe('outside control', () => {
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
-    packages.pages.emit('person.idle', {});
+    packages.pages.emit('package.changed', { package: 'acme.views', on: true });
     tab.go('https://cad.onshape.com/documents/fedcba9876543210fedcba98/w/0123456789abcdef01234567/e/0123456789abcdef01234567');
     packages.pages.detach(1);
     expect(heard).toEqual([
       ['place.changed', { place: 'partStudio' }, 1],
       ['document.opened', { documentId: docId }, 1],
-      ['person.idle', {}, undefined],
+      ['package.changed', { package: 'acme.views', on: true }, undefined],
       ['document.closed', { documentId: docId }, 1],
       ['document.opened', { documentId: 'fedcba9876543210fedcba98' }, 1],
       ['document.closed', { documentId: 'fedcba9876543210fedcba98' }, 1],
@@ -1993,34 +1990,9 @@ describe("packages asking cadflow for its services", () => {
     expect(desktop.opened).toHaveLength(10);
   });
 
-  it("shows a notice in the shell, the computer's notification when asked, and plays a sound file from the package's folder", () => {
-    const { folder, packages, desktop } = running();
-    writeFileSync(join(folder, 'packages', 'switches', 'chime.wav'), Buffer.from('RIFF0000WAVE'));
-    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Time for a break.', system: true, sound: 'chime.wav' });
-    expect(packages.notice).toEqual({ text: 'Acme switches: Time for a break.', tone: 'info' });
-    expect(desktop.alerts).toEqual([['Acme switches', 'Time for a break.']]);
-    expect(desktop.played).toEqual([`data:audio/wav;base64,${Buffer.from('RIFF0000WAVE').toString('base64')}`]);
-    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Quiet.' });
-    expect(desktop.alerts).toHaveLength(1);
-    expect(desktop.played).toHaveLength(1);
-  });
-
-  it("plays no sound from outside the package's folder, of another kind, or too large, and logs why", () => {
-    const { folder, packages, desktop, logged } = running();
-    writeFileSync(join(folder, 'packages', 'views', 'other.wav'), 'RIFF');
-    writeFileSync(join(folder, 'packages', 'switches', 'notes.txt'), 'hi');
-    writeFileSync(join(folder, 'packages', 'switches', 'long.wav'), Buffer.alloc(2 * 1024 * 1024));
-    for (const sound of ['../views/other.wav', 'notes.txt', 'long.wav', 'missing.mp3']) packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'x', sound });
-    expect(desktop.played).toEqual([]);
-    expect(logged.filter((line) => line.startsWith('acme.switches: ')).length).toBe(4);
-  });
-
-  // Reading a pipe waits for a writer, and the main process would wait with it.
-  it.skipIf(process.platform === 'win32')('plays no sound from a pipe in the package\'s folder', () => {
-    const { folder, packages, desktop, logged } = running();
-    execFileSync('mkfifo', [join(folder, 'packages', 'switches', 'pipe.wav')]);
-    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'x', sound: 'pipe.wav' });
-    expect(desktop.played).toEqual([]);
-    expect(logged.some((line) => line.includes('pipe.wav is not a file'))).toBe(true);
+  it("shows a package's notice in the shell, after its name", () => {
+    const { packages } = running();
+    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Done.' });
+    expect(packages.notice).toEqual({ text: 'Acme switches: Done.', tone: 'info' });
   });
 });

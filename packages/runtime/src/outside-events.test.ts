@@ -81,7 +81,7 @@ describe('OutsideEvents', () => {
     expect(list.watching()).toEqual(['model.changed']);
   });
 
-  it('asks tabs to watch the model and selection, and the idle watch to run, while a program reads them, for 30 seconds after', async () => {
+  it('asks tabs to watch the model and selection while a program reads them, for 30 seconds after', async () => {
     vi.useFakeTimers();
     const watching: string[][] = [];
     const list = events((names) => watching.push(names));
@@ -91,7 +91,7 @@ describe('OutsideEvents', () => {
     expect(watching).toEqual([['model.changed']]);
     expect(list.watching()).toEqual(['model.changed']);
     await read(list);
-    expect(watching.at(-1)).toEqual(['model.changed', 'selection.changed', 'person.idle', 'person.active']);
+    expect(watching.at(-1)).toEqual(['model.changed', 'selection.changed']);
     await vi.advanceTimersByTimeAsync(29_000);
     await read(list, { names: ['selection.changed'] });
     await vi.advanceTimersByTimeAsync(2_000);

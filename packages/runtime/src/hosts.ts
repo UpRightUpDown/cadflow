@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
-import type { Frame, JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
+import type { Frame, JsonObject, PackageRequest } from '@cadflow/contracts/page';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
 import { hostCallErrors, type Manifest } from '@cadflow/contracts/package';
 import { checkedAnswer, type FunctionAnswer } from './functions.ts';
@@ -146,7 +146,7 @@ export class Hosts {
   readonly #limits: HostLimits;
   readonly #pick: ((request: PickRequest) => Promise<string | null>) | undefined;
   readonly #onTasks: () => void;
-  readonly #notify: (from: string, text: string, options: NoticeOptions) => void;
+  readonly #notify: (from: string, text: string) => void;
   readonly #serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
   readonly #packageLog: PackageLog;
   readonly #locate: (pkg: string, frames: Frame[]) => Located[];
@@ -170,8 +170,8 @@ export class Hosts {
     onChange: () => void;
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
-    /** A package's notice, with what it asked for besides the shell. */
-    notify: (from: string, text: string, options: NoticeOptions) => void;
+    /** A package's notice. */
+    notify: (from: string, text: string) => void;
     /** What a host's code asks of cadflow itself, as its package. */
     serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
     limits?: Partial<HostLimits>;
@@ -397,8 +397,7 @@ export class Hosts {
       case 'log':
         return this.#log(message.level, id, message.message);
       case 'notice': {
-        const { text, system, sound } = message;
-        return this.#notify(id, text, { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) });
+        return this.#notify(id, message.text);
       }
       case 'progress': {
         const shown = running.tasks.get(message.task);
