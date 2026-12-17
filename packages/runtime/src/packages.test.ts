@@ -275,7 +275,7 @@ describe('Packages', () => {
     expect(packages.turnOff('acme.views')).toMatchObject({ on: false });
   });
 
-  it('ends a command running in a page that loads again, rather than wait out its time', async () => {
+  it('ends a command running in a page that loads again', async () => {
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.setActive(() => 1);
@@ -2097,6 +2097,36 @@ describe('how long a call into a tab runs', () => {
     }
     expect(commands.available('app.stop')).toBe(false);
     await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
+  });
+
+  it('tells the shell of a call only once it has run a second, and of its end only then', async () => {
+    const { packages, changes } = setUp();
+    const tab = ready(packages);
+    const before = changes();
+    const quick = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'quick' });
+    expect(await quick).toEqual({ value: 'quick' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(changes()).toBe(before);
+    const slow = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changes()).toBe(before + 1);
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'slow' });
+    expect(await slow).toEqual({ value: 'slow' });
+    expect(changes()).toBe(before + 2);
+  });
+
+  it("stops a call though a package's command.running handler hangs in the tab", async () => {
+    const { packages, commands } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = ready(packages);
+    const started = tab.last('packages')!.packages[0]!;
+    packages.pages.receive(1, { type: 'started', package: started.id, revision: started.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await run).toMatchObject({ code: 'canceled' });
+    expect(tab.last('chain')).toBeUndefined();
   });
 
   it('stops only a call running in the tab on screen, and drops what the page answers for it later', async () => {

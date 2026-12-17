@@ -262,6 +262,8 @@ export class Packages {
       id: 'app.stop',
       title: 'Stop what is running',
       menu: { in: 'view.stop', onlyWhenAvailable: true },
+      // No package's handler can stop or hold the way out of a hung command.
+      unchained: true,
       available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable) || this.pages.newestCall() !== null,
       // What to stop is settled when asked, in the tab asked in: a step or call that ends while the
       // chain runs leaves nothing to stop, rather than something the person did not mean.

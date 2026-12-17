@@ -1397,6 +1397,7 @@ export interface Commands {
    * @throws not-available You called it outside your package's own tab, or the command does not work where it would run.
    * @throws package-off Your package stopped while the tab was open.
    * @throws failed The command's code failed. The message says why.
+   * @throws canceled The person ran Stop what is running before the command finished.
    * @example
    * const answer = await cadflow.commands.run('acme.count');
    * cadflow.log('acme.count answered', answer);
@@ -1856,8 +1857,9 @@ export interface Functions {
    * A function in page code runs in this tab, and one in host code in its package's host. From
    * your own tab's page, a function in page code runs in the Onshape document on screen in
    * cadflow's main window, and a function of `cadflow` is not available. A function in page code
-   * has no time limit: it runs until it answers, its tab ends, its package stops, or the person
-   * runs Stop what is running, which fails the call with `canceled`.
+   * that host code or your own tab calls has no time limit: it runs until it answers, its tab
+   * ends, its package stops, or the person runs Stop what is running, which fails the call with
+   * an error whose code is `canceled`.
    * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in the tab on screen.
    * @throws not-needed The calling package's manifest does not list the package in `needs`.

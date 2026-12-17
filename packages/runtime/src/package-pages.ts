@@ -93,6 +93,9 @@ export type Asker = (
 ) => Promise<{ allowed: boolean; reason?: string }>;
 
 const noticeShown = 8000;
+// A call still running after this long shows Stop what is running in the shell. A shorter one
+// tells the shell nothing, so a program that calls often does not redraw it each time.
+const callShownAfter = 1000;
 // Host progress notes reach the pages at most this often, in milliseconds.
 const hostTasksEvery = 100;
 // How long a page may stay silent while a chain runs in it. A running chain says it is alive
@@ -135,7 +138,8 @@ export class PackagePages {
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   // `outside`: the programs a call is for, while it runs in its page. A call has no time limit: it
   // ends when its page answers, the person runs Stop, its page ends or its package stops.
-  #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; name: string; keepCode: boolean; outside: readonly string[] }>();
+  // `shown`: the timer that tells the shell the call still runs, null once it has.
+  #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; name: string; keepCode: boolean; outside: readonly string[]; shown: NodeJS.Timeout | null }>();
   // The tabs that wait for Onshape to open their document.
   readonly #opening = new Set<number>();
   // The tabs whose process went, until they load again: a call into one could never be answered.
@@ -578,6 +582,7 @@ export class PackagePages {
     for (const [call, pending] of this.#calls) {
       if (pending.page !== page || (packages && !packages.includes(pending.pkg ?? ''))) continue;
       this.#calls.delete(call);
+      this.#ended(pending);
       pending.reject(new OperationError(packages ? 'package-off' : 'failed', `${pending.name}: ${why}`));
     }
     this.#wake(page);
@@ -696,8 +701,7 @@ export class PackagePages {
         if (!pending || pending.page !== id) return;
         this.#calls.delete(message.call);
         this.#wake(id);
-        // Stop what is running can run while a call runs in the tab on screen.
-        this.#onChange();
+        this.#ended(pending);
         if (message.type === 'result') pending.resolve(message.value);
         // A refusal stays one, so a program can tell the person's No from a fault.
         else if (pending.keepCode) pending.reject(new OperationError(message.code, message.message));
@@ -935,9 +939,15 @@ export class PackagePages {
     const pending = this.#calls.get(call);
     if (!pending) return false;
     this.#calls.delete(call);
+    this.#ended(pending);
     pending.reject(new OperationError('canceled', `${pending.name}: Stop what is running ended it before it finished.`));
-    this.#onChange();
     return true;
+  }
+
+  // A call that answered or was stopped: the shell hears of its end only if it heard of the call.
+  #ended(pending: { shown: NodeJS.Timeout | null }): void {
+    if (pending.shown === null) return this.#onChange();
+    clearTimeout(pending.shown);
   }
 
   #commandsOf(pkg: string): string[] {
@@ -1011,9 +1021,13 @@ export class PackagePages {
     return new Promise((resolve, reject) => {
       // The package whose code answers it, so the call ends when that package stops.
       const pkg = sent.type === 'run' || sent.type === 'eval' ? sent.package : sent.type === 'call' ? this.#source().find((p) => p.functions.some((f) => f.id === sent.function))?.id : undefined;
-      this.#calls.set(call, { page: page.link.id, pkg, resolve, reject, name, keepCode, outside: programs });
+      const entry = { page: page.link.id, pkg, resolve, reject, name, keepCode, outside: programs, shown: null as NodeJS.Timeout | null };
+      entry.shown = setTimeout(() => {
+        entry.shown = null;
+        this.#onChange();
+      }, callShownAfter);
+      this.#calls.set(call, entry);
       this.#wake(page.link.id);
-      this.#onChange();
       page.link.send(programs.length > 0 && (sent.type === 'run' || sent.type === 'call' || sent.type === 'eval') ? { ...sent, outside: [...programs] } : sent);
     });
   }
