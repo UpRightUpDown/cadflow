@@ -159,7 +159,6 @@ const packages = new Packages({
       const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
     },
-    ...(testRun.hostIdle ? { limits: { idle: testRun.hostIdle * 1000 } } : {}),
   },
   // A change an outside program asked for waits in its tab for the person's answer.
   ask: (request, ended) => approvals.ask(request, ended),

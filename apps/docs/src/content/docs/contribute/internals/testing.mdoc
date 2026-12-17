@@ -35,7 +35,6 @@ Packages from GitHub are tested against a server on this computer that answers l
 
 Hosts are tested with no sign-in by the `hosts` scenario, which drives a package's host through its command in the app place and `functions.call`.
 
-- The run's `hostIdle` makes hosts stop sooner when idle.
 - The run's `picks` answer each file dialog a host asks for with the next path, as the `host-files-progress` scenario does, since nothing outside can click in a system dialog.
 - In unit tests, `host-fake.ts` runs the real host runtime in the test's own process.
 - `host-process.test.ts` runs Electron's binary as Node with a host's real flags and code that has all of Node, as code that got out of the `vm` context would, to show the permission model refuses what the grant does not give.
