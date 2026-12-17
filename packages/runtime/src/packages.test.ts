@@ -2887,6 +2887,16 @@ describe('proposals', () => {
     const revision = tab.last('packages')!.packages.find((p) => p.id === 'acme.rounds')!.revision;
     packages.pages.receive(1, { type: 'service', call: 907, package: 'acme.rounds', revision, request: { name: 'proposals.fillet', ...fillet } });
     expect(await tab.answer(907)).toMatchObject({ error: { code: 'wrong-place' } });
+    // The tab moving while cadflow checks named edges is the wrong target too, not a changed model.
+    world.refuse = null;
+    Object.assign(world.shown, { place: 'partStudio', elementId: 'e1' });
+    world.duringGeometry = () => Object.assign(world.shown, { elementId: 'e7' });
+    expect(await ask(908, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    Object.assign(world.shown, { elementId: 'e1' });
+    world.duringGeometry = () => {
+      world.refuse = { code: 'wrong-place', message: 'The tab on screen is a Drawing.' };
+    };
+    expect(await ask(909, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
     expect(packages.proposals.list(undefined)).toHaveLength(1);
   });
 
