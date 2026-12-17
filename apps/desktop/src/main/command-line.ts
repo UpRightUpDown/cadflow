@@ -68,8 +68,11 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const target = launcher();
       const folder = await writable(options.folders);
       const link = join(folder, 'cadflow');
+      // A terminal looks in /usr/local/bin already. The folder in the home folder it may not, and an app
+      // started from the Dock has too short a PATH to tell.
+      const told = folder === options.folders.at(-1) && !options.path.split(delimiter).includes(folder) ? ` Add ${folder} to your PATH if your terminal does not find it.` : '';
       const found = await readlink(link).catch(() => null);
-      if (found === target) return `The cadflow command line is already on your PATH, as ${link}.`;
+      if (found === target) return `The cadflow command line is already on your PATH, as ${link}.${told}`;
       // Another cadflow's link, or one to nothing, gives way; anything else, such as an npm link, stays.
       const replaceable = found !== null && (launcherLink(found) || !(await exists(link)));
       if (!replaceable && (await lstat(link).catch(() => null))) {
@@ -77,10 +80,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       }
       if (replaceable) await onDisk(`replace ${link}`, () => rm(link));
       await onDisk(`make ${link}`, () => symlink(target, link));
-      // A terminal looks in /usr/local/bin already. The folder in the home folder it may not, and an app
-      // started from the Dock has too short a PATH to tell.
-      const told = folder === options.folders.at(-1) && !options.path.split(delimiter).includes(folder);
-      return `The cadflow command line is on your PATH, as ${link}.${told ? ` Add ${folder} to your PATH if your terminal does not find it.` : ''}`;
+      return `The cadflow command line is on your PATH, as ${link}.${told}`;
     },
     remove: async () => {
       launcher();
@@ -88,7 +88,7 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const ours = (await Promise.all(links.map(async (link) => (launcherLink((await readlink(link).catch(() => null)) ?? '') ? link : null)))).filter((link) => link !== null);
       if (ours.length === 0) return 'The cadflow command line was not on your PATH.';
       await Promise.all(ours.map((link) => onDisk(`remove ${link}`, () => rm(link))));
-      return `The cadflow command line is off your PATH: ${ours.join(' and ')} is gone.`;
+      return `The cadflow command line is off your PATH: ${ours.join(' and ')} ${ours.length === 1 ? 'is' : 'are'} gone.`;
     },
   };
 }
@@ -169,10 +169,12 @@ async function writePath(key: string, path: PathValue): Promise<void> {
 
 /** Path as a key's export gives it, as REG_SZ (`hex(1)`) or REG_EXPAND_SZ (`hex(2)`); an empty REG_EXPAND_SZ when there is none. */
 export function parsePath(text: string): PathValue {
-  // A long value goes on over lines that end in a backslash, and the key's subkeys follow its values.
+  // A long value goes on over lines that end in a backslash, and the key's subkeys follow its values. A
+  // REG_SZ with a line break is written out as it is, so only a key's own heading ends the key.
+  const heading = /^\[HKEY_/;
   const lines = text.replace(/\\\r?\n\s*/g, '').split(/\r?\n/);
-  for (const line of lines.slice(lines.findIndex((each) => each.startsWith('[')) + 1)) {
-    if (line.startsWith('[')) break;
+  for (const line of lines.slice(lines.findIndex((each) => heading.test(each)) + 1)) {
+    if (heading.test(line)) break;
     const found = /^"((?:[^"\\]|\\.)*)"=(.*)$/.exec(line);
     if (!found || unescape(found[1]!).toLowerCase() !== 'path') continue;
     const name = unescape(found[1]!);

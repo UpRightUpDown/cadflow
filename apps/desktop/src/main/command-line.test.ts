@@ -52,6 +52,10 @@ describe('the Path value in a reg file', () => {
     expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00/, '"Path"="C:\\\\Tools;C:\\\\\\"odd\\""'))).toEqual({ name: 'Path', type: 'hex(1)', value: 'C:\\Tools;C:\\"odd"' });
   });
 
+  it('reads past a value whose text has a line that starts like a heading', () => {
+    expect(parsePath(exported.replace('"Other"="a\\"b\\\\c"', '"Other"="{\r\n[1,2]\r\n}"'))).toEqual(parsePath(exported));
+  });
+
   it("reads none when the key has no Path of its own, not a subkey's", () => {
     expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00\r\n/, ''))).toEqual({ name: 'Path', type: 'hex(2)', value: '' });
   });
@@ -131,9 +135,10 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
 
   it('makes the folder in your home when it can write no other, and says to put it on your PATH', async () => {
     const { launcher, home, options } = setUp();
-    const said = await commandLine(options).add();
+    const line = commandLine(options);
+    expect(await line.add()).toContain(`Add ${home} to your PATH`);
     expect(readlinkSync(join(home, 'cadflow'))).toBe(launcher);
-    expect(said).toContain(`Add ${home} to your PATH`);
+    expect(await line.add()).toMatch(new RegExp(`already.*Add ${home} to your PATH`));
   });
 
   it("leaves a file, or a link to another program such as an npm link, that is not cadflow's alone", async () => {
