@@ -19,8 +19,6 @@ export const channels = {
   preview: 'cadflow:preview',
   /** A tab to main: whether a package holds its keyboard and pointer now, so every key reaches the page, Esc among them. */
   holding: 'cadflow:holding',
-  /** A tab to main: whether a step or one of Onshape's commands waits on Onshape in it now, so it stays awake out of sight. */
-  awake: 'cadflow:awake',
   /** Between main and the page runtime in a tab, both ways: packages, commands and the toolkit's findings. */
   page: 'cadflow:page',
   /** A package's own tab to main, invoked: what its page asks of cadflow, as its package. */

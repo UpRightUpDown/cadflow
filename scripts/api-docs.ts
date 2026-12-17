@@ -334,7 +334,7 @@ function renderManifest(schema: Schema): string {
 // `tabs` for `tabs.open`. A new word must be placed here.
 const operationPages = [
   { slug: 'operations', title: 'Operations: the app', description: "The operations that drive the window, its tabs and their layout and the shell, and read the docs, logs and events.", words: ['app', 'window', 'tabs', 'layout', 'shell', 'toolkit', 'docs', 'logs', 'events'] },
-  { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, change keys and settings, call packages' functions and pair outside programs.", words: ['commands', 'keys', 'settings', 'functions', 'programs'] },
+  { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, follow runs, change keys and settings, call packages' functions and pair outside programs.", words: ['commands', 'runs', 'keys', 'settings', 'functions', 'programs'] },
   { slug: 'operations-packages', title: 'Operations: packages', description: 'The operations that install, load, turn on and off, check and remove packages.', words: ['packages'] },
 ];
 

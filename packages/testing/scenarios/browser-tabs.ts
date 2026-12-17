@@ -43,10 +43,12 @@ try {
   const opened = site.requested('/opened');
   const steered = site.requested('/steered');
   const posted = site.requested('/posted');
-  const { tab: opener } = await app.client.call(tabsOpen, { url: `${site.origin}/` });
+  const { tab: opener, place } = await app.client.call(tabsOpen, { url: `${site.origin}/` });
+  // A web page is no Onshape document, which tabs.open says at once.
+  assert.equal(place, 'none');
   const [, , , post] = await Promise.all([linked, opened, steered, posted]);
   assert.equal(post.method, 'POST');
-  saw('the opener steered the blank window it opened, and the form arrived as a POST');
+  saw('tabs.open said the opener is no Onshape document; it steered the blank window it opened, and the form arrived as a POST');
 
   const urls = async () => (await app.client.call(tabsList, {})).tabs.map((tab) => new URL(tab.url).pathname);
   const after = await urls();

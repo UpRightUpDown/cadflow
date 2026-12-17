@@ -10,3 +10,14 @@ export function isOnshapeDocument(url: string): boolean {
 export function documentIdOf(url: string): string | null {
   return isOnshapeDocument(url) ? (/\/documents\/([0-9a-f]{24})/.exec(url)?.[1] ?? null) : null;
 }
+
+/**
+ * Where in Onshape an address is: its document, its workspace, version or microversion, and its
+ * element, without the query or fragment; null where the address is not a document. Two addresses
+ * with the same place show the same element, though not always the same configuration or model.
+ */
+export function placeOf(url: string): string | null {
+  if (!isOnshapeDocument(url)) return null;
+  const { host, pathname } = new URL(url);
+  return `${host}${/^\/documents\/[0-9a-f]{24}(\/[wvm]\/[0-9a-f]{24}(\/e\/[0-9a-f]{24})?)?/.exec(pathname)?.[0] ?? pathname}`;
+}

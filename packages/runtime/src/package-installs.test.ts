@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Commands } from './commands.ts';
 import { GitHub } from './github.ts';
 import { packagesAgree } from '@cadflow/contracts/package-install';
@@ -16,6 +16,19 @@ import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
 import { writeZip } from './zip.ts';
 import { memorySecrets } from './secrets-fake.ts';
+
+// A folder in the staging folder that another program holds open, which Windows will not delete.
+const held = vi.hoisted(() => ({ path: '' }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return {
+    ...fs,
+    rmSync: ((path: string, options?: never) => {
+      if (held.path && String(path) === held.path) throw Object.assign(new Error(`EBUSY: resource busy or locked, rm '${held.path}'`), { code: 'EBUSY' });
+      fs.rmSync(path, options);
+    }) as typeof fs.rmSync,
+  };
+});
 
 // A release on the test server: the package's files, or a broken release to refuse.
 interface Served {
@@ -852,7 +865,7 @@ describe('council round 6', () => {
   const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   type Sent = { type: string; packages?: { id: string; revision: number }[] };
   const tab = (packages: Packages, sent: Sent[], reloads = { count: 0 }) => {
-    packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), reload: () => reloads.count++ });
+    packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), reload: () => reloads.count++, awake: () => {} });
     packages.pages.receive(1, { type: 'hello' });
     return reloads;
   };
@@ -916,6 +929,7 @@ describe('council round 7', () => {
         if (m.type === 'packages') record.push(`packages ${m.packages!.map((p) => `${p.id}@${p.revision}`).join(',')}`);
       },
       reload: () => record.push('reload'),
+      awake: () => {},
     });
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
@@ -1117,5 +1131,52 @@ describe('updates come only from the repository installed from', () => {
     }
     expect(snapshot(join(folder, 'packages'))).toEqual(before);
     expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', on: true });
+  });
+});
+
+describe('starting', () => {
+  afterEach(() => {
+    held.path = '';
+  });
+
+  it('starts and installs when a leftover in the staging folder cannot be cleared, and clears it at the next start', async () => {
+    const set = await setUp();
+    const leftover = join(set.folder, '.staging', '0123456789ab');
+    mkdirSync(leftover, { recursive: true });
+    writeFileSync(join(leftover, 'manifest.json'), notes('0.9.0'));
+    held.path = leftover;
+    const logged: string[] = [];
+    const options = { userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: (_l: string, _s: string, m: string) => logged.push(m), onChange: () => {} };
+    const installs = new PackageInstalls(options);
+    expect(logged).toEqual([expect.stringContaining('when cadflow next starts')]);
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    expect(existsSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
+    held.path = '';
+    expect(new PackageInstalls(options).waiting).toEqual([]);
+    expect(leftovers(set.folder)).toEqual([]);
+  });
+
+  // A version set aside by an update that finished, which start could not delete.
+  it.each([
+    ['marked done by the update', true],
+    ['left unmarked when cadflow stopped before deleting it', false],
+  ])('never brings back a removed package whose old version start could not delete, %s', async (_case, marked) => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const aside = join(set.folder, '.staging', 'acme.notes.0123456789ab.previous');
+    mkdirSync(aside, { recursive: true });
+    writeFileSync(join(aside, 'manifest.json'), notes('0.9.0'));
+    if (marked) {
+      await set.installs.remove('acme.notes');
+      writeFileSync(`${aside}.done`, '');
+    }
+    held.path = aside;
+    const installs = new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: () => {}, onChange: () => {} });
+    if (!marked) await installs.remove('acme.notes');
+    held.path = '';
+    await installs.checkUpdates();
+    expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
   });
 });

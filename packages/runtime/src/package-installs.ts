@@ -577,9 +577,21 @@ export class PackageInstalls {
   }
 
   // At start, puts back what an earlier run left half done, then clears the rest of the staging folder.
+  // A leftover another program holds open stays, marked done so it is never put back, until a later
+  // start: it never stops cadflow starting, and installs stage in folders of their own. A mark goes
+  // only once its folder has.
   #recover(): void {
     const left = this.#putBack(true);
-    for (const name of left) rmSync(join(this.#staging, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    for (const name of left) if (!name.endsWith(done)) this.#clear(join(this.#staging, name));
+    for (const name of left) {
+      const path = join(this.#staging, name);
+      if (!name.endsWith(done) || existsSync(path.slice(0, -done.length))) continue;
+      try {
+        rmSync(path, { force: true });
+      } catch (error) {
+        this.#log('warn', 'packages', `${path} could not be deleted yet, and is deleted when cadflow next starts: ${String(error)}`);
+      }
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { layout } from './layout.ts';
-import { problem, screenshot, tab } from './operations.ts';
+import { problem, screenshot, tab, tabId, tabNotFound } from './operations.ts';
 import { packageInfo, packageState, place, settingType } from './package.ts';
 import { topRowItem } from './page.ts';
 import { approvalInfo, pairingInfo, programInfo } from './programs.ts';
@@ -175,11 +175,11 @@ const commandNotFound = { 'command-not-found': 'There is no command with that id
 
 export const commandsList = defineOperation({
   name: 'commands.list',
-  description: 'List every command, with its keys and whether it can run now.',
+  description: 'List every command, with its keys and whether it can run now: in the tab on screen, or in the tab named.',
   access: 'read',
-  args: z.object({}),
+  args: z.object({ tab: tabId.optional().describe('Answer available for this tab. Only a command that acts in a tab, such as a package\'s command in Onshape, can run in a tab named') }),
   result: z.object({ commands: z.array(commandInfo) }),
-  errors: {},
+  errors: tabNotFound,
 });
 
 const commandDescription = z.object({
@@ -223,11 +223,12 @@ export const commandsDescribe = defineOperation({
 export const commandsRun = defineOperation({
   name: 'commands.run',
   description:
-    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, skip the chain, so no package can stop them, and need the access of the operation of the same name. A package's command runs in the tab on screen.",
+    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab it runs in can act before it, change its arguments or stop it. The commands that manage packages, such as packages.turnOff, skip the chain, so no package can stop them, and need the access of the operation of the same name. A package's command runs in the tab on screen, or in the tab named, without showing it. It runs only where it was asked for: if that tab loads again or moves to another element before the command's code starts, it does not run.",
   access: 'act',
   args: z.object({
     id: z.string(),
     args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes and accepts in commands.list say what to give"),
+    tab: tabId.optional().describe("The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package's command in Onshape, takes one"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),
@@ -235,18 +236,20 @@ export const commandsRun = defineOperation({
   }),
   errors: {
     ...commandNotFound,
+    ...tabNotFound,
     'package-off': "The command's package is installed but turned off, or cannot be used because its manifest has a mistake.",
-    'wrong-place': 'The active tab is not one of the places the command works in.',
-    'tab-not-found': 'No open tab has that id.',
+    'wrong-place': 'The active tab, or the tab named, is not one of the places the command works in.',
     'space-not-found': 'No space has that id.',
     'node-not-found': 'No pane or split has that id.',
-    'not-available': 'The command cannot run now, as when no document is in the active tab, its package has not started or failed as it started there, or its package is on but waits for another.',
+    'not-available': 'The command cannot run now, as when no document is in the active tab or the tab named, its package has not started or failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
+    'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
+    'target-changed': "The tab loaded again or moved to another element after the command was asked for, so its code did not run.",
     'missing-args': 'A required argument was not given and has no default. The error names each field.',
     'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
     'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",
     'command-changed': 'The command changed while it waited to run, as when its package reloaded, so it did not run. Run it again.',
     canceled: "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
-    'not-allowed': 'Only the person can run this command, from a key or the palette.',
+    'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
     refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
     failed: 'The command ran and failed. The message says why.',
   },
