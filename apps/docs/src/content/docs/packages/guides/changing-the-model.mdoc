@@ -70,7 +70,7 @@ Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`,
 
 ## Features and their parameters
 
-`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with. A custom feature from a Feature Studio adds the same way, by its type, once the Part Studio knows it: `featureTypes()` lists those too, each with where it is from, as Onshape's toolbar names it: `FRC tools / V17 / Belt` for a Feature Studio in another document, with its document and version, or the Feature Studio's own name in this one. If it lists the same type from two places, such as two versions, give that `from` as well.
+`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with. A change adds Onshape's own features only, and sets the parameters of those alone. `cadflow.partStudio.feature()` reads a custom feature from a Feature Studio too, with `custom: true`, and a change refuses an edit of its parameters.
 
 A parameter's value depends on its kind:
 

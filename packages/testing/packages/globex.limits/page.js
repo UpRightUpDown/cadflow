@@ -23,7 +23,7 @@ cadflow.events.on('model.changing', (event, next) => {
   }
   const depth = cadflow.settings.get('globex.limits.depth');
   if (!depth) return next();
-  const changes = event.changes.map((change) => (change.add && change.add.type === 'extrude' && !change.add.from ? { add: { ...change.add, parameters: { ...change.add.parameters, depth } } } : change));
+  const changes = event.changes.map((change) => (change.add && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth } } } : change));
   cadflow.log(`Set the depth of the extrudes ${event.package} adds to ${depth}.`);
   return next({ ...event, changes });
 });
