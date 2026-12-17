@@ -6,7 +6,7 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
-import { tabAwake, type JsonObject } from '@cadflow/contracts/page';
+import type { JsonObject } from '@cadflow/contracts/page';
 import { previewBounds, shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
@@ -25,7 +25,6 @@ import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
-import { keepAwake } from './awake.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { commandLine } from './command-line.ts';
@@ -137,7 +136,6 @@ const operations = new Operations();
 const tabOpen = (tab: number) => shell?.tabs.list().some((t) => t.id === tab) ?? false;
 // A tab's page, for a command a caller aimed at the tab; none for a tab not open or never shown.
 const tabContents = (tab: number) => (shell && tabOpen(tab) ? shell.tabs.contentsOf(tab) : null);
-let awakeCommands = 0;
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -175,13 +173,6 @@ const packages = new Packages({
     },
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
     pageOf: (tab) => tabContents(tab)?.id ?? null,
-    awake: (tab) => {
-      const contents = tabContents(tab);
-      if (!contents) return () => {};
-      const reason = `command ${++awakeCommands}` as const;
-      keepAwake(contents, reason, true);
-      return () => keepAwake(contents, reason, false);
-    },
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
@@ -427,6 +418,11 @@ function openWindow(): ShellWindow {
           reloading = true;
           contents.reload();
         },
+        // Out of sight a tab is throttled: its page reads Onshape's socket seconds late and its timers
+        // stretch. So it stays awake while cadflow waits on work in it.
+        awake: (on) => {
+          if (!contents.isDestroyed()) contents.setBackgroundThrottling(!on);
+        },
       });
       contents.on('will-prevent-unload', (event) => {
         if (reloading) event.preventDefault();
@@ -571,11 +567,6 @@ const packageWatcher = packages.watch(fileChanged);
 // page (isShellFrame) or a tab's own page (isTabFrame), never a frame inside either.
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
-});
-// A step waiting on Onshape keeps its tab awake; keepAwake says why.
-ipcMain.on(channels.awake, (event, message: unknown) => {
-  const awake = tabAwake.safeParse(message);
-  if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.holding, (event, holding: unknown) => {
   if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);

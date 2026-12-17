@@ -36,11 +36,6 @@ export interface PageHost {
    * code, Lucide's icons by name, and the page's DOM. A page without it gives packages no screen.
    */
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
-  /**
-   * Keeps the tab awake while a step or one of Onshape's commands waits on Onshape, and lets it
-   * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
-   */
-  awake?(on: boolean): void;
 }
 
 /**
@@ -856,10 +851,19 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
+  // Until Onshape has a tab of the document on screen, the place is not looked at: a document with
+  // no tab open yet is `onshape`, which main would take as where the tab settled.
+  let shownOnce = false;
   // The packages with a step in parts open in this tab.
   const inParts = new Set<string>();
   function check(): void {
     if (!toolkit) return;
+    if (!shownOnce) {
+      if (!toolkit.ready()) return;
+      shownOnce = true;
+      // Said even where the tab on screen is no document model, so main does not wait on it forever.
+      if (toolkit.place() === 'none') host.send({ type: 'place', place });
+    }
     const now = toolkit.place();
     const shown = toolkit.element();
     if (now !== place) {
@@ -1014,17 +1018,9 @@ export function startPage(host: PageHost): void {
   let turn: Promise<unknown> = Promise.resolve();
   // A package turned off or restarted while its call waited its turn sends nothing.
   const alive = (pkg: ToolkitCaller) => pkg.id === outside.id || (running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true);
-  // Out of sight, a throttled page reads Onshape's answers seconds late and its waits stretch from
-  // milliseconds to seconds, so a step that went on as the person switched tabs failed. While any
-  // call is in turn the tab stays awake.
-  let inFlight = 0;
   const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
-    if (inFlight++ === 0) host.awake?.(true);
     const next = turn.then(fn);
     turn = next.catch(() => {});
-    void turn.then(() => {
-      if (--inFlight === 0) host.awake?.(false);
-    });
     return next;
   };
   // The workspace open in the tab now. A tab of another workspace of the document can have the same id.

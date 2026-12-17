@@ -17,6 +17,9 @@ export const tab = z.object({
 });
 export type Tab = z.infer<typeof tab>;
 
+/** Where a page is: `none` for a page that is not an Onshape document. */
+export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
+
 /** A picture, as tabs.screenshot and window.screenshot answer it. */
 export const screenshot = z.object({
   png: z.string().describe('The picture as a PNG, in base64'),
@@ -38,11 +41,14 @@ export const tabsList = defineOperation({
 
 export const tabsOpen = defineOperation({
   name: 'tabs.open',
-  description: 'Open a page in a new tab and show it.',
+  description: 'Open a page in a new tab and show it. Answers once the page has loaded and, for an Onshape document, said where it is.',
   access: 'act',
   args: z.object({ url: z.url({ protocol: /^https?$/ }).describe('An HTTP or HTTPS address') }),
-  result: z.object({ tab }),
-  errors: {},
+  result: z.object({
+    tab,
+    place: pagePlace.optional().describe('Where the page is: none for a page that is no Onshape document. Missing when the document had not said yet by the time cadflow answered'),
+  }),
+  errors: { 'tab-not-found': 'The tab closed while its page was loading.' },
 });
 
 export const tabsSwitch = defineOperation({

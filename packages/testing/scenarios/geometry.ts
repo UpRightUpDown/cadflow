@@ -121,7 +121,7 @@ try {
   saw(`picked at ${JSON.stringify(at)}, the same`);
 
   // In an Assembly, the read says it works only in a Part Studio.
-  await client.call(tabsOpen, { url: app.assembly });
+  assert.equal((await client.call(tabsOpen, { url: app.assembly })).place, 'assembly');
   const code = await call('cadflow.partStudio.geometry', { ids: [] }).then(
     () => undefined,
     (error: { code?: unknown }) => error.code,
