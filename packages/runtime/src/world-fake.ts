@@ -7,13 +7,14 @@ export function fakeWorld(api: unknown, more: Record<string, unknown> = {}): Rec
     __cadflowRaw: api,
     console: Object.fromEntries(['log', 'info', 'debug', 'warn', 'error'].map((level) => [level, () => {}])),
     addEventListener: () => {},
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-    // A frame is a timer here, so fake timers move frames too.
+    // Looked up at each call, so fake timers turned on after the world was made still move it.
+    setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+    clearTimeout: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
+    setInterval: (...args: Parameters<typeof setInterval>) => setInterval(...args),
+    clearInterval: (id: Parameters<typeof clearInterval>[0]) => clearInterval(id),
+    // A frame is a timer here.
     requestAnimationFrame: (fn: (time: number) => void) => setTimeout(() => fn(performance.now()), 16),
-    cancelAnimationFrame: clearTimeout,
+    cancelAnimationFrame: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
     EventTarget: class extends EventTarget {},
     Event,
     MutationObserver: class {

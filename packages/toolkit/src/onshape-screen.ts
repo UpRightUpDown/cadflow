@@ -289,9 +289,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
 
   // Where the pointer last was on the page, which Onshape's lists do not keep.
   let pointer: { x: number; y: number } | null = null;
-  if (typeof any.addEventListener === 'function') {
-    (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
-  }
+  (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
   // The point in the model under a point of the page, in millimeters, or null over empty space.
   // Onshape draws its planes see-through in front of the model, so the depth read leaves them out,
   // and a flat face under the pointer, such as a plane's, is met along the line from the eye.

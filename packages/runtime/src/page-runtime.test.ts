@@ -28,7 +28,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 });
 
 // How the toolkit says each of its functions is sent, from the toolkit itself.
-const calls = onshapeToolkit({}).toolkit.calls;
+const calls = onshapeToolkit({ addEventListener: () => {} }).toolkit.calls;
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.

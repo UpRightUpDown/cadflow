@@ -193,7 +193,7 @@ describe('FunctionMap', () => {
   // functions.call types a toolkit function by its entry here; one left out answers Json unseen.
   it('has an entry for each toolkit function the api documents', async () => {
     // The toolkit a tab runs, on an empty page: it answers unknown-function for a name not its own.
-    const { toolkit } = onshapeToolkit({});
+    const { toolkit } = onshapeToolkit({ addEventListener: () => {} });
     const served: string[] = [];
     for (const { path } of apiFunctions(readDeclarations(declarations))) {
       const name = path.slice('cadflow.'.length);
