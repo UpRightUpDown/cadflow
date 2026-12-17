@@ -74,7 +74,8 @@ async function devtoolsWritten(profile: string, exited: Promise<unknown>): Promi
       timer = setTimeout(() => reject(new Error('cadflow started without DevTools.')), 10_000);
       void exited.then(() => reject(new Error('cadflow closed before its DevTools started.')));
       const check = () => devtools(profile) && resolve();
-      watcher.on('change', (_event, name) => name === portFile && check());
+      // Not filtered by name: Windows names no file when its watch overflows.
+      watcher.on('change', check);
       check();
     });
   } finally {
@@ -206,7 +207,7 @@ async function watchPages(profile: string, what: string): Promise<{ open: Map<st
         if (!found && !closed) return;
         clearTimeout(timer);
         if (found) resolve(found);
-        else reject(gone(undefined));
+        else reject(new Stop(`cadflow closed before ${what} opened.`));
       };
       changed();
     }).then((target) =>
