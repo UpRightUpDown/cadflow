@@ -85,6 +85,11 @@ describe('the arguments form', () => {
     expect(exampleCall(named, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"constructor":"text","toString":0}}'`);
   });
 
+  it('gives the first choice that is a plain word as the example', () => {
+    const view = command({ type: 'object', properties: { view: { type: 'string', enum: ['Top view', 'front'] } }, required: ['view'] });
+    expect(exampleCall(view, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"view":"front"}}'`);
+  });
+
   it("gives an example number its type allows", () => {
     const bounded = command({ type: 'object', properties: { below: { type: 'number', maximum: -2 }, count: { type: 'integer', minimum: 0.5 } }, required: ['below', 'count'] });
     expect(exampleCall(bounded, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"below":-2,"count":1}}'`);

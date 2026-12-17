@@ -114,10 +114,10 @@ export function problemsByField(fields: readonly Field[], problems: readonly Fie
 // A word a shell passes through as it is, in any quoting, so a package's text cannot become a command.
 const plainWord = /^[A-Za-z0-9_.-]+$/;
 
-// A value of the type, for an example: its first choice when that is a plain word, its smallest number, or an empty one.
+// A value of the type, for an example: its first choice that is a plain word, its smallest number, or an empty one.
 function sampleOf(type: ValueType): Json {
-  const choice = type.enum?.[0];
-  if (typeof choice === 'number' || (choice !== undefined && plainWord.test(choice))) return choice;
+  const choice = type.enum?.find((value) => typeof value === 'number' || plainWord.test(value));
+  if (choice !== undefined) return choice;
   switch (type.type) {
     case 'string':
       return 'text';
