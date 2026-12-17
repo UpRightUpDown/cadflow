@@ -23,3 +23,19 @@ export function addressFor(typed: string, engine: SearchEngine): string {
   }
   return `${searchEngines[engine].url}${encodeURIComponent(text)}`;
 }
+
+/**
+ * The address of the page a tab shows, for packages and the places they run in. A load that failed
+ * shows Chromium's error page under the address it tried, with an opaque origin: no page of that
+ * address is there, so a call held for Onshape's document there would wait for one that never opens.
+ */
+export function pageAddress(contents: { getURL(): string; mainFrame: { origin: string } }): string {
+  let origin: string;
+  try {
+    origin = contents.mainFrame.origin;
+  } catch {
+    // A crashed tab's frame is disposed until the tab loads again, and its page is still the address's.
+    return contents.getURL();
+  }
+  return origin === 'null' ? '' : contents.getURL();
+}
