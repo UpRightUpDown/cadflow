@@ -47,18 +47,26 @@ export function Palette({ state }: { state: ShellState }) {
     return () => void (mounted.current = false);
   }, []);
 
+  // Only the newest Enter or Tab acts once its command is described, so a slower answer never
+  // replaces a page opened since, and two quick Enters run the command once.
+  const asked = useRef(0);
+  const newest = (ticket: number) => mounted.current && ticket === asked.current;
+
   const open = async (id: string) => {
+    const ticket = ++asked.current;
     try {
-      setOpened({ command: (await call(commandsDescribe, { id })).command });
+      const { command } = await call(commandsDescribe, { id });
+      if (newest(ticket)) setOpened({ command });
     } catch (failed) {
-      setFailure(failureMessage(failed));
+      if (newest(ticket)) setFailure(failureMessage(failed));
     }
   };
   const choose = async (command: CommandInfo) => {
+    const ticket = ++asked.current;
     if (command.package) {
       // A package's command may need arguments or answer something, which only its description says.
       const described = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, () => null);
-      if (!mounted.current) return;
+      if (!newest(ticket)) return;
       if (described?.takes || described?.result) return setOpened({ command: described, ...(described.takes ? {} : { running: runOf(described.id, {}) }) });
     }
     // The palette closes first, so a command that opens a screen or focuses a page keeps it.
@@ -170,12 +178,12 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       // the page or screen it opens. It is described again first, so a package that went off or
       // changed since the page opened, or a value that does not fit, is said here.
       const now = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, outcomeOf);
+      // Gone back to the list, or closed, while it was described: it does not run, and nothing is said.
+      if (!live.current) return;
       if ('kind' in now) return settle(now);
       if (now.unavailable) return settle({ kind: 'error', code: now.unavailable.code, message: now.unavailable.message, fields: [] });
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
       if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
-      // Gone back to the list, or closed, while it was described: it does not run.
-      if (!live.current) return;
       // If a package stops the close, the page stays and nothing ran.
       void close().then((closed) => {
         if (closed) void run(command.id, given);
@@ -243,7 +251,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
               key={field.name}
               idPrefix="palette-arg"
               field={field}
-              entry={entries[field.name]}
+              entry={Object.hasOwn(entries, field.name) ? entries[field.name] : undefined}
               problems={problems.get(field.name)}
               onChange={(entry) => (setEntries((now) => ({ ...now, [field.name]: entry })), setSaved(null))}
             />
