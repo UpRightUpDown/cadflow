@@ -24,6 +24,7 @@ import { Packages } from '@cadflow/runtime/packages';
 import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
+import { pageAddress } from './address.ts';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
@@ -399,7 +400,7 @@ function openWindow(): ShellWindow {
       });
       packages.pages.attach({
         id,
-        url: () => (contents.isDestroyed() ? '' : contents.getURL()),
+        url: () => (contents.isDestroyed() ? '' : pageAddress(contents)),
         send: (message) => {
           if (!contents.isDestroyed()) contents.send(channels.page, message);
         },

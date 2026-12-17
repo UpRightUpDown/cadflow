@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { manifest } from '@cadflow/contracts/package';
 import { reachesOf, readPackages } from './package-folder.ts';
@@ -26,6 +27,12 @@ const good = `{
 }`;
 
 describe('readPackages', () => {
+  it('reads every example package the scenarios use, all but the one with a mistake on purpose', () => {
+    const examples = readPackages(fileURLToPath(new URL('../../testing/packages', import.meta.url)));
+    expect(examples.length).toBeGreaterThan(10);
+    expect(examples.filter((entry) => entry.problems.length > 0).map((entry) => entry.where)).toEqual(['packages/acme.typo']);
+  });
+
   it('reads a package: its manifest, with comments, and its page code', () => {
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': good, 'page.js': 'cadflow.log("hi");' } }));
     expect(entry?.problems).toEqual([]);

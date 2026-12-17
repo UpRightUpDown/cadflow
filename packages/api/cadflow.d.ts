@@ -1573,7 +1573,7 @@ export interface EventMap extends PackageEvents {
   'pointer.moved': { over: string | null };
   /** Before: a package, or an outside program as the package `outside`, is about to change the Part Studio, Assembly or Variable Studio on screen, with `partStudio.change`, `assembly.change` or `variableStudio.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `canceled`. */
   'model.changing': ModelChangingEvent;
-  /** After: the model changed, by an edit or an undo, by anyone. */
+  /** After: the model on screen changed: an edit or an undo, by anyone and in any tab of the document, as one an Assembly uses, or a configuration switch. */
   'model.changed': { elementId: string };
   /**
    * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
@@ -1792,6 +1792,12 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.selection.items': { args: Record<string, never>; result: Selected[] };
   /** The same as `cadflow.selection.pointer()`. */
   'cadflow.selection.pointer': { args: Record<string, never>; result: { item: Selected | null; at: Point | null } };
+  /** The same as `cadflow.selection.edgeLengths()`. */
+  'cadflow.selection.edgeLengths': { args: Record<string, never>; result: SelectedEdgeLengths };
+  /** The same as `cadflow.model.observation()`. */
+  'cadflow.model.observation': { args: Record<string, never>; result: Observation };
+  /** The same as `cadflow.model.edgeLengths(edges, { observation })`. */
+  'cadflow.model.edgeLengths': { args: { edges: EdgeRef[]; observation?: Observation }; result: EdgeLengths };
   /** The same as `cadflow.selection.set(ids, { add })`. */
   'cadflow.selection.set': { args: { ids: string[]; add?: boolean }; result: Selected[] };
   /** The same as `cadflow.view.highlight(items, options)`. */
@@ -1861,8 +1867,8 @@ export interface Functions {
   handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
   /**
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
-   * such as `cadflow.view.fit`. One of the document or the tab on screen, called before Onshape has
-   * opened the document, waits for it however long that takes, and fails with `failed` if the tab
+   * such as `cadflow.view.fit`. One that needs the document, the tab on screen or anything else of
+   * Onshape's page, called before Onshape has opened the document, waits for it however long that takes, and fails with `failed` if the tab
    * closes, loads again or leaves the documents first. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
    * A function in page code runs in this tab, and one in host code in its package's host. From
@@ -2975,6 +2981,12 @@ export interface Frame {
  * lasts in this tab until something else changes it. A highlight or isolate is yours until you replace it or clear it with an empty
  * list, and shapes until you remove them. These three also end by themselves when your package
  * stops or another tab shows.
+ *
+ * Onshape draws the model a moment after a tab opens or a change, and again after each change. A
+ * turn, a fit, a named view or a picture waits until it has, however long that takes, and so does
+ * a highlight, isolate or copy of an item it has not drawn yet, such as a part a change just made.
+ * While a feature's dialog is open, the view draws its preview, and nothing waits for the model.
+ * A call that waits fails with `wrong-place` if another tab comes on screen first.
  */
 export interface ViewTools {
   /**
@@ -2982,19 +2994,20 @@ export interface ViewTools {
    * shows it.
    * @places partStudio, assembly
    * @throws invalid-args `view` is not one of the standard views.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
-   * @throws failed Onshape did not show the view in time, as while it still loads the model.
+   * @throws failed Onshape did not show the view in time.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * await cadflow.view.turnTo('top');
    */
   turnTo(view: StandardView): Promise<void>;
   /**
-   * Zooms the view so the whole model fits, as Onshape's own zoom to fit does. Answers once the
+   * Zooms the view so the whole model fits, as Onshape's own zoom to fit does. It fits once the view
+   * has drawn the model as it is, so what a change just moved is in the fit, and answers once the
    * view has stopped.
    * @places partStudio, assembly
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
    * @throws failed Onshape refused the call, or the view did not stop in time. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3021,9 +3034,9 @@ export interface ViewTools {
    * says where it is.
    * @places partStudio, assembly
    * @throws invalid-args A direction is `[0, 0, 0]`, `up` is along `direction`, or a field is not a camera's.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
-   * @throws failed Onshape did not show the view in time, as while it still loads the model.
+   * @throws failed Onshape did not show the view in time.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const before = await cadflow.view.camera();
@@ -3049,7 +3062,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws invalid-args `name` is not text.
    * @throws not-found The tab has no named view by that name.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find its named views.
    * @throws failed Onshape did not answer, or show the view, in time.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3120,7 +3133,7 @@ export interface ViewTools {
    * @throws invalid-args An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws busy The tab already shows five colors of highlight and yours is not one of them. Nothing of the call shows.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find its highlights.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3142,7 +3155,7 @@ export interface ViewTools {
    * @throws invalid-args An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws busy The person, or another package, is isolating something in this tab.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find its isolate.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3160,9 +3173,9 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws invalid-args A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find how its view draws a picture.
-   * @throws failed The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+   * @throws failed Onshape could not draw the picture.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
@@ -3179,7 +3192,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws invalid-args A shape is not in a shape this function takes, a point is not three numbers, the shapes hold more than a million points, or a frame's `z` is `[0, 0, 0]` or along its `x`. Nothing of the call shows.
    * @throws not-found A copy names a part or instance the tab on screen does not show.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3197,7 +3210,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
    * @throws invalid-args A shape or the frame is not as `addShapes` takes them; the group stays as it was.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3279,6 +3292,188 @@ export interface SelectionTools {
    * }
    */
   set(ids: string[], options?: { add?: boolean }): Promise<Selected[]>;
+  /**
+   * Measures the edges among what is selected, against the model as it is when you call: each
+   * edge's length as Onshape's Measure tool works it out, never as the 3D view draws it. What is
+   * selected that is not an edge is in `skipped`, so an answer with no edges tells "nothing
+   * selected" from "no edges selected". Nothing selected answers no edges, complete.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it shows a version.
+   * @throws stale The model changed, or another configuration showed, before the read finished. Read again.
+   * @throws wrong-target Another tab showed before the read finished. cadflow reads nothing in its place.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the selection or measure, or the Assembly is configured, which cadflow cannot yet observe.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const read = await cadflow.selection.edgeLengths();
+   * const under = cadflow.lengths.parse('2 mm');
+   * const short = read.edges.filter((e) => 'length' in e && cadflow.lengths.compare(e.length, under) < 0);
+   * cadflow.log(`${short.length} of ${read.edges.length} edges are shorter than 2 mm${read.complete ? '' : ', and some could not be measured'}.`);
+   */
+  edgeLengths(): Promise<SelectedEdgeLengths>;
+}
+
+/** A unit a `Length` is in. */
+export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft' | 'yd';
+
+/**
+ * A length as plain data, such as `{ value: 2, unit: 'mm' }`, the same in page code, host code and
+ * an outside program. A measured length is in millimeters. Compare lengths with
+ * `cadflow.lengths.compare`, which works across units.
+ */
+export interface Length {
+  /** The number, finite. */
+  value: number;
+  /** Its unit. */
+  unit: LengthUnit;
+}
+
+/**
+ * Lengths as plain data, in page code and host code. Two lengths compare in millimeters rounded to
+ * 12 significant figures, the precision cadflow reads Onshape's measurements to: 1.9999999999999 mm
+ * is 2 mm, 1.99999999999 mm is less than 2 mm, and 0.0787401574803 in is 2 mm.
+ */
+export interface Lengths {
+  /**
+   * Reads a length from text, such as `'2 mm'`, `'2mm'` or `'0.08 in'`, or checks one given as
+   * `{ value, unit }`, and answers it as a `Length`. With `positive`, it must be more than zero.
+   * @places onshape, app
+   * @throws invalid-args It is not a finite number with one of the units `LengthUnit` lists, or not more than zero with `positive`.
+   * @example
+   * const limit = cadflow.lengths.parse('0.08 in', { positive: true });
+   * cadflow.log(`${limit.value} ${limit.unit}`);
+   */
+  parse(given: string | Length, options?: { positive?: boolean }): Length;
+  /**
+   * Answers -1 when `a` is shorter than `b`, 0 when they are the same length and 1 when `a` is
+   * longer, in any units. Say which you mean: `< 0` is strictly shorter, `<= 0` shorter or the same.
+   * @places onshape, app
+   * @throws invalid-args A length is not one `parse` reads.
+   * @example
+   * const edge = cadflow.lengths.parse('0.0787401574803 in');
+   * cadflow.log(cadflow.lengths.compare(edge, '2 mm') < 0, cadflow.lengths.compare(edge, '2 mm') <= 0); // false true
+   */
+  compare(a: string | Length, b: string | Length): -1 | 0 | 1;
+  /**
+   * Answers the length in another unit, rounded to 12 significant figures.
+   * @places onshape, app
+   * @throws invalid-args The length is not one `parse` reads, or the unit is not a `LengthUnit`.
+   * @example
+   * const inches = cadflow.lengths.convert('25.4 mm', 'in');
+   * cadflow.log(inches.value); // 1
+   */
+  convert(given: string | Length, unit: LengthUnit): Length;
+}
+
+/**
+ * The model a read was made against: one Part Studio or Assembly tab of a document, in one
+ * workspace and configuration, at one microversion of the document. Onshape moves the document's
+ * microversion with every change in the workspace, in any tab and by anyone, so an observation of
+ * an Assembly goes stale when one of its Part Studios changes. An undo puts the model back and may
+ * give back its old microversion too, so an observation from before the edit may hold again. Give it
+ * to a later read to make that read see the same model: if the tab on screen no longer shows it,
+ * the read fails instead of reading what shows now.
+ */
+export interface Observation {
+  /** The document's id. */
+  documentId: string;
+  /** The workspace's id. */
+  workspaceId: string;
+  /** The tab's id. */
+  elementId: string;
+  /** Whether the tab is a Part Studio or an Assembly. */
+  place: 'partStudio' | 'assembly';
+  /** The value of each of the tab's configuration inputs, as JSON sorted by input id, such as `{"List_size":"Small"}`, or `''` for a tab without inputs. */
+  configuration: string;
+  /** Onshape's id of the version of the document the read saw. */
+  microversion: string;
+}
+
+/**
+ * An edge by Onshape's id for it, and in an Assembly the path of its instance from the top, as
+ * `cadflow.selection` gives it. An `Item` is one as it is: only its `id` and `path` are read.
+ */
+export interface EdgeRef {
+  /** Onshape's id of the edge. */
+  id: string;
+  /** In an Assembly, the ids of the instances from the top down to the edge's. */
+  path?: string[];
+}
+
+/**
+ * One edge's length, or why it has none: `not-an-edge` for a face, vertex or part, `not-found` for
+ * an id the model does not have, `limit` for an edge past what one read measures, and `failed` when
+ * Onshape did not answer.
+ */
+export type EdgeLength = { edge: EdgeRef; length: Length } | { edge: EdgeRef; error: { code: 'not-an-edge' | 'not-found' | 'limit' | 'failed'; message: string } };
+
+/**
+ * The lengths of edges, read against one observation. `edges` has one entry for each edge asked
+ * for, in order: none is left out. A read measures at most 100 edges and starts none after 30 seconds;
+ * the rest answer `limit`. `complete` is true only when every edge has its length.
+ */
+export interface EdgeLengths {
+  /** The model the lengths were read against. */
+  observation: Observation;
+  /** Each edge with its length or why it has none. */
+  edges: EdgeLength[];
+  /** Whether every edge has its length. */
+  complete: boolean;
+}
+
+/** The lengths of the edges among what is selected, and what else is selected. */
+export interface SelectedEdgeLengths extends EdgeLengths {
+  /** What is selected that is not an edge, each by its id and kind, as `Selected` names it. */
+  skipped: { id: string; kind: string }[];
+}
+
+/** The model on screen, as reads are made against it. Part of the toolkit. Nothing here changes the model. */
+export interface ModelTools {
+  /**
+   * Answers the model the Part Studio or Assembly on screen shows now, which a later read can be
+   * made against.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it shows a version.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the model, or the Assembly is configured, which cadflow cannot yet observe.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const seen = await cadflow.model.observation();
+   * cadflow.log(`Read at ${seen.microversion} in ${seen.place}.`);
+   */
+  observation(): Promise<Observation>;
+  /**
+   * Measures edges, each by Onshape's Measure tool, and answers each one's length. Given the
+   * `observation` an earlier read answered, it reads that model or fails: it never reads another
+   * tab, a changed model or another configuration in its place. Without one, it reads the model
+   * on screen as you call.
+   * @places partStudio, assembly
+   * @throws invalid-args An edge is not an `EdgeRef`, there are more than 10,000, or the observation is not one `observation` answers.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it shows a version.
+   * @throws stale The model changed, or another configuration showed, since the observation, or before the read finished. Read again.
+   * @throws wrong-target The tab on screen is not the one the observation is of, or another showed before the read finished.
+   * @throws not-available Onshape's page has changed and cadflow cannot measure, or the Assembly is configured, which cadflow cannot yet observe.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const picked = (await cadflow.selection.items()).filter((item) => item.kind === 'edge');
+   * const seen = await cadflow.model.observation();
+   * const read = await cadflow.model.edgeLengths(picked, { observation: seen });
+   * for (const e of read.edges) cadflow.log(e.edge.id, 'length' in e ? `${e.length.value} mm` : e.error.code);
+   */
+  edgeLengths(edges: EdgeRef[], options?: { observation?: Observation }): Promise<EdgeLengths>;
+}
+
+/** Where a `Live` read is: stopped, reading with the last answer if there is one, ready with its answer, or failed with its error's code and message. */
+export type LiveState<T> = { status: 'stopped' } | { status: 'reading'; value?: T } | { status: 'ready'; value: T } | { status: 'failed'; error: { code: string; message: string } };
+
+/** A read kept up to date, as `cadflow.live` answers it. */
+export interface Live<T> {
+  /** Starts listening and reads at once. Starting it while it runs does nothing, so it never listens twice. */
+  readonly start: () => void;
+  /** Stops listening and drops a read still under way: nothing more is told until it starts again. Stopping it twice does nothing. */
+  readonly stop: () => void;
+  /** Reads again now, while it runs, as an event would make it. */
+  readonly refresh: () => void;
+  /** What it last told. */
+  readonly state: LiveState<T>;
 }
 
 /** One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen. */
@@ -4011,8 +4206,12 @@ export interface Cadflow {
   readonly variableStudio: VariableStudioTools;
   /** Turn and fit the 3D view, read and set its camera, named views, render mode, section, and highlight or isolate what is in it. */
   readonly view: ViewTools;
-  /** Read what is selected and what is under the pointer, and select by id. */
+  /** Read what is selected and what is under the pointer, measure the selected edges, and select by id. */
   readonly selection: SelectionTools;
+  /** Observe the model on screen, and measure edges against what you observed. */
+  readonly model: ModelTools;
+  /** Read, compare and convert lengths given as plain data. */
+  readonly lengths: Lengths;
   /** Run Onshape's own commands. */
   readonly onshape: OnshapeTools;
   /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code, and `progress` in host code too. */
@@ -4044,6 +4243,30 @@ export interface Cadflow {
    * cadflow.log('acme counted', 12, 'features');
    */
   log(...parts: unknown[]): void;
+  /**
+   * Keeps a read up to date, such as what a panel shows, and answers it stopped. Once started, it
+   * calls `read`, then again after each of the `events`: by default a change of the selection, the
+   * model, the place or one of your settings. It tells `onState` each state: reading, with the
+   * last answer while there is one, so what shows need not blank, then the answer or the error. One read runs at a time: events during a read make one more read after
+   * it, and the answer they made out of date is dropped, never told. A read that fails `stale` or
+   * `wrong-target` waits a moment for the change it saw to be told, and reads again then; only if
+   * none comes is the failure told. Stopped, it listens to
+   * nothing and tells nothing, and it stops when your package does. Each tab's code reads its own
+   * tab, so a slow read in one tab never shows in another. Start it when your panel shows and stop
+   * it when it closes; a read that should go on with no panel is yours to start and stop.
+   * @places onshape
+   * @throws invalid-args `read` or `onState` is not a function, or `events` is not a non-empty list of event names.
+   * @throws unknown-event `start` was given an event cadflow does not have.
+   * @example
+   * const { React } = cadflow.screen;
+   * const lengths = cadflow.live(() => cadflow.selection.edgeLengths(), () => panel.render());
+   * const panel = cadflow.screen.panel('acme.panel', () => {
+   *   lengths.start();
+   *   const { state } = lengths;
+   *   return React.createElement('p', null, state.status === 'ready' ? `${state.value.edges.length} edges` : state.status);
+   * }, { onClose: () => lengths.stop() });
+   */
+  live<T>(read: () => T | Promise<T>, onState: (state: LiveState<T>) => void, options?: { events?: EventName[] }): Live<T>;
 }
 
 declare global {

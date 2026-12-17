@@ -6,7 +6,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
@@ -19,11 +18,7 @@ const panelOpen = async (id: string) =>
   (await evaluate(id, "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);")) as boolean;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  // view.setCamera does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-  await app.untilModelDrawn('acme.measure');
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   const parts = (await evaluate('acme.measure', 'return (await cadflow.partStudio.parts()).map((p) => p.id);')) as string[];
   assert.ok(parts.length > 0, 'The scratch document has no part.');

@@ -54,7 +54,6 @@ try {
   const counted = await client.call(commandsRun, { id: 'acme.views.count' });
   saw(`acme.views.count: ${JSON.stringify(counted.result)}`);
   assert.equal(typeof (counted.result as { features?: unknown }).features, 'number');
-  await app.untilModelDrawn('acme.views');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.views.turn' })).result, { view: 'isometric' });
   await app.screenshot('turned-isometric');
 
@@ -93,8 +92,9 @@ try {
   await client.call(packagesTurnOff, { id: 'acme.views' });
   assert.equal(await command('acme.views.turn'), undefined);
   assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.package === 'acme.views'));
-  await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), /command-not-found|no command/i);
-  saw('off: its commands and keys are gone, in the same run');
+  // Asked for anyway, it says why it cannot run, rather than that there is no such command.
+  await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), /package-off|is turned off/i);
+  saw('off: its commands and keys are gone in the same run, and running one says its package is off');
   await app.screenshot('after-off');
 } finally {
   await app.quit();

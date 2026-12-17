@@ -141,9 +141,10 @@ const cell = (text: string) => text.replaceAll('|', '\\|');
 // such as `view` for `cadflow.view.fit`. A new namespace must be placed here. Each type has a page of
 // its own, outside the sidebar, so an area's page holds only its functions.
 const codePages = [
-  { slug: 'cadflow', title: 'The cadflow object', description: 'What every package gets: commands, settings, secrets, events, functions, tabs, notices, the log and the clipboard.', namespaces: ['commands', 'settings', 'secrets', 'events', 'functions', 'tabs', 'notify', 'log', 'clipboard'] },
+  { slug: 'cadflow', title: 'The cadflow object', description: 'What every package gets: commands, settings, secrets, events, functions, tabs, notices, the log, the clipboard and reads kept up to date.', namespaces: ['commands', 'settings', 'secrets', 'events', 'functions', 'tabs', 'notify', 'log', 'clipboard', 'live'] },
   { slug: 'document', title: 'Documents', description: 'Read and change the open document, and find other documents.', namespaces: ['document', 'documents'] },
   { slug: 'selection', title: "Selection and Onshape's commands", description: "Follow and change the selection, and run Onshape's own commands.", namespaces: ['selection', 'onshape'] },
+  { slug: 'model', title: 'The model and lengths', description: 'Name the model a read saw, measure its edges against it, and parse, compare and convert lengths.', namespaces: ['model', 'lengths'] },
   { slug: 'part-studio', title: 'Part Studios', description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, and export it.", namespaces: ['partStudio'] },
   { slug: 'variable-studio', title: 'Variable Studios', description: "Read and change a Variable Studio's variables.", namespaces: ['variableStudio'] },
   { slug: 'assembly', title: 'Assemblies', description: "Read and change an Assembly's instances, mates, connectors and Bill of Materials.", namespaces: ['assembly'] },

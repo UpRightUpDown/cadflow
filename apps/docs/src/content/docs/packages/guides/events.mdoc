@@ -57,7 +57,7 @@ A few things to know:
 
 ## Wait for the document
 
-A call that reads the document or the tab on screen, made before Onshape has opened the document, waits until it has, however long that takes. So code that reads the model as it starts just makes the call, whether it starts as the tab loads or after the document opened:
+A toolkit call made before Onshape has opened the document waits until it has, however long that takes. That holds for a call that reads other documents too, such as `cadflow.documents.find()`, since Onshape sets up its services as it opens the document. So code that reads the model as it starts just makes the call, whether it starts as the tab loads or after the document opened:
 
 ```ts
 cadflow.document

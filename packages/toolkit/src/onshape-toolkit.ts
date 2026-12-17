@@ -41,12 +41,12 @@ export interface OnshapePage {
 export function onshapeToolkit(root: unknown = globalThis): { toolkit: OnshapePage; screen: OnshapeScreen } {
   const world = pageWorld(root);
   const dialogs = dialogsKit(world);
-  const { watch } = pageKit(world, dialogs);
+  const { watch, drawn } = pageKit(world, dialogs);
   changesKit(world);
   commandsKit(world);
   documentKit(world);
-  viewKit(world);
-  shapesKit(world);
+  viewKit(world, drawn);
+  shapesKit(world, drawn);
   exportKit(world);
   importKit(world);
   const screen = screenKit(world, dialogs);
