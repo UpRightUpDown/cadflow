@@ -34,7 +34,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # The site never runs Electron, so the install skips the desktop workspace's download of it.
+      - run: npm ci --ignore-scripts
       - run: npm run check:site
       # Wrangler runs from npx, pinned, rather than as a dependency, so every other job's npm ci
       # skips its download.
