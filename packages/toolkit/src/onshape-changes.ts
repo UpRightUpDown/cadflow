@@ -909,7 +909,7 @@ export function changesKit(world: PageWorld): void {
         throw new RangeError(`${input} is a kind of input cadflow does not know (${String(kind)}).`);
       });
     } else {
-      throw new RangeError(`cadflow cannot set ${type}'s ${id} yet: it is a ${kind.replace(/^.*GBTMParameter/, '').toLowerCase()} parameter.`);
+      throw new RangeError(`cadflow cannot set ${type}'s ${id}: it is a ${kind.replace(/^.*GBTMParameter/, '').toLowerCase()} parameter.`);
     }
   };
 

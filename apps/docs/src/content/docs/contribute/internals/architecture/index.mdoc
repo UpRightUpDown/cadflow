@@ -60,7 +60,7 @@ cadflow starts no package in Onshape's own world, the one the toolkit uses, wher
 ## What each kind of page may do
 
 - **The shell's pages carry a bridge with full access,** so only a frame showing cadflow's own shell page may call an operation through it. The shell's pages never go anywhere else: a link dropped on one, or a window it opens, is refused. That way no web page can end up holding the bridge.
-- **A tab grants a page only full screen, writing to the clipboard and pointer lock.** Electron grants every other request by default, such as the camera or opening another program, where a browser would ask. cadflow refuses the rest until a screen exists that asks the person.
+- **A tab grants a page only full screen, writing to the clipboard and pointer lock.** Electron grants every other request by default, such as the camera or opening another program, where a browser would ask. cadflow refuses the rest.
 - **A tab's new windows open as tabs,** and keep their opener, so a form's POST and the page's link to the window it opened work as in a browser. Only HTTP, HTTPS, `blob:` and blank windows open; any other link type goes nowhere.
 - **A package tab is a secure origin of its own** on cadflow's package scheme, one per package. Its policy lets it load only its own package's files: no script written in the page, nothing from the network, no other package's files, and every network request is canceled as well, in case something slips past the policy. Its `cadflow` answers as the package its address names, never one a message names, so one package's tab cannot speak for another. No page code from the Onshape tabs runs in it.
 

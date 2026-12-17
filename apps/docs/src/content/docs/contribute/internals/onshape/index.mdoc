@@ -6,7 +6,7 @@ sidebar:
   label: Reaching the page
 ---
 
-`packages/toolkit` is the only code that names anything inside Onshape's page. These pages hold how it finds things there, what it relies on and the traps: this one how the toolkit reaches and reads the page, then changing the model in [a Part Studio](/contribute/internals/onshape/changing-the-model/), [an Assembly](/contribute/internals/onshape/changing-the-model-assembly/) and [parts, folders and other tabs](/contribute/internals/onshape/changing-the-model-parts-and-tabs/), [documents, tabs and commands](/contribute/internals/onshape/documents-and-tabs/) and [the 3D view and the screen](/contribute/internals/onshape/view-and-screen/). [Beyond the toolkit](/contribute/internals/onshape/beyond-the-toolkit/) and the pages after it hold the rest of the page: its socket, what the tab holds, the 3D view and Onshape's own screen.
+`packages/toolkit` is the only code that names anything inside Onshape's page. These pages hold how it finds things there, what it relies on and the traps: this one how the toolkit reaches and reads the page, then changing the model in [a Part Studio](/contribute/internals/onshape/changing-the-model/), [an Assembly](/contribute/internals/onshape/changing-the-model-assembly/) and [parts, folders and other tabs](/contribute/internals/onshape/changing-the-model-parts-and-tabs/), [documents, tabs and commands](/contribute/internals/onshape/documents-and-tabs/) and [the 3D view and the screen](/contribute/internals/onshape/view-and-screen/).
 
 ## How the toolkit reaches the page
 
@@ -16,7 +16,7 @@ Onshape's client is one webpack build. Its chunks are pushed onto `window.webpac
 
 - **Needles.** `Function.prototype.toString.call(require.m[id])` gives a module's source. A needle is stable text in it, such as a method definition or a string literal. All of a lookup's needles together must match exactly one module, then the export is picked by its method names.
 - **Read before requiring.** Requiring a module runs its code, so match on its source first.
-- **Needles that broke** held minified parameter names, matched an empty mirror module as well (`getOpenDocumentModel(){` alone), or sat in several menus (`case"exit_isolate"`).
+- **A needle holds no minified name**, and a lookup's needles together match no other module: `getOpenDocumentModel(){` alone also matches an empty mirror module, and `case"exit_isolate"` sits in several menus.
 - **`btTs` names survive minification**, but `btTs` exists only once a document loads, and Onshape makes no promise to keep it. The toolkit reaches its pieces through `btTs` alone. Needles find the same objects, but the toolkit does not fall back to them (see below).
 
 ### Onshape's services
@@ -43,7 +43,7 @@ Each thing the toolkit finds in the page is a piece, with the shape it must have
 - A page where Onshape never gets ready still reports what it found once the wait runs out.
 - `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
 
-The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape.
+The pieces come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape.
 
 ### How far `btTs` can be trusted
 
@@ -51,7 +51,7 @@ The pieces today come from `btTs`, Onshape's namespace of readable names, filled
 
 Onshape's own code writes `btTs` and reads it, so a release cannot drop it without changing that code too: with `btTs` blocked, Onshape's page stays blank. A release can still rename it, or move a path inside it, as part of a change to its own code. That is rarer than the change of minified names, but nothing rules it out, and it would take most of the toolkit at once: the document, the selection, the 3D view, the feature specs, the AngularJS services and Onshape's commands. What comes through webpack's `require`, such as the message classes, stays on.
 
-- **Nothing steadier covers it all.** `angular.element(document.body).injector()` gives other instances of the same service classes, and only some of its services are the objects `btTs.injector` holds. The needles in [Onshape's page, beyond the toolkit](/contribute/internals/onshape/beyond-the-toolkit/) still find the document controller, the document model, the undo list and the selection manager.
+- **Nothing steadier covers it all.** `angular.element(document.body).injector()` gives other instances of the same service classes, and only some of its services are the objects `btTs.injector` holds.
 - **Without `btTs`, Onshape works as before and cadflow cannot tell the place**, which reads as `none`. The tab waits for the document for its whole wait, then the self-test looks for every piece, turns off each one it cannot find, and the shell says so once. Every toolkit function that needs a missing piece answers `not-available` and names the piece. A Part Studio is never told it is the wrong place.
 - **The place is read one way**, from the document model's tab on screen. A tab that is no Part Studio or Assembly, such as a Drawing, turns nothing of changing, commands or the view off: the self-test looks for every piece only when the place reads `none`.
 
@@ -84,7 +84,7 @@ Onshape's server works both out; the Measure and Mass properties tools ask it ov
 
 - **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.
 - **Views animate.** `animateToStandardView`, `zoomFit` and `animateToView` return at once and turn the camera over the next half second, and `animateToStandardView` ignores a name it does not know. While one turn runs, Onshape drops any other, and the camera is all but where it ends a frame or two before the turn does. So every view function waits for the viewer's animation controller to say no turn is running, both before it starts and before it answers, and fails if the view never shows what it asked for.
-- **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.
+- **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` a moment later. "A document is open" means the address starts with `/documents/` and the document controller exists.
 - **Module numbers and export names change every build.** Find code by its text, never by number or export name.
 - **Watchers run inside Onshape's code.** A selection or version listener is called while Onshape is still changing things. The toolkit hands what it saw to cadflow on a task of its own, so a slow or failing package never holds Onshape up.
 - **The selection manager replaces its lists on a reset.** Keep the accessors, never the lists: the toolkit subscribes again whenever the place changes.
