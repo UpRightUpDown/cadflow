@@ -2,5 +2,3 @@
 *.png binary
 *.ico binary
 *.cmd text eol=crlf
-# Each change adds its own lines, so a merge keeps both sides'.
-apps/docs/src/content/docs/packages/changes.mdoc merge=union
