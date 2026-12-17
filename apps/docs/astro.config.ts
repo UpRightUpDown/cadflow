@@ -2,6 +2,7 @@ import markdoc from '@astrojs/markdoc';
 import starlight from '@astrojs/starlight';
 import type { StarlightUserConfig } from '@astrojs/starlight/types';
 import { defineConfig } from 'astro/config';
+import { madePages } from './src/made-pages.ts';
 import { sections } from './src/sections.ts';
 import { base, repository, site } from './src/site.ts';
 import { cadflowTheme } from './src/theme/index.ts';
@@ -18,6 +19,7 @@ export default defineConfig({
   base,
   trailingSlash: 'always',
   integrations: [
+    madePages(),
     starlight({
       title: 'cadflow',
       description: 'The IDE for CAD.',

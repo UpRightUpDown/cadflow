@@ -1,6 +1,6 @@
 {
   "name": "@cadflow/docs",
-  "description": "cadflow's docs site, published at cadflow.dev and read by the app.",
+  "description": "cadflow's docs site, published at cadflow.dev.",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,6 +13,7 @@
     "@astrojs/markdoc": "2.1.7",
     "@astrojs/starlight": "0.43.3",
     "@astrojs/starlight-markdoc": "0.7.0",
+    "@cadflow/ui": "*",
     "@fontsource-variable/source-sans-3": "5.3.2",
     "astro": "7.5.1",
     "astro-og-canvas": "0.13.3",

@@ -13,7 +13,6 @@
     "build": "electron-vite build"
   },
   "devDependencies": {
-    "@cadflow/api": "*",
     "@cadflow/contracts": "*",
     "@cadflow/control": "*",
     "@cadflow/runtime": "*",

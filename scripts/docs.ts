@@ -1,7 +1,9 @@
-// `npm run docs` writes the package API's generated docs. `npm run check:docs` (part of `npm run
-// check` and CI) fails when they are stale, when an API item has no doc comment or example, or when
-// an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript. The
-// examples run against Onshape in the api-examples scenario.
+// Makes the package API's docs, which no one commits. `--site` writes the pages the docs site makes
+// before it builds, and `--app` prints what the app's build puts into docs.read. `--app`, and `--site`
+// with `--inputs`, print the files the docs are made from, so a dev server makes them again when one
+// changes. `--check` (npm run check:docs) fails when an API item has no doc comment or example, when
+// an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript, or when
+// the docs cannot be made. The examples run against Onshape in the api-examples scenario.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { packageTypes } from '@cadflow/runtime/package-docs';
-import { docsProblems, examplesOf, manifestSchema, packagesDocs, readSources, renderAll, type Example } from './api-docs.ts';
+import { appFiles, docsProblems, examplesOf, inputs, manifestSchema, packagesDocs, readSources, siteFiles, type Example } from './api-docs.ts';
 import { root } from './run.ts';
 
 // Making a function from the code parses it without running it.
@@ -117,31 +119,37 @@ function exampleProblems(examples: Example[]): string[] {
 }
 
 const sources = readSources();
-const files = renderAll(sources);
-// The made folders hold only made pages, so a page no longer made, such as a renamed type's, goes.
-const stale = ['reference', 'types'].flatMap((folder) => {
-  const dir = join(root, packagesDocs, folder);
-  return existsSync(dir) ? readdirSync(dir).map((file) => `${packagesDocs}/${folder}/${file}`).filter((file) => !(file in files)) : [];
-});
+const mode = process.argv[2];
 
-if (process.argv.includes('--check')) {
+if (mode === '--check') {
   const problems = [...docsProblems(sources), ...exampleProblems(examplesOf(sources))];
+  try {
+    siteFiles(sources);
+    appFiles(sources);
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+  for (const problem of problems) console.error(problem);
+  if (problems.length > 0) process.exit(1);
+  console.log(`docs: every API item has its docs, and ${examplesOf(sources).filter((e) => e.lang !== 'sh').length} examples check.`);
+} else if (mode === '--site') {
+  const files = siteFiles(sources);
   for (const [file, text] of Object.entries(files)) {
     const path = join(root, file);
-    if (!existsSync(path) || readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== text) problems.push(`${file} is out of date. Run \`npm run docs\`.`);
+    // Only a changed page is written, so a dev server reloads only what changed.
+    if (existsSync(path) && readFileSync(path, 'utf8') === text) continue;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
   }
-  for (const file of stale) problems.push(`${file} is no longer made. Run \`npm run docs\`, which deletes it.`);
-  for (const problem of problems) console.error(problem);
-  if (problems.length > 0) process.exit(1);
-  console.log(`docs: ${Object.keys(files).length} generated files are current and ${examplesOf(sources).filter((e) => e.lang !== 'sh').length} examples check.`);
+  // The made folders hold only made pages, so a page no longer made, such as a renamed type's, goes.
+  for (const folder of ['reference', 'types']) {
+    const dir = join(root, packagesDocs, folder);
+    for (const file of existsSync(dir) ? readdirSync(dir) : []) if (!(`${packagesDocs}/${folder}/${file}` in files)) rmSync(join(dir, file));
+  }
+  if (process.argv.includes('--inputs')) console.log(JSON.stringify(inputs()));
+} else if (mode === '--app') {
+  console.log(JSON.stringify({ files: appFiles(sources), inputs: inputs() }));
 } else {
-  const problems = docsProblems(sources);
-  for (const problem of problems) console.error(problem);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), text);
-  }
-  for (const file of stale) rmSync(join(root, file));
-  console.log(`Wrote ${Object.keys(files).length} files${stale.length > 0 ? ` and deleted ${stale.join(', ')}` : ''}.`);
-  if (problems.length > 0) process.exit(1);
+  console.error('Run it with --check, --site or --app.');
+  process.exit(1);
 }

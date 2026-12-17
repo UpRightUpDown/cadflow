@@ -1,12 +1,10 @@
 {
   "name": "@cadflow/api",
   "version": "0.1.0",
-  "description": "The types of cadflow's package api, the JSON Schema of a package's manifest, and llms.txt, the map of the docs an agent reads first.",
+  "description": "The types of cadflow's package api, with the doc comments the reference is made from.",
   "private": true,
   "license": "UNLICENSED",
   "exports": {
-    "./cadflow.d.ts": "./cadflow.d.ts",
-    "./llms.txt": "./llms.txt",
-    "./manifest.schema.json": "./manifest.schema.json"
+    "./cadflow.d.ts": "./cadflow.d.ts"
   }
 }

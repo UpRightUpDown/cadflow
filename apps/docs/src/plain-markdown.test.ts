@@ -10,7 +10,7 @@ const page = (...lines: string[]) => ['---', 'title: Build it', 'description: Ho
 
 describe('plainMarkdown', () => {
   it('starts with the title as a heading, and leaves out the rest of the frontmatter and comments', () => {
-    expect(plainMarkdown(page('<!-- Made by npm run docs -->', '', 'Text.'))).toBe('# Build it\n\nText.\n');
+    expect(plainMarkdown(page('<!-- A note for whoever edits it -->', '', 'Text.'))).toBe('# Build it\n\nText.\n');
   });
 
   it('turns callouts into quotes that name their kind', () => {
@@ -57,9 +57,11 @@ describe('plainMarkdown', () => {
     expect(() => plainMarkdown(page('{% youtube id="x" /%}'))).toThrow(/youtube/);
   });
 
+  // The made reference and type pages are not in the repo; scripts/api-docs.test.ts converts those.
   it('converts every page of the site', () => {
     const folder = join(import.meta.dirname, 'content/docs');
-    const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(?:md|mdoc)$/.test(file));
+    const made = /^packages[\\/](?:reference|types)[\\/]/;
+    const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(?:md|mdoc)$/.test(file) && !made.test(file));
     expect(files.length).toBeGreaterThan(30);
     for (const file of files) {
       const text = plainMarkdown(readFileSync(join(folder, file), 'utf8'));

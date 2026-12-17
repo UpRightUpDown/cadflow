@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { examplesOf, manifestProblems, manifestSchema, packagesDocs, renderLlms, renderReference, renderTypes, typeOf, type Sources } from './api-docs.ts';
+import { appFiles, appLink, examplesOf, manifestProblems, manifestSchema, packagesDocs, readSources, renderLlms, renderReference, renderTypes, typeOf, type Sources } from './api-docs.ts';
 import { root } from './run.ts';
 
 const declarations = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
@@ -46,7 +46,7 @@ describe('renderReference', () => {
 
   it('splits the reference into pages, each with a title for the site and no edit link', () => {
     expect(pages.map((p) => p.slug)).toEqual(['cadflow', 'document', 'selection', 'part-studio', 'variable-studio', 'assembly', 'view', 'screen', 'host', 'types', 'manifest', 'operations', 'operations-commands', 'operations-packages']);
-    for (const { text } of pages) expect(text).toMatch(/^---\n# Made by `npm run docs`.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d+\n---\n/);
+    for (const { text } of pages) expect(text).toMatch(/^---\n# Made by scripts\/docs\.ts.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d+\n---\n/);
   });
 
   it('gives each function its signature, places, errors and example', () => {
@@ -86,7 +86,7 @@ describe('renderTypes', () => {
 
   it("gives each type a page outside the sidebar, by its name in lower case", () => {
     expect(types.find((t) => t.title === 'StandardView')?.slug).toBe('standardview');
-    for (const { text } of types) expect(text).toMatch(/^---\n# Made by `npm run docs`.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\n---\n/);
+    for (const { text } of types) expect(text).toMatch(/^---\n# Made by scripts\/docs\.ts.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\n---\n/);
   });
 
   it('links the functions and types that use it, and the types it names', () => {
@@ -136,7 +136,7 @@ const guide = [
   '',
 ].join('\n');
 
-const sources: Sources = { declarations, guides: [{ file: 'first.mdoc', text: guide }] };
+const sources: Sources = { declarations, guides: [{ file: 'first.mdoc', text: guide }], changes: '---\ntitle: API changes\n---\n' };
 
 const guideExists = (link: string) => link.startsWith('guides/') && existsSync(join(root, packagesDocs, link.replace(/\.md$/, '.mdoc')));
 
@@ -160,6 +160,34 @@ describe('renderLlms', () => {
     const known = ['guides/first.md', ...renderReference(declarations).map((p) => `reference/${p.slug}.md`), ...renderTypes(declarations).map((p) => `types/${p.slug}.md`), 'changes.md'];
     expect(links).toEqual(expect.arrayContaining(['guides/first.md', 'reference/cadflow.md', 'reference/operations.md', 'types/standardview.md']));
     expect(links.filter((link) => !known.includes(link) && !guideExists(link))).toEqual([]);
+  });
+});
+
+describe('appLink', () => {
+  it('points links to pages the app serves by their path, and the rest to the site', () => {
+    expect(appLink('/packages/guides/first-package/#install-it')).toBe('guides/first-package.md#install-it');
+    expect(appLink('/packages/reference/view/')).toBe('reference/view.md');
+    expect(appLink('/packages/types/standardview/')).toBe('types/standardview.md');
+    expect(appLink('/packages/changes/')).toBe('changes.md');
+    expect(appLink('/packages/')).toBe('llms.txt');
+    expect(appLink('/use/packages/')).toBe('https://cadflow.dev/use/packages/');
+  });
+});
+
+describe('appFiles', () => {
+  const files = appFiles(readSources());
+
+  it('serves every file llms.txt links to, and the types and schema as they are', () => {
+    const links = [...files['llms.txt']!.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]!);
+    expect(links.filter((link) => !(link in files))).toEqual([]);
+    expect(files['cadflow.d.ts']).toBe(declarations.replaceAll('\r\n', '\n'));
+    expect(JSON.parse(files['manifest.schema.json']!)).toEqual(manifestSchema());
+  });
+
+  it('serves each page as plain Markdown, with no Markdoc tag or site path left', () => {
+    const pages = Object.entries(files).filter(([file]) => file.endsWith('.md'));
+    expect(pages.length).toBeGreaterThan(30);
+    for (const [file, text] of pages) expect({ file, left: /\{%|\]\(\/(?!\/)/.exec(text.replaceAll(/```[\s\S]*?```/g, ''))?.[0] }).toEqual({ file, left: undefined });
   });
 });
 
