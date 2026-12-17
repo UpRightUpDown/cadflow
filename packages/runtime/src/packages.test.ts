@@ -2897,6 +2897,29 @@ describe('proposals', () => {
       world.refuse = { code: 'wrong-place', message: 'The tab on screen is a Drawing.' };
     };
     expect(await ask(909, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    // The geometry read itself meets the move: a Drawing it cannot read, an edge the new tab lacks, or
+    // a read cut short. Each is the wrong target once the tab is seen elsewhere.
+    world.refuse = null;
+    world.duringGeometry = () => {
+      throw { code: 'wrong-place', message: 'The tab on screen is a Drawing.' };
+    };
+    expect(await ask(910, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    world.duringGeometry = () => {
+      Object.assign(world.shown, { elementId: 'e7' });
+      world.kinds.JHK = 'face';
+    };
+    expect(await ask(911, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    Object.assign(world.shown, { elementId: 'e1' });
+    world.duringGeometry = () => {
+      Object.assign(world.shown, { elementId: 'e7' });
+      throw { code: 'failed', message: 'The tab on screen changed while cadflow read its geometry.' };
+    };
+    expect(await ask(912, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    // In the same tab, an edge that is not one is still the caller's mistake.
+    Object.assign(world.shown, { elementId: 'e1' });
+    world.duringGeometry = () => {};
+    expect(await ask(913, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'invalid-args' } });
+    delete world.kinds.JHK;
     expect(packages.proposals.list(undefined)).toHaveLength(1);
   });
 
