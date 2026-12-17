@@ -5,7 +5,7 @@
 // cadflow is back. Closing it unpairs it. In light and dark.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,9 +64,9 @@ async function chooseTarget(page: Page, title: string) {
 const pressTool = (page: Page, title: string) => press(page, `//nav//button[starts-with(normalize-space(.), ${JSON.stringify(title)})]`);
 
 // Types into a box as a person does: put the caret in it, select what is there, type over it.
-async function typeInto(page: Page, id: string, text: string) {
+async function typeInto(page: Page, id: string, typed: string) {
   await page.read(`(() => { const box = document.getElementById(${JSON.stringify(id)}); box.focus(); box.select(); })()`);
-  await typeText(page, text);
+  await typeText(page, typed);
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -74,7 +74,11 @@ for (const theme of ['light', 'dark'] as const) {
   const { userFolder, run } = app;
   const station = startStation(userFolder, theme);
   let overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
-  const page = await findPage(station.folder, 'the station', (url) => url.endsWith('index.html'));
+  // Matched by its title, which it has only once it has parsed past its <title>: read from the
+  // moment its target appeared, the station took 17 to 25 s to load.
+  // Chromium writes the station's DevTools port file, port then address, a moment after it starts.
+  await poll("the station's DevTools", async () => readFileSync(join(station.folder, 'DevToolsActivePort'), 'utf8').split('\n').filter(Boolean).length >= 2);
+  const page = await findPage(station.folder, 'the station', (url, title) => url.endsWith('index.html') && title === 'Inspection station');
   try {
     const { tab } = await app.client.call(tabsOpen, { url: 'https://example.com/' });
     // A package with host code starts off until someone turns it on.
