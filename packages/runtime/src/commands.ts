@@ -76,6 +76,7 @@ interface CommandDescription {
   unavailable?: Unavailable;
   package?: string;
   takes?: string;
+  accepts?: string;
   args?: ValueType;
   defaults?: Record<string, string | number | boolean>;
   result?: ValueType;
@@ -215,12 +216,12 @@ export class Commands {
     }
     let args: JsonObject;
     try {
-      args = checkedArgs(spec, options.args ?? {}, 'these arguments');
+      args = checkedArgs(spec, asked.args, 'these arguments');
     } catch (error) {
       throw refuse(error as OperationError);
     }
     const event: CommandEvent = { command: id, args, source: options.source };
-    const captured = spec.capture?.(asked);
+    const captured = spec.capture?.({ args });
     // The command may have gone while the chain ran, as when a handler turned its package off, or
     // come back as another version, as when its package reloaded: then it does not run, since the
     // caller asked for this one. A tab's answer ends the chain, so the command runs for whoever

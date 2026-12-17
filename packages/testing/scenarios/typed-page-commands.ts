@@ -61,7 +61,7 @@ try {
         const { command } = await client.call(commandsDescribe, { id: 'acme.typed.selected' });
         return command.unavailable?.code === 'wrong-place' ? command.unavailable : undefined;
       });
-      assert.deepEqual(elsewhere, { code: 'wrong-place', message: 'Count the selected edges works in Part Studios, not in the tab on screen.' });
+      assert.deepEqual(elsewhere, { code: 'wrong-place', message: 'Count the selected edges works in Part Studios, not in the active tab.' });
       assert.deepEqual(await refusal(client.call(commandsRun, { id: 'acme.typed.selected' })), elsewhere);
       saw(`in the Assembly, running it answered ${JSON.stringify(elsewhere)}`);
     },

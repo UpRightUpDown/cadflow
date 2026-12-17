@@ -181,10 +181,10 @@ const commandDescription = z.object({
   id: z.string().describe('Such as acme.count'),
   title: z.string(),
   keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
-  available: z.boolean().describe('Whether it can run now, in the tab on screen'),
+  available: z.boolean().describe('Whether it can run now, in the active tab'),
   unavailable: z
     .object({
-      code: z.string().describe('package-off: its package is not on. wrong-place: the tab on screen is not one of its places. not-available: anything else, such as no document on screen or a host that is off'),
+      code: z.string().describe('package-off: its package is not on. wrong-place: the active tab is not one of its places. not-available: anything else, such as no document in the active tab or a host that is off'),
       message: z.string().describe('Why, in words for the person'),
     })
     .optional()
@@ -231,11 +231,11 @@ export const commandsRun = defineOperation({
   errors: {
     ...commandNotFound,
     'package-off': "The command's package is installed but turned off, or cannot be used because its manifest has a mistake.",
-    'wrong-place': 'The tab on screen is not one of the places the command works in.',
+    'wrong-place': 'The active tab is not one of the places the command works in.',
     'tab-not-found': 'No open tab has that id.',
     'space-not-found': 'No space has that id.',
     'node-not-found': 'No pane or split has that id.',
-    'not-available': 'The command cannot run now, as when no document is on screen, its package has not started or failed as it started there, or its package is on but waits for another.',
+    'not-available': 'The command cannot run now, as when no document is in the active tab, its package has not started or failed as it started there, or its package is on but waits for another.',
     'missing-args': 'A required argument was not given and has no default. The error names each field.',
     'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
     'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",

@@ -419,7 +419,7 @@ describe('Packages', () => {
     const refused = commands.run('acme.views.turn', { source: 'outside' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
     await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
-    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the tab on screen.' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the active tab.' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
@@ -430,7 +430,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'hello' });
     const listed = (id: string) => commands.list([]).find((c) => c.id === id);
     expect(listed('acme.panels.side.show')).toMatchObject({ title: 'Show Acme', package: 'acme.panels', available: false });
-    expect(packages.describeCommand('acme.panels.side.show')?.unavailable).toEqual({ code: 'not-available', message: 'Show Acme cannot run yet: Acme views has not started in the tab on screen.' });
+    expect(packages.describeCommand('acme.panels.side.show')?.unavailable).toEqual({ code: 'not-available', message: 'Show Acme cannot run yet: Acme views has not started in the active tab.' });
     expect(commands.suggested()).toContainEqual({ command: 'acme.panels.side.show', keys: 'Alt+A', package: 'acme.panels' });
     // The page counts them as the package's commands, for its toolbar, menu and top row.
     expect(tab.last('packages')!.packages[0]!.commands).toEqual([
@@ -2088,7 +2088,7 @@ describe("a package's typed command", () => {
     const tab = page(packages, 1);
     packages.pages.setActive(() => 1);
     packages.pages.receive(1, { type: 'hello' });
-    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'not-available', message: 'Find short edges cannot run yet: Shop has not started in the tab on screen.' }, package: { state: 'on' } });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'not-available', message: 'Find short edges cannot run yet: Shop has not started in the active tab.' }, package: { state: 'on' } });
     packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
     packages.pages.receive(1, { type: 'place', place: 'assembly' });
     expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'wrong-place' } });
@@ -2163,7 +2163,7 @@ describe("a package's typed command", () => {
     packages.pages.receive(2, { type: 'failed', package: 'shop', revision, message: 'x is not defined' });
     expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'wrong-place' } });
     active = 2;
-    expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'not-available', message: 'Find short edges cannot run: Shop failed as it started in the tab on screen.' } });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'not-available', message: 'Find short edges cannot run: Shop failed as it started in the active tab.' } });
   });
 
   it('says its package waits, rather than blaming the tab, while a package it requires is off', async () => {

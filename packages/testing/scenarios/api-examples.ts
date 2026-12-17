@@ -142,7 +142,7 @@ try {
       inAssemblyTab = true;
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
       // A command for Variable Studios is not offered in an Assembly.
-      await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'not-available', message: /cannot run now/ });
+      await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'wrong-place', message: /works in Variable Studios/ });
     }
     if (placeOf(example) === 'tab' && !ownTab) {
       await client.call(commandsRun, { id: 'acme.examples.show' });

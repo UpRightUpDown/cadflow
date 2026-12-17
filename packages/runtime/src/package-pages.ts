@@ -791,15 +791,15 @@ export class PackagePages {
     return this.whyNot(pkg, '', places) === undefined;
   }
 
-  /** Why a package's command cannot run in the tab on screen, or nothing when it can. */
+  /** Why a package's command cannot run in the active tab, or nothing when it can. */
   whyNot(pkg: string, title: string, places: readonly Place[]): { code: string; message: string } | undefined {
     const page = this.#activePage();
-    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and none is on screen.` };
+    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and the active tab is not one.` };
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
-    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in the tab on screen.` };
-    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the tab on screen.` };
+    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in the active tab.` };
+    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the active tab.` };
     const inPlace = places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
-    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in the tab on screen.` };
+    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in the active tab.` };
   }
 
   /** Whether a package's panel is open in the tab on screen. */
