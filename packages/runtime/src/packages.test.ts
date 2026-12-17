@@ -1704,10 +1704,11 @@ describe('Packages with hosts', () => {
     packages.pages.receive(1, { type: 'hello' });
     const call = packages.pages.callFunction('cadflow.document.info', {}).catch((error: unknown) => error);
     const counting = packages.callFunction('acme.parts.read', { file: 'count' });
-    await vi.waitUntil(() => packages.hosts.tasks().length === 1);
+    // Both can be stopped before the first Stop.
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1 && packages.pages.newestCall() !== null, { timeout: 3000 });
     await commands.run('app.stop', { source: 'shell' });
     expect(await counting).toEqual({ result: 'canceled' });
-    await vi.waitUntil(() => commands.available('app.stop'), { timeout: 3000 });
+    expect(packages.pages.newestCall()).not.toBeNull();
     await commands.run('app.stop', { source: 'shell' });
     expect(await call).toMatchObject({ code: 'canceled' });
   });

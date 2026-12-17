@@ -26,8 +26,8 @@ try {
   assert.equal(await stoppable(), false, 'Stop what is running can run with no step running.');
 
   const changes = Array.from({ length: 12 }, (_, i) => ({ add: { type: 'assignVariable', parameters: { name: `stop${i + 1}`, lengthValue: `${i + 1} mm` } } }));
-  // Stop can run as soon as the call reaches the tab, before its step starts, and would end only
-  // the call then. The step runs once its first change shows.
+  // Stop can run once the call has run a moment, which may be before its step starts, and would
+  // end only the call then. The step runs once its first change shows.
   let seen = (await client.call(eventsRead, {})).next;
   const step = client.call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes } });
   for (let reads = 0; ; reads++) {
