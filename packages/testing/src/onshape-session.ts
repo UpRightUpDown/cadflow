@@ -1,11 +1,10 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appQuit, tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
-import { launch } from '@cadflow/control/launch';
-import { startWithDevtools } from './devtools.ts';
+import { findPage, onOnshape, startWithDevtools } from './devtools.ts';
 import { poll } from './poll.ts';
 
 // One Onshape session, shared by every test run at once.
@@ -13,8 +12,8 @@ import { poll } from './poll.ts';
 // A person signs the test account in once with `npm run sign-in`, in cadflow on a profile kept in
 // the home folder, outside every repository. Chromium keeps the session in that profile's cookie
 // store. Each run starts on a fresh profile with a copy of the store, so it is signed in as the
-// person was. Onshape lets many browsers use one session at once, and every run renews it. Onshape
-// ends it after four idle hours, and then a run stops at once: only a person signs in.
+// person was. Onshape lets many browsers use one session at once, and ends it about four hours
+// after the sign-in, however much runs use it. Then a run stops at once: only a person signs in.
 
 const keptProfile = join(homedir(), '.cadflow-test-session', 'profile');
 // Chromium's cookie store in a profile. Only on Windows does Chromium keep it in Network, where its
@@ -32,12 +31,7 @@ export const quietStart = '{ "tabs.restore": false, "tabs.home": "https://exampl
  * ended, it quits the app and throws.
  */
 export async function startSignedIn(options: Parameters<typeof startWithDevtools>[0], address: string): Promise<Awaited<ReturnType<typeof startWithDevtools>> & { tab: number }> {
-  if (!existsSync(join(keptProfile, cookieStore))) throw new Error(`No one has signed in to the shared Onshape test session on this computer. ${ask}`);
-  cpSync(join(keptProfile, cookieStore), join(options.profile, cookieStore));
-  const settings = join(options.userFolder, 'settings.json');
-  mkdirSync(options.userFolder, { recursive: true });
-  if (!existsSync(settings)) writeFileSync(settings, quietStart);
-  const started = await startWithDevtools(options);
+  const started = await startOnSession(options);
   try {
     const { tab } = await started.client.call(tabsOpen, { url: address });
     await shows(started.client, tab.id, address);
@@ -46,6 +40,43 @@ export async function startSignedIn(options: Parameters<typeof startWithDevtools
     // The caller gets no app to quit, so this closes it.
     await started.quit();
     throw error;
+  }
+}
+
+// Starts the built app as `startWithDevtools` does, on a fresh `profile` with a copy of the kept
+// cookie store. A user folder with no settings yet gets `quietStart`.
+function startOnSession(options: Parameters<typeof startWithDevtools>[0]): ReturnType<typeof startWithDevtools> {
+  if (!existsSync(join(keptProfile, cookieStore))) throw new Error(`No one has signed in to the shared Onshape test session on this computer. ${ask}`);
+  cpSync(join(keptProfile, cookieStore), join(options.profile, cookieStore));
+  const settings = join(options.userFolder, 'settings.json');
+  mkdirSync(options.userFolder, { recursive: true });
+  if (!existsSync(settings)) writeFileSync(settings, quietStart);
+  return startWithDevtools(options);
+}
+
+/**
+ * Page code that answers whether the page is signed in to Onshape, or null while it cannot tell
+ * yet. It asks as Onshape's own pages ask, for the current user, whom Onshape answers with no one
+ * once a session has ended. The address alone does not tell: a page can sit on /documents a while
+ * after its session has ended.
+ */
+export const session = `(async () => {
+  if (location.origin !== 'https://cad.onshape.com' || document.readyState !== 'complete') return null;
+  if (location.pathname.startsWith('/signin')) return 'signed-out';
+  const answer = await fetch('/api/users/session', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+  return answer.status === 200 ? 'signed-in' : answer.status === 204 ? 'signed-out' : null;
+})()`;
+
+// Whether a fresh profile with a copy of the kept cookie store is signed in, as each run's is.
+async function sessionKept(env: NodeJS.ProcessEnv): Promise<boolean> {
+  const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
+  const profile = join(run, 'profile');
+  const { client, quit } = await startOnSession({ userFolder: join(run, 'user'), profile, env });
+  try {
+    const seen = await onOnshape(client, profile, (page) => poll('Onshape to say whether the kept session signs a new profile in', () => page.read<string | null>(session)));
+    return seen === 'signed-in';
+  } finally {
+    await quit();
   }
 }
 
@@ -75,33 +106,28 @@ async function shows(client: ControlClient, tab: number, address: string): Promi
 }
 
 // npm run sign-in: a person signs in to the test account in cadflow on the kept profile, and it quits
-// once Onshape has let them in, so Chromium writes its cookie store whole. From source, so the store
-// is plain text, which a run from source and an installed cadflow (CADFLOW_APP) can both read.
+// once Onshape answers the page as signed in, so Chromium writes its cookie store whole. Then it
+// checks the store as runs use it. From source, so the store is plain text, which a run from source
+// and an installed cadflow (CADFLOW_APP) can both read.
 if (import.meta.main) {
   const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
   writeFileSync(join(userFolder, 'settings.json'), '{ "tabs.restore": false, "tabs.home": "https://cad.onshape.com/signin" }\n');
   const { CADFLOW_APP: _installed, ...env } = process.env;
-  const { client, child } = await launch({ userFolder, profile: keptProfile, detached: false, show: true, env });
-  // The user folder is new, so no other cadflow runs on it and this one has a process.
-  let closed = false;
-  const exited = new Promise<void>((done) =>
-    child!.once('exit', () => {
-      closed = true;
-      done();
-    }),
-  );
+  const { exited, quit } = await startWithDevtools({ userFolder, profile: keptProfile, show: true, env });
   console.log('Sign in to the Onshape test account in the cadflow window. It closes once Onshape lets you in, or after half an hour.');
-  // Onshape sends a person it let in from its sign-in page to their documents.
-  const inside = poll('a sign-in', async () => (await client.call(tabsList, {})).tabs.some(({ url }) => url.startsWith('https://cad.onshape.com/documents')), 30 * 60_000);
+  // A window the person closes ends the wait at once, as its page can no longer be read.
+  const inside = findPage(keptProfile, "Onshape's sign-in page", (url) => url.startsWith('https://cad.onshape.com/')).then((page) =>
+    poll('a sign-in', async () => (await page.read(session)) === 'signed-in', 30 * 60_000).finally(() => page.close()),
+  );
   const signedIn = await Promise.race([inside.then(() => true, () => false), exited.then(() => false)]);
-  // Quit by cadflow itself, so Chromium writes its cookie store whole.
-  if (!closed) {
-    // The person may close the window at the same moment, and outside control stops answering first.
-    await client.call(appQuit, {}).catch(() => undefined);
-    await exited;
-  }
-  await client.close();
-  console.log(signedIn ? `Signed in. Test runs now start from the session kept in ${keptProfile}.` : 'Onshape did not let you in before cadflow closed. Run `npm run sign-in` again.');
+  // Quit by cadflow itself, so Chromium writes its cookie store whole. The person may have closed the
+  // window already, and outside control stops answering first.
+  await quit();
+  await exited;
   rmSync(userFolder, { recursive: true, force: true });
-  process.exit(signedIn ? 0 : 1);
+  const kept = signedIn && (await sessionKept(env));
+  if (kept) console.log(`Signed in. Test runs now start from the session kept in ${keptProfile}.`);
+  else if (signedIn) console.log(`Onshape let you in, but a new profile with a copy of the cookie store kept in ${keptProfile} is not signed in, so test runs would not be. Run \`npm run sign-in\` again.`);
+  else console.log('Onshape did not let you in before cadflow closed. Run `npm run sign-in` again.');
+  process.exit(kept ? 0 : 1);
 }
