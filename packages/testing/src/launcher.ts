@@ -196,7 +196,7 @@ export async function launchOnshape(
   const app = await launchApp({ ...options, onshape: document });
   const name = `scenario ${basename(app.run)}`;
   // Said when a branch may outlive its run: a later run deletes it, as it does a killed run's.
-  const kept = (stays: string, why: Error) => `This run's branch ${name} ${stays} in the scratch document, as deleting it failed: ${why.message} The first run an hour after this one ends deletes it.`;
+  const kept = (stays: string, why: Error) => `This run's branch ${name} ${stays} in the scratch document, as deleting it failed: ${why.message} The next run on this computer deletes it.`;
   let branch: string;
   try {
     claimRun(app.run);
@@ -221,6 +221,8 @@ export async function launchOnshape(
         () => null,
         (why: Error) => why,
       );
+      // Said now as well, as quitting a cadflow that has gone throws too.
+      if (left) console.error(`  ${kept('stays', left)}`);
       await app.quit();
       if (left) throw new Error(kept('stays', left), { cause: left });
     },

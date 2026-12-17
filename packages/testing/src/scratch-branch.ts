@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
@@ -61,19 +61,22 @@ const alive = (pid: number): boolean => {
 };
 
 /**
- * The branches among `workspaces` whose run has ended: named for a run folder in `runs` that
- * changed over an hour ago, with no live process named in it. A branch whose folder is not on this
- * computer may be another computer's run, and is left alone.
+ * The branches among `workspaces` whose run has ended: named for a run folder in `runs` whose
+ * process is gone. A branch with no such folder, or no process named in it, is left alone: it may
+ * be another computer's run, or one that has not named its process yet. A process id the system
+ * has given again only delays the delete until that process ends.
  */
-export function ended(workspaces: { id: string; name: string }[], runs = tmpdir(), now = Date.now()): { id: string; name: string }[] {
+export function ended(workspaces: { id: string; name: string }[], runs = tmpdir()): { id: string; name: string }[] {
   return workspaces.filter(({ name }) => {
     const run = /^scenario (cadflow-scenario-[A-Za-z0-9]+)$/.exec(name)?.[1];
     if (!run) return false;
-    const folder = statSync(join(runs, run), { throwIfNoEntry: false });
-    if (!folder || now - folder.mtimeMs < 3_600_000) return false;
-    const pidFile = join(runs, run, runProcess);
-    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : NaN;
-    return !(Number.isInteger(pid) && pid > 0 && alive(pid));
+    let pid: number;
+    try {
+      pid = Number(readFileSync(join(runs, run, runProcess), 'utf8'));
+    } catch {
+      return false;
+    }
+    return Number.isInteger(pid) && pid > 0 && !alive(pid);
   });
 }
 
@@ -87,7 +90,7 @@ export async function makeBranch(client: ControlClient, url: string, name: strin
       await call('cadflow.document.deleteWorkspace', { workspace: left.id }).then(
         () => console.log(`  deleted the branch ${left.name}, left by a run that ended`),
         // Another run may have deleted it first.
-        (error: Error & { code?: string }) => error.code === 'not-found' || console.error(`  the scratch document keeps the branch ${left.name}, left by a run that ended: ${error.message}`),
+        (error: Error & { code?: string }) => error.code === 'not-found' || console.error(`  could not delete the branch ${left.name}, left by a run that ended: ${error.message}`),
       );
     }
     return ((await call('cadflow.document.branch', { version: startVersion, name })) as { workspaceId: string }).workspaceId;
