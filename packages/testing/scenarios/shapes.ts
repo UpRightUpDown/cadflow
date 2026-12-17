@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesReload } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
+import { elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
@@ -22,14 +23,13 @@ const app = await launchOnshape({
 const { client, document, assembly } = app;
 const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;
 const drawn = (id: string) => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
-const elementOf = (address: string) => /\/e\/([0-9a-f]+)/.exec(address)![1]!;
 
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
   // view.setCamera does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document.split('?')[0]!));
+  const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   // What cadflow has put in Onshape's scene: interface elements, those holding cadflow's meshes,
   // and its copies' nodes. Read
   // from the view on screen, or with `kept` from the one read last, after another tab shows.
@@ -144,7 +144,7 @@ try {
     "Onshape's tab for the Assembly under the pointer",
     () =>
       page.read<{ x: number; y: number } | null>(`(() => {
-        const id = ${JSON.stringify(elementOf(assembly))};
+        const id = ${JSON.stringify(elementIdOf(assembly))};
         const tab = [...document.querySelectorAll('*')].find((e) => [...e.attributes].some((a) => a.value === id) && e.getBoundingClientRect().width > 0);
         if (!tab) return null;
         const box = tab.getBoundingClientRect();
@@ -156,7 +156,7 @@ try {
   await press(page, tabAtFoot);
   // Off the tab again, so its hover card is not in the picture.
   await move(page, { x: tabAtFoot.x, y: 300 });
-  await poll('the Assembly on screen', async () => (await page.read<string>('location.href')).includes(elementOf(assembly)), 30_000);
+  await poll('the Assembly on screen', async () => (await page.read<string>('location.href')).includes(elementIdOf(assembly)!), 30_000);
   // The page runtime takes it away by itself, before anything asks for it again.
   await poll('the shapes gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
   const ended = await poll('the shapes ended', async () => {

@@ -3,8 +3,8 @@
 // there is refused with Onshape's message. Then it puts the part in the Assembly and exports that to STEP and STL.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
 
 const app = await launchOnshape({
@@ -50,7 +50,7 @@ try {
   saw(`a part that is not there: ${missing.message}`);
 
   await client.call(tabsOpen, { url: assembly });
-  const source = parseAddress(document).element;
+  const source = elementIdOf(document)!;
   await evaluate(`return await cadflow.assembly.change([{ insert: { from: '${source}', part: '${part.id}' } }]);`);
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as Exported;
   assert.ok(bytes(whole).toString('latin1').startsWith('ISO-10303-21;'), JSON.stringify(whole).slice(0, 300));

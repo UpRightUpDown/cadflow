@@ -141,7 +141,7 @@ export async function onOnshape<T>(client: ControlClient, profile: string, act: 
   const before = new Set((await pages(port)).map((target) => target.id));
   const { tab } = await client.call(tabsOpen, { url });
   try {
-    const target = await poll('the new tab', async () => (await pages(port)).find((t) => !before.has(t.id) && t.url.startsWith('https://cad.onshape.com/')));
+    const target = await poll('the new tab', async () => (await pages(port)).find((t) => !before.has(t.id) && t.url.startsWith(`${new URL(url).origin}/`)));
     const page = await Page.open(target.webSocketDebuggerUrl);
     try {
       return await act(page);

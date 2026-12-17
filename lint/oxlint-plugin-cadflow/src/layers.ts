@@ -17,6 +17,12 @@ const allowed: Record<string, readonly string[]> = {
   api: [],
 };
 
+// Single modules a workspace may import from a layer it may not otherwise reach. The scenarios
+// read and build Onshape addresses with the toolkit's own reading of them, so there is one.
+const allowedModules: Record<string, readonly string[]> = {
+  testing: ['@cadflow/toolkit/onshape-address'],
+};
+
 // The workspace a file belongs to, from its path relative to the repo root, so a folder named
 // "packages" deep inside a workspace is not mistaken for another workspace.
 export function workspaceOf(file: string, root: string): string | null {
@@ -54,6 +60,6 @@ export function importProblem(file: string, source: string, root: string): strin
 
   const target = /^@cadflow\/([^/]+)/.exec(source)?.[1];
   if (target === undefined || target === from) return null;
-  if (allowed[from]?.includes(target)) return null;
+  if (allowed[from]?.includes(target) || allowedModules[from]?.includes(source)) return null;
   return `${from} may not import from ${target}: a layer imports only the layer below it and the shared packages`;
 }

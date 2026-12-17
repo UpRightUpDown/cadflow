@@ -24,6 +24,12 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/runtime'), '@cadflow/control/server')).toMatch(/runtime may not/);
   });
 
+  it("lets testing read Onshape's addresses from the toolkit, and nothing else there", () => {
+    expect(importProblem(file('packages/testing'), '@cadflow/toolkit/onshape-address')).toBeNull();
+    expect(importProblem(file('packages/testing'), '@cadflow/toolkit/selection')).toMatch(/testing may not import from toolkit/);
+    expect(importProblem(file('packages/control'), '@cadflow/toolkit/onshape-address')).toMatch(/control may not/);
+  });
+
   it('stops a layer reaching past its neighbor', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/toolkit/selection')).toMatch(/desktop may not/);
     expect(importProblem(file('packages/control'), '@cadflow/toolkit/selection')).toMatch(/control may not/);
