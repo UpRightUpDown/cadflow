@@ -47,6 +47,23 @@ describe('the shared base of the toolkit', () => {
     expect(world.call('lamp.code', {})).toMatchObject({ error: { code: 'busy' } });
   });
 
+  // The page runtime holds a call of the document until Onshape opens it. One that reaches the toolkit
+  // anyway says why it cannot run, rather than call the tab the wrong place, and once the tab is
+  // there it runs. One that needs neither runs at once.
+  it('refuses a call of the tab with not-available until Onshape has the tab of the document on screen', () => {
+    let open = false;
+    const element = { get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key] };
+    const model = { get: () => undefined, getActiveElement: () => (open ? element : null) };
+    const world = pageWorld({ btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } } } });
+    world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 }, 'lamp.document': { needs: ['documentModel'], run: () => 3 }, 'lamp.anywhere': { needs: [], run: () => 2 } } });
+    for (const name of ['lamp.on', 'lamp.document']) {
+      expect(world.call(name, {})).toEqual({ error: { code: 'not-available', message: `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.` } });
+    }
+    expect(world.call('lamp.anywhere', {})).toEqual({ value: 2 });
+    open = true;
+    expect([world.call('lamp.on', {}), world.call('lamp.document', {})]).toEqual([{ value: 1 }, { value: 3 }]);
+  });
+
   // Without the tab on screen the place reads as a document with no tab, which is no reason to call
   // a Part Studio the wrong place.
   it('names the piece the place is read through when it is off, rather than answer wrong-place', () => {
@@ -61,6 +78,9 @@ describe('the shared base of the toolkit', () => {
     world.add({ functions: { 'a.shown': { owner: 'effect', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
     expect(world.calls()).toMatchObject({ 'a.shown': { owner: 'effect' }, 'a.write': { bound: 'tab', inTurn: true } });
     expect(world.calls()['a.read']).toBeUndefined();
+    // A function of the document, by its places, its needs or its own word, waits for the document.
+    world.add({ functions: { 'a.place': { places: ['partStudio'], needs: [], run: () => 1 }, 'a.model': { needs: ['documentModel'], run: () => 1 }, 'a.said': { document: true, needs: () => [], run: () => 1 } } });
+    expect([world.calls()['a.place'], world.calls()['a.model'], world.calls()['a.said']]).toEqual([{ document: true }, { document: true }, { document: true }]);
     // @ts-expect-error: an effect the caller shows does not wait its turn.
     const shown: CallFlags = { owner: 'effect', inTurn: true };
     // @ts-expect-error: only a call bound to what was open waits its turn.

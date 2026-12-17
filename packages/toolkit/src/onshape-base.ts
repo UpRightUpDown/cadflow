@@ -110,12 +110,16 @@ export type CallFlags =
    * `inTurn`: it waits for the changes before it in the tab, and the next one waits for it.
    */
   | (Omit<NoFlags, 'bound' | 'inTurn'> & { bound: 'workspace' | 'tab' | 'from' | 'pin'; inTurn?: true });
+/** How the page runtime sends a call: its flags, and `document` for one it holds until Onshape opens the document. */
+export type SentFlags = CallFlags & { document?: true };
 /**
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
  */
 export type ToolkitFunction = CallFlags & {
   places?: Place[];
+  /** It needs the document open with its tab on screen, though its `places` and `needs` do not say so. */
+  document?: true;
   needs: string[] | ((args: Any) => string[]);
   run: (args: Any) => unknown;
 };
@@ -285,6 +289,18 @@ export function pageWorld(root: unknown = globalThis) {
     if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
   };
 
+  /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
+  function ready(): boolean {
+    try {
+      return pieces.activeElement!.find() !== undefined;
+    } catch {
+      return false;
+    }
+  }
+  // A function of the open document or the tab on screen, which the page runtime holds until Onshape
+  // has opened the document.
+  const ofDocument = (fn: ToolkitFunction) => fn.document === true || fn.places !== undefined || (Array.isArray(fn.needs) && (fn.needs.includes('documentModel') || fn.needs.includes('activeElement')));
+
   return {
     root: any,
     /** The pieces turned off until the page loads again, with why: by the self-test, or by a kit that found one failing. */
@@ -304,23 +320,17 @@ export function pageWorld(root: unknown = globalThis) {
     messageClass,
     place,
     /** How the page runtime sends each function that has flags, by name. */
-    calls(): Record<string, CallFlags> {
-      const flagged: Record<string, CallFlags> = {};
+    calls(): Record<string, SentFlags> {
+      const flagged: Record<string, SentFlags> = {};
       // Only an entry's own flags count, whatever the page has added to every object.
       for (const [name, fn] of Object.entries(functions)) {
-        const flags = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
-        if (Object.keys(flags).length > 0) flagged[name] = flags as CallFlags;
+        const flags: Record<string, unknown> = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
+        if (ofDocument(fn)) flags.document = true;
+        if (Object.keys(flags).length > 0) flagged[name] = flags as SentFlags;
       }
       return flagged;
     },
-    /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
-    ready(): boolean {
-      try {
-        return pieces.activeElement!.find() !== undefined;
-      } catch {
-        return false;
-      }
-    },
+    ready,
     /** The id of the tab of the document on screen, or null before one is open. */
     element(): string | null {
       try {
@@ -340,14 +350,13 @@ export function pageWorld(root: unknown = globalThis) {
       }
     },
     /**
-     * Looks for every piece the place on screen uses, or every piece when the place cannot be told.
-     * With `commit`, a piece not found stays off until the page loads again; without it, the test
-     * only looks, as while Onshape still loads.
+     * Looks for every piece the place on screen uses. With `commit`, a piece not found stays off
+     * until the page loads again; without it, the test only looks, as while Onshape still loads.
      */
     selfTest(commit = true): ToolkitCheck[] {
       const here = place();
       return Object.entries(pieces)
-        .filter(([, piece]) => here === 'none' || piece.places.includes(here))
+        .filter(([, piece]) => piece.places.includes(here))
         .map(([name]) => {
           try {
             use(name);
@@ -367,6 +376,9 @@ export function pageWorld(root: unknown = globalThis) {
       const given = (typeof args === 'object' && args !== null ? args : {}) as Any;
       try {
         need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
+        // The page runtime holds such a call until the document is open; one that comes anyway finds
+        // no place to read, which is no reason to call it the wrong place.
+        if (ofDocument(fn) && !ready()) throw fail('not-available', `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
           // The place is read through these two: with one off, it is not known, so say which.

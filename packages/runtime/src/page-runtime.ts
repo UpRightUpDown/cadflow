@@ -661,9 +661,8 @@ function described(name: string, args: unknown): string[] {
   if (lines.length === 0) return [name];
   return lines.length > mostLines ? [...lines.slice(0, mostLines - 1), `and ${lines.length - mostLines + 1} more`] : lines;
 }
-// How often, and how long, a page waits for Onshape to open its document before the self-test.
+// How often a page looks whether Onshape has opened its document, for the self-test and the calls that wait for it.
 const readyEvery = 500;
-const readyFor = 60_000;
 // After the address changes inside Onshape, how long the tab on screen may take to change.
 const placeEvery = 250;
 const placeFor = 5000;
@@ -701,9 +700,11 @@ export function startPage(host: PageHost): void {
   // The id of the tab of the document on screen, whose selection and model are watched.
   let element: string | null = null;
   let watching: ReturnType<typeof setTimeout> | undefined;
-  // Its own timer: Onshape changes the address soon after it loads, and watching the place then
-  // must not end the wait, or a page that never gets ready reports nothing.
-  let waitingForDocument: ReturnType<typeof setTimeout> | undefined;
+  // Onshape opening the document, however long it takes, as the self-test and the calls of the
+  // document wait for it. It has its own timer: Onshape changes the address soon after it loads, and
+  // watching the place then must not end the wait. Leaving the documents ends it with why. The main
+  // process hears of it, so a call into the page does not run out its time while it waits.
+  let opening: { done: Promise<void>; leave: (why: string) => void } | null = null;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];
 
@@ -872,20 +873,27 @@ export function startPage(host: PageHost): void {
       // An effect names items of the tab it was shown in. Coming from no place, an effect is one
       // made in this tab already, before the place was looked at again.
       if (previous !== 'none') endEffects();
+      // A test cut short starts afresh on coming back, with all its time to find what mounts late.
+      testUntil.delete(previous);
     } else if (shown !== element) {
-      // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
+      // Another tab of the same kind, such as a second Part Studio: what is watched is its own, and
+      // so is the time its pieces get to mount.
       element = shown;
+      testUntil.delete(place);
       watch(true);
       screen.placeChanged();
       endEffects();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
-    // Not ready: wait, but a test already under way still ends on time.
-    if (!toolkit.ready() && (pending === undefined || Date.now() < pending)) {
-      if (pending !== undefined) {
-        clearTimeout(retest);
-        retest = setTimeout(check, readyEvery);
+    // Not ready: a test under way waits, and one out of time starts afresh once the tab is back,
+    // since a piece found missing now may be missing only for want of a tab.
+    if (!toolkit.ready()) {
+      if (pending !== undefined && Date.now() < pending) again();
+      else {
+        testUntil.delete(place);
+        // Waiting as calls do looks again once the tab is back, though no call waits.
+        void opened();
       }
       return;
     }
@@ -896,19 +904,49 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'checks', checks: toolkit.selfTest(true) });
       return;
     }
+    again();
+  }
+  // While calls wait for the document to open, their wait looks again instead.
+  function again(): void {
     clearTimeout(retest);
-    retest = setTimeout(check, readyEvery);
+    if (!opening) retest = setTimeout(check, readyEvery);
   }
 
-  // Looks for the document every so often until it opens or the time is up, then tests once.
-  function waitForDocument(every: number, until: number, then: () => void): void {
-    clearTimeout(waitingForDocument);
+  // The document is open once its tab is on screen and the self-test has looked at that kind of
+  // tab, which waits for the pieces Onshape mounts after it, such as the 3D view.
+  const isOpen = () => toolkit !== null && toolkit.ready() && tested.has(toolkit.place());
+  function opened(): Promise<void> {
+    if (isOpen()) return Promise.resolve();
+    if (opening) return opening.done;
+    let open = () => {};
+    let leave: (why: string) => void = () => {};
+    const done = new Promise<void>((resolve, reject) => ((open = resolve), (leave = (why) => reject(new Error(why)))));
+    // Nothing waits on the self-test's own wait to hear that the tab left.
+    done.catch(() => {});
+    const end = () => {
+      opening = null;
+      host.send({ type: 'opening', waits: false });
+    };
+    const now = (opening = { done, leave: (why) => (end(), leave(why)) });
+    host.send({ type: 'opening', waits: true });
     const tick = () => {
-      if (!document) return;
-      if (toolkit?.ready() || Date.now() >= until) return then();
-      waitingForDocument = setTimeout(tick, every);
+      if (opening !== now) return;
+      // Before Onshape has a tab on screen there is no place to read, unless a test is under way.
+      try {
+        if (toolkit?.ready() || testUntil.has(place)) check();
+      } catch (error) {
+        // Thrown on its own, so the call that started the wait still gets its answer.
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+      if (isOpen()) {
+        end();
+        open();
+      } else setTimeout(tick, readyEvery);
     };
     tick();
+    return done;
   }
 
   // Looks at the place for a while after the address changes, since Onshape switches its tab after.
@@ -1042,6 +1080,14 @@ export function startPage(host: PageHost): void {
     const flags = Object.hasOwn(toolkit.calls, name) ? toolkit.calls[name]! : {};
     // Pinning, ending effects and stopping a step are cadflow's own: the page runtime's, or the person's through the main process.
     if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A call of the document waits for Onshape to open it, however long that takes, and only then
+    // binds to what is open, so it never finds the wrong place for being early.
+    if (flags.document && !isOpen()) {
+      return opened().then(
+        () => (alive(pkg) ? toolkitCall(pkg, name, args, asking) : off(pkg.name)),
+        (error: Error) => ({ error: { code: 'failed', message: `${name} did nothing: ${error.message}.` } }),
+      );
+    }
     // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
     const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
       inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
@@ -1626,6 +1672,12 @@ export function startPage(host: PageHost): void {
     switch (message.type) {
       case 'packages': {
         document = message.onshape;
+        if (!document) {
+          opening?.leave('the tab left the document before Onshape opened it');
+          // A test cut short starts afresh on coming back.
+          testUntil.clear();
+          clearTimeout(retest);
+        }
         // The packages start first, so code that runs at once hears the first place.
         order = message.packages.map((p) => p.id);
         hosts = message.hosts;
@@ -1638,16 +1690,10 @@ export function startPage(host: PageHost): void {
           // A piece that fails as Onshape changes under it is said once, as the self-test says one.
           toolkit.lost((check) => host.send({ type: 'checks', checks: [check] }));
           screen.toolkitReady();
-          waitForDocument(readyEvery, Date.now() + readyFor, () => {
-            check();
-            if (toolkit?.ready()) return;
-            // Onshape never got ready: what is missing is reported all the same.
-            if (tested.size === 0 && document && toolkit) {
-              tested.add(place);
-              host.send({ type: 'checks', checks: toolkit.selfTest() });
-            }
-          });
         }
+        // The self-test runs once Onshape has opened the document, however long that takes, and
+        // again on coming back to the documents.
+        if (document) void opened();
         break;
       }
       case 'settings': {

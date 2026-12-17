@@ -133,6 +133,11 @@ export class PackagePages {
   // and the packages whose host shows a dialog.
   readonly #holding = new Map<number, string>();
   readonly #dialogs = new Map<string, number>();
+  // The tabs that wait for Onshape to open their document. A call into one does not run out its
+  // time meanwhile, however long Onshape takes; closing, loading again or leaving ends it.
+  readonly #opening = new Set<number>();
+  // The tabs whose process went, until they load again: a call into one could never be answered.
+  readonly #gone = new Set<number>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
@@ -237,8 +242,24 @@ export class PackagePages {
   detach(id: number): void {
     const page = this.#pages.get(id);
     this.#pages.delete(id);
+    this.#gone.delete(id);
+    this.#end(id, page, 'the tab closed before the command finished.');
+  }
+
+  /** The page's process went, as when it crashed: what it was doing ends, until it loads again. */
+  gone(id: number): void {
+    const page = this.#pages.get(id);
+    if (page) {
+      page.ready = false;
+      page.step = null;
+    }
+    this.#gone.add(id);
+    this.#end(id, page, 'the tab stopped working before the command finished.');
+  }
+
+  #end(id: number, page: PageState | undefined, why: string): void {
     this.#endAsks(id);
-    this.#endCalls(id, 'the tab closed before the command finished.');
+    this.#endCalls(id, why);
     this.#endChains(id);
     if (page) this.#closeDocument(page);
     this.#onChange();
@@ -400,6 +421,7 @@ export class PackagePages {
     this.#asking.get(page)?.ended.abort();
     this.#asking.delete(page);
     this.#holding.delete(page);
+    this.#opening.delete(page);
   }
 
   /** A package's host shows the person a dialog, or no longer does. */
@@ -448,8 +470,10 @@ export class PackagePages {
   // their tab, since their package's change there counts as the program's. Another program's call
   // waits on none of it. Its time runs on from where it stopped once nothing it waits on does.
   // A call also waits while its package has the person busy: holding the tab's keyboard and
-  // pointer, as a pick or a question does, or showing a dialog from its host.
-  #waitsOnPerson(pending: { page: number; pkg: string | undefined; outside: readonly string[] }): boolean {
+  // pointer, as a pick or a question does, or showing a dialog from its host. And it waits while its
+  // tab waits for Onshape to open the document.
+  #waits(pending: { page: number; pkg: string | undefined; outside: readonly string[] }): boolean {
+    if (this.#opening.has(pending.page)) return true;
     if (pending.pkg !== undefined && (this.#holding.get(pending.page) === pending.pkg || this.#dialogs.has(pending.pkg))) return true;
     if (pending.outside.length === 0) return this.#asking.has(pending.page);
     return [...this.#askedFor].some((programs) => programs.some((id) => pending.outside.includes(id)));
@@ -457,7 +481,7 @@ export class PackagePages {
 
   #holdCalls(): void {
     for (const pending of this.#calls.values()) {
-      const waits = this.#waitsOnPerson(pending);
+      const waits = this.#waits(pending);
       if (waits && !pending.held) {
         pending.held = true;
         pending.stop();
@@ -519,6 +543,7 @@ export class PackagePages {
     const current = (pkg: string) => this.#source().find((p) => p.id === pkg)?.revision;
     switch (message.type) {
       case 'hello':
+        this.#gone.delete(id);
         page.generation += 1;
         this.#endAsks(id);
         this.#endCalls(id, 'the tab loaded again before the command finished.');
@@ -710,6 +735,11 @@ export class PackagePages {
       case 'ask':
         this.#asked(page, message.ask, message.programs, message.what, message.name);
         return;
+      case 'opening':
+        if (message.waits) this.#opening.add(id);
+        else this.#opening.delete(id);
+        this.#holdCalls();
+        return;
       case 'input':
         if (message.package === null) this.#holding.delete(id);
         else this.#holding.set(id, message.package);
@@ -839,6 +869,7 @@ export class PackagePages {
   #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
+    if (this.#gone.has(page.link.id)) return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Call again once it has loaded again.`));
     const call = this.#nextCall++;
     // Work an outside program asked for says which programs it is for, so its changes wait for the person.
     const programs = programsNow();
@@ -862,7 +893,7 @@ export class PackagePages {
         clearTimeout(entry.timer);
         left = Math.max(0, left - (performance.now() - since));
       };
-      if (this.#waitsOnPerson(entry)) entry.held = true;
+      if (this.#waits(entry)) entry.held = true;
       else entry.expire();
       this.#calls.set(call, entry);
       page.link.send(programs.length > 0 && (sent.type === 'run' || sent.type === 'call' || sent.type === 'eval') ? { ...sent, outside: [...programs] } : sent);
@@ -884,6 +915,12 @@ export class PackagePages {
       const failed = this.failure(p.id);
       return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}`, package: p.id }] : [];
     });
+  }
+
+  /** Whether Onshape has opened the document in the page, so a call of it answers without waiting. */
+  opened(id: number): boolean {
+    const page = this.#pages.get(id);
+    return page !== undefined && page.ready && page.checks !== null && !this.#opening.has(id);
   }
 
   checks(id: number): { place: PagePlace; tested: boolean; checks: Check[] } | null {

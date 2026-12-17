@@ -35,7 +35,8 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
   const model = {
     get: (key: string) => ({ documentId: doc, workspaceId: ws, canEdit: options.canEdit ?? true })[key],
     getElements: () => tabs.map((tab) => ({ get: (key: string) => tab[key as keyof Tab] })),
-    getActiveElement: () => null,
+    // The Part Studio is on screen, as when the person imports.
+    getActiveElement: () => ({ get: (key: string) => tabs[0]![key as keyof Tab] }),
   };
   const mesh = (name: string) => /\.(stl|obj|3mf)$/i.test(name);
   const uploadService = {

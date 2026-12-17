@@ -1000,7 +1000,6 @@ describe('other documents, when Onshape refuses', () => {
 
   it("is off when Onshape's document services cannot be found, and names them", async () => {
     const kit = onshapeDocument({ btTs: { injector: {} } });
-    expect(kit.selfTest().find((check) => check.piece === 'documentServices')).toMatchObject({ ok: false });
     expect(await kit.call('documents.find', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('documentServices') } });
   });
 });

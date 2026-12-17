@@ -532,18 +532,23 @@ describe('startPage', () => {
   });
 
   it('ends view effects when the tab on screen changes, and keeps one made as the tab first showed', async () => {
-    const calls: string[] = [];
-    let place: 'none' | 'partStudio' | 'assembly' = 'none';
-    const page = tab({ place: () => place, call: (name) => (calls.push(name), { value: {} }) });
-    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.view.isolate(['JHD']));")]));
-    // Onshape's tab shows, and a package isolates before cadflow has looked at the place again.
-    place = 'partStudio';
-    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
-    await page.send({ type: 'navigated' });
-    expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate']);
-    place = 'assembly';
-    await page.send({ type: 'navigated' });
-    expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate', 'view.endEffects']);
+    vi.useFakeTimers();
+    try {
+      const calls: string[] = [];
+      let place: 'none' | 'partStudio' | 'assembly' = 'none';
+      const page = tab({ place: () => place, call: (name) => (calls.push(name), { value: {} }) });
+      await step(page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.view.isolate(['JHD']));")])));
+      // Onshape's tab shows, and a package isolates before cadflow has looked at the place again.
+      place = 'partStudio';
+      await step(page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} }), 1000);
+      await step(page.send({ type: 'navigated' }));
+      expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate']);
+      place = 'assembly';
+      await step(page.send({ type: 'navigated' }));
+      expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate', 'view.endEffects']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports the place, and a piece still missing once the self-test stops looking', async () => {
@@ -562,44 +567,250 @@ describe('startPage', () => {
     }
   });
 
-  // As when Onshape renames the namespace the toolkit reads it through: Onshape works, cadflow never
-  // finds the document, and Onshape moves the address to the tab on screen right after it loads.
-  it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {
+  // A call of the document made before Onshape opens it waits, with no limit of its own, and runs once
+  // it is open; leaving the documents ends the wait with failed.
+  it('holds a call of the document until Onshape opens it, however late, and answers then', async () => {
     vi.useFakeTimers();
     try {
-      const page = tab({ ready: () => false, place: () => 'none', selfTest: () => [{ piece: 'documentModel', ok: false, message: 'Not found.' }] });
-      const sent = page.send(packages([]));
-      await vi.advanceTimersByTimeAsync(2000);
-      const navigated = page.send({ type: 'navigated' });
-      await vi.advanceTimersByTimeAsync(60_000);
-      await Promise.all([sent, navigated]);
-      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: false, message: 'Not found.' }] }]);
+      let open = false;
+      const page = tab({ ready: () => open });
+      await step(page.send(packages([])));
+      const called = page.send({ type: 'call', call: 1, function: 'cadflow.view.fit', args: {} });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await called;
+      expect([page.of('result'), page.of('error')]).toEqual([[], []]);
+      open = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'toolkit answer' }]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // The real toolkit on a page without Onshape's namespace: every kit looks for every piece, and the report must
-  // still pass the main process's check of page messages, which drops one that does not fit.
-  it("sends a report of the whole toolkit that the main process takes, when Onshape's namespace is gone", async () => {
+  it('fails a call of the document with failed when the tab leaves the documents before Onshape opens it', async () => {
     vi.useFakeTimers();
     try {
-      const sent: PageMessage[] = [];
-      let listener: (message: MainToPage) => void = () => {};
-      const root = { document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } };
-      startPage({
-        origin: 'https://cad.onshape.com',
-        send: (message) => sent.push(message),
-        onMessage: (fn) => (listener = fn),
-        toolkit: () => onshapeToolkit(root),
-        world: async () => {},
-        run: async () => {},
-      });
-      listener(packages([]));
-      await vi.advanceTimersByTimeAsync(61_000);
-      const checks = sent.filter((m) => m.type === 'checks');
-      expect(checks).toHaveLength(1);
-      expect(pageMessage.safeParse(checks[0]).success).toBe(true);
+      const page = tab({ ready: () => false });
+      await step(page.send(packages([])));
+      const called = page.send({ type: 'call', call: 1, function: 'cadflow.view.fit', args: {} });
+      await vi.advanceTimersByTimeAsync(2000);
+      await called;
+      await step(page.send({ ...packages([]), onshape: false } as MainToPage));
+      expect(page.of('result')).toEqual([]);
+      expect(page.of('error')).toEqual([expect.objectContaining({ call: 1, code: 'failed', message: 'view.fit did nothing: the tab left the document before Onshape opened it.' })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tells the main process while it waits for Onshape to open the document, so a call into it keeps its time', async () => {
+    vi.useFakeTimers();
+    try {
+      let open = false;
+      const page = tab({ ready: () => open });
+      await step(page.send(packages([])), 2000);
+      expect(page.of('opening')).toEqual([{ type: 'opening', waits: true }]);
+      open = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('opening')).toEqual([
+        { type: 'opening', waits: true },
+        { type: 'opening', waits: false },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Onshape mounts some pieces, such as the 3D view, after its tab shows: a call held then would find them missing.
+  it('holds a call of the document while the self-test still looks for a piece Onshape mounts late', async () => {
+    vi.useFakeTimers();
+    try {
+      let mounted = false;
+      const page = tab({ selfTest: () => [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])));
+      const called = page.send({ type: 'call', call: 1, function: 'cadflow.view.fit', args: {} });
+      await vi.advanceTimersByTimeAsync(3000);
+      await called;
+      expect(page.of('result')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'toolkit answer' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a call of the document held for a package that stopped before Onshape opened it', async () => {
+    vi.useFakeTimers();
+    try {
+      let open = false;
+      const called: string[] = [];
+      const page = tab({ ready: () => open, call: (name) => (called.push(name), { value: {} }) });
+      await step(page.send(packages([pkg('acme.a', 'cadflow.view.fit().catch(() => {});')])));
+      await step(page.send(packages([pkg('acme.a', '', 2)])));
+      open = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(called).not.toContain('view.fit');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tests again on coming back to the documents after leaving before Onshape opened it', async () => {
+    vi.useFakeTimers();
+    try {
+      let open = false;
+      const page = tab({ ready: () => open, selfTest: () => [{ piece: 'viewer', ok: true }] });
+      await step(page.send(packages([])), 1000);
+      await step(page.send({ ...packages([]), onshape: false } as MainToPage));
+      await step(page.send(packages([])));
+      open = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a test cut short all its time again on coming back to that kind of tab', async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'partStudio' | 'assembly' = 'partStudio';
+      let mounted = false;
+      const missing = () => page.of('checks').flatMap((m) => m.checks).filter((c) => !c.ok);
+      const page = tab({ place: () => place, selfTest: () => (place === 'partStudio' ? [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] : []) });
+      await step(page.send(packages([])), 1000);
+      place = 'assembly';
+      await step(page.send({ type: 'navigated' }), 1000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      place = 'partStudio';
+      await step(page.send({ type: 'navigated' }), 1000);
+      expect(missing()).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(missing()).toEqual([]);
+      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'viewer', ok: true }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a test cut short all its time again on coming back to the documents', async () => {
+    vi.useFakeTimers();
+    try {
+      let mounted = false;
+      const page = tab({ selfTest: () => [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])), 1000);
+      await step(page.send({ ...packages([]), onshape: false } as MainToPage));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await step(page.send(packages([])), 1000);
+      expect(page.of('checks')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives another tab of the same kind all its time to mount its pieces', async () => {
+    vi.useFakeTimers();
+    try {
+      let shown = 'e1';
+      let mounted = false;
+      const page = tab({ element: () => shown, selfTest: () => [{ piece: 'viewer', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])), 9000);
+      shown = 'e2';
+      await step(page.send({ type: 'navigated' }), 4000);
+      expect(page.of('checks')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts a test out of time afresh when Onshape had no tab on screen as it ended', async () => {
+    vi.useFakeTimers();
+    try {
+      let ready = true;
+      let mounted = false;
+      const page = tab({ ready: () => ready, place: () => 'onshape', selfTest: () => [{ piece: 'documentArea', ok: mounted, ...(mounted ? {} : { message: 'Not found.' }) }] });
+      await step(page.send(packages([])), 5000);
+      ready = false;
+      await vi.advanceTimersByTimeAsync(10_000);
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([]);
+      mounted = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentArea', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('looks at a tab again once Onshape has it back on screen, though no call waits', async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'partStudio' | 'assembly' = 'partStudio';
+      let ready = true;
+      const page = tab({ ready: () => ready, place: () => place, selfTest: () => (place === 'assembly' ? [{ piece: 'mates', ok: true }] : []) });
+      await step(page.send(packages([])), 1000);
+      place = 'assembly';
+      ready = false;
+      await step(page.send({ type: 'navigated' }), 60_000);
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'mates', ok: true }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a held call though the self-test threw as the wait began', async () => {
+    vi.useFakeTimers();
+    const thrown = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(() => {});
+    try {
+      let place: 'partStudio' | 'assembly' = 'partStudio';
+      let throws = false;
+      const selfTest = () => {
+        if (throws) {
+          throws = false;
+          throw new Error('Onshape moved under it.');
+        }
+        return [];
+      };
+      const page = tab({ place: () => place, selfTest });
+      await step(page.send(packages([])), 1000);
+      place = 'assembly';
+      throws = true;
+      await step(page.send({ type: 'call', call: 1, function: 'cadflow.view.fit', args: {} }), 1000);
+      expect(thrown).toHaveBeenCalled();
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'toolkit answer' }]);
+    } finally {
+      thrown.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  // Onshape may take minutes to open the document: nothing is tested or turned off on a clock, and once
+  // the tab is on screen the self-test runs as on any page.
+  it('waits for a document that opens late, however late, then tests it', async () => {
+    vi.useFakeTimers();
+    try {
+      let open = false;
+      const page = tab({ ready: () => open, place: () => (open ? 'partStudio' : 'none'), selfTest: () => [{ piece: 'viewer', ok: true }] });
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await sent;
+      expect([page.of('place'), page.of('checks')]).toEqual([[], []]);
+      open = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.of('place')).toEqual([{ type: 'place', place: 'partStudio' }]);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
     } finally {
       vi.useRealTimers();
     }
@@ -1016,6 +1227,25 @@ describe('startPage', () => {
       await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { added: ['F1'], refs: {} } }]));
       expect(page.of('log').map((m) => m.message)).toEqual(['changing for outside']);
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '25 mm' } } } }], elementId: 'e1', by: 'outside control', progress: expect.any(Function) } }]);
+    });
+
+    // Asked for before Onshape opens the document, a step waits, and is bound to the tab that opens.
+    it('holds a step asked for before the document opens, then sends it to the tab that opens', async () => {
+      vi.useFakeTimers();
+      try {
+        let open = false;
+        const plans: unknown[] = [];
+        const page = tab({ ready: () => open, element: () => (open ? 'e1' : null), call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
+        await step(page.send(packages([])));
+        await step(page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude } }), 2000);
+        expect([plans, page.of('result'), page.of('error')]).toEqual([[], [], []]);
+        open = true;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { added: ['F1'], refs: {} } }]);
+        expect(plans).toEqual([{ name: 'partStudio.change', args: expect.objectContaining({ elementId: 'e1' }) }]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     describe('a step in parts', () => {

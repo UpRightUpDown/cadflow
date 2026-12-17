@@ -4448,6 +4448,7 @@ export function changesKit(world: PageWorld): void {
     const name = `${kind}.change`;
     const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
     return {
+      document: true,
       needs: (args) => [...needs[kind], ...extrasFor(kind, args.plan)],
       run(args) {
         const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };

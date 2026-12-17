@@ -319,7 +319,7 @@ export const callErrors = {
   'function-not-found': 'The package, or cadflow, offers no function with that id.',
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
-  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
+  'not-available': "The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
   failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
 };
 /** The errors cadflow also gives a call from a package's code. */
@@ -768,7 +768,7 @@ export const functionsCall = defineOperation({
     ...tabNotFound,
     'not-on-screen': 'The tab you named is not on screen: switch to it first.',
     // An outside program can name a tab and calls no host code, so its not-available reads its own way.
-    'not-available': "No tab is open, the tab you named has no page yet, the tab is not an Onshape document or not ready, or the part of Onshape's page the function needs is off.",
+    'not-available': "No tab is open, the tab you named has no page yet, the tab is not an Onshape document, or the part of Onshape's page the function needs is off.",
   },
 });
 

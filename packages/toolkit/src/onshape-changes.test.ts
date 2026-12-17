@@ -1622,16 +1622,27 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiUndo')).toEqual([]);
   });
 
-  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it the
-  // tab cannot be told apart from one that is no Part Studio, so the self-test looks for everything.
-  it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
+  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it
+  // cadflow never finds the document open, which is no reason to call the tab the wrong place.
+  it('answers not-available when Onshape drops btTs, rather than call the tab the wrong place', async () => {
     const page = studio();
     delete (page.root as { btTs?: unknown }).btTs;
     const changes = onshapeChanges(page.root);
-    const off = changes.selfTest().filter((check) => !check.ok).map((check) => check.piece);
-    expect(off).toEqual(expect.arrayContaining(['documentController', 'featureSpecs', 'configurations']));
     for (const name of ['partStudio.change', 'assembly.change', 'assembly.configuration', 'onshape.undo', 'onshape.redo']) {
       expect(await changes.call(name, { plan: [], elementId: 'e1', workspaceId: 'w1' })).toMatchObject({ error: { code: 'not-available' } });
+    }
+  });
+
+  // In the moment the document model has no tab on screen, as while Onshape opens the document, a
+  // step that reaches the toolkit says so, whether or not it names its tab, rather than call the tab
+  // the wrong place. The page runtime holds it until then; partStudio.change says it is of the document.
+  it('answers not-available while the document has no tab on screen, with a tab named or not', async () => {
+    const page = studio();
+    page.switchTab('none');
+    const changes = onshapeChanges(page.root);
+    // The runtime binds the step to the tab on screen, which there is none of.
+    for (const tab of [undefined, 'Part Studio 1']) {
+      expect(await changes.call('partStudio.change', { plan: [], elementId: null, workspaceId: 'w1', ...(tab ? { tab } : {}) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') } });
     }
   });
 

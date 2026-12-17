@@ -89,13 +89,11 @@ describe('onshapeScreen.makeRoom, other styles', () => {
   });
 });
 
-// btTs is Onshape's own namespace and may go in a release. The place then reads as none, and the
-// screen still looks for its pieces found through btTs, turns them off and names them.
+// btTs is Onshape's own namespace and may go in a release. The screen then says which piece it
+// cannot find.
 describe('onshapeScreen without btTs', () => {
-  it('turns off what it finds through btTs, and says which piece is missing', async () => {
+  it('says which piece is missing', async () => {
     const screen = onshapeScreen({ document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
-    const off = screen.selfTest().filter((check) => !check.ok).map((check) => check.piece);
-    expect(off).toEqual(expect.arrayContaining(['camera', 'frames', 'pointDepth', 'hover']));
     expect(await screen.geometry('x')).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the hover') } });
     expect(screen.pointAt(1, 1)).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the pointDepth') } });
   });
