@@ -1,0 +1,121 @@
+---
+title: "Write a package in TypeScript"
+description: "Make a package from one TypeScript file: cadflow builds its manifest from your declarations, and TypeScript checks every argument and answer."
+sidebar:
+  order: 1
+---
+
+A package written in TypeScript declares each command once, in code. `cadflow build` checks the code with TypeScript and writes the manifest, with each command's id, arguments, defaults and answer, so you never write `manifest.json` by hand. This guide makes the package `shop`, whose command **Find numbers under a limit** works with no document open.
+
+## Before you begin
+
+- You have Node.js and npm.
+- You have the `cadflow` command line. [Build your first package](/packages/guides/first-package/) says where it is.
+
+## Make the project
+
+To make the project, do the following:
+
+{% steps %}
+1. Run `cadflow new shop`. It makes the folder `shop`, and the folder's name is the package's id.
+2. In `shop`, run `npm install`. It installs TypeScript, which checks and compiles the build.
+{% /steps %}
+
+{% filetree %}
+- shop/
+  - package.json
+  - tsconfig.json
+  - src/
+    - index.ts
+  - .cadflow/
+    - cadflow.d.ts
+    - package.ts
+{% /filetree %}
+
+`package.json` holds what the Packages screen shows: `name` is the package's id, and `version`, `description` and `author` are its version, description and developer. Add `displayName` to show a name other than the id. Its `cadflow` field says where the source starts, in `source`, and what the package asks to reach, in `asks`, in [the manifest's form](/packages/reference/manifest/).
+
+`.cadflow` holds the types of the cadflow that builds the project. Your editor reads them through the `paths` in `tsconfig.json`, so `import ... from 'cadflow'` needs nothing from npm. Each build writes them again. `.gitignore` leaves them out, so in a fresh clone of the project, run `cadflow build .` once before your editor finds `cadflow`.
+
+## Declare a command
+
+`src/index.ts` declares the starter's command:
+
+```ts module
+import { command, integer, list, number, object } from 'cadflow';
+
+export default command({
+  id: 'under',
+  title: 'Find numbers under a limit',
+  places: ['app'],
+  input: {
+    values: list(number(), { description: 'The numbers to look through' }),
+    under: number({ default: 2, min: 0, description: 'Keep the numbers below this' }),
+  },
+  output: object({ matches: list(number()), count: integer() }),
+  run({ values, under }) {
+    const matches = values.filter((value) => value < under);
+    return { matches, count: matches.length };
+  },
+});
+```
+
+Each command you export from the source file joins the package. Its `id` is its name inside the package: cadflow's id for it is the package's id, a dot and this name, here `shop.under`. `places` says where it works, as in the manifest. `app` runs it in your host code, with or without a document open. Without `places`, it works in any Onshape document, and runs in your page code there.
+
+`input` names each argument and its field. `run` gets the arguments with their types: here `values` is a `number[]` and `under` a `number`. A field with a default is always there, since cadflow fills it in before your code runs. `output` is what `run` answers, and TypeScript refuses a `run` that answers another type. cadflow checks the arguments and the answer against the same fields when the command runs, whoever runs it, and it also refuses an object with a field `output` does not name, which TypeScript lets through.
+
+| Field | Value | Options |
+|---|---|---|
+| `text()` | a string | `default`, `optional` |
+| `number()` | a number | `default`, `optional`, `min`, `max` |
+| `integer()` | a whole number | `default`, `optional`, `min`, `max` |
+| `boolean()` | `true` or `false` | `default`, `optional` |
+| `choice(['top', 'front'])` | one of the texts | `default`, `optional` |
+| `list(field)` | a list of the field's values | `optional` |
+| `object({ ... })` | an object with fields of its own | `optional` |
+
+Every field also takes a `description`. An `optional` field without a default can be left out, and `run` gets it as `undefined`. Only a command's own input fields take a `default`: the build refuses one on a field inside `list` or `object`.
+
+The build writes a manifest with the commands you export and the `asks` from `package.json`, and nothing else. A package that also has settings, functions, events, `needs`, panels or tabs, or code that runs when the package starts, such as listening to events or joining a chain, is written in JavaScript, as [Build your first package](/packages/guides/first-package/) does.
+
+Keep code that is not a command in ordinary functions, and import them from other files of the project with relative imports, such as `import { twice } from './twice.ts'`. The build bundles the project's own files and `cadflow`, and no other module.
+
+## Build and run it
+
+To run the command in a cadflow of its own, do the following in `shop`:
+
+{% steps %}
+1. Run `cadflow launch --user-folder /tmp/shop-run`.
+2. Run `cadflow --user-folder /tmp/shop-run dev .`. It builds the package into `dist`, then loads `dist` in place and turns it on.
+3. Run the command, leaving out `under`:
+
+   ```sh
+   cadflow --user-folder /tmp/shop-run call commands.run '{"id":"shop.under","args":{"values":[0.31,0.5,1.9,2]}}'
+   ```
+
+   cadflow fills in `under` with 2 and answers `{ "result": { "matches": [0.31, 0.5, 1.9], "count": 3 } }`.
+{% /steps %}
+
+`dist` is an ordinary package folder: the `manifest.json` the build wrote, and the code it bundled, `host.js` for commands in the `app` place and `page.js` for the rest, each with a source map back to your `.ts` files.
+
+## Change it
+
+Run `cadflow dev . --follow` instead, and the build runs again each time you save. cadflow restarts the package after each build, and the command line prints the package's log. To build without loading, run `cadflow build .`, or `cadflow build . --watch` to build on each save.
+
+A build that fails names each problem at its place in your source. For a `run` that answers a string where `output` says a number, TypeScript names the line of `run`, such as `src/index.ts:14:3: TS2322: ...`. It changes nothing in `dist`, so cadflow carries on with the last build that worked.
+
+The build also stops for a declaration the manifest refuses, such as two commands with the same `id`, and names the line of the `command(...)`.
+
+{% aside type="caution" title="A build runs your code" %}
+The build runs the project's own TypeScript, then the top level of your code once, to read its declarations. Build only a folder you trust. Code at the top level runs as plain JavaScript, without `cadflow`, timers or the page, so use them only inside `run`.
+{% /aside %}
+
+## Release it
+
+`cadflow pack` packs what the last build wrote, and never builds:
+
+```sh
+cadflow build .
+cadflow pack .
+```
+
+It writes the archive and `cadflow-package.json` to `release`, as [Release a package](/packages/guides/releasing/) describes for any package. The archive holds `dist` alone, without your source.
