@@ -746,7 +746,8 @@ export class Packages {
    */
   tabCall(id: string, call: PackageTabCall): PackageTabAnswer | Promise<PackageTabAnswer> {
     const m = this.#find(id)?.entry.manifest;
-    if (!m || !this.#active.has(id)) return failure('package-off', `${m?.name ?? id} is not running.`);
+    // Its own commands.run names the caller's package being off as revoked, as from page and host code.
+    if (!m || !this.#active.has(id)) return failure(call.type === 'command' ? 'revoked' : 'package-off', `${m?.name ?? id} is not running.`);
     switch (call.type) {
       case 'setting': {
         const setting = m.settings.find((s) => s.id === call.id);
@@ -1124,14 +1125,14 @@ ${code}
     // cadflow's own commands, and those only the person runs or that no package may stand between, stay theirs.
     if (callee && (!callee.package || callee.person || !callee.chained)) return failure('protected', `${callee.title} is not a command a package may run.`);
     const own = ownCommands(m).some((c) => c.id === id);
-    const need = m.needs.find((n) => n.commands?.includes(id));
-    if (!own && !need) {
+    const lists = m.needs.filter((n) => n.commands?.includes(id));
+    if (!own && lists.length === 0) {
       if (id.startsWith(`${caller}.`)) return failure('command-not-found', `${m.name} declares no command ${id}.`);
       return failure('not-needed', `${m.name} does not list ${id} in its manifest's needs, so it cannot run it.`);
     }
     if (!callee?.package) return failure('package-off', `No package in your packages folder offers ${id}, so ${m.name} cannot run it.`);
     // The person agreed to the package the manifest names, not to another whose id starts the same.
-    if (need && callee.package.id !== need.id) return failure('not-needed', `${id} is ${callee.package.name}'s, not ${need.id}'s as ${m.name}'s manifest says, so it cannot run it.`);
+    if (!own && !lists.some((n) => n.id === callee.package!.id)) return failure('not-needed', `${id} is ${callee.package.name}'s, not ${lists[0]!.id}'s as ${m.name}'s manifest says, so it cannot run it.`);
     if (callee.unavailable?.code === 'package-off') return failure('package-off', callee.unavailable.message);
     const inTab = this.#commands.inTab(id);
     const tab = 'page' in at ? (inTab ? this.#tabOf(at.page) : undefined) : at.tab;
@@ -1147,6 +1148,8 @@ ${code}
       return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`);
     }
     if (running !== undefined) this.#packageRuns.add(running);
+    // A handler in its chain may catch the refusal and answer; the caller still hears it.
+    let revoked: OperationError | undefined;
     try {
       const { value, stoppedBy } = await this.#commands.run(id, {
         args,
@@ -1156,9 +1159,10 @@ ${code}
         ...(tab === undefined ? {} : { tab }),
         // The caller may run it only while it runs as the person saw it: turned off or reloaded since, it does not.
         starting: () => {
-          if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller)) throw new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`);
+          if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller)) throw (revoked = new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`));
         },
       });
+      if (revoked && !stoppedBy) return { error: failureOf(revoked, id) };
       return { value: { ...(value === undefined ? {} : { result: value }), ...(stoppedBy ? { stoppedBy } : {}) } };
     } catch (error) {
       // Its package went off while its chain ran.

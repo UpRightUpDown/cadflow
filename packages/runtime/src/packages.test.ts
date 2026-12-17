@@ -2440,12 +2440,15 @@ describe("a package running another package's command", () => {
     for (const restart of [(p: Packages) => p.reload('acme.other'), (p: Packages) => (p.turnOff('scout'), p.turnOn('scout'))]) {
       const { ask, tabs, packages } = running();
       packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
-      void ask(1, 'shop.short', { under: 2 });
+      const asked = ask(1, 'shop.short', { under: 2 });
       const chain = await vi.waitUntil(() => tabs[0]!.last('chain'));
       restart(packages);
       packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
       expect(await vi.waitUntil(() => tabs[0]!.last('proceeded'))).toMatchObject({ chain: chain.chain, error: { code: 'revoked' } });
       expect(tabs[0]!.sent.filter((m) => m.type === 'run')).toEqual([]);
+      // A handler that catches the refusal and answers does not turn it into the command's result.
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: [] });
+      expect(await asked).toMatchObject({ error: { code: 'revoked' } });
     }
   });
 
