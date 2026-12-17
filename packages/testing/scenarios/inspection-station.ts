@@ -13,10 +13,10 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList, programsRevoke } from '@cadflow/contracts/programs';
 import { testRunVariable, type TestRun } from '@cadflow/contracts/test-run';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, type Page } from '../src/devtools.ts';
 import { keepPicture, saw } from '../src/evidence.ts';
 import { button, key, press, typeText } from '../src/input.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 import { launchApp } from '../src/launcher.ts';
 
 const root = join(import.meta.dirname, '../../..');
@@ -76,12 +76,16 @@ for (const theme of ['light', 'dark'] as const) {
   let overlay: Page;
   let page: Page;
   try {
-    overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
-    // Chromium writes the station's DevTools port file, port then address, a moment after it starts.
-    await poll("the station's DevTools", async () => readFileSync(join(station.folder, 'DevToolsActivePort'), 'utf8').split('\n').filter(Boolean).length >= 2);
-    // Matched by its title, which it has only once it has parsed past its <title>: read from the
-    // moment its target appeared, the station took 17 to 25 s to load.
-    page = await findPage(station.folder, 'the station', (url, title) => url.endsWith('index.html') && title === 'Inspection station');
+    overlay = await findPage(join(run, 'profile'), 'the overlay page', isOverlayPage);
+    // The station's page is read only once it has parsed past its <title>: read from the moment its
+    // target appeared, it took 17 to 25 s to load. DevTools' list tells the title without reading it.
+    await poll('the station to load', async () => {
+      if (!station.running()) throw new Stop('The station closed before its page loaded.');
+      const [port] = readFileSync(join(station.folder, 'DevToolsActivePort'), 'utf8').split('\n');
+      const listed = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { title: string }[];
+      return listed.some((target) => target.title === 'Inspection station');
+    });
+    page = await findPage(station.folder, 'the station', (url) => url.endsWith('index.html'));
   } catch (error) {
     // With no page to close its window by, the station is stopped; it keeps no session to lose.
     station.stop();
@@ -166,7 +170,7 @@ for (const theme of ['light', 'dark'] as const) {
     await shows(page, 'cadflow is not running');
     await shows(page, 'cadflow closed');
     app = await launchApp({ run, theme });
-    overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+    overlay = await findPage(join(run, 'profile'), 'the overlay page', isOverlayPage);
     // The pairing died with the connection; the last cadflow left none behind.
     assert.deepEqual((await app.client.call(programsList, {})).programs, []);
     await shows(page, 'Pair the station with cadflow');

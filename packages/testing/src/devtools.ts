@@ -87,7 +87,6 @@ interface Target {
   targetId: string;
   type: string;
   url: string;
-  title: string;
 }
 
 // The built shell's page and what follows its #, which tells the window's page from the overlay's.
@@ -218,15 +217,11 @@ async function watchPages(profile: string, what: string): Promise<{ open: Map<st
   return { open, next, close: () => connection.close() };
 }
 
-/**
- * The page of the cadflow started on `profile` whose address, and title if `match` asks, pass
- * `match`, once there is one: a tab, or the shell's own pages. Until the page has parsed past its
- * <title>, its title is not its own, so matching the title waits for that without reading the page.
- */
-export async function findPage(profile: string, what: string, match: (url: string, title: string) => boolean): Promise<Page> {
+/** The page of the cadflow started on `profile` whose address passes `match`, once there is one: a tab, or the shell's own pages. */
+export async function findPage(profile: string, what: string, match: (url: string) => boolean): Promise<Page> {
   const pages = await watchPages(profile, what);
   try {
-    return await pages.next((target) => match(target.url, target.title));
+    return await pages.next((target) => match(target.url));
   } finally {
     pages.close();
   }
