@@ -391,8 +391,8 @@ const bootstrap = `(() => {
       const asked = version;
       // The last answer stays while the next is read, so what shows it need not blank.
       if (state.status !== 'reading') tell(state.status === 'ready' ? { status: 'reading', value: state.value } : { status: 'reading' });
-      // A read stopped in the turn it began is never made.
-      Promise.resolve().then(() => (stops ? read() : undefined)).then(
+      // A read stopped or changed in the turn it began is never made: the read after it is.
+      Promise.resolve().then(() => (stops && asked === version ? read() : undefined)).then(
         (value) => ({ status: 'ready', value }),
         (error) => ({ status: 'failed', error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
       ).then((outcome) => {

@@ -740,7 +740,7 @@ export function documentKit(world: PageWorld): void {
     // Edges past what one read measures each still answer `limit`, so the list itself is bounded too.
     if (value.length > 10_000) throw new RangeError('Give at most 10,000 edges; one read measures the first 100.');
     return value.map((given) => {
-      const { id: edgeId, path } = (typeof given === 'object' && given !== null ? given : {}) as { id?: unknown; path?: unknown };
+      const { id: edgeId, path } = (typeof given === 'object' && given !== null && !Array.isArray(given) ? given : {}) as { id?: unknown; path?: unknown };
       if (!isRefId(edgeId) || (path !== undefined && (!Array.isArray(path) || path.length === 0 || path.length > 50 || !path.every(isRefId)))) throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');
       return path === undefined ? { id: edgeId } : { id: edgeId, path: path as string[] };
     });
