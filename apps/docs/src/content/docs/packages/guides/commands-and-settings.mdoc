@@ -84,7 +84,7 @@ A command can say what it takes and what it answers, with the same types as a fu
 }
 ```
 
-cadflow fills in the defaults and checks the arguments before your handler runs, and checks the answer before the caller gets it, so your handler never sees arguments the manifest does not allow. The caller gets `missing-args` for a required field with no default that it left out, `invalid-args` for one that does not fit, and `invalid-result` when your handler, or a package wrapping the command, answers something `result` does not allow. Each error names the fields in `fields`. A command without `args` or `result` takes any object and answers any JSON, unchecked.
+cadflow fills in the defaults and checks the arguments before your handler runs, and checks the answer before the caller gets it, so your handler never sees arguments the manifest does not allow. The caller gets `missing-args` for a required field with no default that it left out, `invalid-args` for one that does not fit, and `invalid-result` when your handler, or a package wrapping the command, answers something `result` does not allow. Each error's message names the fields, and outside control and the shell also get them in `fields`. A command without `args` or `result` takes any object and answers any JSON, unchecked.
 
 The palette, keys and menu do not offer a command with a required field that has no default, since they have nothing to give it, and cadflow refuses a manifest that suggests keys for one. `commands.describe` tells an outside program, or another package's developer, what a command takes and answers, its defaults and why it cannot run now, even while your package is off.
 

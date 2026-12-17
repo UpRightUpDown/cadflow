@@ -517,10 +517,9 @@ export class Packages {
    * cannot be used, as when its manifest has a mistake, so what it declares is not known.
    */
   unusableOwner(id: string): { code: 'package-off'; message: string } | undefined {
-    const owner = this.#installed
-      .filter((p) => id.startsWith(`${p.id}.`) && (!p.entry.manifest || p.problem))
-      .sort((a, b) => b.id.length - a.id.length)[0];
-    if (!owner) return undefined;
+    // The package with the longest id that starts it owns it, which may be a usable one nested in a broken one's id.
+    const owner = this.#installed.filter((p) => id.startsWith(`${p.id}.`)).sort((a, b) => b.id.length - a.id.length)[0];
+    if (!owner || (owner.entry.manifest && !owner.problem)) return undefined;
     const why = owner.problem?.message ?? owner.entry.problems[0]?.message ?? 'its manifest has a mistake';
     return { code: 'package-off', message: `${id} cannot run: ${owner.id} cannot be used. ${why}` };
   }

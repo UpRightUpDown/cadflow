@@ -18,7 +18,8 @@ export interface ValueType {
   required?: string[] | undefined;
 }
 
-export const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
+// __proto__ is no name for a field: setting it on an object changes the object's prototype instead.
+export const fieldName = z.string().regex(/^(?!__proto__$)[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
 
 export const valueType: z.ZodType<ValueType> = z
   .object({

@@ -2206,6 +2206,13 @@ describe("a package's typed command", () => {
     expect(packages.unusableOwner('globex.go')).toBeUndefined();
   });
 
+  it('belongs to a usable package before a broken one whose id starts the same way', () => {
+    // A broken manifest declares no id, so nothing refuses a usable package nested in its id.
+    const { packages } = setUp({ more: { fine: { ...shop, id: 'acme.broken.fine', name: 'Fine', commands: [], panels: [] } } });
+    expect(packages.list().find((p) => p.id === 'acme.broken.fine')?.problem).toBeUndefined();
+    expect(packages.unusableOwner('acme.broken.fine.none')).toBeUndefined();
+  });
+
   it('is described from its manifest while its package is off, which starts nothing', () => {
     const { packages } = setUp({ more: { shop } });
     expect(packages.describeCommand('shop.short')).toEqual({
