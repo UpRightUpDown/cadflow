@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsClose, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { elementAddress } from '@cadflow/toolkit/onshape-address';
 import { onOnshape } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
@@ -57,7 +58,7 @@ const entries = async (featureId: string) => {
   return answer;
 };
 // The tab of the run's branch with the id `elementId`.
-const at = (elementId: string) => document.replace(/\/e\/[0-9a-f]{24}$/, `/e/${elementId}`);
+const at = (elementId: string) => elementAddress(document, elementId)!;
 // The address of Part Studio 3, which holds Derived 1.
 let studio3 = '';
 

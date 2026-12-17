@@ -7,6 +7,7 @@
 // with not-found and what is there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { documentIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -140,7 +141,7 @@ try {
   const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string; type: string }[];
   const studioTab = named(tabs, studio);
   assert.deepEqual([studioTab.type, named(tabs, ((await evaluate('return await cadflow.document.info();')) as { elementName: string }).elementName).type], ['partStudio', 'assembly']);
-  const documentId = /\/documents\/(\w+)/.exec(assembly)![1]!;
+  const documentId = documentIdOf(assembly)!;
   const from = { documentId, versionId: app.startVersion, elementId: studioTab.elementId };
   assert.equal(await change('assembly', [{ insert: { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' }, ref: 'old', at: [0, 0, 120] } }]), 'done');
   type Source = { documentId: string; versionId: string; elementId: string; tab: string | null; partId: string };

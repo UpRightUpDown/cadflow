@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { acmeManifest } from '@cadflow/api/acme.ts';
 import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { elementAddress } from '@cadflow/toolkit/onshape-address';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { findPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
@@ -158,7 +159,7 @@ try {
     if (placeOf(example) === 'variableStudio' && !inStudioTab) {
       // The run's branch is deleted when it quits, and the Variable Studio with it.
       const studio = (await client.call(commandsRun, { id: 'acme.addStudio' })).result as { elementId: string; name: string };
-      await client.call(tabsOpen, { url: document.replace(/\/e\/[0-9a-f]{24}/, `/e/${studio.elementId}`) });
+      await client.call(tabsOpen, { url: elementAddress(document, studio.elementId)! });
       inStudioTab = true;
       await inOwnWorkspace();
       assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');

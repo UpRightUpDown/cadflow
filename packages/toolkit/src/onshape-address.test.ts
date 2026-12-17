@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { documentIdOf, isOnshapeDocument, placeOf, workspaceIdOf } from './onshape-address.ts';
+import { documentIdOf, elementAddress, elementIdOf, inWorkspace, isOnshapeDocument, placeOf, workspaceIdOf } from './onshape-address.ts';
 
 const id = '0123456789abcdef01234567';
+const w = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const e = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+const other = 'cccccccccccccccccccccccc';
 
 describe('an Onshape document address', () => {
   it('is a document on Onshape or an enterprise subdomain, and nothing else', () => {
@@ -15,7 +18,7 @@ describe('an Onshape document address', () => {
   });
 
   it("names the document's id, or null where the address is not a document", () => {
-    expect(documentIdOf(`https://cad.onshape.com/documents/${id}/w/aaaaaaaaaaaaaaaaaaaaaaaa/e/bbbbbbbbbbbbbbbbbbbbbbbb`)).toBe(id);
+    expect(documentIdOf(`https://cad.onshape.com/documents/${id}/w/${w}/e/${e}`)).toBe(id);
     expect(documentIdOf(`https://example.org/documents/${id}`)).toBeNull();
   });
 
@@ -29,8 +32,27 @@ describe('an Onshape document address', () => {
   });
 
   it("names the workspace's id, or null where the address shows a version or is not a document", () => {
-    expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/w/aaaaaaaaaaaaaaaaaaaaaaaa/e/bbbbbbbbbbbbbbbbbbbbbbbb`)).toBe('aaaaaaaaaaaaaaaaaaaaaaaa');
-    expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/v/aaaaaaaaaaaaaaaaaaaaaaaa/e/bbbbbbbbbbbbbbbbbbbbbbbb`)).toBeNull();
-    expect(workspaceIdOf(`https://example.org/documents/${id}/w/aaaaaaaaaaaaaaaaaaaaaaaa`)).toBeNull();
+    expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/w/${w}/e/${e}`)).toBe(w);
+    expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/v/${w}/e/${e}`)).toBeNull();
+    expect(workspaceIdOf(`https://example.org/documents/${id}/w/${w}`)).toBeNull();
+  });
+
+  it("names the tab's id, or null where the address shows no tab or is not a document", () => {
+    expect(elementIdOf(`https://acme.onshape.com/documents/${id}/w/${w}/e/${e}`)).toBe(e);
+    expect(elementIdOf(`https://cad.onshape.com/documents/${id}/v/${w}/e/${e}?configuration=default`)).toBe(e);
+    expect(elementIdOf(`https://cad.onshape.com/documents/${id}/w/${w}`)).toBeNull();
+    expect(elementIdOf(`https://example.org/documents/${id}/w/${w}/e/${e}`)).toBeNull();
+  });
+
+  it('opens another tab of the same document and workspace, on the same site', () => {
+    expect(elementAddress(`https://acme.onshape.com/documents/${id}/w/${w}/e/${e}`, other)).toBe(`https://acme.onshape.com/documents/${id}/w/${w}/e/${other}`);
+    expect(elementAddress(`https://cad.onshape.com/documents/${id}/w/${w}`, other)).toBeNull();
+  });
+
+  it('opens the same tab in another workspace, on the same site', () => {
+    expect(inWorkspace(`https://acme.onshape.com/documents/${id}/w/${w}/e/${e}`, other)).toBe(`https://acme.onshape.com/documents/${id}/w/${other}/e/${e}`);
+    expect(inWorkspace(`https://cad.onshape.com/documents/${id}/v/${w}/e/${e}`, other)).toBe(`https://cad.onshape.com/documents/${id}/w/${other}/e/${e}`);
+    expect(inWorkspace(`https://cad.onshape.com/documents/${id}/w/${w}`, other)).toBeNull();
+    expect(inWorkspace(`https://example.org/documents/${id}/w/${w}/e/${e}`, other)).toBeNull();
   });
 });

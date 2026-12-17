@@ -26,3 +26,21 @@ export function placeOf(url: string): string | null {
 export function workspaceIdOf(url: string): string | null {
   return isOnshapeDocument(url) ? (/\/documents\/[0-9a-f]{24}\/w\/([0-9a-f]{24})(?:[/?#]|$)/.exec(url)?.[1] ?? null) : null;
 }
+
+// A tab's address: the document, then a workspace (w), version (v) or microversion (m), then the tab.
+const tab = /^(https:\/\/[^/]+\/documents\/[0-9a-f]{24}\/)([wvm])\/([0-9a-f]{24})\/e\/([0-9a-f]{24})(?=[/?#]|$)/;
+
+/** The id of the tab an Onshape document's address shows, or null where it shows no tab or is not a document. */
+export function elementIdOf(url: string): string | null {
+  return isOnshapeDocument(url) ? (tab.exec(url)?.[4] ?? null) : null;
+}
+
+/** The address of the tab `elementId` beside the one `url` shows, or null where `url` shows no tab. */
+export function elementAddress(url: string, elementId: string): string | null {
+  return elementIdOf(url) === null ? null : url.replace(tab, `$1$2/$3/e/${elementId}`);
+}
+
+/** The address of the tab `url` shows, in the workspace `workspaceId`, or null where `url` shows no tab. */
+export function inWorkspace(url: string, workspaceId: string): string | null {
+  return elementIdOf(url) === null ? null : url.replace(tab, `$1w/${workspaceId}/e/$4`);
+}

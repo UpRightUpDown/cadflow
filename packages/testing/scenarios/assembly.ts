@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { documentIdOf, elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
 
@@ -107,8 +107,7 @@ try {
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
   // Its input is given by id here; its name does as well.
-  const { document: documentId, element: elementId } = parseAddress(app.document);
-  const from = { documentId, versionId: app.startVersion, elementId };
+  const from = { documentId: documentIdOf(app.document)!, versionId: app.startVersion, elementId: elementIdOf(app.document)! };
   const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string; values: Record<string, string> };
   inserted.push(large.id);
   assert.deepEqual(large.values, { List_cadflowSize: 'Large' });

@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { documentIdOf, elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 
 const app = await launchOnshape({
   packages: ['acme.blocks', 'globex.limits'],
@@ -82,8 +82,7 @@ try {
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document:
   // a Derived feature, as the Insert dialog makes. Its input is given by id; its name does as well.
-  const { document: documentId, element: elementId } = parseAddress(document);
-  const from = { documentId, versionId: app.startVersion, elementId };
+  const from = { documentId: documentIdOf(document)!, versionId: app.startVersion, elementId: elementIdOf(document)! };
   const part = (await run('acme.blocks.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string };
   inserted.push(part.id);
   const derived = await features();

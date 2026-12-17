@@ -7,12 +7,13 @@ import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { readTestRun, type TestRun } from '@cadflow/contracts/test-run';
+import { documentIdOf, elementIdOf, inWorkspace } from '@cadflow/toolkit/onshape-address';
 import { startWithDevtools } from './devtools.ts';
 import { evidenceFolder, keepPicture, keepRecording } from './evidence.ts';
 import { encodeGif, readPng } from './gif.ts';
 import { startSignedIn } from './onshape-session.ts';
 import { poll, Stop } from './poll.ts';
-import { deleteBranch, inWorkspace, makeBranch, parseAddress, startVersion } from './scratch-branch.ts';
+import { deleteBranch, makeBranch, startVersion } from './scratch-branch.ts';
 
 interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
@@ -186,7 +187,9 @@ export async function launchOnshape(
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
-  if (parseAddress(document).document !== parseAddress(assembly).document) throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be tabs of the same document.');
+  if (elementIdOf(document) === null || elementIdOf(assembly) === null || documentIdOf(document) !== documentIdOf(assembly)) {
+    throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be the addresses of two tabs of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.');
+  }
   const app = await launchApp({ ...options, onshape: document });
   const name = `scenario ${basename(app.run)}`;
   let branch: string;
@@ -200,8 +203,8 @@ export async function launchOnshape(
   }
   return {
     ...app,
-    document: inWorkspace(document, branch),
-    assembly: inWorkspace(assembly, branch),
+    document: inWorkspace(document, branch)!,
+    assembly: inWorkspace(assembly, branch)!,
     startVersion,
     async quit() {
       try {

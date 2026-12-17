@@ -1,6 +1,7 @@
 import { tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
+import { workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 
 // A branch of the scratch document for each run, so runs that change it never meet.
 //
@@ -18,21 +19,6 @@ import type { ControlClient } from '@cadflow/control/client';
  * need more, make a new version and put its id here.
  */
 export const startVersion = '90bf96ee021d7c07af56cfdb';
-
-const address = /^https:\/\/cad\.onshape\.com\/documents\/([0-9a-f]{24})\/w\/([0-9a-f]{24})\/e\/([0-9a-f]{24})$/;
-
-/** The document, workspace and tab in an Onshape address, or an error naming what it should be. */
-export function parseAddress(url: string): { document: string; workspace: string; element: string } {
-  const found = address.exec(url);
-  if (!found) throw new Error(`${url} is not the address of a tab in a workspace: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.`);
-  return { document: found[1]!, workspace: found[2]!, element: found[3]! };
-}
-
-/** The same tab in another workspace. */
-export function inWorkspace(url: string, workspace: string): string {
-  const { document, element } = parseAddress(url);
-  return `https://cad.onshape.com/documents/${document}/w/${workspace}/e/${element}`;
-}
 
 // Calls a toolkit function in a tab of its own on `url`, and closes the tab. The call waits for
 // Onshape to open the document there.
@@ -60,7 +46,7 @@ export async function makeBranch(client: ControlClient, url: string, name: strin
  */
 export async function deleteBranch(client: ControlClient, url: string, workspace: string): Promise<void> {
   for (const tab of (await client.call(tabsList, {})).tabs) {
-    if (tab.url.includes(`/w/${workspace}/`)) await client.call(tabsClose, { id: tab.id });
+    if (workspaceIdOf(tab.url) === workspace) await client.call(tabsClose, { id: tab.id });
   }
   await inTab(client, url, 'cadflow.document.deleteWorkspace', { workspace });
 }

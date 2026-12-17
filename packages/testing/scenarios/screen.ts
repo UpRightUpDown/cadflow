@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
+import { documentIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { press } from '../src/input.ts';
@@ -78,7 +79,7 @@ try {
   // is logged, and the panel still goes.
   await evaluate('acme.measure', "globalThis.failClose = 'Closing failed on purpose.'; return null;");
   const pressing = await logMark(client);
-  const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(document.split('/w/')[0]!));
+  const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => documentIdOf(url) === documentIdOf(document));
   try {
     await press(tab, 'button[aria-label="Close Measure"]');
   } finally {
