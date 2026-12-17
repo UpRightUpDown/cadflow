@@ -493,6 +493,7 @@ const bootstrap = `(() => {
     }),
     settings: Object.freeze({
       get: (id) => unwrap(raw.setting(String(id))),
+      read: tabOnly('settings.read'),
       set: (id, value) => service({ name: 'settings.set', id: String(id), value }),
     }),
     tabs: Object.freeze({

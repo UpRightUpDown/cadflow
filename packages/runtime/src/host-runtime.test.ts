@@ -162,6 +162,11 @@ describe('host code', () => {
     const h = host(go("try { await cadflow.commands.run('acme.run'); return 'ran'; } catch (e) { return e.code + ': ' + e.message; }"));
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*own tab/) });
   });
+
+  it("says settings.read works in a package's own tab, not the host", async () => {
+    const h = host(go("try { await cadflow.settings.read('acme.view'); return 'read'; } catch (e) { return e.code + ': ' + e.message; }"), { settings: { 'acme.view': 'top' } });
+    expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*own tab/) });
+  });
 });
 
 describe('what host code can reach', () => {

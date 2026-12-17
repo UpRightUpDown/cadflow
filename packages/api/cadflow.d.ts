@@ -1411,11 +1411,10 @@ export interface Commands {
 export interface Settings {
   /**
    * Answers a setting's value now: the person's value, or the manifest's default. A package sees
-   * only its own settings.
-   * @places onshape, app, tab
+   * only its own settings. In your own tab, read it with `cadflow.settings.read`.
+   * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
-   * @throws package-off From your own tab: your package stopped while the tab was open.
-   * @throws not-available The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
+   * @throws not-available You called it in your package's own tab, or the setting is a secret, which only `cadflow.secrets.get` reads, in host code.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const view = cadflow.settings.get('acme.view');
@@ -1423,12 +1422,24 @@ export interface Settings {
    */
   get(id: string): SettingValue;
   /**
+   * Answers a setting's value, as `cadflow.settings.get` does in page code and host code: the
+   * person's value, or the manifest's default. A package sees only its own settings.
+   * @places tab
+   * @throws setting-not-found Your manifest declares no setting with that id.
+   * @throws package-off Your package stopped while the tab was open.
+   * @throws not-available You called it outside your package's own tab, or the setting is a secret, which only `cadflow.secrets.get` reads, in host code.
+   * @example
+   * const view = await cadflow.settings.read('acme.view');
+   * cadflow.log(`The view to turn to is ${view}.`);
+   */
+  read(id: string): Promise<SettingValue>;
+  /**
    * Changes one of your settings, as the person would on the **Settings** screen, and answers the
    * value saved. It is saved to `settings.json` and the **Settings** screen shows it. Once this
-   * answers, `settings.get` reads the new value in every tab and your host, and every tab hears
-   * `setting.changed`. A
-   * folder setting gives your host that folder, so only the person chooses one. A secret is set
-   * with `cadflow.secrets.set`.
+   * answers, `settings.get` reads the new value in every Onshape document tab and your host,
+   * `settings.read` reads it in your own tab, and every tab hears `setting.changed`. A folder
+   * setting gives your host that folder, so only the person chooses one. A secret is set with
+   * `cadflow.secrets.set`.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws invalid-value The value is not one the setting takes.
@@ -4050,7 +4061,7 @@ export interface Clipboard {
  * code runs in the package's host, a process of its own, with files, the network and programs as
  * far as its manifest asks. A function that does not work where it is called throws
  * `not-available`. A package's own tab, which its manifest's
- * `tabs` declares, gets only `settings.get`, `functions.call`, `commands.run` for its own commands,
+ * `tabs` declares, gets only `settings.read`, `functions.call`, `commands.run` for its own commands,
  * `notify` and `log`.
  */
 export interface Cadflow {

@@ -340,6 +340,7 @@ const bootstrap = `'use strict';
           if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
           return settings[id];
         },
+        read: () => P.reject(fail('not-available', "cadflow.settings.read works in your package's own tab, not in the host.")),
         set: (id, value) => ask('service', { request: { name: 'settings.set', id: S(id), value } }),
       }),
       tabs: freeze({
