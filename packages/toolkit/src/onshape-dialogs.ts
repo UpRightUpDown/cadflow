@@ -1,6 +1,6 @@
 // Onshape's feature dialogs: which one is open, a check that each has the parts cadflow relies on,
-// places for packages' rows in it, and the names a package's stylesheet may use for its parts.
-// apps/docs/src/content/docs/contribute/internals/onshape/documents-and-tabs.mdoc says what it relies on. It runs in the page's own world, as
+// and places for packages' rows in it.
+// apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on. It runs in the page's own world, as
 // onshape-base.ts says.
 
 import { has, Missing, type Any, type PageWorld } from './onshape-base.ts';
@@ -36,51 +36,20 @@ export interface Dialogs {
   place(dialog: string, id: string, after: string | null): boolean;
   /** Stops putting `id` back in its dialog when Onshape makes the rows anew: cadflow took it away. */
   forget(id: string): void;
-  /** `checkedNames`, for the screen's stylesheets. */
-  names: typeof checkedNames;
 }
 
 // What cadflow relies on in a dialog, which the shape check tests on each one that opens.
 const dialogSelector = '#feature-dialog';
 const rowSelector = '.os-parameter-list-item[data-parameter-id]';
-const titleSelector = '.ns-dialog-title';
-// A row's label takes one of these, by the kind of parameter: some dialogs have no plain label.
-const labelSelector = ':is(.os-param-label, .os-param-checkbox-label, .os-param-query-list-label)';
 // Onshape shows a dialog empty and draws its rows a moment later: a dialog that has not taken its
 // shape this long after its feature opened is not one cadflow knows.
 const settles = 3000;
 // The padding of a row cadflow puts in a dialog, as Onshape spaces its own rows' contents.
 const rowPadding = '4px 8px';
-const id = /^[A-Za-z0-9_]{1,100}$/;
-
-const names: Record<string, (argument: string | undefined) => string | null> = {
-  dialog: (feature) => (feature === undefined ? dialogSelector : id.test(feature) ? `${dialogSelector}[feature-type="${feature}"]` : null),
-  'dialog-title': (argument) => (argument === undefined ? titleSelector : null),
-  row: (parameter) => (parameter === undefined ? '.os-parameter-list-item' : id.test(parameter) ? `.os-parameter-list-item[data-parameter-id="${parameter}"]` : null),
-  label: (argument) => (argument === undefined ? labelSelector : null),
-};
-
-/**
- * CSS with the checked names (`:--dialog(extrude)`, `:--dialog-title`, `:--row(depth)`, `:--label`)
- * put as Onshape's page names them, and whether it used one; an error for a name that is not one of them.
- */
-export function checkedNames(css: string): { value: { css: string; checked: boolean } } | { error: { code: 'invalid-args'; message: string } } {
-  let checked = false;
-  let unknown: string | null = null;
-  const filled = css.replace(/:--([a-z-]+)(?:\(\s*([^)]*?)\s*\))?/g, (whole, name: string, argument: string | undefined) => {
-    const selector = Object.hasOwn(names, name) ? names[name]!(argument) : null;
-    if (selector === null) unknown ??= whole;
-    checked = true;
-    return selector ?? whole;
-  });
-  if (unknown !== null) return { error: { code: 'invalid-args', message: `${unknown} is not one of cadflow's names: use :--dialog, :--dialog(feature), :--dialog-title, :--row, :--row(parameter) or :--label.` } };
-  return { value: { css: filled, checked } };
-}
 
 export function dialogsKit(world: PageWorld): Dialogs {
   const { root: any, use, btTs, add, lose } = world;
   interface El {
-    querySelector(selector: string): El | null;
     querySelectorAll(selector: string): Iterable<El>;
     getAttribute(name: string): string | null;
     nextElementSibling: El | null;
@@ -125,8 +94,6 @@ export function dialogsKit(world: PageWorld): Dialogs {
     const parameters = new Set(model.parameters.map((parameter) => parameter.getParameterId()));
     // Some rows, not all: a row of an array parameter has an id the feature's own list lacks.
     if (!rowsOf(dialog).some((row) => parameters.has(row))) return "its dialog's rows were not found";
-    if (!dialog.querySelector(titleSelector)) return "its dialog's title was not found";
-    if (!dialog.querySelector(labelSelector)) return "its dialog's labels were not found";
     return null;
   }
 
@@ -258,6 +225,5 @@ export function dialogsKit(world: PageWorld): Dialogs {
       return true;
     },
     forget: (host) => void placed.delete(host),
-    names: checkedNames,
   };
 }

@@ -313,7 +313,6 @@ const bootstrap = `'use strict';
       }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
-        css: pageOnly('screen.css'),
         dialogRow: pageOnly('screen.dialogRow'),
         menu: pageOnly('screen.menu'),
         panel: pageOnly('screen.panel'),

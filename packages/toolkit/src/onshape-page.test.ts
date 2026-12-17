@@ -957,7 +957,7 @@ describe('onshapePage', () => {
       const { root } = page();
       // The dialog Onshape shows, and the feature its active feature controller edits.
       // Onshape shows a dialog empty, then draws its rows a moment later.
-      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[]; querySelector: () => object | null; getAttribute: () => string; isConnected: boolean } | null = null;
+      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[]; getAttribute: () => string; isConnected: boolean } | null = null;
       let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean; parameters: { getParameterId(): string }[] } | null = null;
       const pageChanged = new Set<() => void>();
       const dom = root as unknown as Record<string, unknown>;
@@ -973,11 +973,9 @@ describe('onshapePage', () => {
       };
       (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
       const open = (type: string, id: string, isNew: boolean, rows: string[]) => {
-        // Its title and labels show with its rows.
         const shown = {
           rows: [] as string[],
           querySelectorAll: () => shown.rows.map((row) => ({ getAttribute: () => row })),
-          querySelector: () => (shown.rows.length > 0 ? {} : null),
           getAttribute: () => type,
           get isConnected(): boolean {
             return dialog === shown;

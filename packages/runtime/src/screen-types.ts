@@ -79,8 +79,6 @@ export interface ScreenRaw {
   topRow(item: unknown): ToolkitAnswer;
   toolbar(items: unknown): ToolkitAnswer;
   menu(items: unknown): ToolkitAnswer;
-  /** Puts the package's stylesheet in Onshape's page, in place of its last; empty text takes it away. */
-  css(text: unknown): ToolkitAnswer;
   /**
    * Asks for a row in each feature dialog of `options.feature` that opens, after the row of
    * `options.after`, and answers its key; `open` runs for each such dialog, and places the row there.

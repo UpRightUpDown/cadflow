@@ -709,9 +709,6 @@ function makeScreen(raw: ScreenRaw) {
     menu: (items: unknown) => {
       unwrap(raw.menu(items));
     },
-    css: (text: unknown) => {
-      unwrap(raw.css(text));
-    },
     dialogRow,
   });
 }

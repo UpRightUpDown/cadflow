@@ -46,12 +46,6 @@ export interface OnshapeScreen {
   toolbar(owner: string, entries: UiEntry[], run: (command: string) => void): void;
   /** Adds `owner`'s entries to the 3D view's right-click menu each time it opens; none takes them away. */
   menu(owner: string, entries: UiEntry[], run: (command: string) => void): void;
-  /**
-   * Puts `owner`'s stylesheet in the page, in place of its last; empty text takes it away. Its
-   * checked names are put as Onshape's page names them; while Onshape's dialogs are not as cadflow
-   * expects, a sheet that uses one stays out. An unknown name is an error.
-   */
-  css(owner: string, text: string): ToolkitAnswer;
   /** Tells each feature dialog once it has the shape cadflow relies on, and as it goes; null while the dialogs are off. */
   dialogs(fn: (event: DialogEvent) => void): (() => void) | null;
   /** The feature dialog open now, as `dialogs` told it, or null. */
@@ -95,7 +89,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dataset: Record<string, string | undefined>;
   }
   type Observer = { observe(target: El, options: object): void; disconnect(): void };
-  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; head: El | null; body: El | null };
+  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; body: El | null };
   const Observer = any.MutationObserver as unknown as new (fn: () => void) => Observer;
   const element = (selector: string) => () => {
     const found = doc.querySelector(selector);
@@ -397,17 +391,6 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const menus = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
   const toolMark = 'data-cadflow-tool';
   const menuMark = 'data-cadflow-menu';
-  const styleMark = 'data-cadflow-style';
-  // The sheets that use checked names, each with what stops it keeping the dialogs checked.
-  const checked = new Map<string, () => void>();
-  world.lost((check) => {
-    if (check.piece !== 'dialogShape') return;
-    for (const [owner, stop] of checked) {
-      remove(styleMark, owner);
-      stop();
-    }
-    checked.clear();
-  });
   const make = (tag: string, className: string, attributes: Record<string, string> = {}) => {
     const made = doc.createElement(tag);
     made.className = className;
@@ -648,25 +631,6 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       if (entries.length > 0) menus.set(owner, { entries, run });
       else menus.delete(owner);
       observe();
-    },
-    css(owner, text) {
-      const named = dialogs.names(text);
-      if ('error' in named) return named;
-      remove(styleMark, owner);
-      checked.get(owner)?.();
-      checked.delete(owner);
-      if (text === '') return { value: undefined };
-      // A sheet that names a dialog's parts goes once a dialog shows they are not where cadflow
-      // expects: watching keeps the dialogs checked while it is in the page.
-      if (named.value.checked) {
-        const stop = dialogs.watch(() => {});
-        if (!stop) return { value: undefined };
-        checked.set(owner, stop);
-      }
-      const sheet = make('style', '', { [styleMark]: owner });
-      sheet.textContent = named.value.css;
-      (doc.head ?? doc.documentElement).append(sheet);
-      return { value: undefined };
     },
     dialogs: (fn) => dialogs.watch(fn),
     dialog: () => dialogs.current(),

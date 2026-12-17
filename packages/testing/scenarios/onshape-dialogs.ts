@@ -1,16 +1,13 @@
-// A package adds to Onshape's dialogs and restyles them, on the scratch document. Acme supplier asks,
-// as its code starts, for a Supplier row after Depth in Extrude's dialogs and colors their labels
-// through cadflow's names. The person types into the row with real keys, and Onshape hears none of
+// A package adds to Onshape's dialogs, on the scratch document. Acme supplier asks, as its code
+// starts, for a Supplier row after Depth in Extrude's dialogs. The person types into the row with real keys, and Onshape hears none of
 // them; they change the end type and then Solid to Thin with real clicks, Onshape redraws the rows,
 // and the row stays. Closing the dialog takes the row away; editing Extrude 1 again, by a
 // double-click in the feature list, shows what was kept for it. A sketch and an Assembly's mate
-// dialog pass the shape check and are told, and nothing is turned off. Turning Acme supplier off takes its
-// stylesheet away. Then Globex panel breaks a dialog as Onshape changing it would, and cadflow takes
-// Globex's row and stylesheet out and says so once, while the dialog works on. Every dialog is
+// dialog pass the shape check and are told, and nothing is turned off. Then Globex panel breaks a
+// dialog as Onshape changing it would, and cadflow takes Globex's row out and says so once, while the dialog works on. Every dialog is
 // closed without its feature, so the document does not change.
 import assert from 'node:assert/strict';
 import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
-import { packagesTurnOff } from '@cadflow/contracts/package';
 import { join } from 'node:path';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
@@ -43,14 +40,13 @@ const spot = (text: string, within: string, not: string) =>
 const heardAfter = (what: string, before: number) =>
   until(what, `return globalThis.heard.length > ${before} ? globalThis.heard : null;`) as Promise<{ feature: string; parameters: string[] }[]>;
 const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflow-screen]").length;';
-const styles = (id: string) => `return document.querySelectorAll('style[data-cadflow-style="${id}"]').length;`;
 
 try {
   await client.call(tabsOpen, { url: document });
   const tab = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
 
   const begun = await logMark(client);
-  // Acme supplier asked for its row and stylesheet as its code started (its page.js). The scenario
+  // Acme supplier asked for its row as its code started (its page.js). The scenario
   // listens for each dialog, and for any key that reaches the page.
   const listen = () =>
     evaluate(`
@@ -61,7 +57,7 @@ try {
     return null;`);
   await listen();
 
-  // A new Extrude: the row shows after Depth, in Onshape's theme, and the labels take the color.
+  // A new Extrude: the row shows after Depth, in Onshape's theme.
   const opened = (await evaluate("return await cadflow.onshape.run('extrude');")) as { dialog: boolean };
   assert.equal(opened.dialog, true, 'Extrude opened no dialog.');
   assert.equal(await until("Acme's row in Extrude's dialog", rowShows), 1, "Acme's row showed more than once in Extrude's dialog.");
@@ -101,7 +97,6 @@ try {
     const view = document.querySelector('canvas#canvas').getBoundingClientRect();
     const overModel = document.elementFromPoint(view.left + view.width / 2, view.top + view.height / 2) === cover;
     const row = host.getBoundingClientRect();
-    const depthLabel = dialog.querySelector('[data-parameter-id="depth"] .os-param-label');
     return {
       after: host.previousElementSibling?.getAttribute('data-parameter-id') ?? null,
       row: getComputedStyle(host).display === 'block' && row.width > 0 && row.left >= box.left && row.right <= box.right,
@@ -109,15 +104,13 @@ try {
       overModel,
       theme: host.getAttribute('data-theme'),
       onshape: document.body.dataset.osTheme === 'dark' ? 'dark' : 'light',
-      color: depthLabel ? getComputedStyle(depthLabel).color : null,
-    };`)) as { after: string | null; row: boolean; inDialog: boolean; overModel: boolean; theme: string | null; onshape: string; color: string | null };
+    };`)) as { after: string | null; row: boolean; inDialog: boolean; overModel: boolean; theme: string | null; onshape: string };
   assert.equal(looks.after, 'depth', "Acme's row is not after Depth.");
   assert.ok(looks.row, "Acme's row is not a block across the dialog.");
   assert.ok(looks.inDialog, "cadflow's layer covers the dialog.");
   assert.ok(looks.overModel, "cadflow's layer is under the model.");
   assert.equal(looks.theme, looks.onshape, "Acme's row is not in Onshape's theme.");
-  assert.equal(looks.color, 'rgb(217, 119, 6)', ":--label did not color Extrude's labels.");
-  saw("Acme's row shows once across Extrude's dialog after Depth, in Onshape's theme, and colors its labels; cadflow's layer is under the dialog and over the model");
+  saw("Acme's row shows once across Extrude's dialog after Depth, in Onshape's theme; cadflow's layer is under the dialog and over the model");
   await app.screenshot('row');
 
   // The person types into the row. The keys reach the row's box, not Onshape's shortcuts.
@@ -190,26 +183,10 @@ try {
   const lost = await client.call(logsRead, { after: begun, grep: 'these are off: dialogShape' });
   assert.deepEqual(lost.lines, [], 'A dialog Onshape drew as usual was taken as one cadflow does not know.');
 
-  // Turning Acme supplier off stops its code in place and takes its stylesheet away.
-  assert.equal(await evaluate(styles('acme.supplier')), 1, "Acme's stylesheet is not in the page.");
-  await evaluate("cadflow.screen.css(''); return null;");
-  assert.equal(await evaluate(styles('acme.supplier')), 0, "Empty text did not take Acme's stylesheet away.");
-  await evaluate("cadflow.screen.css(':--dialog(extrude) :--label { color: #d97706 !important; }'); return null;");
-  await client.call(packagesTurnOff, { id: 'acme.supplier' });
-  assert.equal(await evaluate("return document.querySelectorAll('style[data-cadflow-style]').length;", 'globex.panel'), 0, "Acme's stylesheet outlived its package.");
-  saw("turning Acme supplier off took its stylesheet away");
-
   // Onshape changes its dialogs, as Globex panel makes it seem: the open dialog, with Globex's row in
-  // it, stops saying which feature it is. cadflow takes Globex's row and stylesheet out and says so
-  // once; the dialog works on.
-  await evaluate(
-    `
-    cadflow.screen.dialogRow({ feature: 'mate' }, () => 'Globex');
-    cadflow.screen.css(':--dialog :--label { color: #d97706 !important; }');
-    return null;`,
-    'globex.panel',
-  );
-  assert.equal(await evaluate(styles('globex.panel'), 'globex.panel'), 1, "Globex's stylesheet is not in the page.");
+  // it, stops saying which feature it is. cadflow takes Globex's row out and says so once; the dialog
+  // works on.
+  await evaluate("cadflow.screen.dialogRow({ feature: 'mate' }, () => 'Globex'); return null;", 'globex.panel');
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');", 'globex.panel');
   assert.equal(await until("Globex's row in the mate dialog", rowShows, 'globex.panel'), 1, "Globex's row showed more than once in the mate dialog.");
   const changed = await logMark(client);
@@ -224,11 +201,11 @@ try {
   );
   await logLine(client, "these are off: dialogShape", changed);
   const broken = await evaluate(
-    `return [document.querySelectorAll('[data-cadflow-screen]').length, document.querySelectorAll('style[data-cadflow-style="globex.panel"]').length, !!document.querySelector('#feature-dialog')];`,
+    "return [document.querySelectorAll('[data-cadflow-screen]').length, !!document.querySelector('#feature-dialog')];",
     'globex.panel',
   );
-  assert.deepEqual(broken, [0, 0, true], "Globex's row or stylesheet stayed in a dialog cadflow does not know, or the dialog went.");
-  saw("a dialog cadflow does not know lost Globex's row and stylesheet and stayed open");
+  assert.deepEqual(broken, [0, true], "Globex's row stayed in a dialog cadflow does not know, or the dialog went.");
+  saw("a dialog cadflow does not know lost Globex's row and stayed open");
   await app.screenshot('broken');
   await evaluate('await cadflow.onshape.closeDialog(); return null;', 'globex.panel');
   assert.equal(await evaluate("return !!document.querySelector('#feature-dialog');", 'globex.panel'), false, 'The dialog did not close.');

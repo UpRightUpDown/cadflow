@@ -1,10 +1,10 @@
 {
   // An example package that adds to Onshape's own dialogs. Its code names nothing inside Onshape:
-  // it uses only `cadflow`, and the names cadflow gives a dialog's parts.
+  // it uses only `cadflow`.
   "id": "acme.supplier",
   "name": "Acme supplier",
   "version": "1.0.0",
   "developer": "Acme",
-  "description": "Adds a Supplier row to Onshape's Extrude dialog, and colors the dialog's labels.",
+  "description": "Adds a Supplier row to Onshape's Extrude dialog.",
   "page": "page.js"
 }
