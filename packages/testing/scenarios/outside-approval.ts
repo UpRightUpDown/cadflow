@@ -31,7 +31,7 @@ async function pair(userFolder: string, overlay: Page, client: ControlClient): P
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchOnshape({ env: { CADFLOW_THEME: theme } });
+  const app = await launchOnshape({ theme });
   const { client, userFolder, document } = app;
   const profile = join(app.run, 'profile');
   const opened: Page[] = [];

@@ -44,7 +44,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknow
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({
-    env: { CADFLOW_THEME: theme },
+    theme,
     files: { 'packages/acme.keys/manifest.json': JSON.stringify(keys), 'packages/acme.keys/host.js': keysHost, 'packages/initech.peek/manifest.json': JSON.stringify(peek), 'packages/initech.peek/host.js': peekHost },
   });
   const { client, userFolder } = app;

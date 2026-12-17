@@ -4,8 +4,8 @@ import { dialogsKit } from './onshape-dialogs.ts';
 import { screenKit } from './onshape-screen.ts';
 
 // The screen on the toolkit's base, with `readers` standing in for the page's own geometry reads.
-const onshapeScreen = (options: { fail: string[] }, root: unknown, readers: Record<string, ToolkitFunction> = {}) => {
-  const world = pageWorld(options, root);
+const onshapeScreen = (root: unknown, readers: Record<string, ToolkitFunction> = {}) => {
+  const world = pageWorld(root);
   world.add({ functions: readers });
   return { ...screenKit(world, dialogsKit(world)), selfTest: world.selfTest, call: world.call };
 };
@@ -44,7 +44,7 @@ function page() {
     // The 3D view, which draws again at the size its area has when told.
     btTs: { graphics: { viewer: { getActiveViewer: () => ({ onResize: () => resized.push(state.current?.style.width ?? 'none') }) } } },
   };
-  return { state, resized, screen: onshapeScreen({ fail: [] }, root), changed: () => [...watchers].forEach((fn) => fn()) };
+  return { state, resized, screen: onshapeScreen(root), changed: () => [...watchers].forEach((fn) => fn()) };
 }
 
 describe('onshapeScreen.makeRoom', () => {
@@ -93,7 +93,7 @@ describe('onshapeScreen.makeRoom, other styles', () => {
 // screen still looks for its pieces found through btTs, turns them off and names them.
 describe('onshapeScreen without btTs', () => {
   it('turns off what it finds through btTs, and says which piece is missing', async () => {
-    const screen = onshapeScreen({ fail: [] }, { document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
+    const screen = onshapeScreen({ document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
     const off = screen.selfTest().filter((check) => !check.ok).map((check) => check.piece);
     expect(off).toEqual(expect.arrayContaining(['camera', 'frames', 'pointDepth', 'hover']));
     expect(await screen.geometry('x')).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the hover') } });
@@ -148,7 +148,7 @@ function onshape(elementType: number, selected: unknown[], hovered: unknown[] = 
       },
     },
   };
-  const screen = onshapeScreen({ fail: [] }, root, readers);
+  const screen = onshapeScreen(root, readers);
   return { screen, depths, selected, move: (x: number, y: number) => listeners.forEach((fn) => fn({ clientX: x, clientY: y })) };
 }
 
@@ -286,7 +286,7 @@ describe('onshapeScreen.geometry', () => {
       document: { querySelector: () => null, querySelectorAll: () => [], body: null, documentElement: {} },
       btTs: { selectionMgr: { getPreselectionList: () => ({ models: [model] }) }, graphics: { viewer: { getActiveViewer: () => viewer } } },
     };
-    return onshapeScreen({ fail: [] }, root);
+    return onshapeScreen(root);
   }
 
   it('answers a face in an Assembly where its instance puts it, with the path to the instance', async () => {

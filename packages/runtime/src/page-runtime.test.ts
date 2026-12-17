@@ -27,7 +27,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 });
 
 // How the toolkit says each of its functions is sent, from the toolkit itself.
-const calls = onshapeToolkit({ fail: [] }, {}).toolkit.calls;
+const calls = onshapeToolkit({}).toolkit.calls;
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
@@ -91,7 +91,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   asks: { network: [], onshape: false },
   ...more,
 });
-const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
+const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true });
 
 // Page code that answers what a call answered, or the code and message of its error.
 const codeOf = (call: string) => `try { return await ${call}; } catch (e) { return { code: e.code, message: e.message }; }`;
@@ -685,7 +685,7 @@ describe('startPage', () => {
         origin: 'https://cad.onshape.com',
         send: (message) => sent.push(message),
         onMessage: (fn) => (listener = fn),
-        toolkit: (fail) => onshapeToolkit({ fail }, root),
+        toolkit: () => onshapeToolkit(root),
         world: async () => {},
         run: async () => {},
       });
@@ -1721,7 +1721,7 @@ describe('startPage', () => {
 
   it('does nothing with the toolkit on a page that is not an Onshape document', async () => {
     const page = tab();
-    await page.send({ type: 'packages', packages: [], hosts: [], onshape: false, toolkit: { fail: [] } });
+    await page.send({ type: 'packages', packages: [], hosts: [], onshape: false });
     expect(page.of('place')).toEqual([]);
   });
 

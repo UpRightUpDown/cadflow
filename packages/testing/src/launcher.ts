@@ -6,6 +6,7 @@ import { functionsCall } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
+import { readTestRun, type TestRun } from '@cadflow/contracts/test-run';
 import { startWithDevtools } from './devtools.ts';
 import { evidenceFolder, keepPicture, keepRecording } from './evidence.ts';
 import { encodeGif, readPng } from './gif.ts';
@@ -46,13 +47,14 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * starts again on the same folders, as a restart would. `onshape` signs it in on the shared test
  * session (see onshape-session.ts). DevTools is on, for what outside control does not offer (see
  * devtools.ts). `packages` copies example packages into the user folder and
- * `files` writes files there. `env` adds to this process's environment, and `args` go to the app. The shell is pictured in
- * dark, or in light when CADFLOW_THEME is light, unless `env` names a theme.
+ * `files` writes files there. `test` is what the run asks of the app, such as answers for its file
+ * dialogs (see @cadflow/contracts/test-run). `env` adds to this process's environment, and `args`
+ * go to the app. The shell is pictured in `theme`, else the theme the test run names, else dark.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -62,8 +64,9 @@ export async function launchApp(
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
-  const theme = (options.env?.CADFLOW_THEME ?? process.env.CADFLOW_THEME) === 'light' ? 'light' : 'dark';
-  const start = { userFolder, profile: join(run, 'profile'), env: { ...process.env, ...options.env, CADFLOW_THEME: theme }, args: options.args };
+  const env = { ...process.env, ...options.env };
+  const theme = options.theme ?? options.test?.theme ?? readTestRun(env).theme ?? 'dark';
+  const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env, args: options.args };
   const { client, exited, quit } = options.onshape ? await startSignedIn(start) : await startWithDevtools(start);
   try {
     const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);

@@ -8,7 +8,7 @@
 // to its branch, examples of the Assembly run in the scratch document's Assembly after the rest,
 // and examples of the Drawing run last, in a Drawing the run adds to its branch. acme has a parts
 // folder, as the examples expect. An example that waits on the person, as a pick does, is skipped:
-// only the person can answer it. A file dialog is the exception: CADFLOW_PICK answers it, as
+// only the person can answer it. A file dialog is the exception: the run answers it (test.picks), as
 // nothing outside can click in a system dialog. npm run check:docs type-checks every example,
 // these too, without Onshape.
 import assert from 'node:assert/strict';
@@ -89,7 +89,7 @@ const picked = join(parts, 'parts.csv');
 writeFileSync(picked, 'bolt,4\nnut,8\n');
 
 const app = await launchOnshape({
-  env: { CADFLOW_PICK: JSON.stringify([picked]) },
+  test: { picks: [picked] },
   files: {
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),

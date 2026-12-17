@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { documentKit } from './onshape-document.ts';
 
-const onshapeDocument = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeDocument = (root: unknown) => {
+  const world = pageWorld(root);
   documentKit(world);
   return world;
 };
@@ -106,7 +106,7 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
       },
     },
   };
-  return { kit: onshapeDocument({ fail: [] }, root), sent, sentElsewhere };
+  return { kit: onshapeDocument(root), sent, sentElsewhere };
 }
 
 const box = { mass: 0.157, volume: 20000, area: 4600, centroid: [20, 10, 12.5], inertia: [[13.4104, 0, 0], [0, 29.1104, 0], [0, 0, 26.1667]], withoutMaterial: [] };

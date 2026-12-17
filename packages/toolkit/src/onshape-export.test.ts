@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { exportKit } from './onshape-export.ts';
 
-const onshapeExport = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeExport = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   exportKit(world);
   return world;
 };
@@ -107,7 +108,7 @@ describe('onshapeExport', () => {
 
   it('exports parts to STL with the request Onshape’s dialog sends, and answers the file', async () => {
     const p = page();
-    const answer = await onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'stl', parts: ['JHD', 'JHH'], units: 'inch', resolution: 'fine' });
+    const answer = await onshapeExport(p.root).call('partStudio.export', { format: 'stl', parts: ['JHD', 'JHH'], units: 'inch', resolution: 'fine' });
     expect(answer).toEqual({ value: { name: 'Part Studio 1.stl', data: expect.any(String) } });
     expect(text((answer as { value: { data: string } }).value.data)).toBe('solid');
     expect(p.posted).toHaveLength(1);
@@ -119,7 +120,7 @@ describe('onshapeExport', () => {
 
   it('saves an STL through Onshape’s own download when asked', async () => {
     const p = page();
-    expect(await onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'stl', save: true })).toEqual({ value: { name: 'Part Studio 1.stl' } });
+    expect(await onshapeExport(p.root).call('partStudio.export', { format: 'stl', save: true })).toEqual({ value: { name: 'Part Studio 1.stl' } });
     expect(p.saved).toHaveLength(1);
     // A whole Part Studio names no parts.
     expect(p.posted[0]!.body).not.toHaveProperty('partIds');
@@ -128,14 +129,14 @@ describe('onshapeExport', () => {
 
   it('exports an Assembly to STL, leaving hidden instances out as the dialog does', async () => {
     const p = page({ elementType: 1 });
-    expect(await onshapeExport({ fail: [] }, p.root).call('assembly.export', { format: 'stl' })).toMatchObject({ value: { name: 'Part Studio 1.stl' } });
+    expect(await onshapeExport(p.root).call('assembly.export', { format: 'stl' })).toMatchObject({ value: { name: 'Part Studio 1.stl' } });
     expect(p.posted[0]!.body).toMatchObject({ excludeHiddenEntities: 'true' });
   });
 
   it('leaves the notification of a file ready after the caller stopped waiting', async () => {
     vi.useFakeTimers();
     const p = page({ translation: 'never' });
-    const answer = onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step' });
+    const answer = onshapeExport(p.root).call('partStudio.export', { format: 'step' });
     await vi.advanceTimersByTimeAsync(61_000);
     const [listener] = p.listeners;
     listener!({ notifications: [{ btNotification: { eventKey: `Download:${String(p.translated[0]!.connectionId)}` }, connectionId: p.translated[0]!.connectionId, foreignId: 'f1', documentId: 'd1', id: 'n1' }] });
@@ -147,7 +148,7 @@ describe('onshapeExport', () => {
   it('leaves the notification when the file arrived only after the caller stopped waiting', async () => {
     vi.useFakeTimers();
     const p = page({ translation: 'never', fetchAfter: 20_000 });
-    const answer = onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step' });
+    const answer = onshapeExport(p.root).call('partStudio.export', { format: 'step' });
     await vi.advanceTimersByTimeAsync(50_000);
     const [listener] = p.listeners;
     listener!({ notifications: [{ btNotification: { eventKey: `Download:${String(p.translated[0]!.connectionId)}` }, connectionId: p.translated[0]!.connectionId, foreignId: 'f1', documentId: 'd1', id: 'n1' }] });
@@ -158,7 +159,7 @@ describe('onshapeExport', () => {
 
   it('exports to STEP by Onshape’s translation, and answers the file once its own notification comes', async () => {
     const p = page();
-    const answer = await onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step', parts: ['JHD'] });
+    const answer = await onshapeExport(p.root).call('partStudio.export', { format: 'step', parts: ['JHD'] });
     expect(answer).toEqual({ value: { name: 'Part Studio 1.step', data: expect.any(String) } });
     expect(text((answer as { value: { data: string } }).value.data)).toBe('ISO-10303-21;');
     expect(p.translated[0]).toMatchObject({ documentId: doc, wv: 'w', wvId: ws, elementId: 'e1', formatName: 'STEP', partIds: 'JHD', configuration: 'List_1=Default', triggerAutoDownload: true, storeInDocument: false });
@@ -171,7 +172,7 @@ describe('onshapeExport', () => {
 
   it('saves a STEP file through Onshape’s own download when asked', async () => {
     const p = page({ elementType: 1 });
-    expect(await onshapeExport({ fail: [] }, p.root).call('assembly.export', { format: 'parasolid', save: true })).toEqual({ value: { name: 'Part Studio 1.x_t' } });
+    expect(await onshapeExport(p.root).call('assembly.export', { format: 'parasolid', save: true })).toEqual({ value: { name: 'Part Studio 1.x_t' } });
     // An Assembly's hidden instances stay out, as in the dialog.
     expect(p.translated[0]).toMatchObject({ formatName: 'PARASOLID', partIds: '', excludeHiddenEntities: true });
     expect(p.downloads).toEqual(['https://cad.onshape.com:/api/documents/d/d1/foreigndata/f1']);
@@ -179,16 +180,16 @@ describe('onshapeExport', () => {
   });
 
   it('passes on Onshape’s refusal', async () => {
-    expect(await onshapeExport({ fail: [] }, page({ refuse: 'No visible parts to export' }).root).call('partStudio.export', { format: 'step', parts: ['ZZZ'] })).toEqual({
+    expect(await onshapeExport(page({ refuse: 'No visible parts to export' }).root).call('partStudio.export', { format: 'step', parts: ['ZZZ'] })).toEqual({
       error: { code: 'rejected', message: 'Onshape refused the export: No visible parts to export' },
     });
-    expect(await onshapeExport({ fail: [] }, page({ refuse: 'No visible parts to export' }).root).call('partStudio.export', { format: 'stl', parts: ['ZZZ'] })).toEqual({
+    expect(await onshapeExport(page({ refuse: 'No visible parts to export' }).root).call('partStudio.export', { format: 'stl', parts: ['ZZZ'] })).toEqual({
       error: { code: 'rejected', message: 'Onshape refused the export: No visible parts to export' },
     });
   });
 
   it('says when Onshape’s translation failed', async () => {
-    expect(await onshapeExport({ fail: [] }, page({ translation: 'failed' }).root).call('partStudio.export', { format: 'step' })).toEqual({
+    expect(await onshapeExport(page({ translation: 'failed' }).root).call('partStudio.export', { format: 'step' })).toEqual({
       error: { code: 'rejected', message: 'Export failed: Part Studio 1 could not be exported.' },
     });
   });
@@ -196,20 +197,20 @@ describe('onshapeExport', () => {
   it('stops waiting on a translation that never finishes', async () => {
     vi.useFakeTimers();
     const p = page({ translation: 'never' });
-    const answer = onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step' });
+    const answer = onshapeExport(p.root).call('partStudio.export', { format: 'step' });
     await vi.runAllTimersAsync();
     expect(await answer).toMatchObject({ error: { code: 'failed' } });
     expect(p.listeners.size).toBe(0);
   });
 
   it('refuses a file larger than 50 MB', async () => {
-    expect(await onshapeExport({ fail: [] }, page({ size: 50 * 1024 * 1024 + 1 }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'too-large' } });
+    expect(await onshapeExport(page({ size: 50 * 1024 * 1024 + 1 }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'too-large' } });
   });
 
   it('works only in its own kind of tab, with what it takes', async () => {
-    const kit = onshapeExport({ fail: [] }, page().root);
+    const kit = onshapeExport(page().root);
     expect(await kit.call('assembly.export', { format: 'stl' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await onshapeExport({ fail: [] }, page({ elementType: 1 }).root).call('assembly.export', { format: 'stl', parts: ['JHD'] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await onshapeExport(page({ elementType: 1 }).root).call('assembly.export', { format: 'stl', parts: ['JHD'] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await kit.call('partStudio.export', { format: 'dwg' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await kit.call('partStudio.export', { format: 'step', units: 'inch' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await kit.call('partStudio.export', { format: 'stl', parts: [] })).toMatchObject({ error: { code: 'invalid-args' } });
@@ -217,11 +218,11 @@ describe('onshapeExport', () => {
   });
 
   it('is off when Onshape’s export service is missing or works another way', async () => {
-    expect(await onshapeExport({ fail: [] }, page({ noExport: true }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await onshapeExport(page({ noExport: true }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'not-available' } });
     // Onshape making STL another way turns off only STL.
-    expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'stl' })).toEqual({ error: { code: 'not-available', message: 'STL export is off: Onshape makes STL files another way, which cadflow does not know. Onshape itself is fine.' } });
-    expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'step' })).toHaveProperty('value');
-    expect(await onshapeExport({ fail: ['translation'] }, page().root).call('partStudio.export', { format: 'step' })).toMatchObject({ error: { code: 'not-available' } });
-    expect(onshapeExport({ fail: [] }, page({ noExport: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'exportService', ok: false }));
+    expect(await onshapeExport(page({ secure: false }).root).call('partStudio.export', { format: 'stl' })).toEqual({ error: { code: 'not-available', message: 'STL export is off: Onshape makes STL files another way, which cadflow does not know. Onshape itself is fine.' } });
+    expect(await onshapeExport(page({ secure: false }).root).call('partStudio.export', { format: 'step' })).toHaveProperty('value');
+    expect(await onshapeExport(page().root, ['translation']).call('partStudio.export', { format: 'step' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapeExport(page({ noExport: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'exportService', ok: false }));
   });
 });

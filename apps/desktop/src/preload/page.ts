@@ -23,7 +23,7 @@ startPage({
   onMessage: (listener) => ipcRenderer.on(channels.page, (_event, message: MainToPage) => listener(message)),
   // The toolkit runs in the page's own world, where Onshape's objects are. What it hands back is
   // reached through Electron's bridge, which copies data and passes functions as calls.
-  toolkit: (fail) => contextBridge.executeInMainWorld({ func: toolkitWorld, args: [{ fail }] }),
+  toolkit: () => contextBridge.executeInMainWorld({ func: toolkitWorld }),
   // Each package gets a world of its own, whose policy lets its page code reach only what its
   // manifest asks for (see world-policy.ts).
   world: async (id, name, api, scripts, policy) => {

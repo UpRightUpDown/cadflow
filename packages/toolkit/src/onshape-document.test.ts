@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { documentKit } from './onshape-document.ts';
 
-const onshapeDocument = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeDocument = (root: unknown) => {
+  const world = pageWorld(root);
   documentKit(world);
   return world;
 };
@@ -108,7 +108,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
 }
 
 // Units are asked for in the workspace open then, as the page runtime asks for them.
-const call = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument({ fail: [] }, root).call(name, name === 'document.setUnits' ? { workspaceId: workspaces[0], ...args } : args);
+const call = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument(root).call(name, name === 'document.setUnits' ? { workspaceId: workspaces[0], ...args } : args);
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
 // whenever nothing else is left to run.
@@ -139,7 +139,7 @@ describe('document.name', () => {
   it("is off when Onshape's record of the document cannot be found, and units still read", async () => {
     const { root } = page();
     delete (root.btTs.injector as Record<string, unknown>).DocumentPropertyService;
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(kit.selfTest().find((check) => check.piece === 'documentProperties')).toMatchObject({ ok: false });
     expect(await kit.call('document.name', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('documentProperties') } });
     expect(await kit.call('document.units', {})).toMatchObject({ value: { length: 'inch' } });
@@ -219,7 +219,7 @@ describe('document.setUnits', () => {
 
   it('is off when the units model cannot be found, and reading still names it', async () => {
     const { root } = page({ noUnits: true });
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(kit.selfTest().find((check) => check.piece === 'units')).toMatchObject({ ok: false });
     expect(await kit.call('document.units', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('units') } });
   });
@@ -391,7 +391,7 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
 describe("an Assembly's Bill of Materials", () => {
   it('reads each part in each configuration with its part number and where it comes from, asking for the table each time as the pane does when it opens', async () => {
     const { root, sent } = bomPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     const rows = [
       { id: 'r1', name: 'Part 1', partNumber: 'CF-001', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' } },
       // The same part in a version: its tab is named by documents.contents, not the tab bar.
@@ -419,12 +419,12 @@ describe("an Assembly's Bill of Materials", () => {
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { getElements?: unknown };
     if (getElements) model.getElements = getElements;
     else delete model.getElements;
-    expect(await onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}, {}] });
+    expect(await onshapeDocument(root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}, {}] });
   });
 
   it('reads a number the person set since, though no table was pushed for it', async () => {
     const { root, personSets } = bomPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     await kit.call('assembly.billOfMaterials', {});
     personSets('r1', 'CF-009');
     expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }, { id: 'r7' }] });
@@ -432,20 +432,20 @@ describe("an Assembly's Bill of Materials", () => {
 
   it('sends no edit when another workspace opened while the table was read', async () => {
     const { root, sent } = bomPage({ switchesOnRead: true });
-    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeDocument(root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toEqual([]);
   });
 
   it('sends no edit when another Assembly opened after the part number was asked for', async () => {
     const { root, sent } = bomPage();
-    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
+    expect(await onshapeDocument(root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
     expect(sent).toEqual([]);
   });
 
   it('reads only a table the open workspace pushed, not a late one from the workspace before', async () => {
     try {
       const { root, reopen } = bomPage();
-      const kit = onshapeDocument({ fail: [] }, root);
+      const kit = onshapeDocument(root);
       const first = kit.call('assembly.billOfMaterials', {});
       await vi.advanceTimersByTimeAsync(100);
       expect(await first).toHaveProperty('value');
@@ -466,7 +466,7 @@ describe("an Assembly's Bill of Materials", () => {
       const { root, reopen } = bomPage();
       const { now } = reopen();
       now.quiet = true;
-      const read = onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {});
+      const read = onshapeDocument(root).call('assembly.billOfMaterials', {});
       await vi.advanceTimersByTimeAsync(5);
       now.push('a2');
       await vi.advanceTimersByTimeAsync(60_000);
@@ -478,7 +478,7 @@ describe("an Assembly's Bill of Materials", () => {
 
   it('fails in time when Onshape never answers, rather than hold the tab', async () => {
     try {
-      const answer = onshapeDocument({ fail: [] }, bomPage({ silent: true }).root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' });
+      const answer = onshapeDocument(bomPage({ silent: true }).root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
     } finally {
@@ -488,7 +488,7 @@ describe("an Assembly's Bill of Materials", () => {
 
   it("sets one row's part number with the table's own cell edit and answers once the table shows it", async () => {
     const { root, sent } = bomPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ value: { id: 'r2', partNumber: 'CF-0001' } });
     const edit = sent.find((s) => s.name === 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit')!;
     expect((edit.fields.edits as Record<string, unknown>[]).map((e) => [e.tableNodeId, e.rowId, e.columnId, (e.cell as { parameter: { value: string } }).parameter.value])).toEqual([['bomTable', 'r2', '57f3fb8efa3416c06701d60f', 'CF-0001']]);
@@ -498,7 +498,7 @@ describe("an Assembly's Bill of Materials", () => {
   });
 
   it('refuses a row that is not there, another workspace, and a tab that is not an Assembly, and fails when Onshape does not set it', async () => {
-    const kit = (options = {}) => onshapeDocument({ fail: [] }, bomPage(options).root);
+    const kit = (options = {}) => onshapeDocument(bomPage(options).root);
     expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'not-found' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
@@ -625,7 +625,7 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
 describe("a Variable Studio's variables", () => {
   it("reads its variables and sets one with the table's own cell edit, answering once the table shows it", async () => {
     const { root, sent } = studioPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(await kit.call('variableStudio.variables', {})).toEqual({ value: [{ name: 'width', type: 'length', expression: '40 mm', description: '' }] });
     expect(await kit.call('variableStudio.setVariable', { name: 'width', expression: '60 mm', workspaceId: 'w1', elementId: 'v1' })).toEqual({ value: { name: 'width', type: 'length', expression: '60 mm', description: '' } });
     const edit = sent.find((s) => s.name === 'partstudio.GBTUiVariableTableEditCells')!;
@@ -635,7 +635,7 @@ describe("a Variable Studio's variables", () => {
 
   it('sets an expression Onshape cannot use back to what it was, and refuses it', async () => {
     const { root, expressions } = studioPage({ failsOn: '60 mm +' });
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(await kit.call('variableStudio.setVariable', { name: 'width', expression: '60 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({
       error: { code: 'rejected', message: 'Onshape could not use 60 mm + for #width: Error regenerating. It is 40 mm again.' },
     });
@@ -644,7 +644,7 @@ describe("a Variable Studio's variables", () => {
 
   it('asks for the table afresh on every read', async () => {
     const { root, sent } = studioPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     await kit.call('variableStudio.variables', {});
     await kit.call('variableStudio.variables', {});
     expect(sent.map((m) => m.name)).toEqual(['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableSubscriptionCall']);
@@ -652,7 +652,7 @@ describe("a Variable Studio's variables", () => {
 
   it('waits for the Variable feature to build with the new expression before answering, and sets back one that fails', async () => {
     const { root, expressions } = studioPage({ failsOn: '60 mm +', featureLag: 300 });
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(await kit.call('variableStudio.setVariable', { name: 'width', expression: '60 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected' } });
     expect(expressions.width).toBe('40 mm');
   });
@@ -660,14 +660,14 @@ describe("a Variable Studio's variables", () => {
   it('sends no edit when another workspace or tab opened, and fails in time when Onshape never answers', async () => {
     const edits = (page: ReturnType<typeof studioPage>) => page.sent.filter((m) => m.name.endsWith('EditCells'));
     const switched = studioPage({ switchesOnRead: true });
-    expect(await onshapeDocument({ fail: [] }, switched.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeDocument(switched.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(edits(switched)).toEqual([]);
     const other = studioPage();
-    expect(await onshapeDocument({ fail: [] }, other.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
+    expect(await onshapeDocument(other.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
     expect(other.sent).toEqual([]);
-    expect(await onshapeDocument({ fail: [] }, studioPage().root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeDocument(studioPage().root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
     try {
-      const answer = onshapeDocument({ fail: [] }, studioPage({ silent: true }).root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' });
+      const answer = onshapeDocument(studioPage({ silent: true }).root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
     } finally {
@@ -677,7 +677,7 @@ describe("a Variable Studio's variables", () => {
 
   it('waits for the Variable feature to build an expression the variable holds already before answering', async () => {
     const { root } = studioPage({ width: '40 mm +', builtWidth: '30 mm', failsOn: '40 mm +' });
-    const page = onshapeDocument({ fail: [] }, root);
+    const page = onshapeDocument(root);
     // The feature is rebuilt with what the table shows a little after the read.
     const answer = page.call('variableStudio.setVariable', { name: 'width', expression: '40 mm +', workspaceId: 'w1', elementId: 'v1' });
     expect(await answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('cannot build') } });
@@ -685,22 +685,22 @@ describe("a Variable Studio's variables", () => {
 
   it('fails when another workspace opens while it waits for a variable it holds already to build', async () => {
     const { root } = studioPage({ width: '40 mm', builtWidth: '30 mm', switchesOnRead: true });
-    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it builds') } });
+    expect(await onshapeDocument(root).call('variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it builds') } });
   });
 
   it('reads only the table pushed for its own studio', async () => {
     const { root } = studioPage({ stray: true });
-    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.variables', {})).toMatchObject({ value: [{ name: 'width', expression: '40 mm' }] });
+    expect(await onshapeDocument(root).call('variableStudio.variables', {})).toMatchObject({ value: [{ name: 'width', expression: '40 mm' }] });
   });
 
   it('refuses an expression the variable holds already when Onshape cannot build it', async () => {
     const { root, sent } = studioPage({ width: '40 mm +', failsOn: '40 mm +' });
-    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.setVariable', { name: 'width', expression: '40 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('cannot build') } });
+    expect(await onshapeDocument(root).call('variableStudio.setVariable', { name: 'width', expression: '40 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('cannot build') } });
     expect(sent.filter((m) => m.name.endsWith('EditCells'))).toEqual([]);
   });
 
   it('adds a Variable Studio, answering once its tab shows, and refuses where it cannot', async () => {
-    const add = (options = {}, args: Record<string, unknown> = { workspaceId: 'w1' }) => onshapeDocument({ fail: [] }, studioPage(options).root).call('document.addVariableStudio', args);
+    const add = (options = {}, args: Record<string, unknown> = { workspaceId: 'w1' }) => onshapeDocument(studioPage(options).root).call('document.addVariableStudio', args);
     expect(await add()).toEqual({ value: { elementId: 'v9', name: 'Variable Studio 2' } });
     expect(await add({}, {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await add({}, { workspaceId: 'w2' })).toMatchObject({ error: { code: 'wrong-place' } });
@@ -716,7 +716,7 @@ describe("a Variable Studio's variables", () => {
   });
 
   it('refuses a variable it has not, and a tab that is not a Variable Studio', async () => {
-    const kit = (options = {}) => onshapeDocument({ fail: [] }, studioPage(options).root);
+    const kit = (options = {}) => onshapeDocument(studioPage(options).root);
     expect(await kit().call('variableStudio.setVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Its variables are width') } });
     for (const name of ['variableStudio.variables', 'variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable']) {
       const args = { name: 'width', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' };
@@ -727,7 +727,7 @@ describe("a Variable Studio's variables", () => {
   });
   it("adds a variable as the table's own row, gives it its type and expression, and answers it", async () => {
     const { root, sent, expressions, types } = studioPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(await kit.call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' })).toEqual({ value: { name: 'tilt', type: 'angle', expression: '15 deg', description: '' } });
     const add = sent.find((s) => s.name === 'partstudio.GBTUiVariableTableAddVariables')!;
     expect([add.fields.names, add.fields.referenceId, add.fields.editDescription]).toEqual([['tilt'], 'localVariableTable', 'Create variable tilt from variable table']);
@@ -735,21 +735,21 @@ describe("a Variable Studio's variables", () => {
     expect([expressions.tilt, types.tilt]).toEqual(['15 deg', 'ANGLE']);
     // A length, as the table makes one, needs no edit of its type.
     const length = studioPage();
-    expect(await onshapeDocument({ fail: [] }, length.root).call('variableStudio.addVariable', { name: 'depth', expression: '12 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ value: { name: 'depth', type: 'length', expression: '12 mm' } });
+    expect(await onshapeDocument(length.root).call('variableStudio.addVariable', { name: 'depth', expression: '12 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ value: { name: 'depth', type: 'length', expression: '12 mm' } });
     expect(length.sent.filter((s) => s.name.endsWith('EditCells')).map((s) => (s.fields.edits as { columnId: string }[])[0]!.columnId)).toEqual(['value']);
   });
 
   it('refuses a name taken or not a name, and a type it does not know, sending nothing', async () => {
     for (const [name, type] of [['width', undefined], ['1 bad', undefined], ['#depth', undefined], ['depth', 'color']]) {
       const { root, sent } = studioPage();
-      expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name, expression: '1 mm', type, workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'invalid-args' } });
+      expect(await onshapeDocument(root).call('variableStudio.addVariable', { name, expression: '1 mm', type, workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'invalid-args' } });
       expect(sent.filter((s) => s.name !== 'ui.GBTUiVariableTableSubscriptionCall')).toEqual([]);
     }
   });
 
   it('takes out a new variable whose expression Onshape cannot build, and refuses it', async () => {
     const { root, expressions } = studioPage({ failsOn: '12 mm +' });
-    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'depth', expression: '12 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({
+    expect(await onshapeDocument(root).call('variableStudio.addVariable', { name: 'depth', expression: '12 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({
       error: { code: 'rejected', message: 'Onshape could not use 12 mm + for #depth: Error regenerating. #depth was taken out again.' },
     });
     expect(Object.keys(expressions)).toEqual(['width']);
@@ -757,7 +757,7 @@ describe("a Variable Studio's variables", () => {
 
   it('fails when Onshape adds no row by that name', async () => {
     try {
-      const answer = onshapeDocument({ fail: [] }, studioPage({ addsNothing: true }).root).call('variableStudio.addVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' });
+      const answer = onshapeDocument(studioPage({ addsNothing: true }).root).call('variableStudio.addVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('#depth') } });
     } finally {
@@ -767,7 +767,7 @@ describe("a Variable Studio's variables", () => {
 
   it("deletes a variable by its Variable feature, as the table's Delete does, answering once its row is gone", async () => {
     const { root, sent, expressions } = studioPage();
-    const kit = onshapeDocument({ fail: [] }, root);
+    const kit = onshapeDocument(root);
     expect(await kit.call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toEqual({ value: undefined });
     const del = sent.find((s) => s.name === 'partstudio.GBTUiVariableTableDeleteVariable')!;
     expect([del.fields.variableFeatureNodeId, del.fields.referenceId, del.fields.editDescription]).toEqual(['Fwidth', 'localVariableTable', 'Delete variable width']);
@@ -777,12 +777,12 @@ describe("a Variable Studio's variables", () => {
 
   it('deletes nothing in another workspace or tab, and fails when the row stays', async () => {
     const switched = studioPage({ switchesOnRead: true });
-    expect(await onshapeDocument({ fail: [] }, switched.root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeDocument(switched.root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(switched.sent.filter((s) => s.name.endsWith('DeleteVariable'))).toEqual([]);
-    expect(await onshapeDocument({ fail: [] }, studioPage().root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await onshapeDocument({ fail: [] }, studioPage({ canEdit: false }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect(await onshapeDocument(studioPage().root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeDocument(studioPage({ canEdit: false }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'cannot-edit' } });
     try {
-      const answer = onshapeDocument({ fail: [] }, studioPage({ keepsDeleted: true }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' });
+      const answer = onshapeDocument(studioPage({ keepsDeleted: true }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('#width') } });
     } finally {
@@ -791,24 +791,24 @@ describe("a Variable Studio's variables", () => {
   });
   it('answers a new variable only once its Variable feature is built as its type', async () => {
     const { root, builtTypes } = studioPage({ typeLag: 300 });
-    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ value: { type: 'angle' } });
+    expect(await onshapeDocument(root).call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ value: { type: 'angle' } });
     expect(builtTypes.tilt).toBe('ANGLE');
   });
 
   it('takes out a new variable whose type or expression Onshape refuses, and a delete Onshape refuses is refused', async () => {
     for (const [refuses, type] of [['variableType', 'angle'], ['value', 'length']] as const) {
       const { root, expressions } = studioPage({ refuses });
-      expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type, workspaceId: 'w1', elementId: 'v1' })).toMatchObject({
+      expect(await onshapeDocument(root).call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type, workspaceId: 'w1', elementId: 'v1' })).toMatchObject({
         error: { code: 'rejected', message: expect.stringContaining('#tilt was taken out again') },
       });
       expect(Object.keys(expressions)).toEqual(['width']);
     }
-    expect(await onshapeDocument({ fail: [] }, studioPage({ refuses: 'delete' }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected', message: 'Onshape refused it: Cannot delete it.' } });
+    expect(await onshapeDocument(studioPage({ refuses: 'delete' }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected', message: 'Onshape refused it: Cannot delete it.' } });
   });
 
   it('is in the wrong place when the tab on screen is no longer the Variable Studio asked for, of any kind', async () => {
     const { root, sent } = studioPage({ elementType: 0 });
-    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeDocument(root).call('variableStudio.addVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(sent).toEqual([]);
   });
 });
@@ -921,7 +921,7 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
   return { root, asked };
 }
 
-const otherCall = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument({ fail: [] }, root).call(name, args);
+const otherCall = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument(root).call(name, args);
 const d = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const v = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 
@@ -1039,7 +1039,7 @@ describe('other documents, when Onshape refuses', () => {
   });
 
   it("is off when Onshape's document services cannot be found, and names them", async () => {
-    const kit = onshapeDocument({ fail: [] }, { btTs: { injector: {} } });
+    const kit = onshapeDocument({ btTs: { injector: {} } });
     expect(kit.selfTest().find((check) => check.piece === 'documentServices')).toMatchObject({ ok: false });
     expect(await kit.call('documents.find', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('documentServices') } });
   });
@@ -1096,7 +1096,7 @@ function studiosPage(options: { answer?: (message: Record<string, unknown>) => u
 describe("the document's Feature Studios", () => {
   it("answers every Feature Studio's whole text from another tab, through Onshape's search across Feature Studios", async () => {
     const { root, sent, texts } = studiosPage();
-    expect(await onshapeDocument({ fail: [] }, root).call('document.featureStudios', {})).toEqual({
+    expect(await onshapeDocument(root).call('document.featureStudios', {})).toEqual({
       value: [
         { elementId: 'f1', name: 'Feature Studio 1', text: texts.f1 },
         { elementId: 'f2', name: 'Shapes', text: '' },
@@ -1107,28 +1107,28 @@ describe("the document's Feature Studios", () => {
 
   it('answers only the studios it searched, not one added while Onshape searched', async () => {
     const { root } = studiosPage({ addsStudio: true });
-    const answer = (await onshapeDocument({ fail: [] }, root).call('document.featureStudios', {})) as { value: { elementId: string }[] };
+    const answer = (await onshapeDocument(root).call('document.featureStudios', {})) as { value: { elementId: string }[] };
     expect(answer.value.map((studio) => studio.elementId)).toEqual(['f1', 'f2']);
   });
 
   it('fails rather than answer part of a text, or leave a studio out', async () => {
     const part = studiosPage({ answer: () => ({ complete: true, elementIdToMatches: { f1: [{ startIndex: 0, endIndex: 900, matchingLines: 'FeatureScript 3132;' }] } }) });
-    expect(await onshapeDocument({ fail: [] }, part.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Feature Studio 1') } });
+    expect(await onshapeDocument(part.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Feature Studio 1') } });
     const short = studiosPage({ answer: () => ({ complete: false, elementIdToMatches: {} }) });
-    expect(await onshapeDocument({ fail: [] }, short.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed' } });
+    expect(await onshapeDocument(short.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed' } });
   });
 
   it('fails in time when Onshape never answers, and is off when the search cannot be found', async () => {
     try {
-      const answer = onshapeDocument({ fail: [] }, studiosPage({ answer: () => new Promise(() => {}) }).root).call('document.featureStudios', {});
+      const answer = onshapeDocument(studiosPage({ answer: () => new Promise(() => {}) }).root).call('document.featureStudios', {});
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
     } finally {
       vi.useRealTimers();
     }
     // Asked before the self-test has looked, it names what it could not find.
-    expect(await onshapeDocument({ fail: [] }, studiosPage({ noSearch: true }).root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('featureStudioSearch') } });
-    const kit = onshapeDocument({ fail: [] }, studiosPage({ noSearch: true }).root);
+    expect(await onshapeDocument(studiosPage({ noSearch: true }).root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('featureStudioSearch') } });
+    const kit = onshapeDocument(studiosPage({ noSearch: true }).root);
     expect(kit.selfTest().find((check) => check.piece === 'featureStudioSearch')).toMatchObject({ ok: false });
     expect(await kit.call('document.featureStudios', {})).toMatchObject({ error: { code: 'not-available' } });
   });

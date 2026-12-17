@@ -119,6 +119,6 @@ describe('codeOf', () => {
 
 describe('hostEnv', () => {
   it('passes what programs need and leaves out the rest, such as tokens', () => {
-    expect(hostEnv({ PATH: '/bin', HOME: '/home/a', GITHUB_TOKEN: 'secret', CADFLOW_HOST_IDLE: '3' })).toEqual({ ELECTRON_RUN_AS_NODE: '1', PATH: '/bin', HOME: '/home/a' });
+    expect(hostEnv({ PATH: '/bin', HOME: '/home/a', GITHUB_TOKEN: 'secret', CADFLOW_TEST_RUN: '{"hostIdle":3}' })).toEqual({ ELECTRON_RUN_AS_NODE: '1', PATH: '/bin', HOME: '/home/a' });
   });
 });

@@ -108,7 +108,7 @@ export type ToolkitFunction = CallFlags & {
 export type PageWorld = ReturnType<typeof pageWorld>;
 
 /** The toolkit's shared state in one tab's page: what kits add to, and what answers for them all. */
-export function pageWorld(options: { fail: string[] }, root: unknown = globalThis) {
+export function pageWorld(root: unknown = globalThis) {
   const any = root as Any;
   const pieces: Record<string, Piece> = Object.create(null);
   const functions: Record<string, ToolkitFunction> = Object.create(null);
@@ -118,7 +118,6 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
   function use<T = unknown>(piece: string): T {
     try {
       if (off.has(piece)) throw new Missing(off.get(piece));
-      if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
       return pieces[piece]!.find() as T;
     } catch (error) {
       if (error instanceof Missing) error.piece ??= piece;
@@ -267,13 +266,12 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
   };
   /** Refuses `name` with not-available when one of `needs` is off. */
   const need = (name: string, needs: string[]) => {
-    const missing = needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+    const missing = needs.find((piece) => off.has(piece));
     if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
   };
 
   return {
     root: any,
-    options,
     /** The pieces turned off until the page loads again, with why: by the self-test, or by a kit that found one failing. */
     off,
     lose,

@@ -105,7 +105,6 @@ export class PackagePages {
   readonly #pages = new Map<number, PageState>();
   readonly #source: () => PagePackage[];
   readonly #on: () => string[];
-  readonly #toolkitFail: string[];
   readonly #log: (level: Level, source: string, message: string) => void;
   readonly #onChange: () => void;
   readonly #names: (id: string) => string;
@@ -153,7 +152,6 @@ export class PackagePages {
     source: () => PagePackage[];
     /** The packages the person turned on, whether or not they can run now. */
     on: () => string[];
-    toolkitFail: string[];
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     names: (id: string) => string;
@@ -185,7 +183,6 @@ export class PackagePages {
     this.#serve = options.serve;
     this.#source = options.source;
     this.#on = options.on;
-    this.#toolkitFail = options.toolkitFail;
     this.#log = options.log;
     this.#onChange = options.onChange;
     this.#names = options.names;
@@ -945,7 +942,7 @@ export class PackagePages {
     }
     for (const p of packages) page.given.add(p.id);
     if (page.given.size === 0) page.waiting = null;
-    page.link.send({ type: 'packages', packages, hosts: onshape ? this.#hosts() : [], onshape, toolkit: { fail: this.#toolkitFail } });
+    page.link.send({ type: 'packages', packages, hosts: onshape ? this.#hosts() : [], onshape });
     return true;
   }
 

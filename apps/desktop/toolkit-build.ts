@@ -31,7 +31,7 @@ export function pageToolkit(): Plugin {
       if (id !== `\0${toolkit}`) return undefined;
       this.addWatchFile(source);
       // The bundle's `var` is the function's own, so nothing is left on the page's window.
-      return `export default function toolkitWorld(options) {\n${await buildToolkit()}\nreturn __cadflowToolkit.onshapeToolkit(options);\n}`;
+      return `export default function toolkitWorld() {\n${await buildToolkit()}\nreturn __cadflowToolkit.onshapeToolkit();\n}`;
     },
   };
 }

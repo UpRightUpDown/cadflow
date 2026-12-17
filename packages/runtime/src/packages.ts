@@ -200,7 +200,6 @@ export class Packages {
     keymap: Keymap;
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
-    toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
     hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string; pick?: (request: PickRequest) => Promise<string | null> };
     /** Asks the person about a change outside programs asked for in a tab. Left out, every such change is refused. */
@@ -219,7 +218,6 @@ export class Packages {
       source: () => this.#running(),
       // A tab keeps a package's code only while it is on and installed; otherwise the tab reloads.
       on: () => this.#on.filter((id) => this.#find(id)),
-      toolkitFail: options.toolkitFail,
       log: options.log,
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,

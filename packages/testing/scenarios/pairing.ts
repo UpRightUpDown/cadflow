@@ -22,7 +22,7 @@ async function cli(...argv: string[]) {
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ env: { CADFLOW_THEME: theme } });
+  const app = await launchApp({ theme });
   const { client, userFolder } = app;
   const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
   try {

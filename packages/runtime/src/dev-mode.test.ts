@@ -47,7 +47,7 @@ async function setUp() {
   const keymap = new Keymap(commands, join(user, 'keys.json'), 'win32');
   keymap.load();
   const logged: string[] = [];
-  const packages = new Packages({ userFolder: user, commands, settings, keymap, log: (_level, source, message) => logged.push(`${source}: ${message}`), onChange: () => {}, toolkitFail: [] });
+  const packages = new Packages({ userFolder: user, commands, settings, keymap, log: (_level, source, message) => logged.push(`${source}: ${message}`), onChange: () => {} });
   opened.push(packages);
   packages.load();
 

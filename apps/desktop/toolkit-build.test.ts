@@ -9,7 +9,7 @@ describe('the toolkit a tab starts', () => {
     const load = pageToolkit().load as (this: unknown, id: string) => Promise<string>;
     const module = await load.call({ addWatchFile: () => {} }, '\0virtual:cadflow-toolkit');
     const toolkitWorld = module.replace('export default function', 'function');
-    const made = runInNewContext(`(${toolkitWorld})({ fail: [] })`, {}) as { toolkit: { place(): string; selfTest(): { ok: boolean }[]; call(name: string, args: unknown): unknown } };
+    const made = runInNewContext(`(${toolkitWorld})()`, {}) as { toolkit: { place(): string; selfTest(): { ok: boolean }[]; call(name: string, args: unknown): unknown } };
     expect(made.toolkit.place()).toBe('none');
     const checks = made.toolkit.selfTest();
     expect(checks.length).toBeGreaterThan(50);

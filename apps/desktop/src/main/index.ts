@@ -1,10 +1,10 @@
 import { join } from 'node:path';
-import { z } from 'zod';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
+import { readTestRun } from '@cadflow/contracts/test-run';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
@@ -61,20 +61,6 @@ if (!app.requestSingleInstanceLock()) {
 // Set once the first window is up.
 let started = false;
 
-// A run started by an agent keeps its window off screen (see ShellWindow); a person's own start
-// never does.
-let unseen = process.env.CADFLOW_HIDE_WINDOW === '1';
-
-// Windows stops drawing a window it thinks is covered, such as on a locked screen, and a covered
-// tab then cannot be pictured. A run started from outside control asks to keep drawing, so its
-// screenshots work unattended; a person's own start keeps the saving.
-if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1' || unseen) {
-  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-}
-
-// A test run can picture the shell in light or dark whatever the system's theme is.
-if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
-
 registerPackageTabScheme();
 
 const folder = userFolder(process.env, app.getPath('home'));
@@ -82,6 +68,24 @@ const folder = userFolder(process.env, app.getPath('home'));
 const firstRun = isNew(folder);
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
+// What a test run asks of the app. This is the only place the app reads it; the code that acts on
+// a value gets it from here. `cadflow launch` checks it before it starts the app, so a value that
+// does not fit gets here only from a hand-made start, whose terminal shows why it stopped.
+const testRun = (() => {
+  try {
+    return readTestRun(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    log.write('error', 'cadflow', message);
+    app.exit(1);
+    return process.exit(1);
+  }
+})();
+// A run a test or an agent started keeps its window off screen (see ShellWindow); a person's own
+// start never does.
+let unseen = testRun.hidden === true;
+if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
@@ -123,14 +127,6 @@ const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) 
 });
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
-// A test run answers hosts' file dialogs with these paths, in turn; a value that is not a list of paths is ignored.
-const testPicks = (() => {
-  try {
-    return z.array(z.string()).parse(JSON.parse(process.env.CADFLOW_PICK ?? ''));
-  } catch {
-    return null;
-  }
-})();
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -142,8 +138,6 @@ const packages = new Packages({
     watchOutside();
     push();
   },
-  // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
-  toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
   hosts: {
     // A package's host: this app's own binary run as Node, a process of its own, which
     // runs the host runtime in host.js under Node's permission model.
@@ -151,8 +145,7 @@ const packages = new Packages({
     profileFolder: app.getPath('userData'),
     // The dialog names the package that asks, since the person decides what it may reach.
     pick: async ({ package: name, save, title, filters }) => {
-      // A test run answers each dialog with the next of these paths, since nothing outside can click in one.
-      if (testPicks) return testPicks.shift() ?? null;
+      if (testRun.picks) return testRun.picks.shift() ?? null;
       const window = (shell ?? openWindow()).window;
       const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
       if (save) {
@@ -162,8 +155,7 @@ const packages = new Packages({
       const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
     },
-    // A test run can make hosts stop sooner when idle, in seconds.
-    ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
+    ...(testRun.hostIdle ? { limits: { idle: testRun.hostIdle * 1000 } } : {}),
   },
   // A change an outside program asked for waits in its tab for the person's answer.
   ask: (request, ended) => approvals.ask(request, ended),
@@ -193,22 +185,11 @@ const installs = new PackageInstalls({
   userFolder: folder,
   packages,
   settings,
-  github: github(),
+  github: new GitHub(testRun.github ? { testServer: testRun.github } : {}),
   log: (level, source, message) => log.write(level, source, message),
   onChange: () => push(),
 });
 
-// CADFLOW_GITHUB points a test run at a server on this computer that answers like GitHub; any
-// other address is refused, and cadflow uses GitHub itself.
-function github(): GitHub {
-  const test = process.env.CADFLOW_GITHUB;
-  try {
-    return new GitHub(test ? { testServer: test } : {});
-  } catch (error) {
-    log.write('warn', 'packages', `CADFLOW_GITHUB is ignored: ${error instanceof Error ? error.message : String(error)}`);
-    return new GitHub();
-  }
-}
 const tour = new Tour(() => push());
 // The person sees a program asking to pair as it asks.
 const programs = new Programs(folder);
@@ -244,8 +225,7 @@ const updates = new Updates({
   log,
   onChange: () => push(),
   packaged: app.isPackaged,
-  env: process.env,
-  home: app.getPath('home'),
+  testFeed: testRun.updateFeed ?? null,
   configDir: app.getPath('userData'),
   platform: process.platform,
   version: app.getVersion(),

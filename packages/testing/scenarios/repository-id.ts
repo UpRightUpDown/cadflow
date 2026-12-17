@@ -23,7 +23,7 @@ releases.set('acme/tidy', release('acme.tidy', 'Acme tidy', '1.0.0'));
 // Updates are checked here by hand, so the check cadflow makes by itself is off.
 const app = await launchApp({
   files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/", "updates.mode": "off" }\n' },
-  env: { CADFLOW_GITHUB: releases.origin },
+  test: { github: releases.origin },
 });
 const { client } = app;
 const info = async (id: string) => (await client.call(packagesList, {})).packages.find((p) => p.id === id);

@@ -4,7 +4,7 @@
 // the list it only opened. Its count shows a note at the bottom of the page, named for the package,
 // with a bar; Stop what is running, from outside control, stops it and the note goes.
 // Turning the package off mid-count takes the note away too. The system dialog cannot be driven
-// from outside, so CADFLOW_PICK answers it with the paths a person would pick.
+// from outside, so the run answers it with the paths a person would pick (test.picks).
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,7 +25,7 @@ writeFileSync(other, 'not picked');
 const app = await launchApp({
   packages: ['acme.import'],
   files: { 'packages.json': '{ "on": ["acme.import"], "outside": ["acme.import"] }\n' },
-  env: { CADFLOW_PICK: JSON.stringify([list, copy]) },
+  test: { picks: [list, copy] },
 });
 const { client } = app;
 const run = async (id: string) => (await client.call(commandsRun, { id })).result;

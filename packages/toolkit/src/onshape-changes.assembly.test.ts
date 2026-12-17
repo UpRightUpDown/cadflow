@@ -5,8 +5,9 @@ import { planAssemblyChanges } from './assembly-changes.ts';
 import { pageWorld } from './onshape-base.ts';
 import { changesKit } from './onshape-changes.ts';
 
-const onshapeChanges = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeChanges = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   changesKit(world);
   return world;
 };
@@ -1045,7 +1046,7 @@ const pair = [
   { mate: { type: 'fastened', between: [{ origin: 'b' }, { origin: 'a' }], ref: 'pair', name: 'Pair' } },
 ];
 type Answer = { value: { added: string[]; refs: Record<string, string> } } | { error: { code: string; message: string } };
-const step = async (page: ReturnType<typeof assembly>, changes: unknown, changing = onshapeChanges({ fail: [] }, page.root)) =>
+const step = async (page: ReturnType<typeof assembly>, changes: unknown, changing = onshapeChanges(page.root)) =>
   (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(changes) })) as Answer;
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
@@ -1168,7 +1169,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("drives mates to values, reads each back in millimeters and degrees, and one undo takes the step back", async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const values = (mate: string) => changing.call('assembly.mateValues', { mate });
     const made = await step(page, [
       ...pair.slice(0, 2),
@@ -1195,7 +1196,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('refuses a move a mate does not make before sending, and takes back a value Onshape cannot apply though it made an undo entry', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [...pair.slice(0, 2), { mate: { type: 'slider', between: [{ origin: 'b' }, { origin: 'a' }], ref: 'slide', name: 'Slide' } }, { connector: { on: 'a', ref: 'c' } }], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const before = [...page.lists.undoStrings];
@@ -1226,7 +1227,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('turns off only driving and reading mates when Onshape\'s mate values are missing', async () => {
     const page = assembly({ without: ['MateData'] });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [...pair.slice(0, 2), { mate: { type: 'revolute', between: [{ origin: 'b' }, { origin: 'a' }], ref: 'hinge' } }], changing);
     const refs = 'value' in made ? made.value.refs : {};
     expect(await changing.call('assembly.mateValues', { mate: refs.hinge! })).toEqual({ error: { code: 'not-available', message: expect.any(String) } });
@@ -1249,7 +1250,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('names instances, mates, connectors and folders as Onshape shows them, in changes and reads, and refuses a name that none or several have', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     expect(await step(page, [...pair, { connector: { on: { origin: 'a' }, name: 'Grip' } }], changing)).toHaveProperty('value');
     expect(await step(page, [{ move: 'Part 1 <2>', to: [10, 0, 0] }, { fix: 'Part 1 <1>' }, { hide: 'Part 1 <2>' }, { suppress: 'Pair' }, { rename: 'Grip', name: 'Handle' }], changing)).toHaveProperty('value');
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed', 'Part 1 <2> at 10,0,0 hidden', 'Pair (suppressed) (hidden)', 'Handle']);
@@ -1483,7 +1484,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("undoes a whole step and redoes it with Onshape's own undo and redo, as Ctrl+Z and Ctrl+Y do", async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     await step(page, pair, changing);
     const entries = ['Rename : Pair (Acme)', 'Insert feature : Fastened (Acme)', 'Insert : Part 1 (Acme)', 'Insert : Part 1 (Acme)'];
     expect(await changing.call('onshape.undo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries } });
@@ -1494,7 +1495,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('answers an undo only once Onshape answered it and the 3D view shows the model it left', async () => {
     const page = assembly({ viewLag: 300 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     await step(page, [pair[0]], changing);
     const connection = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().elementConnection as { connection: { waitingPromises: object } };
     expect(await changing.call('onshape.undo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Insert : Part 1 (Acme)'] } });
@@ -1503,7 +1504,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('inserts a part twice and fastens the two as one step, which one undo takes back and one redo puts back', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const answer = await step(page, pair, changing);
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(answer.value.added).toHaveLength(3);
@@ -1522,7 +1523,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('inserts two parts, reads the tree, then fastens them by the ids the first part answered, all as one step that one undo takes back', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const read: string[][] = [];
     const more = async (result: { refs: Record<string, string> }) => {
       if (read.length > 0) return null;
@@ -1541,7 +1542,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('fixes, in a later part, an instance of an Assembly an earlier part replaced with a part', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     let sent = false;
     const more = async () => (sent ? null : ((sent = true), { plan: plan([{ fix: 'sub' }]) }));
     const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from: 'Assembly 2', ref: 'sub' } }, { replace: 'sub', with: { from: 'Part Studio 1', part: 'Part 1' } }]), more })) as Answer;
@@ -1551,7 +1552,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('reads standard content once for a step, however many parts insert it', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
     const rest = [plan([{ insert: { from: nut, configuration: { Size: 'M8' }, at: [20, 0, 0] } }]), plan([{ insert: { from: nut, configuration: { Size: 'M8' }, at: [40, 0, 0] } }])];
     const more = async () => (rest.length > 0 ? { plan: rest.shift() } : null);
@@ -1576,7 +1577,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('moves, fixes, hides, shows and unfixes, each one entry, and sends nothing for what already is', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const answer = await step(page, [pair[0]], changing);
     const id = 'value' in answer ? answer.value.added[0]! : '';
     await step(page, [{ move: id, to: [10, 20, 30] }], changing);
@@ -1592,7 +1593,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("hides and shows the origin, a mate and a mate connector as their rows' eyes do, each one entry", async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     // Onshape makes a mate hidden and a mate connector shown.
     const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }, { hide: 'origin' }, { show: 'pair' }, { hide: 'c' }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
@@ -1645,7 +1646,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('takes the whole step back when Onshape refuses a change, and answers with its message', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const first = await step(page, [pair[0]], changing);
     const id = 'value' in first ? first.value.added[0]! : '';
     await step(page, [{ fix: id }], changing);
@@ -1656,7 +1657,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('reads each change only once the 3D view shows the one before it', async () => {
     const page = assembly({ viewLag: 300 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const first = await step(page, [pair[0]], changing);
     const id = 'value' in first ? first.value.added[0]! : '';
     expect(await step(page, [{ fix: id }, { unfix: id }], changing)).toMatchObject({ value: {} });
@@ -1666,7 +1667,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('fails and takes the step back when Onshape never shows a change it made', async () => {
     const page = assembly({ viewLag: 8000 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const step1 = await step(page, [pair[0]], changing);
     // The undo goes, but the 3D view does not show it either, so the answer says to look.
     expect(step1).toEqual({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. cadflow sent Onshape's undo for the 1 change the step made, but Onshape has not shown it yet/) } });
@@ -1675,7 +1676,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('reads what a mate moved only once the 3D view shows the solve', async () => {
     const page = assembly({ viewLag: 900 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     // The mate brings b to a, at the origin, while the 3D view still shows b at 60 mm.
@@ -1687,7 +1688,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("waits for a view of the version a write made, though the model's version is late too", async () => {
     const page = assembly({ viewLag: 900, versionLag: 250 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
@@ -1697,7 +1698,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('starts a step only once the 3D view shows the model after a step taken back', async () => {
     const page = assembly({ viewLag: 900 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     await step(page, [{ fix: refs.a! }], changing);
@@ -1708,7 +1709,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("starts after the person's undo has landed, though the model's version and the view are late", async () => {
     const page = assembly({ viewLag: 300, versionLag: 250 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     await step(page, [{ fix: refs.a! }], changing);
@@ -1720,7 +1721,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('starts only when no call waits and the view is current, in the same instant', async () => {
     const page = assembly({ viewLag: 300 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0]], changing);
     const id = 'value' in made ? made.value.added[0]! : '';
     page.remoteEdit();
@@ -1732,7 +1733,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('stops a step when another edit is sent from the tab during it, rather than guess which version shows it', async () => {
     const page = assembly({ viewLag: 300 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     setTimeout(() => page.callPending(10, 'Hide : Part 1 <1>'), 50);
@@ -1744,7 +1745,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('answers a refused step with its own refusal once the undo shows, though a change in it put a value back', async () => {
     const page = assembly({ refuse: ['ui.assembly.GBTUiChangeOccurrenceVisibility'] });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0]], changing);
     const id = 'value' in made ? made.value.added[0]! : '';
     const started = Date.now();
@@ -1755,7 +1756,7 @@ describe('onshapeChanges in an Assembly', () => {
   it('does not pass over a change once another edit was sent while it was read', async () => {
     let person = () => {};
     const page = assembly({ onRead: (count) => count === 2 && person() });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
@@ -1766,7 +1767,7 @@ describe('onshapeChanges in an Assembly', () => {
   it('adds no mate once another edit is sent while Onshape answers what the mate would be', async () => {
     let person = () => {};
     const page = assembly({ onSend: (name) => name === 'ui.assembly.GBTUiCreateInferencedMate' && person() });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
@@ -1779,7 +1780,7 @@ describe('onshapeChanges in an Assembly', () => {
   it('cancels a width mate it opened once another edit is sent while Onshape makes its connector', async () => {
     let person = () => {};
     const page = assembly({ onSend: (name) => name === 'ui.assembly.GBTUiCreateMateConnector' && person() });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
@@ -1791,7 +1792,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('checks an edit to a mate or connector the same step makes before anything is sent', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const before = page.writes().length;
@@ -1813,7 +1814,7 @@ describe('onshapeChanges in an Assembly', () => {
   it('claims no undo for a step that made nothing', async () => {
     let person = () => {};
     const page = assembly({ onRead: (count) => count === 2 && person() });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(5300, 'Undo : 1 steps');
@@ -1824,7 +1825,7 @@ describe('onshapeChanges in an Assembly', () => {
   it("never undoes the person's edit sent while a refused step waits to be taken back", async () => {
     let person = () => {};
     const page = assembly({ refuse: ['assembly.GBTAlignAxisTransformOccurrences'], onRefuse: () => person(), listLag: 500 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0]], changing);
     const id = 'value' in made ? made.value.added[0]! : '';
     // Onshape shows the step's entry half a second late, and the person's hide goes out while take-back
@@ -1840,7 +1841,7 @@ describe('onshapeChanges in an Assembly', () => {
     // first read checks the edit before the step starts, the second is the one before it is sent.
     let person = () => {};
     const page = assembly({ onRead: (count) => count === 2 && person() });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     person = () => page.callPending(50, 'Undo : 1 steps');
@@ -1852,7 +1853,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('takes back a change Onshape made when the 3D view goes missing', async () => {
     const page = assembly({ viewGoneAfter: 'ui.assembly.GBTUiCreateInferencedMate' });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
@@ -1862,7 +1863,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('sends nothing for a number a mate already holds, however Onshape wrote it', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 10] } }], changing);
@@ -1873,7 +1874,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('replaces a formula with the number asked for, though they agree', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 10] } }], changing);
@@ -1885,7 +1886,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('takes back an edit Onshape made, even when reading it back fails', async () => {
     const page = assembly({ unreadable: true });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [...pair, { fix: 'a' }], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const refused = await step(page, [{ edit: refs.pair!, settings: { type: 'revolute' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
@@ -1895,7 +1896,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('answers a refused step only once the model no longer shows what was taken back', async () => {
     const page = assembly({ modelLag: 300 });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const first = await step(page, [pair[0]], changing);
     const id = 'value' in first ? first.value.added[0]! : '';
     await step(page, [{ fix: id }], changing);
@@ -1908,7 +1909,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('takes back a mate Onshape leaves failing, with its message, and leaves no edit open', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const first = await step(page, [pair[0], { connector: { on: 'a', ref: 'c' } }], changing);
     const refs = 'value' in first ? first.value.refs : {};
     const bad = await step(page, [{ mate: { type: 'revolute', between: [{ origin: refs.a! }, { connector: refs.c! }] } }], changing);
@@ -1989,7 +1990,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("edits and renames a mate by its settings, refuses its parameters, checks a relation's parameters first, and deletes what it made", async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [...pair, { mate: { type: 'cylindrical', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'spin' } }, { relation: { type: 'screw', mates: ['spin'], perTurn: '1.5 mm', ref: 's' } }], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const sent = page.writes().length;
@@ -2009,7 +2010,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('answers rejected when Onshape refuses to read an instance\'s configuration', async () => {
     const page = assembly({ refuse: ['ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest'] });
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     expect(await changing.call('assembly.configuration', { instance: made.value.refs.p! })).toEqual({ error: { code: 'rejected', message: expect.any(String) } });
@@ -2017,7 +2018,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("inserts from a configured Part Studio in its default configuration, and switches an instance's configuration as one step that one undo takes back", async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const id = made.value.refs.p!;
@@ -2025,7 +2026,7 @@ describe('onshapeChanges in an Assembly', () => {
     const inputs = [{ id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large', name: 'Large' }], default: 'Small' }];
     expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
     // Reading needs only its own message, not the ones that change an Assembly.
-    expect(await onshapeChanges({ fail: ['assemblyClasses'] }, page.root).call('assembly.configuration', { instance: id })).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
+    expect(await onshapeChanges(page.root, ['assemblyClasses']).call('assembly.configuration', { instance: id })).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
     expect(await step(page, [{ configure: id, values: { List_size: 'Large' } }], changing)).toHaveProperty('value');
     expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Large' } } });
     expect(page.lists.undoStrings[0]).toBe('Change configuration : Part 1 <1> (Acme)');
@@ -2044,12 +2045,12 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in made)) throw new Error(made.error.message);
     const reading = assembly({ without: ['ui.GBTUiQuickEditFeature', 'assembly.GBTAlignAxisTransformOccurrences'] });
     Object.assign(reading.state(), page.state());
-    expect(await onshapeChanges({ fail: [] }, reading.root).call('assembly.configuration', { instance: made.value.refs.p })).toMatchObject({ value: { values: { List_size: 'Small' } } });
+    expect(await onshapeChanges(reading.root).call('assembly.configuration', { instance: made.value.refs.p })).toMatchObject({ value: { values: { List_size: 'Small' } } });
   });
 
   it("refuses a configuration that is not one of the instance's options before sending anything, and takes back a step Onshape refuses", async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'plain' } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const { p, plain } = made.value.refs as { p: string; plain: string };
@@ -2059,7 +2060,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ configure: plain, values: { List_size: 'Large' } }], changing)).toEqual({ error: { code: 'not-found', message: 'Part 1 <2> has no configuration input named List_size. Its configuration inputs are none.' } });
     expect(page.writes().length).toBe(before);
     const refusing = assembly({ refuseConfiguration: true });
-    const refusingChanges = onshapeChanges({ fail: [] }, refusing.root);
+    const refusingChanges = onshapeChanges(refusing.root);
     const answer = await step(refusing, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }, { configure: 'p', values: { List_size: 'Large' } }], refusingChanges);
     expect(answer).toEqual({ error: { code: 'rejected', message: 'Change 2: Onshape refused it: Onshape could not build this configuration.' } });
     expect(refusing.tree()).toEqual([]);
@@ -2067,7 +2068,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('inserts from and configures a Part Studio with inputs of every kind, each value checked against its input before anything is sent', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '2 in', Count: 3, Threaded: true, Note: 'cut' } } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const g = made.value.refs.g!;
@@ -2100,7 +2101,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('keeps a length it was not asked to change as the instance holds it, not as it is read rounded', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '12.345678901234567 mm' } } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const g = made.value.refs.g!;
@@ -2112,7 +2113,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[g]!.configuration?.Length).toBe('15.7 mm');
     // Meters made by dividing differ by a hair, and the length still goes back as it was typed.
     const dividing = assembly({ divide: true });
-    const dividingChanges = onshapeChanges({ fail: [] }, dividing.root);
+    const dividingChanges = onshapeChanges(dividing.root);
     const typed = await step(dividing, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '10.05 mm' } } }], dividingChanges);
     if (!('value' in typed)) throw new Error(typed.error.message);
     expect(await step(dividing, [{ configure: typed.value.refs.g!, values: { Threaded: true } }], dividingChanges)).toHaveProperty('value');
@@ -2121,7 +2122,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('updates an instance from an older version of another document to its newest version, as one step that one undo takes back', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     // Instances from versions of another document come only from Onshape's own Insert dialog.
     Object.assign(page.state().instances, {
       Mold: { name: 'Gear <1>', at: [0, 0, 0], fixed: false, hidden: false, order: 1, source: 'p9', version: 'v1' },
@@ -2154,24 +2155,24 @@ describe('onshapeChanges in an Assembly', () => {
     });
     expect(page.writes().length).toBe(before);
     // Without Onshape's update message, only updating is off.
-    const off = onshapeChanges({ fail: [] }, assembly({ without: ['ui.assembly.GBTUiUpdateExternalReferences'] }).root);
+    const off = onshapeChanges(assembly({ without: ['ui.assembly.GBTUiUpdateExternalReferences'] }).root);
     expect(await off.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ update: 'Mold' }]) })).toMatchObject({ error: { code: 'not-available' } });
     expect(await off.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([pair[0]]) })).toHaveProperty('value');
   });
 
   it('turns off only changing an Assembly when an Assembly piece is missing, and works only in an Assembly', async () => {
     const page = assembly();
-    const off = onshapeChanges({ fail: ['assemblyClasses'] }, page.root);
-    expect(off.selfTest(false)).toContainEqual({ piece: 'assemblyClasses', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
+    const off = onshapeChanges(page.root, ['assemblyClasses']);
+    expect(off.selfTest(false)).toContainEqual({ piece: 'assemblyClasses', ok: false, message: 'Not found.' });
     expect(await off.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([pair[0]]) })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the assemblyClasses') } });
-    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'a1', plan: [] })).toEqual({
+    expect(await onshapeChanges(page.root).call('partStudio.change', { elementId: 'a1', plan: [] })).toEqual({
       error: { code: 'wrong-place', message: 'partStudio.change works only in a Part Studio, and the tab on screen is not one.' },
     });
   });
 
   it("turns off only mates on a part's own connector when that piece is missing, not a mate whose name says partConnector", async () => {
     const page = assembly();
-    const off = onshapeChanges({ fail: ['partConnectors'] }, page.root);
+    const off = onshapeChanges(page.root, ['partConnectors']);
     const made = await step(page, [...pair.slice(0, 2), { mate: { type: 'fastened', between: [{ origin: 'b' }, { origin: 'a' }], name: 'partConnector' } }], off);
     expect(made).toMatchObject({ value: expect.any(Object) });
     const refs = 'value' in made ? made.value.refs : {};
@@ -2183,37 +2184,37 @@ describe('onshapeChanges in an Assembly', () => {
     const made = await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'turn' } }]);
     const refs = 'value' in made ? made.value.refs : {};
     // Without the instance list's folders, the mate list's still work.
-    const noInstanceFolders = onshapeChanges({ fail: ['assemblyFolders'] }, page.root);
+    const noInstanceFolders = onshapeChanges(page.root, ['assemblyFolders']);
     const folder = await step(page, [{ folder: { name: 'Joints', holds: [refs.pair!], ref: 'f' } }, { move: refs.turn!, into: 'f' }], noInstanceFolders);
     if (!('value' in folder)) throw new Error(folder.error.message);
     expect(await step(page, [{ unpack: folder.value.refs.f! }], noInstanceFolders)).toMatchObject({ value: expect.any(Object) });
     expect(await step(page, [{ folder: { name: 'Parts', holds: [refs.a!] } }], noInstanceFolders)).toMatchObject({ error: { code: 'not-available' } });
     // Each of the mate list's folder changes needs only its own piece.
-    const noUnpack = onshapeChanges({ fail: ['mateUnpacks'] }, page.root);
+    const noUnpack = onshapeChanges(page.root, ['mateUnpacks']);
     const kept = await step(page, [{ folder: { name: 'Joints', holds: [refs.pair!], ref: 'f' } }, { move: refs.turn!, into: 'f' }], noUnpack);
     if (!('value' in kept)) throw new Error(kept.error.message);
     expect(await step(page, [{ unpack: kept.value.refs.f! }], noUnpack)).toMatchObject({ error: { code: 'not-available' } });
-    const noMoves = onshapeChanges({ fail: ['mateMoves'] }, page.root);
+    const noMoves = onshapeChanges(page.root, ['mateMoves']);
     expect(await step(page, [{ move: refs.turn!, after: refs.pair! }], noMoves)).toMatchObject({ error: { code: 'not-available' } });
     expect(await step(page, [{ unpack: kept.value.refs.f! }], noMoves)).toMatchObject({ value: expect.any(Object) });
     // Without groups, patterns and mirrors, a connector is still built from the specs.
-    const noPatterns = onshapeChanges({ fail: ['assemblyFeatures'] }, page.root);
+    const noPatterns = onshapeChanges(page.root, ['assemblyFeatures']);
     expect(await step(page, [{ connector: { on: refs.a!, ref: 'c' } }], noPatterns)).toMatchObject({ value: expect.any(Object) });
     // A width mate of connectors alone needs no hidden ones.
-    const noPoints = onshapeChanges({ fail: ['widthPoints'] }, page.root);
+    const noPoints = onshapeChanges(page.root, ['widthPoints']);
     const sides = await step(page, [0, 1, 2, 3].map((i) => ({ connector: { on: i < 2 ? refs.b! : refs.a!, ref: `s${i}` } })), noPoints);
     if (!('value' in sides)) throw new Error(sides.error.message);
     const [s0, s1, s2, s3] = ['s0', 's1', 's2', 's3'].map((ref) => ({ connector: (sides.value.refs as Record<string, string>)[ref]! }));
     expect(await step(page, [{ mate: { type: 'width', tab: [s0!, s1!], width: [s2!, s3!] } }], noPoints)).toMatchObject({ value: expect.any(Object) });
     expect(await step(page, [{ mate: { type: 'width', tab: [s0!, s1!], width: [s2!, { origin: refs.a! }] } }], noPoints)).toMatchObject({ error: { code: 'not-available' } });
     // Without what a step sends, a mate still reads back.
-    const noSteps = onshapeChanges({ fail: ['assemblyClasses'] }, page.root);
+    const noSteps = onshapeChanges(page.root, ['assemblyClasses']);
     expect(await noSteps.call('assembly.mate', { mate: refs.turn! })).toMatchObject({ value: { type: 'revolute' } });
   });
 
   it('reads no mate while the socket is closed, at once rather than after a wait', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     const refs = 'value' in made ? made.value.refs : {};
     const connection = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().elementConnection as { connection: { isClosed?: () => boolean } };
@@ -2229,7 +2230,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('takes a mate and a connector back as they read, and a turn of null turns one back', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const mate = (await changing.call('assembly.mate', { mate: refs.pair! })) as { value: Record<string, unknown> };
@@ -2323,7 +2324,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree().slice(2, 5)).toEqual(['Part 1 <3> at 0,0,0', 'Mate connector 1', 'Mate connector 2']);
     expect(page.state().features[answer.value.added.at(-1)!]!.sides!.map((q) => q.deterministicIds)).toEqual([[], ['JMB']]);
     // A face inside a sub-assembly reads back by its path.
-    expect(await onshapeChanges({ fail: [] }, page.root).call('assembly.connector', { connector: refs.mid! })).toMatchObject({ value: { align: { primary: { instance: refs.a } }, between: { path: [refs.a, 'Minner'] } } });
+    expect(await onshapeChanges(page.root).call('assembly.connector', { connector: refs.mid! })).toMatchObject({ value: { align: { primary: { instance: refs.a } }, between: { path: [refs.a, 'Minner'] } } });
   });
 
   it('makes tangent and width mates from their specs, a width mate with a hidden connector for each point picked', async () => {
@@ -2372,7 +2373,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('starts limits it turns on from none, and checks an end given alone against the one it keeps', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, pair, changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const joint = made.value.refs.pair!;
@@ -2391,7 +2392,7 @@ describe('onshapeChanges in an Assembly', () => {
 
   it('edits a mate and a connector by their settings, sends nothing for what already holds, and reads back what it set', async () => {
     const page = assembly();
-    const changing = onshapeChanges({ fail: [] }, page.root);
+    const changing = onshapeChanges(page.root);
     const made = await step(page, [...pair, { connector: { on: { instance: 'a', id: 'JTC', at: 'axisTop' }, ref: 'c' } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const { refs } = made.value;

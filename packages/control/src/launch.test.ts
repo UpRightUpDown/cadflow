@@ -27,13 +27,13 @@ describe('launch', () => {
     await launched.client.close();
   });
 
-  it('passes extra arguments to the app', async () => {
+  it('passes extra arguments to the app, and asks it to keep drawing while covered', async () => {
     const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-launch-'));
     // Stands in for the app: notes its arguments and exits before it answers.
     const app = join(userFolder, 'app.js');
     writeFileSync(app, `require('node:fs').writeFileSync(${JSON.stringify(join(userFolder, 'args.json'))}, JSON.stringify(process.argv.slice(2)))`);
     await expect(launch({ userFolder, detached: false, args: [app, '--remote-debugging-port=0'], env: { CADFLOW_APP: process.execPath } })).rejects.toThrow(/exited/);
-    expect(JSON.parse(readFileSync(join(userFolder, 'args.json'), 'utf8'))).toEqual(['--remote-debugging-port=0']);
+    expect(JSON.parse(readFileSync(join(userFolder, 'args.json'), 'utf8'))).toEqual(['--remote-debugging-port=0', '--disable-features=CalculateNativeWinOcclusion']);
   });
 
   it('gives a user folder named with a trailing dot its own profile, not the default one', () => {
@@ -43,11 +43,20 @@ describe('launch', () => {
   });
 
   it('keeps a run from source off screen unless asked to show it', () => {
-    expect(childEnv({}, { userFolder: 'u' }).CADFLOW_HIDE_WINDOW).toBe('1');
-    expect(childEnv({}, { userFolder: 'u', show: true }).CADFLOW_HIDE_WINDOW).toBeUndefined();
+    expect(childEnv({}, { userFolder: 'u' }).CADFLOW_TEST_RUN).toBe('{"hidden":true}');
+    expect(childEnv({ CADFLOW_TEST_RUN: '{"hidden":true}' }, { userFolder: 'u', show: true }).CADFLOW_TEST_RUN).toBeUndefined();
   });
 
   it('shows an installed cadflow as a person started it', () => {
-    expect(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u' }).CADFLOW_HIDE_WINDOW).toBeUndefined();
+    expect(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u' }).CADFLOW_TEST_RUN).toBeUndefined();
+  });
+
+  it('keeps what the caller asked of a test run, and refuses what does not fit before the app starts', () => {
+    expect(JSON.parse(childEnv({ CADFLOW_TEST_RUN: '{"theme":"light"}' }, { userFolder: 'u' }).CADFLOW_TEST_RUN ?? '')).toEqual({ theme: 'light', hidden: true });
+    expect(() => childEnv({ CADFLOW_TEST_RUN: '{"theme":"blue"}' }, { userFolder: 'u' })).toThrow('CADFLOW_TEST_RUN does not fit');
+  });
+
+  it('gives the app what a test run asks for in one variable', () => {
+    expect(JSON.parse(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u', test: { picks: ['/tmp/a.txt'], hostIdle: 3 } }).CADFLOW_TEST_RUN ?? '')).toEqual({ picks: ['/tmp/a.txt'], hostIdle: 3 });
   });
 });

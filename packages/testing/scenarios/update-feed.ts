@@ -54,7 +54,8 @@ const run = mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
 const cache = join(run, 'cache');
 const app = await launchApp({
   run,
-  env: { CADFLOW_UPDATE_FEED: `${site.origin}/`, LOCALAPPDATA: cache, XDG_CACHE_HOME: cache },
+  test: { updateFeed: `${site.origin}/` },
+  env: { LOCALAPPDATA: cache, XDG_CACHE_HOME: cache },
 });
 try {
   await app.client.call(tabsOpen, { url: 'https://example.com' });

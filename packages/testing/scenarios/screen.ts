@@ -6,7 +6,7 @@
 // its toolbar section away. The run takes its block out again at the end. Outside control sends no
 // keys or clicks, so what only the person can do, such as answering a pick, is left to them.
 //
-// The shell takes CADFLOW_THEME; Onshape's page and the package pieces on it take the theme the
+// The shell takes the run's theme; Onshape's page and the package pieces on it take the theme the
 // signed-in account chose in Onshape.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

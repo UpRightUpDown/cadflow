@@ -4,11 +4,7 @@ import type { AppUpdater } from 'electron-updater';
 import { z } from 'zod';
 import type { UpdateState } from '@cadflow/contracts/shell';
 import type { Log } from '@cadflow/runtime/log';
-import { samePath, userFolder } from '@cadflow/runtime/user-folder';
 
-// CADFLOW_UPDATE_FEED points a test run at an update feed on this computer. Only a loopback
-// address is taken, and an update from it is never installed.
-const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//;
 const releases = 'https://github.com/UpRightUpDown/cadflow/releases';
 // Written just before installing, so the next start can tell whether the install happened.
 const installRecord = z.object({ to: z.string() });
@@ -40,7 +36,6 @@ export class Updates {
   readonly #onChange: () => void;
   readonly #packaged: boolean;
   readonly #testFeed: string | null;
-  readonly #staysClosed: boolean;
   readonly #configDir: string;
   readonly #installsItself: boolean;
   readonly #openPage: (url: string) => void;
@@ -55,8 +50,8 @@ export class Updates {
     log: Log;
     onChange: () => void;
     packaged: boolean;
-    env: NodeJS.ProcessEnv;
-    home: string;
+    /** A test run's update feed: an update from it downloads and is checked, but is never installed. */
+    testFeed: string | null;
     configDir: string;
     platform: string;
     /** The version running now. */
@@ -70,13 +65,8 @@ export class Updates {
     this.#log = options.log;
     this.#onChange = options.onChange;
     this.#packaged = options.packaged;
-    const feed = options.env.CADFLOW_UPDATE_FEED;
-    this.#testFeed = feed && loopback.test(feed) ? feed : null;
+    this.#testFeed = options.testFeed;
     this.#configDir = options.configDir;
-    // Windows' one-click installer starts cadflow again without this run's environment, so on the
-    // default user folder and profile. A run on folders of its own installs and stays closed.
-    const ownFolders = Boolean(options.env.CADFLOW_PROFILE_DIR) || !samePath(userFolder(options.env, options.home), userFolder({}, options.home));
-    this.#staysClosed = options.platform === 'win32' && ownFolders;
     this.#readInstallRecord(options.version);
   }
 
@@ -129,9 +119,8 @@ export class Updates {
       return;
     }
     writeFileSync(this.#recordPath(), JSON.stringify({ to: version }));
-    if (this.#staysClosed) this.#log.write('info', 'updates', 'cadflow installs the update and stays closed, as it runs on a user folder of its own.');
     this.#installing = true;
-    updater.quitAndInstall(true, !this.#staysClosed);
+    updater.quitAndInstall(true, true);
   }
 
   async #check(asked: boolean): Promise<CheckResult> {

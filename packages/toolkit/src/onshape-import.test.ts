@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { importKit } from './onshape-import.ts';
 
-const onshapeImport = (options: { fail: string[] }, root: unknown) => {
-  const world = pageWorld(options, root);
+const onshapeImport = (root: unknown, off: string[] = []) => {
+  const world = pageWorld(root);
+  for (const piece of off) world.off.set(piece, 'Not found.');
   importKit(world);
   return world;
 };
@@ -107,7 +108,7 @@ const answered = async <T>(answer: T) => {
   return answer;
 };
 // The page runtime adds the workspace open when the package asked.
-const run = (p: ReturnType<typeof page>, args: Record<string, unknown>) => answered(onshapeImport({ fail: [] }, p.root).call('document.import', { workspaceId: ws, ...args }));
+const run = (p: ReturnType<typeof page>, args: Record<string, unknown>) => answered(onshapeImport(p.root).call('document.import', { workspaceId: ws, ...args }));
 
 describe('onshapeImport', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -144,7 +145,7 @@ describe('onshapeImport', () => {
 
   it('imports one file at a time, so each answers only the tabs its own file made', async () => {
     const p = page();
-    const kit = onshapeImport({ fail: [] }, p.root);
+    const kit = onshapeImport(p.root);
     const [first, second] = await answered(Promise.all([kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } }), kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } })]));
     expect(first).toEqual({ value: { file: { elementId: 'blob1', name: 'a.step' }, tabs: [{ elementId: tab(2), name: 'a', type: 'partStudio' }] } });
     expect(second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: tab(3), name: 'b', type: 'partStudio' }] } });
@@ -205,7 +206,7 @@ describe('onshapeImport', () => {
   it('holds the next import until one that timed out ends, so the next does not answer its tabs', async () => {
     // The first finishes a minute after cadflow stops waiting, its tab a second later; the second takes two minutes.
     const p = page({ takes: [11 * 60_000, 2 * 60_000], tabsLate: true });
-    const kit = onshapeImport({ fail: [] }, p.root);
+    const kit = onshapeImport(p.root);
     const first = kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } });
     const second = kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } });
     await vi.runAllTimersAsync();
@@ -245,7 +246,7 @@ describe('onshapeImport', () => {
 
   it('is off when Onshape’s upload service is missing', async () => {
     expect(await run(page({ noUpload: true }), { file: { name: 'a.step', data: base64('x') } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(await onshapeImport({ fail: ['uploadService'] }, page().root).call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(onshapeImport({ fail: [] }, page({ noUpload: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'uploadService', ok: false }));
+    expect(await onshapeImport(page().root, ['uploadService']).call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapeImport(page({ noUpload: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'uploadService', ok: false }));
   });
 });

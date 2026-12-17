@@ -25,7 +25,7 @@ interface Served {
 /**
  * A server on this computer that answers like GitHub's API for package releases, so a scenario can
  * install and update packages without publishing anything. Start cadflow with
- * `CADFLOW_GITHUB=<origin>`. `set` changes a repository's latest release between checks. Each
+ * `test: { github: <origin> }`. `set` changes a repository's latest release between checks. Each
  * release is made by `cadflow pack`, as a developer makes one. `rename` moves a repository to a new
  * address, and the old one redirects by its id, as GitHub's API does.
  */
