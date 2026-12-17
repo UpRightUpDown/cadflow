@@ -250,8 +250,12 @@ function ColorSetting({ setting, onError }: { setting: SettingInfo; onError: OnE
   return <ColorField key={refused} id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={(value) => void set(value)} />;
 }
 
+// Each new message mounts afresh and scrolls into view, so a box at the window's edge still shows it.
+const inView = (node: HTMLElement | null) => node?.scrollIntoView({ block: 'nearest' });
+
 // A list the person builds up: each text a chip that can be taken out, and a box that adds one.
-function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (value: string[]) => void; onError: OnError }) {
+// Its row's message shows under the box, not under the title: a long list makes the row taller than the window.
+function ListSetting({ setting, set, error, onError }: { setting: SettingInfo; set: (value: string[]) => void; error: string | null; onError: OnError }) {
   // A text too long, or one past a full list, is refused before ListField adds it, so it stays in the box.
   // Said here in words: the runtime's refusal would print the whole list.
   const tooLong = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -269,13 +273,13 @@ function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (va
     onError(text.length > listText ? `An item can be at most ${listText} characters.` : `A list can hold at most ${listTexts} items.`);
   };
   return (
-    <div className="contents" onKeyDownCapture={tooLong}>
-      <ListField
-        id={setting.id}
-        className="max-w-80 justify-end"
-        items={Array.isArray(setting.value) ? setting.value : []}
-        onItemsChange={(items) => set([...items])}
-      />
+    <div className="flex max-w-80 flex-col items-end gap-1" onKeyDownCapture={tooLong}>
+      <ListField id={setting.id} className="justify-end" items={Array.isArray(setting.value) ? setting.value : []} onItemsChange={(items) => set([...items])} />
+      {error && (
+        <Notice key={error} ref={inView} tone="error">
+          {error}
+        </Notice>
+      )}
     </div>
   );
 }
@@ -307,7 +311,7 @@ function SettingRow({ setting, platform, layout }: { setting: SettingInfo; platf
             </Button>
           </p>
         )}
-        {error && (
+        {error && setting.type !== 'list' && (
           <Notice tone="error" className="mt-1">
             {error}
           </Notice>
@@ -331,7 +335,7 @@ function SettingRow({ setting, platform, layout }: { setting: SettingInfo; platf
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} layout={layout} onError={setError} />}
         {setting.type === 'color' && <ColorSetting setting={setting} onError={setError} />}
         {setting.type === 'secret' && <SecretSetting setting={setting} onError={setError} />}
-        {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
+        {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} error={error} onError={setError} />}
       </div>
     </div>
   );

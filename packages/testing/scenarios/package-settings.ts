@@ -1,7 +1,7 @@
 // A package's settings of every type on the Settings screen, in light and dark: a number with its
 // unit, several choices, keys, a color and a list, a section, and a setting that shows only while
 // another is on. Outside control sets each, and a value that does not fit is refused. A list item
-// typed past the list's limits is refused on the screen with the limit, and stays in the box.
+// typed past the list's limits is refused with the limit right under the box, and stays in the box.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -82,8 +82,16 @@ for (const theme of ['light', 'dark'] as const) {
         await typeText(overlay, text);
         await key(overlay, 'Enter');
         await poll(`"${message}" on the Settings screen`, () => overlay.read<boolean>(`document.body.innerText.includes(${JSON.stringify(message)})`));
-        // The message sits under the setting's title, at the top of its row.
-        await overlay.read(`document.querySelector('label[for="acme.settings.prefixes"]').scrollIntoView({ block: 'start' })`);
+        // The message sits right under the box and in view, where the person typing is looking, even when the row is taller than the window.
+        await poll('the refusal right under the box, in view', () =>
+          overlay.read<boolean>(`(() => {
+            const box = document.querySelector('${box}').getBoundingClientRect();
+            const notice = [...document.querySelectorAll('[role="alert"]')].find((n) => n.textContent === ${JSON.stringify(message)});
+            if (!notice) return false;
+            const below = notice.getBoundingClientRect();
+            return below.top >= box.bottom && below.top - box.bottom <= 8 && below.left < box.right && below.right > box.left && below.bottom <= innerHeight + 1;
+          })()`),
+        );
         await app.windowShot(shot);
         assert.equal(await overlay.read<string>(`document.querySelector('${box}').value`), text);
         assert.deepEqual((await setting('prefixes'))?.value, before);
@@ -95,7 +103,15 @@ for (const theme of ['light', 'dark'] as const) {
       // The screen draws the chips after settings.set answers; until it has, the box can still move.
       await poll('the full list on the Settings screen', () => overlay.read<boolean>(`document.querySelector('[aria-label="Remove ${full.at(-1)}"]') !== null`));
       await refused('ONE-MORE', `A list can hold at most ${settingLimits.listTexts} items.`, 'list-full');
-      saw(`${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused on the screen with the limit; the text stayed in the box and the list kept its items`);
+      // Taking an item out of the full list makes room, so the refusal goes.
+      await press(overlay, box);
+      await typeText(overlay, 'ONE-MORE');
+      await key(overlay, 'Enter');
+      const shown = `[...document.querySelectorAll('[role="alert"]')].some((n) => n.textContent.startsWith('A list can hold'))`;
+      await poll('the full-list refusal again', () => overlay.read<boolean>(shown));
+      await press(overlay, `[aria-label="Remove ${full.at(-1)}"]`);
+      await poll('the refusal gone once an item is taken out', async () => !(await overlay.read<boolean>(shown)));
+      saw(`${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused with the limit right under the box; the text stayed in the box and the list kept its items; taking an item out cleared the refusal`);
     } finally {
       overlay.close();
     }
