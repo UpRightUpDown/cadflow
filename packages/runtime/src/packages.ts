@@ -265,17 +265,10 @@ export class Packages {
       // No package's handler can stop or hold the way out of a hung command.
       unchained: true,
       available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable) || this.pages.newestCall() !== null,
-      // What to stop is settled when asked, in the tab asked in: a step or call that ends while the
-      // chain runs leaves nothing to stop, rather than something the person did not mean.
-      capture: () => {
-        const tab = this.pages.activeId();
-        if (this.pages.step() !== null) return { tab };
+      run: () => {
         const task = this.hosts.tasks().findLast((t) => t.cancelable)?.id;
-        return task === undefined ? { tab, call: this.pages.newestCall(tab) } : { tab, task };
-      },
-      run: (_args, captured) => {
-        const { tab, task, call } = captured as { tab: number | null; task?: string; call?: number | null };
-        const stopped = task !== undefined ? this.hosts.cancel(task) : call !== undefined ? call !== null && this.pages.stopCall(call) : this.pages.stopStep(tab);
+        const call = this.pages.newestCall();
+        const stopped = this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
         if (!stopped) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });

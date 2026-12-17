@@ -924,10 +924,13 @@ export class PackagePages {
     return true;
   }
 
-  /** The newest call running in a page, the tab on screen unless named, or null. */
+  /**
+   * The newest call that has run a second in a page, the tab on screen unless named, or null. A
+   * shorter one is not counted, as the shell hears of a call only then.
+   */
   newestCall(pageId: number | null = this.activeId()): number | null {
     let newest: number | null = null;
-    for (const [call, pending] of this.#calls) if (pending.page === pageId) newest = call;
+    for (const [call, pending] of this.#calls) if (pending.page === pageId && pending.shown === null) newest = call;
     return newest;
   }
 

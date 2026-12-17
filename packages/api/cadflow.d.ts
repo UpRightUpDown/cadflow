@@ -1540,7 +1540,7 @@ export interface CommandFinishedEvent {
  * rest happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
-  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen, or the tab an outside program named. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
+  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen, or the tab an outside program named. The commands that manage packages, such as `packages.turnOff`, and Stop what is running, `app.stop`, skip it, so no package can stop one; and so do those only the person runs. */
   'command.running': CommandEvent;
   /** After: a command finished, with its result or its error. Told in the tab on screen, or the tab an outside program named, for every command but those only the person runs. */
   'command.finished': CommandFinishedEvent;

@@ -850,7 +850,7 @@ describe('Packages', () => {
         return chain;
       };
       const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
-      expect(packages.pages.stopCall(packages.pages.newestCall(1)!)).toBe(true);
+      expect(packages.pages.stopCall(tab.last('call')!.call)).toBe(true);
       expect(await waited).toMatchObject({ code: 'canceled' });
       // The function still runs in the tab, which says so.
       expect(clicked(['p1'])).toMatchObject({ outside: ['p1'] });
@@ -1678,7 +1678,7 @@ describe('Packages with hosts', () => {
     expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
   });
 
-  it('stops the step in the tab on screen before a host task, and the host task once no step runs, as settled when asked', async () => {
+  it('stops the step in the tab on screen before a host task, and the host task once no step runs', async () => {
     const { packages, commands } = withHosts();
     packages.allowOutside('acme.parts', true);
     const tab = page(packages, 1);
@@ -1690,14 +1690,7 @@ describe('Packages with hosts', () => {
     await commands.run('app.stop', { source: 'shell' });
     expect(tab.last('stopStep')).toEqual({ type: 'stopStep' });
     expect(packages.hosts.tasks()).toHaveLength(1);
-    // A step that ends between asking and running leaves the host task alone.
-    commands.setChain((event, final) => {
-      packages.pages.receive(1, { type: 'step', step: null });
-      return packages.pages.command(event, final);
-    });
-    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
-    commands.setChain((event, final) => packages.pages.command(event, final));
-    expect(packages.hosts.tasks()).toHaveLength(1);
+    packages.pages.receive(1, { type: 'step', step: null });
     await commands.run('app.stop', { source: 'shell' });
     expect(await counting).toEqual({ result: 'canceled' });
   });
@@ -1714,6 +1707,7 @@ describe('Packages with hosts', () => {
     await vi.waitUntil(() => packages.hosts.tasks().length === 1);
     await commands.run('app.stop', { source: 'shell' });
     expect(await counting).toEqual({ result: 'canceled' });
+    await vi.waitUntil(() => commands.available('app.stop'), { timeout: 3000 });
     await commands.run('app.stop', { source: 'shell' });
     expect(await call).toMatchObject({ code: 'canceled' });
   });
@@ -2089,6 +2083,8 @@ describe('how long a call into a tab runs', () => {
     ready(packages);
     expect(commands.available('app.stop')).toBe(false);
     const calls = ['shell', 'key', 'outside'].map(() => failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1))));
+    expect(commands.available('app.stop')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(commands.available('app.stop')).toBe(true);
     for (const [i, source] of (['shell', 'key', 'outside'] as const).entries()) {
       await commands.run('app.stop', { source });
@@ -2100,10 +2096,12 @@ describe('how long a call into a tab runs', () => {
   });
 
   it('tells the shell of a call only once it has run a second, and of its end only then', async () => {
-    const { packages, changes } = setUp();
+    const { packages, commands, changes } = setUp();
     const tab = ready(packages);
     const before = changes();
     const quick = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    // Whatever else tells the shell meanwhile, it does not offer Stop for the short call.
+    expect(commands.available('app.stop')).toBe(false);
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'quick' });
     expect(await quick).toEqual({ value: 'quick' });
     await vi.advanceTimersByTimeAsync(5000);
@@ -2124,6 +2122,7 @@ describe('how long a call into a tab runs', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
     const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    await vi.advanceTimersByTimeAsync(1000);
     await commands.run('app.stop', { source: 'shell' });
     expect(await run).toMatchObject({ code: 'canceled' });
     expect(tab.last('chain')).toBeUndefined();
@@ -2135,27 +2134,14 @@ describe('how long a call into a tab runs', () => {
     page(packages, 2);
     packages.pages.receive(2, { type: 'hello' });
     const elsewhere = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(2)));
+    await vi.advanceTimersByTimeAsync(1000);
     expect(commands.available('app.stop')).toBe(false);
     const here = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    await vi.advanceTimersByTimeAsync(1000);
     await commands.run('app.stop', { source: 'shell' });
     expect(await here).toMatchObject({ code: 'canceled' });
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'late' });
     expect(await settled(elsewhere)).toBe(false);
-  });
-
-  it('stops the call it found when asked, not one that started while its chain ran', async () => {
-    const { packages, commands } = setUp();
-    const tab = ready(packages);
-    const first = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    let second: Promise<unknown> = Promise.resolve();
-    commands.setChain((event, final) => {
-      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'done' });
-      second = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-      return packages.pages.command(event, final);
-    });
-    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
-    expect(await first).toEqual({ value: 'done' });
-    expect(await settled(second)).toBe(false);
   });
 
   it("fails a command with failed when its tab's process goes, also while the tab waits for Onshape", async () => {

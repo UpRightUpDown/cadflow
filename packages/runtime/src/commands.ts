@@ -35,8 +35,8 @@ interface CommandSpec {
    */
   person?: boolean;
   /**
-   * Runs with no command.running chain, so no package can stop it or change what it acts on: a
-   * package must not keep itself on or turn another on. Packages still hear command.finished.
+   * Runs with no command.running chain, so no package can stop it or change what it acts on, as a
+   * package must not keep itself on or hold Stop what is running. Packages still hear command.finished.
    */
   unchained?: boolean;
   /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
