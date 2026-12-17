@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { app, BrowserWindow, ipcMain, nativeTheme, screen } from 'electron';
+import { readTestRun } from '@cadflow/contracts/test-run';
 import { channels } from '../shared/channels.ts';
 import { stationRequest } from '../shared/state.ts';
 import { Station } from './station.ts';
@@ -21,10 +22,19 @@ const folder = named ? resolve(from, named) : join(homedir(), '.cadflow');
 const stationFolder = option('station-folder');
 if (stationFolder) app.setPath('userData', resolve(from, stationFolder));
 
-// A run an agent starts keeps its window off screen, as cadflow's own does, and keeps drawing there.
-const unseen = process.env.CADFLOW_HIDE_WINDOW === '1';
-if (unseen) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
+// What a test run asks, read as cadflow reads it: a value that does not fit stops the station.
+const testRun = (() => {
+  try {
+    return readTestRun(process.env);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    app.exit(1);
+    return process.exit(1);
+  }
+})();
+// A run a test or an agent starts keeps its window off screen and never takes the focus.
+const unseen = testRun.hidden === true;
+if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 
 app.setName('cadflow inspection station');
 

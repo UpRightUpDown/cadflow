@@ -7,11 +7,11 @@ import type { CommandDescription } from '@cadflow/contracts/shell';
 import { Station } from './station.ts';
 
 const short: CommandDescription = {
-  id: 'acme.edges.short',
+  id: 'acme.typed.short',
   title: 'Find short edges',
   keys: [],
   available: true,
-  package: { id: 'acme.edges', name: 'Acme edges', version: '1.0.0', state: 'on', reaches: [] },
+  package: { id: 'acme.typed', name: 'Acme typed', version: '1.0.0', state: 'on', reaches: [] },
   places: ['app'],
   access: 'act',
   person: false,
@@ -46,7 +46,7 @@ async function withRunGoing(start: 'running' | 'never' | ReturnType<Answer>, get
       case 'tabs.list':
         return { result: { tabs: [] } };
       case 'commands.list':
-        return { result: { commands: [{ id: short.id, title: short.title, keys: [], available: true, package: 'acme.edges' }] } };
+        return { result: { commands: [{ id: short.id, title: short.title, keys: [], available: true, package: 'acme.typed' }] } };
       case 'commands.describe':
         return { result: { command: short } };
       case 'runs.start':
@@ -116,7 +116,7 @@ describe('Station', () => {
 
   it('runs nothing when the tool or target asked for is no longer the chosen one', async () => {
     const { station, starts } = await withRunGoing('running');
-    await station.request({ type: 'run', tool: 'acme.edges.other', target: 'cadflow', args: {} });
+    await station.request({ type: 'run', tool: 'acme.typed.other', target: 'cadflow', args: {} });
     await station.request({ type: 'run', tool: short.id, target: 3, args: {} });
     expect(starts).toEqual([]);
     expect(station.state.note).toMatch(/nothing ran/);

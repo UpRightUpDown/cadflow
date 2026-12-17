@@ -3,7 +3,7 @@ import type { CommandDescription } from '@cadflow/contracts/shell';
 import { argsOf, fieldsOf, problemsByField, startingEntries } from './args-form.ts';
 
 const command = (args: CommandDescription['args'], defaults?: CommandDescription['defaults']): CommandDescription => ({
-  id: 'acme.edges.short',
+  id: 'acme.typed.short',
   title: 'Find short edges',
   keys: [],
   available: true,

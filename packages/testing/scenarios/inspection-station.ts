@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList, programsRevoke } from '@cadflow/contracts/programs';
+import { testRunVariable, type TestRun } from '@cadflow/contracts/test-run';
 import { keepPicture } from '../src/evidence.ts';
 import { findPage, pressButton, pressHidden, waitFor, type Page } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
@@ -24,10 +25,11 @@ const electron = createRequire(join(root, 'apps/station/package.json'))('electro
 const built = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build', '-w', 'apps/station'], { cwd: root, stdio: 'ignore', shell: process.platform === 'win32' });
 assert.equal(built.status, 0, 'The station builds.');
 
-function startStation(userFolder: string, theme: string) {
+function startStation(userFolder: string, theme: 'light' | 'dark') {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-station-'));
-  const child = spawn(electron, [join(root, 'apps/station'), '--user-folder', userFolder, '--station-folder', folder, '--remote-debugging-port=0'], {
-    env: { ...process.env, CADFLOW_HIDE_WINDOW: '1', CADFLOW_THEME: theme },
+  // Off screen and drawing while covered, as cadflow launch starts cadflow itself.
+  const child = spawn(electron, [join(root, 'apps/station'), '--user-folder', userFolder, '--station-folder', folder, '--remote-debugging-port=0', '--disable-features=CalculateNativeWinOcclusion'], {
+    env: { ...process.env, [testRunVariable]: JSON.stringify({ hidden: true, theme } satisfies TestRun) },
     stdio: 'ignore',
   });
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
@@ -70,7 +72,7 @@ async function typeInto(page: Page, id: string, text: string) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  let app = await launchApp({ packages: ['acme.edges'], env: { CADFLOW_THEME: theme } });
+  let app = await launchApp({ packages: ['acme.typed'], theme });
   const { userFolder, run } = app;
   const station = startStation(userFolder, theme);
   let overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
@@ -78,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
   try {
     const { tab } = await app.client.call(tabsOpen, { url: 'https://example.com/' });
     // A package with host code starts off until someone turns it on.
-    await app.client.call(packagesTurnOn, { id: 'acme.edges' });
+    await app.client.call(packagesTurnOn, { id: 'acme.typed' });
 
     // It pairs only when the person asks, and a request turned away stays turned away.
     await shows(page, 'Pair the station with cadflow');
@@ -152,7 +154,7 @@ for (const theme of ['light', 'dark'] as const) {
     await app.quit();
     await shows(page, 'cadflow is not running');
     await shows(page, 'cadflow closed');
-    app = await launchApp({ run, env: { CADFLOW_THEME: theme } });
+    app = await launchApp({ run, theme });
     overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
     // The pairing died with the connection; the last cadflow left none behind.
     assert.deepEqual((await app.client.call(programsList, {})).programs, []);
