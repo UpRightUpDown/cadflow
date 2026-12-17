@@ -12,7 +12,6 @@
     "node": ">=24.15"
   },
   "scripts": {
-    "postinstall": "node scripts/install-electron.ts",
     "dev": "npm run dev -w apps/desktop",
     "build": "npm run build -w apps/desktop",
     "docs:dev": "npm run dev -w apps/docs",
@@ -46,29 +45,5 @@
   },
   "allowScripts": {
     "electron-winstaller": false
-  },
-  "overrides": {
-    "app-builder-lib": {
-      "tar": "^8.1.8",
-      "@electron/asar": "^4.3.4",
-      "@electron/universal": "^3.0.6",
-      "minimatch@^10": "^11.0.13",
-      "temp": {
-        "rimraf": "^6.1.5"
-      },
-      "semver@7": "^7.8.6"
-    },
-    "@electron/rebuild": {
-      "node-gyp": "^13.2.0"
-    },
-    "astro": {
-      "svgo": {
-        "css-select": "^7.0.0",
-        "css-what": "^8.1.0"
-      }
-    },
-    "electron-updater": {
-      "semver@7": "^7.8.6"
-    }
   }
 }
