@@ -1,6 +1,6 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
 import type { Access } from '@cadflow/contracts/operation';
-import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
+import type { Binding, CommandInfo, MenuPlace } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
@@ -39,6 +39,8 @@ interface CommandSpec {
   accepts?: string;
   /** The access an outside program needs to run it. Act when not given. */
   access?: Access;
+  /** Where it sits in macOS's menu bar, for one of cadflow's own. */
+  menu?: MenuPlace;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
 }
@@ -138,6 +140,7 @@ export class Commands {
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
       ...(spec.accepts ? { accepts: spec.accepts } : {}),
+      ...(spec.menu ? { menu: spec.menu } : {}),
     }));
   }
 

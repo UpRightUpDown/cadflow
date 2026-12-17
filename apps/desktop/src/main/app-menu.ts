@@ -1,95 +1,31 @@
 import type { MenuItemConstructorOptions } from 'electron';
-import type { CommandInfo } from '@cadflow/contracts/shell';
+import type { CommandInfo, MenuPlace } from '@cadflow/contracts/shell';
 
-// Where each command sits. A string names a command; anything else is one of macOS's own items.
-type Entry = string | MenuItemConstructorOptions;
-const separator: Entry = { type: 'separator' };
-const layout: { label: string; role?: MenuItemConstructorOptions['role']; entries: Entry[] }[] = [
+// macOS's menus, each a list of sections that separators divide. A section holds macOS's own items
+// and the groups of commands that name it as their place, each group in the order it was added.
+type Group = MenuPlace['in'];
+type Entry = Group | MenuItemConstructorOptions;
+const menus: { label: string; role?: MenuItemConstructorOptions['role']; sections: Entry[][] }[] = [
   {
     // macOS names the first menu after the app whatever it is called here.
     label: 'cadflow',
-    entries: [
-      { role: 'about' },
-      'updates.check',
-      'updates.restart',
-      'updates.download',
-      separator,
-      'settings.open',
-      'keys.open',
-      'packages.open',
-      'programs.open',
-      'outside.allow',
-      'outside.refuse',
-      'outside.allowAlways',
-      'outside.readHere',
-      'outside.askHere',
-      'outside.allowHere',
-      separator,
-      'app.addToPath',
-      'app.removeFromPath',
-      separator,
-      { role: 'services' },
-      separator,
-      { role: 'hide' },
-      { role: 'hideOthers' },
-      { role: 'unhide' },
-      separator,
-      'app.quit',
-    ],
+    sections: [[{ role: 'about' }, 'app.updates'], ['app.screens'], ['app.path'], [{ role: 'services' }], [{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }], ['app.quit']],
   },
-  { label: 'File', entries: ['tabs.new', 'tabs.reopen', separator, 'tabs.close', separator, 'packages.addFolder'] },
+  { label: 'File', sections: [['file.tabs'], ['file.close'], ['file.packages']] },
   {
     label: 'Edit',
-    entries: [
-      { role: 'undo' },
-      { role: 'redo' },
-      separator,
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { role: 'pasteAndMatchStyle' },
-      { role: 'delete' },
-      { role: 'selectAll' },
-    ],
+    sections: [[{ role: 'undo' }, { role: 'redo' }], [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }]],
   },
   {
     label: 'View',
     // Stop what is running sits by Stop loading, where Safari keeps Stop.
-    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', 'app.stop', separator, 'layout.sidebar', 'bars.hide', 'bars.show', 'packages.resetPanels', { role: 'togglefullscreen' }],
+    sections: [['view.screens'], ['view.page', 'view.stop'], ['view.sidebar', 'view.bars', { role: 'togglefullscreen' }]],
   },
-  {
-    label: 'Go',
-    entries: ['page.back', 'page.forward', 'address.focus', separator, 'tabs.next', 'tabs.previous', 'tabs.moveLeft', 'tabs.moveRight', separator, 'tabs.toWindow', 'tabs.toStrip'],
-  },
-  {
-    label: 'Layout',
-    entries: [
-      'layout.create',
-      'layout.rename',
-      'layout.remove',
-      'layout.nextSpace',
-      'layout.previousSpace',
-      'layout.send',
-      separator,
-      'layout.splitRight',
-      'layout.splitDown',
-      'layout.merge',
-      'layout.nextPane',
-      'layout.previousPane',
-      separator,
-      'layout.zoom',
-      'layout.out',
-      separator,
-      'layout.reset',
-      'layout.balance',
-    ],
-  },
-  { label: 'Window', role: 'windowMenu', entries: [] },
-  { label: 'Help', role: 'help', entries: ['tour.start', 'tour.next', 'tour.back', 'tour.end'] },
+  { label: 'Go', sections: [['go.page'], ['go.tabs'], ['go.windows']] },
+  { label: 'Layout', sections: [['layout.spaces'], ['layout.panes'], ['layout.zoom'], ['layout.arrange']] },
+  { label: 'Window', role: 'windowMenu', sections: [] },
+  { label: 'Help', role: 'help', sections: [['help.tour']] },
 ];
-
-// Items that only make sense one at a time are shown only when they can run, not grayed out.
-const onlyWhenAvailable = new Set(['updates.restart', 'updates.download', 'bars.hide', 'bars.show', 'screen.close', 'tour.next', 'tour.back', 'tour.end', 'outside.allow', 'outside.refuse', 'outside.allowAlways', 'app.stop']);
 
 /** The first key that is a single press, as Electron writes it; a menu cannot show a sequence. */
 function accelerator(keys: readonly string[]): string | undefined {
@@ -101,7 +37,7 @@ function item(command: CommandInfo, run: (id: string) => void): MenuItemConstruc
   return {
     label: command.title,
     enabled: command.available,
-    ...(onlyWhenAvailable.has(command.id) ? { visible: command.available } : {}),
+    ...(command.menu?.onlyWhenAvailable ? { visible: command.available } : {}),
     ...(key ? { accelerator: key } : {}),
     // The keymap runs keys, with its rules for text boxes and the keys screen; the menu only shows
     // them. macOS still hands the menu any key the keymap let through, which it leaves alone. With
@@ -112,24 +48,16 @@ function item(command: CommandInfo, run: (id: string) => void): MenuItemConstruc
   };
 }
 
-// The commands that open the window to do their work, which can run with it closed.
-const opensWindow = new Set(['tabs.new', 'palette.open', 'settings.open', 'keys.open', 'packages.open', 'programs.open', 'packages.addFolder', 'updates.check', 'updates.restart', 'updates.download', 'app.quit']);
-
 /**
  * The commands as the menu shows them with the window closed, as macOS allows: the rest act on a
  * tab or the window, and asking whether they can run would open it.
  */
 export function withoutWindow(commands: readonly CommandInfo[]): CommandInfo[] {
-  return commands.map((command) => ({ ...command, available: command.available && opensWindow.has(command.id) }));
-}
-
-// A command left out can leave two separators together, or one at an end.
-function tidy(entries: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
-  return entries.filter((entry, index, all) => entry.type !== 'separator' || (index > 0 && index < all.length - 1 && all[index + 1]?.type !== 'separator'));
+  return commands.map((command) => ({ ...command, available: command.available && command.menu?.opensWindow === true }));
 }
 
 /**
- * macOS's menu bar: every command, where a Mac app puts it, each running through the same command
+ * macOS's menu bar: every command, in the place it names, each running through the same command
  * as the palette, keys and outside control, and macOS's own items around them. A package's
  * commands go under Packages, one menu for each package, named from `names` by package id.
  */
@@ -138,17 +66,18 @@ export function menuTemplate(
   run: (id: string) => void,
   names: ReadonlyMap<string, string> = new Map(),
 ): MenuItemConstructorOptions[] {
-  const byId = new Map(commands.map((command) => [command.id, command]));
-  const menus: MenuItemConstructorOptions[] = layout.map(({ label, role, entries }) => {
-    const submenu = tidy(
-      entries.flatMap((entry) => {
-        if (typeof entry !== 'string') return [entry];
-        const command = byId.get(entry);
-        return command ? [item(command, run)] : [];
-      }),
-    );
+  const byGroup = Map.groupBy(
+    commands.filter((command) => command.menu !== undefined),
+    (command) => command.menu!.in,
+  );
+  const template: MenuItemConstructorOptions[] = menus.map(({ label, role, sections }) => {
     // The Window menu is macOS's own; giving it items would replace them.
-    return role === 'windowMenu' ? { label, role } : { label, ...(role ? { role } : {}), submenu };
+    if (role === 'windowMenu') return { label, role };
+    const filled = sections
+      .map((section) => section.flatMap((entry) => (typeof entry === 'string' ? (byGroup.get(entry) ?? []).map((command) => item(command, run)) : [entry])))
+      .filter((section) => section.length > 0);
+    const submenu = filled.flatMap((section, index) => (index === 0 ? section : [{ type: 'separator' as const }, ...section]));
+    return { label, ...(role ? { role } : {}), submenu };
   });
   const byPackage = Map.groupBy(
     commands.filter((command) => command.package !== undefined),
@@ -157,7 +86,7 @@ export function menuTemplate(
   if (byPackage.size > 0) {
     const submenu = [...byPackage].map(([id, own]) => ({ label: names.get(id) ?? id, submenu: own.map((command) => item(command, run)) }));
     // Before Window and Help, which macOS keeps last.
-    menus.splice(-2, 0, { label: 'Packages', submenu });
+    template.splice(-2, 0, { label: 'Packages', submenu });
   }
-  return menus;
+  return template;
 }

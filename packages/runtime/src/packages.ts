@@ -259,6 +259,7 @@ export class Packages {
     options.commands.register({
       id: 'app.stop',
       title: 'Stop what is running',
+      menu: { in: 'view.stop', onlyWhenAvailable: true },
       available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable),
       // What to stop is settled when asked, in the tab asked in: a step that ends while the chain
       // runs leaves nothing to stop, rather than a host task the person did not mean.

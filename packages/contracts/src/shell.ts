@@ -9,6 +9,15 @@ import { approvalInfo, pairingInfo, programInfo } from './programs.ts';
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
 
+const menuPlace = z.object({
+  in: z
+    .enum(['app.updates', 'app.screens', 'app.path', 'app.quit', 'file.tabs', 'file.close', 'file.packages', 'view.screens', 'view.page', 'view.stop', 'view.sidebar', 'view.bars', 'go.page', 'go.tabs', 'go.windows', 'layout.spaces', 'layout.panes', 'layout.zoom', 'layout.arrange', 'help.tour'])
+    .describe("The group of items it joins, named by its menu: app is the menu named cadflow. A group's commands keep the order they were added in"),
+  onlyWhenAvailable: z.boolean().optional().describe('Whether it shows only while it can run, rather than grayed out'),
+  opensWindow: z.boolean().optional().describe('Whether it opens the window to do its work, so the menu offers it with the window closed'),
+});
+export type MenuPlace = z.infer<typeof menuPlace>;
+
 const commandInfo = z.object({
   id: z.string().describe('Such as tabs.new'),
   title: z.string(),
@@ -17,6 +26,7 @@ const commandInfo = z.object({
   package: z.string().optional().describe('The package it came from'),
   takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys cannot give it, so they do not offer it'),
   accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
+  menu: menuPlace.optional().describe("Where one of cadflow's own commands sits in macOS's menu bar. A package's commands sit under Packages instead"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 
