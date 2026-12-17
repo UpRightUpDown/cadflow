@@ -34,9 +34,13 @@ export const quietStart = '{ "tabs.restore": false, "tabs.home": "https://exampl
 export async function startSignedIn(options: Parameters<typeof startWithDevtools>[0], address: string): Promise<Awaited<ReturnType<typeof startWithDevtools>> & { tab: number }> {
   const started = await startOnSession(options);
   try {
-    const { tab } = await started.client.call(tabsOpen, { url: address });
-    await shows(started.client, tab.id, address);
-    return { ...started, tab: tab.id };
+    const before = new Set((await started.client.call(tabsList, {})).tabs.map((each) => each.id));
+    // tabs.open answers once the page says where it is, which a page Onshape never finishes does
+    // not, so the run finds the new tab itself and `shows` keeps the time limit.
+    started.client.call(tabsOpen, { url: address }).catch(() => {});
+    const tab = await poll('the tab for the Onshape document to open', async () => (await started.client.call(tabsList, {})).tabs.find((each) => !before.has(each.id))?.id);
+    await shows(started.client, tab, address);
+    return { ...started, tab };
   } catch (error) {
     // The caller gets no app to quit, so this closes it.
     await started.quit();

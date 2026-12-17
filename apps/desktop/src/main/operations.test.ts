@@ -200,7 +200,7 @@ describe('key presets', () => {
 describe('tabs.open', () => {
   it('opens no window again when the window closed while the page had not said where it is', async () => {
     const tab = { id: 3, url: 'https://cad.onshape.com/documents/0123456789abcdef01234567', title: 'Robot', active: true, loading: false, canGoBack: false, canGoForward: false };
-    const tabs = { open: async () => tab, contentsOf: () => ({ id: 7 }), list: () => [tab] };
+    const tabs = { load: async () => ({ tab, loaded: true }), contentsOf: () => ({ id: 7 }), list: () => [tab] };
     let shell: { tabs: typeof tabs } | null = { tabs };
     let windows = 0;
     // Closing the window closes its page, which ends the wait with no place.
@@ -211,5 +211,12 @@ describe('tabs.open', () => {
     const { operations } = setUp({ shell: () => shell ?? (windows++, { tabs }), packages: { pages: { placeOf } } });
     expect(await operations.call('tabs.open', { url: tab.url }, outside)).toEqual({ tab });
     expect(windows).toBe(0);
+  });
+
+  it('answers with no place, without waiting for one, when the page failed to load', async () => {
+    const tab = { id: 3, url: 'https://example.com:6000/', title: '', active: true, loading: false, canGoBack: false, canGoForward: false };
+    const tabs = { load: async () => ({ tab, loaded: false }), contentsOf: () => ({ id: 7 }), list: () => [tab] };
+    const { operations } = setUp({ shell: () => ({ tabs }), packages: { pages: { placeOf: () => new Promise(() => {}) } } });
+    expect(await operations.call('tabs.open', { url: tab.url }, outside)).toEqual({ tab });
   });
 });
