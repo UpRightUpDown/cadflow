@@ -2919,6 +2919,9 @@ describe('proposals', () => {
     Object.assign(world.shown, { elementId: 'e1' });
     world.duringGeometry = () => {};
     expect(await ask(913, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'invalid-args' } });
+    // An edit in the same tab during the read that removed a named edge is a changed model.
+    world.duringGeometry = () => Object.assign(world.shown, { microversion: 'm3' });
+    expect(await ask(914, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'stale' } });
     delete world.kinds.JHK;
     expect(packages.proposals.list(undefined)).toHaveLength(1);
   });
