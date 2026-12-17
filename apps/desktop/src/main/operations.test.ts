@@ -4,7 +4,7 @@ import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-in
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
+import { commandsList, commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
@@ -53,6 +53,31 @@ describe('registerBrowserOperations', () => {
     await expect(operations.call(commandsRun.name, { id: 'packages.turnOn', args: { id: 'acme.views' } }, outside)).resolves.toEqual({});
   });
 
+  it("does not start a program's command once it was unpaired while its chain ran, even where a handler catches the refusal", async () => {
+    const paired = new Set(['p1']);
+    const { commands, operations } = setUp({ programs: { subscribe: () => () => {}, allows: (id: string) => paired.has(id) } });
+    const ran: string[] = [];
+    commands.register({ id: 'acme.go', title: 'Go', run: () => (ran.push('ran'), 'went') });
+    // A handler that holds the command, then passes it on and answers for it whatever happens.
+    let proceed = () => {};
+    commands.setChain((event, final) => new Promise((resolve) => (proceed = () => void final(event).then((value) => resolve({ value }), () => resolve({ value: 'swallowed' })))));
+    const program = { access: 'act', via: 'outside', program: 'p1' } as const;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const unpaired = operations.call(commandsRun.name, { id: 'acme.go' }, program);
+    await settle();
+    paired.delete('p1');
+    proceed();
+    await expect(unpaired).rejects.toMatchObject({ code: 'not-allowed', message: 'The program no longer has act access, so acme.go did not start.' });
+    expect(ran).toEqual([]);
+    // Still paired, it runs as before.
+    paired.add('p1');
+    const still = operations.call(commandsRun.name, { id: 'acme.go' }, program);
+    await settle();
+    proceed();
+    await expect(still).resolves.toEqual({ result: 'went' });
+    expect(ran).toEqual(['ran']);
+  });
+
   it('turns a package off through its command, so outside control and the Packages screen run the same one', async () => {
     const { commands, operations } = setUp();
     const heard: unknown[] = [];
@@ -74,6 +99,18 @@ describe('registerBrowserOperations', () => {
       },
     });
     await expect(operations.call(commandsRun.name, { id: 'acme.change' }, outside)).rejects.toMatchObject({ code: 'refused' });
+  });
+
+  it('runs a command in the tab named, refusing a tab that is not open before any chain hears of it', async () => {
+    const chained: unknown[] = [];
+    const { commands, operations } = setUp({ shell: () => ({ tabs: { list: () => [{ id: 4 }] } }), keymap: { bindings: [] } });
+    commands.setChain(async (event, final, { tab }) => (chained.push(tab), { value: await final(event) }));
+    commands.register({ id: 'acme.turn', title: 'Turn', inTab: true, available: ({ tab }) => tab === 4, capture: ({ tab }) => tab, run: (_args, tab) => ({ tab }) });
+    expect(await operations.call(commandsRun.name, { id: 'acme.turn', tab: 4 }, outside)).toEqual({ result: { tab: 4 } });
+    await expect(operations.call(commandsRun.name, { id: 'acme.turn', tab: 5 }, outside)).rejects.toMatchObject({ code: 'tab-not-found' });
+    await expect(operations.call(commandsList.name, { tab: 5 }, outside)).rejects.toMatchObject({ code: 'tab-not-found' });
+    expect(await operations.call(commandsList.name, { tab: 4 }, outside)).toEqual({ commands: [expect.objectContaining({ id: 'acme.turn', available: true })] });
+    expect(chained).toEqual([4]);
   });
 
   describe('packages.dev', () => {

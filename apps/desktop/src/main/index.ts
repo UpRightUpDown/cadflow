@@ -25,6 +25,7 @@ import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
+import { keepAwake } from './awake.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { commandLine } from './command-line.ts';
@@ -32,6 +33,7 @@ import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
+import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
@@ -132,6 +134,10 @@ commands.onFinished((event) => outsideEvents.add('command.finished', { ...event 
 const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+const tabOpen = (tab: number) => shell?.tabs.list().some((t) => t.id === tab) ?? false;
+// A tab's page, for a command a caller aimed at the tab; none for a tab not open or never shown.
+const tabContents = (tab: number) => (shell && tabOpen(tab) ? shell.tabs.contentsOf(tab) : null);
+let awakeCommands = 0;
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -168,6 +174,14 @@ const packages = new Packages({
       return (await shell.tabs.open(url)).id;
     },
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
+    pageOf: (tab) => tabContents(tab)?.id ?? null,
+    awake: (tab) => {
+      const contents = tabContents(tab);
+      if (!contents) return () => {};
+      const reason = `command ${++awakeCommands}` as const;
+      keepAwake(contents, reason, true);
+      return () => keepAwake(contents, reason, false);
+    },
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
@@ -516,6 +530,7 @@ packages.ownTabs = {
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
 };
 registerBrowserOperations(operations, browser);
+registerRuns(operations, { commands, programs, log, tabOpen });
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
 operations.handle(shellNotify, ({ text }) => {
@@ -557,11 +572,10 @@ const packageWatcher = packages.watch(fileChanged);
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
 });
-// A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
-// stretch. So a tab where a step waits on Onshape stays awake until the step ends.
+// A step waiting on Onshape keeps its tab awake; keepAwake says why.
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
-  if (shell?.isTabFrame(event) && awake.success && !event.sender.isDestroyed()) event.sender.setBackgroundThrottling(!awake.data);
+  if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.holding, (event, holding: unknown) => {
   if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);

@@ -20,3 +20,5 @@ A part's properties and the folders go through the same function, step, take-bac
 ## The tab on screen
 
 Onshape takes edits only for a tab it has registered with the server, and it registers only the tab on screen. Registering two tabs at once lets edits land without a switch, but breaks the second tab when it is next shown. Showing the tab for the step would move the person's screen under them. So a step given a tab that is not on screen is refused with `wrong-place` before anything is sent, and never lands in the tab on screen in its place. The undo list on screen is the tab's own, so the toolkit keeps the steps it widens Ctrl+Z over per tab.
+
+A cadflow tab out of sight is another matter: an outside program may name a tab that has been on screen, and a package's command runs there while another is on screen, with the tab kept awake from the command's chain until it finishes (`awake.ts`), so it reads and changes the model as on screen. Its view does not draw, so a command that waits on the view may be slow there, or fail. `functions.call` runs only in the tab on screen.
