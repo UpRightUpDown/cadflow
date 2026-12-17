@@ -564,8 +564,9 @@ describe('Tabs.load', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(loaded).toBeUndefined();
     view.webContents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://example.com/next', true);
-    loading = false;
     view.webContents.emit('did-finish-load');
+    loading = false;
+    view.webContents.emit('did-stop-loading');
     await done;
     expect(loaded).toBe(true);
   });

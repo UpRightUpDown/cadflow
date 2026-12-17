@@ -31,20 +31,25 @@ export function tabOf(page: number): number | undefined {
 // Chromium's code for a load cut short, as when the page sends itself elsewhere while it loads.
 const aborted = -3;
 // Whether a page whose load was cut short loads after all: a page that sent itself elsewhere is
-// still loading, and loaded once the address it went to does.
+// still loading, and loaded if it stops with a page finished and no failure. The page it left may
+// finish first, so only the stop decides. One that sends itself on once it has loaded answers at
+// its first address.
 function replaced(contents: WebContents): Promise<boolean> {
   if (contents.isDestroyed() || !contents.isLoading()) return Promise.resolve(false);
   return new Promise((resolve) => {
+    let finished = false;
+    let failed = false;
+    const finish = () => (finished = true);
+    const fail = (_event: unknown, code: number, _description: string, _url: string, mainFrame: boolean) => {
+      if (mainFrame && code !== aborted) failed = true;
+    };
     const end = (ok: boolean) => {
-      contents.off('did-finish-load', finished).off('did-fail-load', failed).off('did-stop-loading', stopped).off('destroyed', stopped);
+      contents.off('did-finish-load', finish).off('did-fail-load', fail).off('did-stop-loading', stopped).off('destroyed', gone);
       resolve(ok);
     };
-    const finished = () => end(true);
-    const failed = (_event: unknown, code: number, _description: string, _url: string, mainFrame: boolean) => {
-      if (mainFrame && code !== aborted) end(false);
-    };
-    const stopped = () => end(false);
-    contents.on('did-finish-load', finished).on('did-fail-load', failed).on('did-stop-loading', stopped).on('destroyed', stopped);
+    const stopped = () => end(finished && !failed);
+    const gone = () => end(false);
+    contents.on('did-finish-load', finish).on('did-fail-load', fail).on('did-stop-loading', stopped).on('destroyed', gone);
   });
 }
 
