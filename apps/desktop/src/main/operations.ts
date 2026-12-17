@@ -53,6 +53,7 @@ import {
   packagesSearch,
 } from '@cadflow/contracts/package-install';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
+import { proposalsApply, proposalsCheck, proposalsDiscard, proposalsGet, proposalsList } from '@cadflow/contracts/proposals';
 import { programsApprove, programsDecline, programsList, programsRevoke, programsSetChanges } from '@cadflow/contracts/programs';
 import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
@@ -220,6 +221,12 @@ export function registerBrowserOperations(
     // What a failure was given may be a key's preset, which only full access sees.
     return caller.access === 'full' ? read : { ...read, entries: read.entries.map(({ values: _values, ...entry }) => entry) };
   });
+  // A program sees the proposals made while its own calls ran; the person sees all of them.
+  operations.handle(proposalsList, (_args, caller) => ({ proposals: packages.proposals.list(caller.program) }));
+  operations.handle(proposalsGet, ({ id }, caller) => ({ proposal: packages.proposals.get(id, caller.program) }));
+  operations.handle(proposalsCheck, async ({ id }, caller) => ({ proposal: await packages.proposals.check(id, caller.program) }));
+  operations.handle(proposalsDiscard, ({ id }, caller) => ({ proposal: packages.proposals.discard(id, caller.program) }));
+  operations.handle(proposalsApply, ({ id }, caller) => packages.proposals.apply(id, caller.program));
   operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
   // Every tab's page is known to packages from the moment it has one; one that is not is not tested.
   operations.handle(toolkitChecks, ({ id }) => packages.pages.checks(tabs().pageOf(id)) ?? { place: 'none' as const, tested: false, checks: [] });

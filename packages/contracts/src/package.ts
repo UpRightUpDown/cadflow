@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
 import { pagePlace, problem, tabId, tabNotFound } from './operations.ts';
+import { proposalKind } from './proposals.ts';
 import { fieldName, problemWith, valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -538,6 +539,11 @@ export const manifest = z
     events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
     needs: z.array(manifestNeed).max(50).default([]).describe('The packages it calls or hears, each required or optional'),
     tabs: z.array(manifestTab).max(20).default([]).describe('The tabs of its own it can open, each with a command that opens it'),
+    proposes: z
+      .array(proposalKind.describe('fillet: round edges of a Part Studio\'s parts'))
+      .max(10)
+      .default([])
+      .describe('The kinds of change to the model your page code can propose with cadflow.propose. A proposal changes nothing: the person, or a program, sees it and applies it in Onshape'),
   })
   .strict()
   .superRefine((m, context) => {
@@ -584,6 +590,8 @@ export const manifest = z
       for (const [index, c] of m.commands.entries()) if (c.places.includes('app')) context.addIssue({ code: 'custom', path: ['commands', index, 'places'], message: 'A command in the app place runs in host code. Add host' });
       for (const [index, f] of m.functions.entries()) if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
     }
+    if (!m.page && m.proposes.length > 0) context.addIssue({ code: 'custom', path: ['proposes'], message: 'Page code proposes changes. Add page' });
+    if (new Set(m.proposes).size !== m.proposes.length) context.addIssue({ code: 'custom', path: ['proposes'], message: 'List each kind once' });
     if (!m.page && m.asks?.onshape) context.addIssue({ code: 'custom', path: ['asks', 'onshape'], message: 'Only page code reaches Onshape as the person. Add page' });
     if (!m.page && m.asks?.workspaces) context.addIssue({ code: 'custom', path: ['asks', 'workspaces'], message: 'Only page code deletes workspaces. Add page' });
     for (const [index, { id }] of m.events.entries()) {
@@ -627,6 +635,7 @@ export const packageInfo = z.object({
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
+  proposes: z.array(proposalKind).optional().describe('The kinds of change to the model it can propose, when it proposes any'),
   outside: z.boolean().describe('Whether the person lets outside programs call its functions and hear its events, in packages.json'),
   reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
   host: z

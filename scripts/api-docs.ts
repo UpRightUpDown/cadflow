@@ -145,7 +145,7 @@ const codePages = [
   { slug: 'document', title: 'Documents', description: 'Read and change the open document, and find other documents.', namespaces: ['document', 'documents'] },
   { slug: 'selection', title: "Selection and Onshape's commands", description: "Follow and change the selection, and run Onshape's own commands.", namespaces: ['selection', 'onshape'] },
   { slug: 'model', title: 'The model and lengths', description: 'Name the model a read saw, measure its edges against it, and parse, compare and convert lengths.', namespaces: ['model', 'lengths'] },
-  { slug: 'part-studio', title: 'Part Studios', description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, and export it.", namespaces: ['partStudio'] },
+  { slug: 'part-studio', title: 'Part Studios', description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, export it, and propose fillets.", namespaces: ['partStudio', 'propose'] },
   { slug: 'variable-studio', title: 'Variable Studios', description: "Read and change a Variable Studio's variables.", namespaces: ['variableStudio'] },
   { slug: 'assembly', title: 'Assemblies', description: "Read and change an Assembly's instances, mates, connectors and Bill of Materials.", namespaces: ['assembly'] },
   { slug: 'view', title: 'The 3D view', description: 'Turn and fit the view, take pictures, section it, highlight what is in it and draw shapes in it.', namespaces: ['view'] },
@@ -338,7 +338,7 @@ function renderManifest(schema: Schema): string {
 // `tabs` for `tabs.open`. A new word must be placed here.
 const operationPages = [
   { slug: 'operations', title: 'Operations: the app', description: "The operations that drive the window, its tabs and their layout and the shell, and read the docs, logs and events.", words: ['app', 'window', 'tabs', 'layout', 'shell', 'toolkit', 'docs', 'logs', 'events'] },
-  { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, follow runs, change keys and settings, call packages' functions and pair outside programs.", words: ['commands', 'runs', 'keys', 'settings', 'functions', 'programs'] },
+  { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, follow runs, change keys and settings, call packages' functions, read their proposals and pair outside programs.", words: ['commands', 'runs', 'keys', 'settings', 'functions', 'proposals', 'programs'] },
   { slug: 'operations-packages', title: 'Operations: packages', description: 'The operations that install, load, turn on and off, check and remove packages.', words: ['packages'] },
 ];
 

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MainToPage, PackageRequest, PlacedPanel } from '@cadflow/contracts/page';
+import type { MainToPage, PackageRequest, PageMessage, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
@@ -47,7 +47,8 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   const levels: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
-  const desktop = { opened: [] as string[], closed: [] as number[] };
+  // A page's tab is its id plus 100, until the page is gone.
+  const desktop = { opened: [] as string[], closed: [] as number[], gone: [] as number[] };
   const packages = new Packages({
     userFolder: folder,
     commands,
@@ -64,6 +65,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
       tabs: () => [...desktop.opened.map((_, index) => index + 11), 101, 102, 103].filter((tab) => !desktop.closed.includes(tab)),
       // A tab's page has another id, as in the app: tab 101 shows page 1. Tabs up to 100 have none yet.
       pageOf: (tab) => (tab > 100 ? tab - 100 : null),
+      tabOf: (page) => (desktop.gone.includes(page) ? undefined : page + 100),
     },
   });
   packages.load();
@@ -76,18 +78,31 @@ function page(packages: Packages, id: number, url = doc) {
   let at = url;
   // Each time the page was kept awake, or let go.
   const awake: boolean[] = [];
+  // What the page's toolkit answers a call to one of its functions, when a test sets it.
+  const toolkit: { answer?: (name: string, args: unknown) => unknown } = {};
   packages.pages.attach({
     id,
     url: () => at,
     send: (message) => {
       sent.push(message);
       if (message.type === 'answer') answering.get(message.call)?.(message);
+      if (message.type === 'call' && message.function.startsWith('cadflow.') && toolkit.answer) {
+        // A toolkit refusal is thrown as { code, message }.
+        let answer: PageMessage;
+        try {
+          answer = { type: 'result', call: message.call, value: toolkit.answer(message.function, message.args) as never };
+        } catch (error) {
+          answer = { type: 'error', call: message.call, ...(error as { code: string; message: string }) } as PageMessage;
+        }
+        queueMicrotask(() => packages.pages.receive(id, answer));
+      }
     },
     awake: (on) => awake.push(on),
   });
   return {
     sent,
     awake,
+    toolkit,
     /** The answer to a call, once the page is sent it. */
     answer: (call: number) => new Promise<MainToPage>((resolve) => {
       const found = sent.find((m) => m.type === 'answer' && m.call === call);
@@ -2727,7 +2742,7 @@ describe("a package running another package's command", () => {
       log: () => {},
       onChange: () => {},
       hosts: { spawn: () => new FakeHostProcess() },
-      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100 },
+      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100, tabOf: (page) => page + 100 },
     });
     packages.load();
     return { commands, packages };
@@ -2771,3 +2786,174 @@ describe("a package running another package's command", () => {
     expect(sources).toEqual(['outside', 'shell']);
   });
 });
+
+describe('proposals', () => {
+  const rounds = { id: 'acme.rounds', name: 'Acme rounds', version: '1.0.0', developer: 'Acme', page: 'page.js', proposes: ['fillet'] };
+  const model = { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio' as const, configuration: '', microversion: 'm1' };
+  const fillet = { edges: ['JHK', 'JHO'], radius: { value: 2, unit: 'mm' as const } };
+  function running() {
+    const set = setUp({ packagesJson: '{ "on": ["acme.rounds", "acme.views"] }', more: { rounds } });
+    const tab = page(set.packages, 1);
+    set.packages.pages.receive(1, { type: 'hello' });
+    // The model the page shows now, what each id is there, and what happens as the edges are read.
+    const shown: Record<string, unknown> = { ...model };
+    const kinds: Record<string, string> = { F1: 'face' };
+    const world = { shown, kinds, duringGeometry: () => {}, refuse: null as null | { code: string; message: string } };
+    tab.toolkit.answer = (name, args) => {
+      if (world.refuse) throw world.refuse;
+      if (name === 'cadflow.model.observation') return { ...shown };
+      world.duringGeometry();
+      return (args as { ids: string[] }).ids.map((id) => ({ kind: kinds[id] ?? 'edge', id }));
+    };
+    let call = 0;
+    // The package asks through the page's service, as page code can with any edges.
+    const propose = async (from = 'acme.rounds', outside?: string[], edges = fillet.edges) => {
+      call++;
+      const revision = tab.last('packages')!.packages.find((p) => p.id === from)!.revision;
+      set.packages.pages.receive(1, { type: 'service', call, package: from, revision, request: { name: 'proposals.fillet', edges: [...edges], radius: fillet.radius }, ...(outside ? { outside } : {}) });
+      return tab.answer(call);
+    };
+    return { ...set, tab, world, propose };
+  }
+  const idOf = (answer: MainToPage) => ((answer as { value: { id: string } }).value).id;
+  const calls = (tab: ReturnType<typeof page>) => tab.sent.filter((m) => m.type === 'call').map((m) => (m as { function: string }).function);
+
+  it('reads the model, checks the edges and reads it again before it keeps a fillet, and sends nothing that changes the model', async () => {
+    const { packages, tab, propose } = running();
+    const answer = await propose();
+    expect(answer).toMatchObject({
+      value: {
+        kind: 'fillet',
+        title: 'Fillet 2 edges at 2 mm',
+        package: { id: 'acme.rounds', name: 'Acme rounds', version: '1.0.0' },
+        target: { ...model, tab: 101 },
+        fillet,
+        state: 'proposed',
+      },
+    });
+    expect(packages.proposals.list(undefined).map((p) => p.id)).toEqual([idOf(answer)]);
+    expect(calls(tab)).toEqual(['cadflow.model.observation', 'cadflow.partStudio.geometry', 'cadflow.model.observation']);
+  });
+
+  it('refuses a package without fillet in proposes, an id that is not an edge, an Assembly, and a model that moved while the edges were read', async () => {
+    const { packages, world, propose } = running();
+    expect(await propose('acme.views')).toMatchObject({ error: { code: 'not-allowed', message: expect.stringContaining('proposes') } });
+    expect(await propose('acme.rounds', undefined, ['JHK', 'F1'])).toMatchObject({ error: { code: 'invalid-args', message: 'propose.fillet: edges.1: F1 is not an edge of a part in this Part Studio.' } });
+    world.shown.place = 'assembly';
+    expect(await propose()).toMatchObject({ error: { code: 'wrong-place' } });
+    world.shown.place = 'partStudio';
+    world.duringGeometry = () => (world.shown.microversion = 'm2');
+    expect(await propose()).toMatchObject({ error: { code: 'stale', message: expect.stringContaining('changed') } });
+    expect(packages.proposals.list(undefined)).toEqual([]);
+  });
+
+  it('shows a program only the proposals made while its own calls ran, and the person all of them', async () => {
+    const { packages, propose } = running();
+    const mine = idOf(await propose('acme.rounds', ['p1']));
+    const persons = idOf(await propose());
+    expect(packages.proposals.list('p1').map((p) => p.id)).toEqual([mine]);
+    expect(packages.proposals.list('p2')).toEqual([]);
+    expect(() => packages.proposals.get(mine, 'p2')).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
+    expect(() => packages.proposals.get(persons, 'p1')).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
+    expect(packages.proposals.list(undefined).map((p) => p.id)).toEqual([persons, mine]);
+  });
+
+  it('cannot check a proposal while its tab shows something else, and goes stale for good once the model changes or the tab closes', async () => {
+    const { packages, world, desktop, propose } = running();
+    const id = idOf(await propose());
+    world.shown.configuration = '{"size":"large"}';
+    await expect(packages.proposals.check(id, undefined)).rejects.toMatchObject({ code: 'not-available', message: expect.stringContaining('another configuration') });
+    world.shown.configuration = '';
+    world.shown.elementId = 'e2';
+    await expect(packages.proposals.apply(id, undefined)).rejects.toMatchObject({ code: 'not-available', message: expect.stringContaining('another tab') });
+    world.shown.elementId = 'e1';
+    world.refuse = { code: 'wrong-place', message: 'The tab on screen is a Drawing.' };
+    await expect(packages.proposals.check(id, undefined)).rejects.toMatchObject({ code: 'not-available', message: expect.stringContaining('Drawing') });
+    world.refuse = null;
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'proposed' });
+    world.shown.microversion = 'm2';
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'The document changed since it was proposed, in this tab or another.' });
+    world.shown.microversion = 'm1';
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale' });
+
+    const closed = idOf(await propose());
+    desktop.gone.push(1);
+    expect(await packages.proposals.check(closed, undefined)).toMatchObject({ state: 'stale', reason: 'Its tab closed.' });
+  });
+
+  it('cannot check a proposal while its tab is off the document, and asks that page for nothing', async () => {
+    const { packages, tab, propose } = running();
+    const id = idOf(await propose());
+    tab.go('https://cad.onshape.com/documents');
+    const asked = calls(tab).length;
+    await expect(packages.proposals.check(id, undefined)).rejects.toMatchObject({ code: 'not-available' });
+    expect(calls(tab).length).toBe(asked);
+  });
+
+  it('says the person stopped a check, and leaves the proposal as it was', async () => {
+    const { packages, tab, propose } = running();
+    const id = idOf(await propose());
+    tab.toolkit.answer = undefined;
+    const checked = packages.proposals.check(id, undefined).catch((error: unknown) => error);
+    expect(packages.pages.stopCall(tab.last('call')!.call)).toBe(true);
+    expect(await checked).toMatchObject({ code: 'canceled' });
+    expect(packages.proposals.get(id, undefined)).toMatchObject({ state: 'proposed' });
+  });
+
+  it("gives a program none of the person's proposals made while it checks its own", async () => {
+    const { packages, tab, propose } = running();
+    const mine = idOf(await propose('acme.rounds', ['p1']));
+    const answer = tab.toolkit.answer!;
+    let persons: Promise<MainToPage> | undefined;
+    let proposing = false;
+    tab.toolkit.answer = (name, args) => {
+      // The person proposes in the tab while p1's check reads its model.
+      if (!proposing) {
+        proposing = true;
+        persons = propose();
+      }
+      return answer(name, args);
+    };
+    expect(await onBehalfOf(['p1'], () => packages.proposals.check(mine, 'p1'))).toMatchObject({ state: 'proposed' });
+    const made = idOf(await persons!);
+    expect(packages.proposals.list('p1').map((p) => p.id)).toEqual([mine]);
+    expect(packages.proposals.list(undefined).map((p) => p.id)).toContain(made);
+  });
+
+  it('keeps no fillet whose package went off while its edges were checked, even if it is back on by then', async () => {
+    const { packages, world, propose } = running();
+    world.duringGeometry = () => {
+      packages.turnOff('acme.rounds');
+      packages.turnOn('acme.rounds');
+    };
+    await propose();
+    expect(packages.proposals.list(undefined)).toEqual([]);
+  });
+
+  it('goes stale as its package goes off, even if it is back on before anyone checks', async () => {
+    const { packages, propose } = running();
+    const id = idOf(await propose());
+    packages.turnOff('acme.rounds');
+    packages.turnOn('acme.rounds');
+    expect(await packages.proposals.check(id, undefined)).toMatchObject({ state: 'stale', reason: 'Acme rounds went off or broke since it was proposed.' });
+    expect(packages.proposals.discard(id, undefined)).toMatchObject({ state: 'discarded', reason: 'You discarded it.' });
+  });
+
+  it('refuses to apply a proposal, saying why, and sends nothing to Onshape', async () => {
+    const { packages, tab, propose } = running();
+    const id = idOf(await propose());
+    await expect(packages.proposals.apply(id, undefined)).rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('nothing was sent') });
+    expect(packages.proposals.discard(id, undefined)).toMatchObject({ state: 'discarded' });
+    await expect(packages.proposals.apply(id, undefined)).rejects.toMatchObject({ code: 'stale' });
+    expect(new Set(calls(tab))).toEqual(new Set(['cadflow.model.observation', 'cadflow.partStudio.geometry']));
+  });
+
+  it('keeps the latest hundred proposals', async () => {
+    const { packages, propose } = running();
+    const first = idOf(await propose());
+    for (let n = 0; n < 100; n++) await propose();
+    expect(packages.proposals.list(undefined)).toHaveLength(100);
+    expect(() => packages.proposals.get(first, undefined)).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
+  });
+});
+

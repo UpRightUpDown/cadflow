@@ -318,6 +318,9 @@ const bootstrap = `'use strict';
       programs: freeze({
         run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
       }),
+      propose: freeze({
+        fillet: pageOnlyAsync('propose.fillet'),
+      }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
         dialogRow: pageOnly('screen.dialogRow'),
