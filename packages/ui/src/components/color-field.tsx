@@ -70,7 +70,11 @@ export function pick(picker: Picker, action: PickerAction, value: string): { pic
     const from = parseColor(kept(picker, value));
     return { picker: { ...picker, open: true, moved: false, hsv: hsvToHex(picker.hsv) === from ? picker.hsv : hexToHsv(from ?? '') }, send: null };
   }
-  if (action.type === 'move') return { picker: picker.open ? { ...picker, hsv: action.to, moved: true } : picker, send: null };
+  if (action.type === 'move') {
+    // A step that changes no color, such as ArrowUp at full brightness, is no move.
+    const moved = picker.moved || hsvToHex(action.to) !== hsvToHex(picker.hsv);
+    return { picker: picker.open ? { ...picker, hsv: action.to, moved } : picker, send: null };
+  }
   const hsv = action.type === 'type' ? hexToHsv(action.color) : action.type === 'let go' && picker.open ? action.to : picker.hsv;
   const next = { ...picker, hsv, moved: false, open: picker.open && action.type !== 'close' };
   // A drag let go of after the picker closed, while it fades out, sends nothing.
@@ -85,8 +89,8 @@ export function pick(picker: Picker, action: PickerAction, value: string): { pic
  * A color: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
  * can be typed. While the picker is open it shows its own color as it moves, and sends it when a
  * drag lets go, on Enter, or when the picker closes, by Esc too; `value` from outside shows only
- * while it is closed. A typed hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes
- * on the hex box.
+ * while it is closed. A typed hex counts on Enter or leaving the box, and Esc puts the last one
+ * back. `id` goes on the hex box.
  */
 export function ColorField({
   value,
