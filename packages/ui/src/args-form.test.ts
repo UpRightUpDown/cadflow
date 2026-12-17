@@ -3,7 +3,7 @@ import type { CommandDescription } from '@cadflow/contracts/shell';
 import { argsOf, exampleCall, fieldsOf, givenProblems, problemsByField, startingEntries } from './args-form.ts';
 
 const command = (args: CommandDescription['args'], defaults?: CommandDescription['defaults']): CommandDescription => ({
-  id: 'acme.edges.short',
+  id: 'acme.typed.short',
   title: 'Find short edges',
   keys: [],
   available: true,
@@ -77,18 +77,18 @@ describe('the arguments form', () => {
   });
 
   it('makes an example call from the types alone, giving only what has no default, and none for a command only the person runs', () => {
-    expect(exampleCall(short, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"lengths":[0]}}'`);
-    expect(exampleCall(command(undefined), 'linux')).toBe(`cadflow call commands.run '{"id":"acme.edges.short"}'`);
+    expect(exampleCall(short, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"lengths":[0]}}'`);
+    expect(exampleCall(command(undefined), 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short"}'`);
     expect(exampleCall(command({ type: 'object', properties: { unit: { type: 'string', enum: ['mm', 'in'] } }, required: ['unit'] }), 'linux')).toBe(
-      `cadflow call commands.run '{"id":"acme.edges.short","args":{"unit":"mm"}}'`,
+      `cadflow call commands.run '{"id":"acme.typed.short","args":{"unit":"mm"}}'`,
     );
     // A package's text that a shell would run, in PowerShell or cmd, never reaches the example.
     for (const sneaky of ["x'; Start-Process calc; '", '" & calc & "']) {
       const example = exampleCall(command({ type: 'object', properties: { note: { type: 'string', enum: [sneaky] } }, required: ['note'] }), 'linux');
-      expect(example).toBe(`cadflow call commands.run '{"id":"acme.edges.short","args":{"note":"text"}}'`);
+      expect(example).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"note":"text"}}'`);
     }
     expect(exampleCall({ ...short, person: true }, 'linux')).toBeNull();
     // PowerShell keeps the double quotes it hands cadflow.cmd only when they are escaped.
-    expect(exampleCall(short, 'win32')).toBe(`cadflow call commands.run '{\\"id\\":\\"acme.edges.short\\",\\"args\\":{\\"lengths\\":[0]}}'`);
+    expect(exampleCall(short, 'win32')).toBe(`cadflow call commands.run '{\\"id\\":\\"acme.typed.short\\",\\"args\\":{\\"lengths\\":[0]}}'`);
   });
 });
