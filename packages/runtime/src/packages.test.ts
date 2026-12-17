@@ -743,8 +743,11 @@ describe('Packages', () => {
       commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
       await expect(commands.run('test.go', { source: 'key' })).resolves.toEqual({ value: 'went' });
       expect(tab.last('chain')).toBeUndefined();
-      void commands.run('acme.views.turn', { source: 'key' });
-      expect(tab.last('chain')?.event).toMatchObject({ command: 'acme.views.turn' });
+      const turned = commands.run('acme.views.turn', { source: 'key' });
+      const chain = tab.last('chain')!;
+      expect(chain.event).toMatchObject({ command: 'acme.views.turn' });
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'turned' });
+      await expect(turned).resolves.toEqual({ value: 'turned' });
     });
 
     it('waits on a chain that says it is still at work, and ends a late one in the tab', async () => {
@@ -794,12 +797,15 @@ describe('Packages', () => {
       packages.pages.setActive(() => active);
       const other = page(packages, 2);
       packages.pages.receive(2, { type: 'hello' });
-      void commands.run('acme.views.turn', { source: 'key' });
+      const ran = commands.run('acme.views.turn', { source: 'key' });
       const chain = tab.last('chain')!.chain;
       active = 2;
       packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'acme.views.turn', args: {}, source: 'key' } });
       expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
       expect(other.last('run')).toBeUndefined();
+      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+      packages.pages.receive(1, { type: 'chained', chain, value: 'turned' });
+      await expect(ran).resolves.toEqual({ value: 'turned' });
     });
     it('tells a reloaded tab what it waited for, even if a package it was given has no code to run any more', () => {
       const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
