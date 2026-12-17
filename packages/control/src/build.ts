@@ -143,8 +143,8 @@ export function sourceState(folder: string): string {
     .join('\n');
 }
 
-/** Paths in a source project, from its folder, that are not the project's own: what builds, npm, git and pack write. */
-export const notSource = /^(dist|\.cadflow|\.git|release)([\\/]|$)|(^|[\\/])node_modules([\\/]|$)/;
+/** Paths in a source project, from its folder, that are not the project's own: what builds, npm, git, pack and `cadflow copy` write. */
+export const notSource = /^(dist|\.cadflow|\.cadflow-copy|\.git|release)([\\/]|$)|(^|[\\/])node_modules([\\/]|$)/;
 
 // The project's own files, by their paths from its folder.
 function ownFiles(folder: string, under = ''): string[] {

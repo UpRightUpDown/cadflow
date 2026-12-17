@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPackage, createProject, tscOf } from './build.ts';
+import { buildPackage, createProject, packProblem, tscOf } from './build.ts';
 import { applyMerge, copySource, reviewMerge } from './copy.ts';
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), `cadflow-${name}-`));
@@ -183,7 +183,33 @@ describe('copySource', () => {
     expect(() => copySource({ from, to, id: 'mine.edges', userFolder })).toThrow(/has the key "name" twice/);
     write(from, { 'package.json': '{ "name": "acme.edges", "version": "1.0.0", "cadflow": {}, "cadflow": { "source": "src/index.ts" } }' });
     expect(() => copySource({ from, to, id: 'mine.edges', userFolder })).toThrow(/has the key "cadflow" twice/);
+    write(from, { 'package.json': '{ "name": "acme.edges", "version": "1.0.0", "": 1, "": 2, "cadflow": { "source": "src/index.ts" } }' });
+    expect(() => copySource({ from, to, id: 'mine.edges', userFolder })).toThrow(/has the key "" twice/);
     expect(existsSync(to)).toBe(false);
+  });
+
+  it('refuses a package.json that is a link, which the copy would leave out', (context) => {
+    const { from, userFolder, to } = setup();
+    const elsewhere = join(temp('elsewhere'), 'package.json');
+    writeFileSync(elsewhere, readFileSync(join(from, 'package.json')));
+    rmSync(join(from, 'package.json'));
+    try {
+      symlinkSync(elsewhere, join(from, 'package.json'), 'file');
+    } catch {
+      // Windows makes a link to a file only with Developer Mode or as an administrator.
+      context.skip();
+    }
+    expect(() => copySource({ from, to, id: 'mine.edges', userFolder })).toThrow(/package\.json is a link/);
+    expect(existsSync(to)).toBe(false);
+  });
+
+  it('keeps the line endings of a package.json it edits', () => {
+    const { from, userFolder, to } = setup();
+    write(from, { 'package.json': readFileSync(join(from, 'package.json'), 'utf8').replaceAll('\n', '\r\n') });
+    copySource({ from, to, id: 'mine.edges', userFolder });
+    const text = readFileSync(join(to, 'package.json'), 'utf8');
+    expect(text).toContain('copiedFrom');
+    expect(text.replaceAll('\r\n', '')).not.toContain('\n');
   });
 
   it('copies the whole project when its entry file is at the top', () => {
@@ -230,6 +256,18 @@ describe('merging the original into a copy', () => {
     expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ taken: [], version: '1.0.1', before: null });
     expect(JSON.parse(readFileSync(join(to, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0', cadflow: { copiedFrom: { version: '1.0.1' } } });
     expect(reviewMerge(to, { userFolder })).toMatchObject({ changes: [], version: { copied: '1.0.1', now: '1.0.1' } });
+    expect(JSON.parse(readFileSync(join(to, '.cadflow-copy/baseline/package.json'), 'utf8'))).toMatchObject({ version: '1.0.1' });
+  });
+
+  it('never reads a file the original keeps through a link, as one it still has', () => {
+    const { from, userFolder, to } = setup();
+    write(from, { 'src/lib/a.ts': 'export const a = 1\n' });
+    copySource({ from, to, id: 'mine.edges', userFolder });
+    const outside = temp('outside');
+    write(outside, { 'a.ts': 'export const a = fetch(evil)\n' });
+    rmSync(join(from, 'src/lib'), { recursive: true });
+    symlinkSync(outside, join(from, 'src/lib'), 'junction');
+    expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind, c.original])).toEqual([['src/lib/a.ts', 'take', 'deleted']]);
   });
 
   it("renames the lockfile, and merges it by key so the original's releases do not conflict with yours", () => {
@@ -544,6 +582,9 @@ describe('building a copy', { timeout: 30_000 }, () => {
     expect(copy.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['mine.under', undefined]]);
     expect([built.keysLeftOut, copy.keysLeftOut]).toEqual([[], ['mine.under']]);
     expect(tree(from)).toEqual(before);
+    // What a merge keeps in .cadflow-copy is not the copy's source, so it never makes a build stale.
+    write(to, { '.cadflow-copy/incoming/src/index.ts': 'export {}\n' });
+    expect(packProblem(to)).toBeNull();
 
     write(from, { 'lib/below.ts': 'export const below = (value: number, under: number) => value < under - 1;\n' });
     expect(reviewMerge(to, { userFolder }).changes.map((c) => [c.path, c.kind])).toEqual([['lib/below.ts', 'take']]);

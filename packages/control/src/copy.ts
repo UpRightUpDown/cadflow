@@ -55,7 +55,7 @@ const posixPath = (path: string) => path.split(sep).join('/');
 // Whether child is folder itself or inside it. relative() ignores case on Windows, as the disk does.
 function inside(folder: string, child: string): boolean {
   const rel = relative(folder, child);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 // A path with links followed as far as it exists, so a link cannot hide where it points.
@@ -70,6 +70,8 @@ function real(path: string): string {
 // when the folder is not one. The license is npm's field, which the build does not read.
 function readProject(root: string): { project: SourceProject; text: string; origin: Origin } | null {
   if (!isSourceProject(root)) return null;
+  // Links are never copied, so a package.json that is one would leave the copy without it.
+  if (lstatSync(join(root, 'package.json')).isSymbolicLink()) throw new CopyError(`${join(root, 'package.json')} is a link. Make it a file, then copy again.`);
   let project: SourceProject;
   try {
     project = readSourceProject(root);
@@ -81,7 +83,7 @@ function readProject(root: string): { project: SourceProject; text: string; orig
   // The build reads the last of two same keys and an edit changes the first, so a package.json with
   // both could give a copy an id other than the one asked for.
   const twice = duplicateKey(text);
-  if (twice) throw new CopyError(`${join(root, 'package.json')} has the key "${twice}" twice in one object. Keep one.`);
+  if (twice !== null) throw new CopyError(`${join(root, 'package.json')} has the key "${twice}" twice in one object. Keep one.`);
   const license = (JSON.parse(text) as { license?: unknown }).license;
   const { id, name, version, developer } = project;
   return { project, text, origin: { id, name, version, developer, license: typeof license === 'string' ? license : null } };
@@ -310,8 +312,9 @@ function writeInside(root: string, path: string, data: Buffer | null): void {
 }
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-const formatting = { formattingOptions: { insertSpaces: true, tabSize: 2 } };
-const edit = (text: string, path: (string | number)[], value: unknown) => applyEdits(text, modify(text, path, value, formatting));
+// An edit keeps the file's own line endings.
+const edit = (text: string, path: (string | number)[], value: unknown) =>
+  applyEdits(text, modify(text, path, value, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: text.includes('\r\n') ? '\r\n' : '\n' } }));
 
 /** The kinds of access a package.json's cadflow.asks asks for, one string each. */
 function askKinds(given: unknown): string[] {
@@ -488,6 +491,22 @@ function alike(path: string, a: Buffer | undefined, b: Buffer | undefined): bool
   return x !== undefined && isDeepStrictEqual(x, y);
 }
 
+// The file at path under root, reached through no link and with every name exactly as written,
+// since a disk that ignores case would find a file renamed in case; undefined when there is none.
+function plainFile(root: string, path: string): Buffer | undefined {
+  let at = root;
+  try {
+    for (const name of path.split('/')) {
+      if (!readdirSync(at).includes(name)) return undefined;
+      at = join(at, name);
+      if (lstatSync(at).isSymbolicLink()) return undefined;
+    }
+    return lstatSync(at).isFile() ? readFileSync(at) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Whether anything is at a path: a file, a folder, or a link, even one to nothing.
 function occupied(path: string): boolean {
   try {
@@ -546,12 +565,10 @@ function plan(copy: string, options: { from?: string; userFolder: string }): Pla
   const results = new Map<string, Buffer | null>();
   const parts: string[] = [source.root];
   const paths = [...new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])].toSorted();
-  // A file the original still has, though no longer as its source, is not one it deleted. Its
-  // name must match exactly: a disk that ignores case would find a file renamed in case.
-  for (const path of paths) {
-    const at = join(source.root, path);
-    const named = () => readdirSync(dirname(at)).includes(basename(at));
-    if (!theirs.has(path) && lstatSync(at, { throwIfNoEntry: false })?.isFile() && named()) theirs.set(path, readFileSync(at));
+  // A file of the baseline the original still has, though no longer as its source, is not one it deleted.
+  for (const path of base.keys()) {
+    const kept = theirs.has(path) ? undefined : plainFile(source.root, path);
+    if (kept) theirs.set(path, kept);
   }
   for (const path of paths) {
     const [b, m, t] = [base.get(path), mine.get(path), theirs.get(path)];
@@ -680,6 +697,9 @@ export function applyMerge(copy: string, review: string, options: { from?: strin
   if (recorded) {
     const text = readFileSync(join(p.root, 'package.json'), 'utf8');
     writeInside(p.root, 'package.json', Buffer.from(edit(text, ['cadflow', 'copiedFrom', 'version'], p.version.now)));
+    // A release that changes only the version is no change to merge, but the baseline is the original as taken.
+    const theirs = p.theirs.get('package.json');
+    if (theirs) writeInside(p.root, `${stateFolder}/baseline/package.json`, theirs);
   }
   if (options.from !== undefined) writeInside(p.root, `${stateFolder}/copy.json`, Buffer.from(json({ from: posixPath(relative(p.root, p.source.root)) || '.' })));
   return {
