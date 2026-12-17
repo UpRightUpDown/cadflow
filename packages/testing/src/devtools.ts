@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { appQuit, tabsClose, tabsOpen } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
@@ -22,7 +22,7 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
   const { userFolder, profile } = options;
   const env = options.env ?? process.env;
   // A restart on the same profile must read the port this start writes, not the last one's.
-  rmSync(join(profile, 'DevToolsActivePort'), { force: true });
+  rmSync(join(profile, portFile), { force: true });
   const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
   const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: { ...options.test, devTools: true }, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
   if (!child) {
@@ -42,19 +42,45 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
       },
       () => null,
     );
+  try {
+    await devtoolsWritten(profile, exited);
+  } catch (error) {
+    await quit();
+    throw error;
+  }
   return { client, exited, quit };
 }
 
-/**
- * Where the DevTools of the cadflow started on `profile` by `startWithDevtools` answer. Chromium
- * writes the file as its DevTools server starts, before the app is ready, and `launch` answers only
- * once the app is, so it is read once.
- */
-function devtools(profile: string): { port: string; browser: string } {
-  const file = join(profile, 'DevToolsActivePort');
-  if (!existsSync(file)) throw new Error(`cadflow on ${profile} has no DevTools. Start it with startWithDevtools.`);
-  const [port = '', browser = ''] = readFileSync(file, 'utf8').split('\n');
-  return { port, browser };
+const portFile = 'DevToolsActivePort';
+
+// Where the DevTools of the cadflow started on `profile` answer, or undefined until Chromium has
+// written its port file whole: the port, then the browser's own address.
+function devtools(profile: string): { port: string; browser: string } | undefined {
+  try {
+    const [port, browser] = readFileSync(join(profile, portFile), 'utf8').split('\n');
+    return port && browser ? { port, browser } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Chromium writes the port file on a thread of its own, which can finish just after the app
+// answers outside control, so this waits on the profile folder for it.
+async function devtoolsWritten(profile: string, exited: Promise<unknown>): Promise<void> {
+  const watcher = watch(profile);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('cadflow started without DevTools.')), 10_000);
+      void exited.then(() => reject(new Error('cadflow closed before its DevTools started.')));
+      const check = () => devtools(profile) && resolve();
+      watcher.on('change', (_event, name) => name === portFile && check());
+      check();
+    });
+  } finally {
+    clearTimeout(timer);
+    watcher.close();
+  }
 }
 
 interface Target {
@@ -117,7 +143,7 @@ export class Page {
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
   }
 
-  /** Hands `listener` each of DevTools' events named `method`, or 'close' once the connection closes. */
+  /** Hands `listener` each of DevTools' events named `method`, or 'close' once the connection closes. One listener per event: another replaces it. */
   on(method: string, listener: (params: unknown) => void): void {
     this.listeners.set(method, listener);
   }
@@ -135,33 +161,41 @@ export class Page {
 }
 
 /**
- * The browser of the cadflow started on `profile`, which tells of every page it has, then of each
- * page that comes or changes address. Its own connection speaks DevTools as a page's does.
+ * The browser of the cadflow started on `profile` by `startWithDevtools`, which tells of every page
+ * it has, then of each page that comes or changes address. Its own connection speaks DevTools as a
+ * page's does. Every failure names `what` was waited for.
  */
-async function watchPages(profile: string): Promise<{ open: Map<string, Target>; next: (what: string, match: (target: Target) => boolean) => Promise<Page>; close: () => void }> {
-  const { port, browser } = devtools(profile);
-  const connection = await Page.open(`ws://127.0.0.1:${port}${browser}`);
+async function watchPages(profile: string, what: string): Promise<{ open: Map<string, Target>; next: (match: (target: Target) => boolean) => Promise<Page>; close: () => void }> {
+  const at = devtools(profile);
+  if (!at) throw new Error(`cadflow on ${profile} has no DevTools, so ${what} cannot be found. Start it with startWithDevtools.`);
+  const gone = (error: unknown) => new Stop(`cadflow closed before ${what} opened.`, { cause: error });
+  const connection = await Page.open(`ws://127.0.0.1:${at.port}${at.browser}`).catch((error: unknown) => {
+    throw gone(error);
+  });
   const open = new Map<string, Target>();
-  let changed = () => {};
+  let changed: (() => void) | undefined;
   let closed = false;
   const seen = (params: unknown) => {
     const { targetInfo } = params as { targetInfo: Target };
     if (targetInfo.type !== 'page') return;
     open.set(targetInfo.targetId, targetInfo);
-    changed();
+    changed?.();
   };
   connection.on('Target.targetCreated', seen);
   connection.on('Target.targetInfoChanged', seen);
   connection.on('Target.targetDestroyed', (params) => open.delete((params as { targetId: string }).targetId));
   connection.on('close', () => {
     closed = true;
-    changed();
+    changed?.();
   });
   // Chromium tells of the pages it has before it answers.
-  await connection.send('Target.setDiscoverTargets', { discover: true });
+  await connection.send('Target.setDiscoverTargets', { discover: true }).catch((error: unknown) => {
+    connection.close();
+    throw gone(error);
+  });
 
   // Waits up to a minute for a page that passes `match`, and fails at once if cadflow closes.
-  const next = (what: string, match: (target: Target) => boolean) =>
+  const next = (match: (target: Target) => boolean) =>
     new Promise<Target>((resolve, reject) => {
       const timer = setTimeout(() => {
         const addresses = [...open.values()].map((target) => target.url).join(', ');
@@ -172,18 +206,22 @@ async function watchPages(profile: string): Promise<{ open: Map<string, Target>;
         if (!found && !closed) return;
         clearTimeout(timer);
         if (found) resolve(found);
-        else reject(new Stop(`cadflow closed before ${what} opened.`));
+        else reject(gone(undefined));
       };
       changed();
-    }).then((target) => Page.open(`ws://127.0.0.1:${port}/devtools/page/${target.targetId}`));
+    }).then((target) =>
+      Page.open(`ws://127.0.0.1:${at.port}/devtools/page/${target.targetId}`).catch((error: unknown) => {
+        throw new Stop(`${what} closed before it could be read.`, { cause: error });
+      }),
+    );
   return { open, next, close: () => connection.close() };
 }
 
 /** The page of the cadflow started on `profile` whose address passes `match`, once there is one: a tab, or the shell's own pages. */
 export async function findPage(profile: string, what: string, match: (url: string) => boolean): Promise<Page> {
-  const pages = await watchPages(profile);
+  const pages = await watchPages(profile, what);
   try {
-    return await pages.next(what, (target) => match(target.url));
+    return await pages.next((target) => match(target.url));
   } finally {
     pages.close();
   }
@@ -191,12 +229,12 @@ export async function findPage(profile: string, what: string, match: (url: strin
 
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
 export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
-  const pages = await watchPages(profile);
+  const pages = await watchPages(profile, 'the new tab');
   let tab: number | undefined;
   try {
     const before = new Set(pages.open.keys());
     tab = (await client.call(tabsOpen, { url })).tab.id;
-    const page = await pages.next('the new tab', (target) => !before.has(target.targetId) && target.url.startsWith(`${new URL(url).origin}/`));
+    const page = await pages.next((target) => !before.has(target.targetId) && target.url.startsWith(`${new URL(url).origin}/`));
     try {
       return await act(page);
     } finally {
