@@ -1,6 +1,6 @@
 // Onshape's feature dialogs: which one is open, a check that each has the parts cadflow relies on,
 // and places for packages' rows in it.
-// apps/docs/src/content/docs/contribute/internals/onshape/documents-and-tabs.mdoc says what it relies on. It runs in the page's own world, as
+// apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on. It runs in the page's own world, as
 // onshape-base.ts says.
 
 import { has, Missing, type Any, type PageWorld } from './onshape-base.ts';
@@ -50,7 +50,6 @@ const rowPadding = '4px 8px';
 export function dialogsKit(world: PageWorld): Dialogs {
   const { root: any, use, btTs, add, lose } = world;
   interface El {
-    querySelector(selector: string): El | null;
     querySelectorAll(selector: string): Iterable<El>;
     getAttribute(name: string): string | null;
     nextElementSibling: El | null;

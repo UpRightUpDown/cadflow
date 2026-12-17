@@ -89,7 +89,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dataset: Record<string, string | undefined>;
   }
   type Observer = { observe(target: El, options: object): void; disconnect(): void };
-  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; head: El | null; body: El | null };
+  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; body: El | null };
   const Observer = any.MutationObserver as unknown as new (fn: () => void) => Observer;
   const element = (selector: string) => () => {
     const found = doc.querySelector(selector);

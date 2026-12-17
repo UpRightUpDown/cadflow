@@ -1,7 +1,7 @@
 import { panelCommands } from '@cadflow/contracts/package';
 import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@cadflow/contracts/page';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
-import { type DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
+import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
 import type { Corner, DialogShown, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
 

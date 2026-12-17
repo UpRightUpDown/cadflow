@@ -36,7 +36,6 @@ function page() {
     },
     contains: (other: { node: Node }) => other.node === target || all(target).includes(other.node),
     getAttribute: (name: string) => target.attributes[name] ?? null,
-    setAttribute: (name: string, value: string) => (target.attributes[name] = value),
     querySelector: (selector: string) => {
       const found = all(target).find((n) => matches(n, selector));
       return found ? wrap(found) : null;
@@ -59,22 +58,6 @@ function page() {
         siblings.splice(siblings.indexOf(target) + 1 + index, 0, moved);
       }
     },
-    append: (...nodes: { node: Node }[]) => {
-      for (const { node: moved } of nodes) {
-        moved.parent = target;
-        target.children.push(moved);
-      }
-    },
-    remove: () => {
-      target.parent?.children.splice(target.parent.children.indexOf(target), 1);
-      target.parent = null;
-    },
-    set textContent(text: string) {
-      target.attributes.text = text;
-    },
-    set className(name: string) {
-      target.classes = name.split(' ');
-    },
     node: target,
   });
   const changed = new Set<() => void>();
@@ -87,8 +70,6 @@ function page() {
       body: wrap(body),
       documentElement: wrap(body),
       querySelector: (selector: string) => (wrap(body) as { querySelector: (s: string) => unknown }).querySelector(selector),
-      querySelectorAll: (selector: string) => (wrap(body) as { querySelectorAll: (s: string) => unknown[] }).querySelectorAll(selector),
-      createElement: () => wrap(node()),
     },
     MutationObserver: class {
       constructor(readonly fn: () => void) {}
@@ -208,7 +189,7 @@ describe('dialogsKit', () => {
     stop?.();
   });
 
-  it('turns the dialogs off when a feature opens and its dialog never shows', () => {
+  it("turns the dialogs off when the dialog in the page is not the open feature's", () => {
     const shown = page();
     const world = pageWorld(shown.root);
     const lost: ToolkitCheck[] = [];
@@ -216,9 +197,10 @@ describe('dialogsKit', () => {
     const dialogs = dialogsKit(world);
     dialogs.watch(() => {});
     shown.open('extrude', 'F9', ['depth']);
-    shown.draw(['length']);
+    shown.draw(['depth']);
+    shown.switchTo('fillet', 'F10');
     vi.advanceTimersByTime(3000);
-    expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its dialog's rows were not found."]);
+    expect(lost.map((check) => check.message)).toEqual(['The fillet feature opened, but its dialog does not say which feature it is.']);
   });
 
   it('tells a dialog that takes its shape with no change to the page, once the shape check looks', () => {

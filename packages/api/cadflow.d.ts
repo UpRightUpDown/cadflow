@@ -1550,10 +1550,8 @@ export interface EventMap extends PackageEvents {
    * After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a
    * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. A dialog with no
    * rows is not told. To add a row of your own to it, use `screen.dialogRow`, which cadflow places
-   * and checks. Your code may also change the dialog in Onshape's page itself, as any script on it
-   * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
-   * `data-parameter-id`, names Onshape may change without notice. cadflow checks each dialog that
-   * opens and tells it only once it is as cadflow expects. If one never is, or stops being so, the
+   * and checks. cadflow checks each dialog that opens and tells it only once it is as cadflow
+   * expects. If one never is, or stops being so, the
    * event stops coming and the person is told once that part of cadflow is off; Onshape's dialog
    * stays open and works as before.
    */
