@@ -233,7 +233,7 @@ const specFor = (type: string, namespace = '') => {
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
+function studio(options: { undoUnshown?: boolean; editsUnshown?: boolean; configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; undoBuildLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; hiddenPart?: boolean; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[]; twoFits?: boolean; partsNotArray?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -331,8 +331,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     else seen = to;
   };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
+  // The model's version, which every edit, undo and redo moves as Onshape sends the model.
+  let version = 0;
   // Onshape shows its undo list as its push arrives, which can be after the answer.
-  const show = () => {
+  const show = (moves = true) => {
+    if (moves) version++;
     catchUp();
     const [undo, redo] = [entries.slice(0, at).map((e) => e.description).toReversed(), entries.slice(at).map((e) => e.description)];
     const apply = () => Object.assign(lists, { undoStrings: undo, redoStrings: redo });
@@ -343,7 +346,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     entries.splice(at, entries.length - at, { description, after, parts, config });
     publish(parts);
     at = entries.length;
-    show();
+    // An edit the undo list shows whose model never arrives: Onshape's version of it stays where it was.
+    show(!options.editsUnshown);
   };
   // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
   const failure = (list: Feature[], f: Feature) => {
@@ -383,7 +387,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const defaultNode = fixed({ featureId: 'Top', name: 'Top', isDefaultFeature: true });
   const rollbackBar = fixed({ featureId: '', isRollbackBar: true, nodeId: 'RB' });
   const element = {
-    get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null })[key],
+    get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null, microversionId: { theId: `m${version}` } })[key],
     featuresInitialized: true,
     get nodes() {
       const list = shown();
@@ -637,7 +641,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         }
         at -= Number(message.undoSteps);
         publish(nowParts(), options.undoPartsLag ?? options.partsLag);
-        return show();
+        // A model that never shows the undo: Onshape's version of it stays where it was.
+        return show(!options.undoUnshown);
       case 'ui.GBTUiRedo':
         at += Number(message.redoSteps);
         publish(nowParts());
@@ -1951,6 +1956,31 @@ describe('onshapeChanges', () => {
     expect(Date.now() - started).toBeLessThan(2500);
     expect(fast.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('40 mm');
   });
+
+  it("takes back a change the undo list shows but the model never does, rather than leave it and say it was not made", async () => {
+    const page = studio({ editsUnshown: true, listLag: 3000 });
+    const changes = onshapeChanges(page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: 'Change 1: Onshape made the change, but did not show it in time.' } });
+    expect(page.lists.undoStrings).toEqual([]);
+  }, 15_000);
+
+  it('counts a change the undo list showed, though another edit hides it before the model shows it, and says what is left', async () => {
+    const page = studio({ editsUnshown: true, listLag: 3000 });
+    const changes = onshapeChanges(page.root);
+    // The person renames something from this tab while the step waits for the model.
+    setTimeout(() => page.personEdits('Rename : Mine', true), 500);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    // It was made, so it is named as left, not as never made.
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. Another edit was sent to Onshape from this tab during the step/) } });
+  }, 15_000);
+
+  it("says so when Onshape's model never shows the undo of a refused step, rather than answer that nothing is left", async () => {
+    const page = studio({ undoUnshown: true });
+    const changes = onshapeChanges(page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }, { setVariable: 'width', expression: '60 mm +' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining("cadflow sent Onshape's undo for the 2 changes the step made, but Onshape has not shown it yet.") } });
+  }, 10_000);
 
   it('answers a refused step once its Variable features are back where they were, though an earlier change in it moved them', async () => {
     const page = studio();

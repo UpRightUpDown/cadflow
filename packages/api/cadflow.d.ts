@@ -2430,13 +2430,15 @@ export interface PartStudioTools {
   feature(feature: string): Promise<FeatureDetails>;
   /**
    * Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where
-   * Onshape solved them to, and its constraints and dimensions.
+   * Onshape solved them to, and its constraints and dimensions. cadflow reads where they are as the
+   * 3D view drew them, and waits for the view to show the model as it is now. With a feature open
+   * for editing in Onshape, the view shows its preview, and cadflow reads that as drawn.
    * @places partStudio
    * @throws not-found The Part Studio has no feature by that name or id, or several by that name. The message lists them.
    * @throws invalid-args The feature is not a sketch.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the feature list or where the 3D view draws sketches.
-   * @throws failed Onshape has not built the sketch, as when it is suppressed or below the rollback bar, so cadflow cannot say where its entities are.
+   * @throws failed Onshape has not built the sketch, as when it is suppressed or below the rollback bar, so cadflow cannot say where its entities are, or the 3D view did not catch up with the model in time.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const first = (await cadflow.partStudio.features()).find((feature) => feature.type === 'newSketch');
@@ -2608,6 +2610,7 @@ export interface PartStudioTools {
    * back only the step's own entries in Onshape's undo list: if you edited the model meanwhile, it
    * takes back nothing and says so. A change the model already shows, such as a rename to the same
    * name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
+   * It answers once the model shows the step, so a read right after sees it.
    *
    * With `tab`, the step is for that Part Studio, and fails with nothing changed when it is not the
    * tab on screen.
@@ -2877,6 +2880,7 @@ export interface AssemblyTools {
    * the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
    * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
    * `tab`, the step is for that Assembly alone, and given a function the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
+   * It answers once the model shows the step, so a read right after sees it.
    * @places assembly
    * @throws invalid-args A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
    * @throws not-found A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
@@ -3390,7 +3394,8 @@ export interface OnshapeTools {
   /**
    * Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry
    * in Onshape's undo list, or the whole step a package's `change` made when that step is on top,
-   * whoever made it. Answers the entries it took back, newest first, as the undo list shows them.
+   * whoever made it. Answers once the model shows the undo, so a read right after sees it, with the
+   * entries it took back, newest first, as the undo list shows them.
    * @places partStudio, assembly
    * @throws rejected There is nothing to undo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
@@ -3406,7 +3411,8 @@ export interface OnshapeTools {
   undo(): Promise<{ entries: string[] }>;
   /**
    * Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that
-   * one undo took back. Answers the entries it put back, newest first, as the undo list shows them.
+   * one undo took back. Answers once the model shows the redo, so a read right after sees it, with
+   * the entries it put back, newest first, as the undo list shows them.
    * @places partStudio, assembly
    * @throws rejected There is nothing to redo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.

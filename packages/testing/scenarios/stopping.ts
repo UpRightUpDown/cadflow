@@ -31,11 +31,9 @@ try {
   assert.equal(answer.error?.code, 'canceled', JSON.stringify(answer));
   assert.match(answer.error.message, /^Stopped (after \d+ of 12 changes\. cadflow took them back\.|before the first change\. Nothing was changed\.)$/);
 
-  // Taken back: the features are as they were, and nothing is left to stop.
-  const after = await poll('the Part Studio showing the step taken back', async () => {
-    const now = await features();
-    return now.length === before.length ? now : null;
-  }, 30_000);
+  // Taken back: the step answers once the model shows it, so the features read right after are as
+  // they were, and nothing is left to stop.
+  const after = await features();
   assert.deepEqual(after.map((f) => f.id), before.map((f) => f.id));
   assert.equal(await stoppable(), false);
   await app.windowShot('step-stopped');
