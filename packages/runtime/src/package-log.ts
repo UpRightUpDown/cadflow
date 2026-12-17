@@ -89,12 +89,16 @@ export function isFault(entry: PackageLogEntry): boolean {
   return entry.error !== undefined && (entry.kind === 'command' || (entry.kind === 'function' && entry.error.code === 'failed'));
 }
 
-/** One line of cadflow's log for a failure in the package log: what failed, where, and what it was handling. */
+/**
+ * One line of cadflow's log for a failure in the package log: what failed, where, and the event or
+ * function call it was handling. A command's arguments stay out: a key's preset may be among them,
+ * and a program that may only read reads this log.
+ */
 export function failureLine(entry: PackageLogEntry): string {
   // A handler's failure is named with its event by the line that says it was skipped.
   const what = entry.kind === 'started' ? ', as it started' : entry.kind === 'event' ? '' : `, in ${entry.name}`;
   const at = entry.error?.at ? ` at ${entry.error.at}` : '';
-  const values = entry.values === undefined ? '' : ` It was given: ${shortLine(JSON.stringify(entry.values))}`;
+  const values = entry.values === undefined || entry.kind === 'command' ? '' : ` It was given: ${shortLine(JSON.stringify(entry.values))}`;
   return `${(entry.error?.message ?? '').replace(/\.+$/, '')}${at}${what}.${values}`;
 }
 

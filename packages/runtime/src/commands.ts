@@ -97,6 +97,11 @@ export class Commands {
     return this.#specs.get(id)?.person === true;
   }
 
+  /** Whether a package added the command, so a binding can give it a preset. */
+  fromPackage(id: string): boolean {
+    return this.#specs.get(id)?.package !== undefined;
+  }
+
   suggested(): SuggestedBinding[] {
     return [...this.#specs.values()].flatMap((spec) =>
       (spec.keys ?? []).map((keys) => ({ command: spec.id, keys, ...(spec.package ? { package: spec.package } : {}) })),
@@ -107,7 +112,8 @@ export class Commands {
     return [...this.#specs.values()].map((spec) => ({
       id: spec.id,
       title: spec.title,
-      keys: bindings.filter((b) => b.command === spec.id && b.runs).map((b) => b.keys),
+      // A preset's keys run the command with other arguments than the palette gives it.
+      keys: bindings.filter((b) => b.command === spec.id && b.runs && !b.args).map((b) => b.keys),
       available: spec.available?.({ args: {} }) ?? true,
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),

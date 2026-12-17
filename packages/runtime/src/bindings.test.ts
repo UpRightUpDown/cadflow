@@ -207,3 +207,37 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'keys.open' });
   });
 });
+
+const fromPackage = (id: string) => id.startsWith('acme.');
+const resolve = (user: { keys: string; command: string; args?: Record<string, number>; inText?: boolean }[], off = new Map<string, string[]>()) =>
+  resolveBindings(suggested, user, 'win32', (id) => known(id) || id === 'acme.find', off, fromPackage);
+
+describe('presets', () => {
+
+  it("runs a package's command with the arguments its binding saves", () => {
+    const keys = new KeyDispatcher();
+    const { bindings, problems } = resolve([{ keys: 'Ctrl+J', command: 'acme.find', args: { under: 0.5 } }, { keys: 'Ctrl+K', command: 'acme.find' }]);
+    keys.set(bindings);
+    expect(problems).toEqual([]);
+    expect(keys.press(chord('Ctrl+J'), false)).toEqual({ kind: 'run', command: 'acme.find', args: { under: 0.5 } });
+    expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'run', command: 'acme.find' });
+  });
+
+  it("binds no preset to cadflow's own command or a line that takes a binding away, and says why", () => {
+    const { bindings, problems } = resolve([
+      { keys: 'Ctrl+J', command: 'tabs.close', args: { id: 3 } },
+      { keys: 'Ctrl+R', command: '-page.reload', args: { a: 1 } },
+    ]);
+    expect(bindings.map((b) => `${b.keys} ${b.command}`)).toEqual(['Ctrl+T tabs.new', 'Ctrl+R page.reload', 'F5 page.reload']);
+    expect(problems.map((p) => p.message)).toEqual([
+      "tabs.close is one of cadflow's own commands, which cannot have a preset.",
+      'A line that takes a binding away cannot have a preset.',
+    ]);
+  });
+
+  it("says a binding waits for its package while it is off, preset or not", () => {
+    const { bindings, problems } = resolveBindings(suggested, [{ keys: 'Ctrl+J', command: 'acme.gone', args: { under: 1 } }], 'win32', known, new Map([['acme.gone', []]]), fromPackage);
+    expect(bindings.some((b) => b.command === 'acme.gone')).toBe(false);
+    expect(problems.map((p) => p.message)).toEqual(['acme.gone belongs to a package that is off. Its keys work again when it is on.']);
+  });
+});

@@ -183,7 +183,11 @@ export function registerBrowserOperations(
   });
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
   operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
-  operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
+  operations.handle(packagesLog, async ({ id, ...args }, caller) => {
+    const read = await packages.log(id, args);
+    // What a failure was given may be a key's preset, which only full access sees.
+    return caller.access === 'full' ? read : { ...read, entries: read.entries.map(({ values: _values, ...entry }) => entry) };
+  });
   operations.handle(packagesEval, ({ id, code, tab }) => packages.evaluate(id, code, tabs().pageOf(tab)));
   // Every tab's page is known to packages from the moment it has one; one that is not is not tested.
   operations.handle(toolkitChecks, ({ id }) => packages.pages.checks(tabs().pageOf(id)) ?? { place: 'none' as const, tested: false, checks: [] });
@@ -213,19 +217,23 @@ export function registerBrowserOperations(
     if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'secret') throw new OperationError('not-allowed', secretNeedsFull);
     return { setting: settings.reset(id) };
   });
-  operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
+  // A preset is the person's: a program that may only read or act sees that a binding has one, not its values.
+  operations.handle(keysList, (_args, caller) => ({
+    bindings: caller.access === 'full' ? keymap.bindings : keymap.bindings.map(({ args, ...binding }) => (args ? { ...binding, argsHidden: true as const } : binding)),
+    problems: keymap.problems,
+  }));
   // A key runs its command as the person, so a program binding one to their answers would answer for them.
   const bindable = (command: string, caller: { via: string }) => {
     if (caller.via === 'outside' && commands.forPerson(command)) throw new OperationError('not-allowed', 'Only you can bind a key to this command, on the Keys screen.');
   };
-  operations.handle(keysAdd, ({ keys, command, inText }, caller) => {
+  operations.handle(keysAdd, ({ keys, command, inText, args }, caller) => {
     bindable(command, caller);
-    keymap.add(keys, command, inText);
+    keymap.add(keys, command, inText, args);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source, row }, caller) => {
+  operations.handle(keysChange, ({ command, from, to, source, row, args }, caller) => {
     bindable(command, caller);
-    keymap.change(command, from, to, source, row);
+    keymap.change(command, from, to, source, row, args);
     return {};
   });
   operations.handle(keysRemove, ({ keys, command, source, row }) => {

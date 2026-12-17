@@ -70,6 +70,19 @@ A command written with `-` in front takes away a binding cadflow suggested, when
 
 A key that types a character, such as `G` or `Shift+1`, types it while you are in a text box. To make a binding run there too, add `"inText": true`.
 
+A binding to a package's command can save the arguments its key runs the command with, its preset. Write the command as an object with its `id` and `args`:
+
+```jsonc
+[
+  // Find edges under 0.5 mm with Ctrl+Alt+E.
+  { "keys": "Ctrl+Alt+E", "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } } },
+]
+```
+
+`args` holds plain values, never a selection: a command that acts on what you selected reads the selection when you press the key. The file is plain text, so keep passwords and other secrets out of a preset. cadflow's own commands cannot have a preset.
+
+A version of cadflow older than presets skips such a line and shows it as a mistake, so the key runs nothing there. To give a preset the keys a package suggests for that command, also take the suggestion away with a `-` line, or the older version runs the suggestion without the preset.
+
 ## `packages.json`
 
 The packages you turned on, in the order they run. [Packages](/use/packages/#packagesjson) says what each entry means.

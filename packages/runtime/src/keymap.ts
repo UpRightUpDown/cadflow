@@ -1,17 +1,20 @@
+import { isDeepStrictEqual } from 'node:util';
 import { getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
-import type { Binding } from '@cadflow/contracts/shell';
+import type { JsonObject } from '@cadflow/contracts/page';
+import { presetArgs, type Binding } from '@cadflow/contracts/shell';
 import { KeyDispatcher, resolveBindings, type UserBinding } from './bindings.ts';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
 import { OperationError } from './operations.ts';
 
-/** One of your bindings as keys.list showed it: its place in keys.json and its text-box choice. */
+/** One of your bindings as keys.list showed it: its place in keys.json, its text-box choice and its preset. */
 interface Row {
   entry: number;
   inText: boolean;
+  args?: JsonObject;
 }
 
 const header = `// Your keys. Each entry binds keys to a command: { "keys": "Ctrl+Shift+T", "command": "tabs.reopen" }.
@@ -20,7 +23,13 @@ const header = `// Your keys. Each entry binds keys to a command: { "keys": "Ctr
 ]
 `;
 
-const fileEntry = z.object({ keys: z.string(), command: z.string(), inText: z.boolean().optional() });
+// A preset names its command in an object, so an older cadflow, which reads only a text command,
+// skips the line instead of running the command without its arguments.
+const preset = z.object({ id: z.string(), args: presetArgs });
+const fileEntry = z.object({ keys: z.string(), command: z.union([z.string(), preset]), inText: z.boolean().optional() });
+const presetHelp = 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.';
+
+const commandValue = (command: string, args: JsonObject | undefined) => (args ? { id: command, args } : command);
 
 /**
  * Every binding: what the commands suggest, changed by the person's `keys.json`,
@@ -53,13 +62,18 @@ export class Keymap {
       problems.push({ file: this.#file.name, line: 1, message: "The file must hold one list, in [ ]. cadflow's suggested keys are in use." });
     }
     for (const [index, node] of (root?.type === 'array' ? (root.children ?? []) : []).entries()) {
-      const parsed = fileEntry.safeParse(getNodeValue(node));
-      if (parsed.success) this.#entries.push({ ...parsed.data, line: lineOf(node.offset), index });
-      else {
+      const value: unknown = getNodeValue(node);
+      const parsed = fileEntry.safeParse(value);
+      if (parsed.success) {
+        const { command, ...rest } = parsed.data;
+        this.#entries.push({ ...rest, ...(typeof command === 'string' ? { command } : { command: command.id, args: command.args }), line: lineOf(node.offset), index });
+      } else {
+        const command = typeof value === 'object' && value !== null ? (value as { command?: unknown }).command : undefined;
+        const isPreset = typeof command === 'object' && command !== null && !preset.safeParse(command).success;
         problems.push({
           file: this.#file.name,
           line: lineOf(node.offset),
-          message: 'Each entry needs "keys" and "command", such as { "keys": "Ctrl+T", "command": "tabs.new" }.',
+          message: isPreset ? presetHelp : 'Each entry needs "keys" and "command", such as { "keys": "Ctrl+T", "command": "tabs.new" }.',
         });
       }
     }
@@ -77,7 +91,14 @@ export class Keymap {
    */
   refresh(off = this.#off): void {
     this.#off = off;
-    const { bindings, problems } = resolveBindings(this.#commands.suggested(), this.#entries, this.#platform, (id) => this.#commands.has(id), off);
+    const { bindings, problems } = resolveBindings(
+      this.#commands.suggested(),
+      this.#entries,
+      this.#platform,
+      (id) => this.#commands.has(id),
+      off,
+      (id) => this.#commands.fromPackage(id),
+    );
     this.bindings = bindings;
     this.dispatcher.set(bindings);
     this.problems = [...this.#fileProblems, ...problems.map((p) => ({ file: this.#file.name, ...p }))].toSorted(
@@ -86,11 +107,12 @@ export class Keymap {
     for (const listener of this.#listeners) listener();
   }
 
-  add(keys: string, command: string, inText?: boolean): void {
+  add(keys: string, command: string, inText?: boolean, args?: JsonObject): void {
     const chords = parseKeys(keys, this.#platform);
     if (!chords) throw new OperationError('invalid-keys', `"${keys}" is not a key cadflow knows.`);
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
-    const value = { keys: formatKeys(chords, this.#platform), command, ...(inText ? { inText } : {}) };
+    if (args) this.#canHavePreset(command);
+    const value = { keys: formatKeys(chords, this.#platform), command: commandValue(command, args), ...(inText ? { inText } : {}) };
     this.#save(() => ({ path: [this.#fileLength], value, insertAt: this.#fileLength }));
   }
 
@@ -110,24 +132,33 @@ export class Keymap {
   }
 
   /**
-   * Gives a binding new keys in one save, so a failed save leaves the old binding in place. `source`
-   * says which row: your own binding has only its keys rewritten, keeping its comments and whether
-   * it runs in text boxes; a suggested one is taken away and yours added.
+   * Gives a binding new keys, a new preset or both in one save, so a failed save leaves the old
+   * binding in place. `source` says which row: your own binding has only what is given rewritten,
+   * keeping its comments and whether it runs in text boxes; a suggested one is taken away and yours
+   * added. `args` null takes a preset away.
    */
-  change(command: string, from: string, to: string, source: 'you' | 'cadflow', row?: Row): void {
-    const chords = parseKeys(to, this.#platform);
-    if (!chords) throw new OperationError('invalid-keys', `"${to}" is not a key cadflow knows.`);
-    const keys = formatKeys(chords, this.#platform);
+  change(command: string, from: string, to: string | undefined, source: 'you' | 'cadflow', row?: Row, args?: JsonObject | null): void {
+    if (to === undefined && args === undefined) throw new OperationError('invalid-args', 'Give new keys, a new preset or both.');
+    if (source === 'cadflow' && to === undefined && args === null) throw new OperationError('invalid-args', 'A suggested binding has no preset to take away.');
+    const chords = to === undefined ? undefined : parseKeys(to, this.#platform);
+    if (chords === null) throw new OperationError('invalid-keys', `"${to}" is not a key cadflow knows.`);
+    if (args) this.#canHavePreset(command);
     const old = parseKeys(from, this.#platform);
     const text = old ? formatKeys(old, this.#platform) : from;
+    const keys = chords ? formatKeys(chords, this.#platform) : text;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
       const own = source === 'you' ? this.#own(command, same, row) : undefined;
-      if (own) return { path: [own.index, 'keys'], value: keys };
+      if (own) {
+        return [
+          ...(chords ? [{ path: [own.index, 'keys'], value: keys }] : []),
+          ...(args === undefined ? [] : [{ path: [own.index, 'command'], value: commandValue(command, args ?? undefined) }]),
+        ];
+      }
       if (source === 'cadflow' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
         return [
           { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength },
-          { path: [this.#fileLength + 1], value: { keys, command }, insertAt: this.#fileLength + 1 },
+          { path: [this.#fileLength + 1], value: { keys, command: commandValue(command, args ?? undefined) }, insertAt: this.#fileLength + 1 },
         ];
       }
       throw new OperationError('binding-not-found', `No binding has the keys ${text} and the command ${command}.`);
@@ -141,8 +172,17 @@ export class Keymap {
     const matches = (e: UserBinding & { index: number }) => e.command === command && same(e);
     if (!row) return this.#entries.find(matches);
     const at = this.#entries.find((e) => e.index === row.entry);
-    if (at && matches(at) && (at.inText ?? false) === row.inText) return at;
+    if (at && matches(at) && (at.inText ?? false) === row.inText && isDeepStrictEqual(at.args, row.args)) return at;
     throw new OperationError('binding-not-found', 'keys.json has changed since that binding was listed. Look again.');
+  }
+
+  #canHavePreset(command: string): void {
+    // A package that is off keeps its preset lines, so they can still be changed.
+    if (this.#off.has(command)) return;
+    if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
+    if (!this.#commands.fromPackage(command)) {
+      throw new OperationError('cannot-take-args', `${command} is one of cadflow's own commands, which cannot have a preset.`);
+    }
   }
 
   onChange(listener: () => void): () => void {

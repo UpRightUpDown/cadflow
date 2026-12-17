@@ -200,7 +200,9 @@ describe('dev mode', () => {
     expect(entries.map((e) => e.kind)).toEqual(['started', 'command', 'command']);
     expect(entries[2]).toMatchObject({ package: 'acme', kind: 'command', name: 'acme.count', error: { code: 'failed', message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } });
     expect(entries[2]!.error!.stack).toEqual(['src/helper.ts:3:11', 'src/page.ts:4:49']);
-    expect(logged).toContain('acme: Cannot count 3 parts at src/helper.ts:3:11, in acme.count. It was given: {"parts":3}');
+    // cadflow's log, which a program that may only read reads, leaves a command's arguments out.
+    expect(logged).toContain('acme: Cannot count 3 parts at src/helper.ts:3:11, in acme.count.');
+    expect(logged.join('\n')).not.toContain('"parts":3');
     // Wherever it was run from, the person sees one quiet notice naming the package.
     expect(packages.notice).toEqual({ text: 'Acme: Cannot count 3 parts.', tone: 'warning' });
   });

@@ -79,7 +79,10 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
 // the meantime cannot make the save act on another entry; keys.change refuses if it no longer matches.
 type Editing = { command: string; replacing: Binding | null } | null;
 
-const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText });
+const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText, ...(binding.args ? { args: binding.args } : {}) });
+
+// A preset's values on one line, such as under: "0.5 mm", count: 3.
+const presetText = (args: NonNullable<Binding['args']>) => Object.entries(args).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join(', ');
 
 /**
  * Every binding with its command, keys, place and source, where any of them can
@@ -135,6 +138,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs || binding.runsInText ? '' : 'line-through opacity-60'} />
                           {binding.inText && <span className="whitespace-nowrap text-xs text-muted-foreground">also in text boxes</span>}
+                          {binding.args && <span className="whitespace-nowrap text-xs text-muted-foreground">with a preset</span>}
                           <span className="ml-auto flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: binding })}>
                               Change
@@ -149,6 +153,8 @@ export function KeysScreen({ state }: { state: ShellState }) {
                             )}
                           </span>
                         </div>
+                        {/* Wrapped in full, since a preset can be long and is read nowhere else on screen. */}
+                        {binding.args && <p className="text-xs wrap-anywhere text-muted-foreground">{presetText(binding.args)}</p>}
                         <Clash binding={binding} state={state} />
                         {refused?.id === idOf(binding) && (
                           <Notice tone="error">{refused.message}</Notice>

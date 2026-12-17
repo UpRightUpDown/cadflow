@@ -1269,7 +1269,7 @@ ${code}
     const failed = m ? this.pages.failure(p.id) : undefined;
     const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(p.id, m.needs) : null;
     const problem = p.problem ?? (failed ? { file: failed.file ?? `${p.entry.where}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
-    const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
+    const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs && !b.args).map((b) => b.keys);
     return {
       id: p.id,
       name: m?.name ?? p.entry.folder,

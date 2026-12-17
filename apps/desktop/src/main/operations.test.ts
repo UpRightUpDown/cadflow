@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesChooseFolder, packagesDev } from '@cadflow/contracts/package-install';
-import { commandsRun } from '@cadflow/contracts/shell';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { commandsRun, keysAdd, keysList } from '@cadflow/contracts/shell';
+import { Keymap } from '@cadflow/runtime/keymap';
 import { Commands } from '@cadflow/runtime/commands';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { packagesLog } from '@cadflow/contracts/package-dev';
 import { registerBrowserOperations } from './operations.ts';
 
 // Pictures need Electron, which these tests never reach; loading the real one would fetch its binary.
@@ -113,3 +118,44 @@ describe('layout.get', () => {
   });
 });
 
+describe('key presets', () => {
+  it("shows a binding's preset only to the person and programs with full access", async () => {
+    const commands = new Commands();
+    commands.register({ id: 'acme.find', title: 'Find short edges', package: 'acme', run: () => {} });
+    const keymap = new Keymap(commands, join(mkdtempSync(join(tmpdir(), 'cadflow-keys-')), 'keys.json'), 'win32');
+    keymap.load();
+    const { operations } = setUp({ commands, keymap });
+    await operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { under: '0.5 mm' } }, outside);
+    const seen = async (access: 'read' | 'act' | 'full', via: 'shell' | 'outside' = 'outside') =>
+      ((await operations.call(keysList.name, {}, { access, via })) as { bindings: unknown[] }).bindings;
+    expect(await seen('full', 'shell')).toEqual([expect.objectContaining({ command: 'acme.find', args: { under: '0.5 mm' } })]);
+    expect(await seen('full')).toEqual([expect.objectContaining({ args: { under: '0.5 mm' } })]);
+    for (const access of ['read', 'act'] as const) {
+      const [binding] = await seen(access);
+      expect(binding).toMatchObject({ command: 'acme.find', keys: 'Ctrl+J', argsHidden: true });
+      expect(JSON.stringify(binding)).not.toContain('0.5 mm');
+    }
+  });
+
+  it("refuses a program a preset for cadflow's own command, and an empty or oversized one", async () => {
+    const commands = new Commands();
+    commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: () => {} });
+    commands.register({ id: 'acme.find', title: 'Find short edges', package: 'acme', run: () => {} });
+    const keymap = new Keymap(commands, join(mkdtempSync(join(tmpdir(), 'cadflow-keys-')), 'keys.json'), 'win32');
+    keymap.load();
+    const { operations } = setUp({ commands, keymap });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'packages.turnOff', args: { id: 'acme.guard' } }, outside)).rejects.toMatchObject({ code: 'cannot-take-args' });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: {} }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { text: 'x'.repeat(5000) } }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
+    expect(keymap.bindings).toEqual([]);
+  });
+
+  it("gives what a failure was given, such as a key's preset, only to a caller with full access", async () => {
+    const entry = { seq: 0, time: '2026-12-16T00:00:00.000Z', package: 'acme', kind: 'command', name: 'acme.find', ms: 1, error: { message: 'No edges.' }, values: { under: '0.5 mm' } };
+    const { operations } = setUp({ packages: { pages: {}, log: async () => ({ entries: [entry], next: 0 }) } });
+    const read = (await operations.call(packagesLog.name, { id: 'acme' }, { access: 'read', via: 'outside' })) as { entries: object[] };
+    expect(JSON.stringify(read.entries)).not.toContain('0.5 mm');
+    expect(read.entries[0]).toMatchObject({ name: 'acme.find', error: { message: 'No edges.' } });
+    expect(await operations.call(packagesLog.name, { id: 'acme' }, outside)).toMatchObject({ entries: [{ values: { under: '0.5 mm' } }] });
+  });
+});
