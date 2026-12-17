@@ -137,8 +137,7 @@ const bootstrap = `(() => {
   // The package's console writes to cadflow's log as well as the tab's. Nothing here throws into the page.
   const words = (parts) => parts.map((part) => { try { return String(part); } catch { return '[unprintable]'; } }).join(' ');
   for (const [method, level] of [['log', 'info'], ['info', 'info'], ['debug', 'info'], ['warn', 'warn'], ['error', 'error']]) {
-    const shown = g.console?.[method];
-    if (typeof shown !== 'function') continue;
+    const shown = g.console[method];
     g.console[method] = function (...parts) {
       try { raw.log(words(parts), level); } catch {}
       return shown.apply(this, parts);
@@ -158,66 +157,56 @@ const bootstrap = `(() => {
       raw.uncaught(message, stack, promise);
     } catch {}
   };
-  if (typeof g.addEventListener === 'function') {
-    g.addEventListener('error', (event) => uncaught(event, false));
-    g.addEventListener('unhandledrejection', (event) => uncaught(event, true));
-  }
-  if (typeof g.setTimeout === 'function') {
-    const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
-    const timers = new Map();
-    g.setTimeout = (fn, ms, ...args) => { if (stopped) return 0; const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
-    g.clearTimeout = (id) => { timers.delete(id); clear(id); };
-    g.setInterval = (fn, ms, ...args) => { if (stopped) return 0; const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
-    g.clearInterval = (id) => { timers.delete(id); stopEvery(id); };
-    track(() => { for (const [id, end] of timers) end(id); timers.clear(); });
-  }
-  if (typeof g.requestAnimationFrame === 'function') {
-    const [ask, cancel] = [g.requestAnimationFrame, g.cancelAnimationFrame];
-    const frames = new Set();
-    g.requestAnimationFrame = (fn) => { if (stopped) return 0; const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
-    g.cancelAnimationFrame = (id) => { frames.delete(id); cancel(id); };
-    track(() => { for (const id of frames) cancel(id); frames.clear(); });
-  }
-  if (typeof g.EventTarget === 'function') {
-    const proto = g.EventTarget.prototype;
-    const [add, remove] = [proto.addEventListener, proto.removeEventListener];
-    // Held weakly: a listener lives as long as its target holds it, and an element Onshape takes
-    // out of the page must be free to go. Gone entries are dropped as more are added.
-    const added = new Set();
-    let adds = 0;
-    const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
-    const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
-    const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
-    proto.addEventListener = function (type, listener, options) {
-      if (stopped) return;
-      if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
-        // The capture flag is read now: the package may change its options object later.
-        added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, capture: capture(options) });
-        if (++adds % 200 === 0) prune();
-      }
-      return add.call(this, type, listener, options);
-    };
-    proto.removeEventListener = function (type, listener, options) {
-      for (const entry of added) {
-        const found = live(entry);
-        if (!found) added.delete(entry);
-        else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
-      }
-      return remove.call(this, type, listener, options);
-    };
-    track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
-  }
-  if (typeof g.MutationObserver === 'function') {
-    const Original = g.MutationObserver;
-    const made = new Set();
-    // Tracked only while it observes.
-    g.MutationObserver = class extends Original {
-      #ref = new WeakRef(this);
-      observe(...args) { if (stopped) return; made.add(this.#ref); super.observe(...args); }
-      disconnect() { made.delete(this.#ref); super.disconnect(); }
-    };
-    track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
-  }
+  g.addEventListener('error', (event) => uncaught(event, false));
+  g.addEventListener('unhandledrejection', (event) => uncaught(event, true));
+  const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
+  const timers = new Map();
+  g.setTimeout = (fn, ms, ...args) => { if (stopped) return 0; const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
+  g.clearTimeout = (id) => { timers.delete(id); clear(id); };
+  g.setInterval = (fn, ms, ...args) => { if (stopped) return 0; const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
+  g.clearInterval = (id) => { timers.delete(id); stopEvery(id); };
+  track(() => { for (const [id, end] of timers) end(id); timers.clear(); });
+  const [ask, cancel] = [g.requestAnimationFrame, g.cancelAnimationFrame];
+  const frames = new Set();
+  g.requestAnimationFrame = (fn) => { if (stopped) return 0; const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
+  g.cancelAnimationFrame = (id) => { frames.delete(id); cancel(id); };
+  track(() => { for (const id of frames) cancel(id); frames.clear(); });
+  const proto = g.EventTarget.prototype;
+  const [add, remove] = [proto.addEventListener, proto.removeEventListener];
+  // Held weakly: a listener lives as long as its target holds it, and an element Onshape takes
+  // out of the page must be free to go. Gone entries are dropped as more are added.
+  const added = new Set();
+  let adds = 0;
+  const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
+  const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
+  const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
+  proto.addEventListener = function (type, listener, options) {
+    if (stopped) return;
+    if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
+      // The capture flag is read now: the package may change its options object later.
+      added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, capture: capture(options) });
+      if (++adds % 200 === 0) prune();
+    }
+    return add.call(this, type, listener, options);
+  };
+  proto.removeEventListener = function (type, listener, options) {
+    for (const entry of added) {
+      const found = live(entry);
+      if (!found) added.delete(entry);
+      else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
+    }
+    return remove.call(this, type, listener, options);
+  };
+  track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
+  const Original = g.MutationObserver;
+  const made = new Set();
+  // Tracked only while it observes.
+  g.MutationObserver = class extends Original {
+    #ref = new WeakRef(this);
+    observe(...args) { if (stopped) return; made.add(this.#ref); super.observe(...args); }
+    disconnect() { made.delete(this.#ref); super.disconnect(); }
+  };
+  track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
   // A style loads under the page's policy, not this world's, so each style the package's code
   // writes is checked against its asks first: a style property or attribute, a stylesheet's rules,
   // and HTML set as text. One that would load from a site it did not ask for throws instead.
@@ -818,9 +807,7 @@ export function startPage(host: PageHost): void {
     pointerOver = (data as { over: string | null }).over;
     if (pointerFrame) return;
     pointerFrame = true;
-    const { requestAnimationFrame: nextFrame } = globalThis as { requestAnimationFrame?: (fn: () => void) => unknown };
-    const frame = (fn: () => void) => (nextFrame ? nextFrame.call(globalThis, fn) : setTimeout(fn, 16));
-    frame(() => {
+    (globalThis as unknown as { requestAnimationFrame: (fn: () => void) => number }).requestAnimationFrame(() => {
       pointerFrame = false;
       if (pointerOver === pointerTold) return;
       pointerTold = pointerOver;

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createContext, runInContext } from 'node:vm';
+import { runInContext } from 'node:vm';
 import { build } from 'rolldown';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PagePackage } from '@cadflow/contracts/page';
@@ -12,6 +12,7 @@ import { Keymap } from './keymap.ts';
 import { startPage, type PageHost } from './page-runtime.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
+import { fakeWorld } from './world-fake.ts';
 
 // Dev mode end to end, without Electron: a developer's working folder built by a real bundler,
 // loaded in place, and the real page runtime in vm worlds wired to the main process's side as a tab is.
@@ -63,7 +64,7 @@ async function setUp() {
     // The screen's part of the toolkit finds nothing on screen.
     toolkit: () => ({ toolkit, screen: { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, makeRoom: () => true, hovered: () => null } as unknown as OnshapeScreen }),
     world: async (id, _name, api, scripts) => {
-      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval });
+      const context = fakeWorld(api);
       worlds.set(id, context);
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
