@@ -1406,6 +1406,8 @@ export interface Commands {
    * @throws invalid-result The command, or a package wrapping it, answered something its `result` does not allow.
    * @throws command-changed Your package reloaded while the command waited to run, so it did not run.
    * @throws canceled The command was stopped before it finished.
+   * @throws target-changed The tab loaded again or moved to another element after you called it, so the command did not run.
+   * @throws refused The person refused a change the command made. What it did before that stays done.
    * @throws package-off Your package stopped while the tab was open.
    * @throws failed The command's code failed. The message says why.
    * @example
