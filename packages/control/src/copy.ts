@@ -195,7 +195,11 @@ function sourceFiles(root: string, entry: string, also: ReadonlySet<string> = ne
       pending.push(found);
     }
   }
-  for (const path of outside) if (also.has(path)) take(path);
+  for (const path of outside) {
+    if (!also.has(path)) continue;
+    outside.delete(path);
+    take(path);
+  }
   // A folder beside the source with nothing of it is named once, not file by file.
   const left = (path: string) => {
     const folder = path.split('/')[0]!;
