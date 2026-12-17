@@ -1,3 +1,6 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import type { ControlClient } from '@cadflow/control/client';
@@ -8,7 +11,8 @@ import { workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 // Each run makes a workspace from the scratch document's "Scenario start" version and deletes it
 // when it quits, with the toolkit's document.branch and document.deleteWorkspace through outside
 // control. A workspace has the document's tabs by the same ids, so a run's addresses are the
-// scratch document's with its own workspace in them.
+// scratch document's with its own workspace in them. A run that is killed cannot delete its
+// branch, so each run first deletes the branches of runs that have ended.
 
 /**
  * The id of the scratch document's "Scenario start" version, which every run branches from. It
@@ -20,23 +24,77 @@ import { workspaceIdOf } from '@cadflow/toolkit/onshape-address';
  */
 export const startVersion = '90bf96ee021d7c07af56cfdb';
 
-// Calls a toolkit function in a tab of its own on `url`, and closes the tab. The call waits for
-// Onshape to open the document there.
-async function inTab(client: ControlClient, url: string, id: string, args: Record<string, string>): Promise<unknown> {
+type Call = (id: string, args?: Record<string, string>) => Promise<unknown>;
+
+// Calls toolkit functions in a tab of its own on `url`, and closes the tab. Each call waits for
+// Onshape to open the document there, and throws the toolkit's error with its code.
+async function inTab<T>(client: ControlClient, url: string, use: (call: Call) => Promise<T>): Promise<T> {
   const { tab } = await client.call(tabsOpen, { url });
   try {
-    const answer = await client.call(functionsCall, { id, args, tab: tab.id });
-    if (answer.error) throw new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`);
-    return answer.result;
+    return await use(async (id, args = {}) => {
+      const answer = await client.call(functionsCall, { id, args, tab: tab.id });
+      if (answer.error) throw Object.assign(new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`), { code: answer.error.code });
+      return answer.result;
+    });
   } finally {
-    // A tab that will not close must not hide what the call answered.
+    // A tab that will not close must not hide what the calls answered.
     await client.call(tabsClose, { id: tab.id }).catch(() => undefined);
   }
 }
 
-/** Makes a branch of the scratch document whose tab `url` names, for this run alone, and answers its workspace id. */
+// The file in a run's folder that names the process running it.
+const runProcess = 'run.pid';
+
+/** Names this process as the one running `run`, so no other run deletes its branch while it lives. */
+export function claimRun(run: string): void {
+  writeFileSync(join(run, runProcess), String(process.pid));
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Another person's process can be there and still refuse the signal.
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/**
+ * The branches among `workspaces` whose run has ended: named for a run folder in `runs` whose
+ * process is gone. A branch with no such folder, or no process named in it, is left alone: it may
+ * be another computer's run, or one that has not named its process yet. A process id the system
+ * has given again only delays the delete until that process ends.
+ */
+export function ended(workspaces: { id: string; name: string }[], runs = tmpdir()): { id: string; name: string }[] {
+  return workspaces.filter(({ name }) => {
+    const run = /^scenario (cadflow-scenario-[A-Za-z0-9]+)$/.exec(name)?.[1];
+    if (!run) return false;
+    let pid: number;
+    try {
+      pid = Number(readFileSync(join(runs, run, runProcess), 'utf8'));
+    } catch {
+      return false;
+    }
+    return Number.isInteger(pid) && pid > 0 && !alive(pid);
+  });
+}
+
+/**
+ * Makes a branch of the scratch document whose tab `url` names, for this run alone, and answers its
+ * workspace id. It first deletes the branches of runs that have ended, and says which.
+ */
 export async function makeBranch(client: ControlClient, url: string, name: string): Promise<string> {
-  return ((await inTab(client, url, 'cadflow.document.branch', { version: startVersion, name })) as { workspaceId: string }).workspaceId;
+  return inTab(client, url, async (call) => {
+    for (const left of ended((await call('cadflow.document.workspaces')) as { id: string; name: string }[])) {
+      await call('cadflow.document.deleteWorkspace', { workspace: left.id }).then(
+        () => console.log(`  deleted the branch ${left.name}, left by a run that ended`),
+        // Another run may have deleted it first.
+        (error: Error & { code?: string }) => error.code === 'not-found' || console.error(`  could not delete the branch ${left.name}, left by a run that ended: ${error.message}`),
+      );
+    }
+    return ((await call('cadflow.document.branch', { version: startVersion, name })) as { workspaceId: string }).workspaceId;
+  });
 }
 
 /**
@@ -48,5 +106,5 @@ export async function deleteBranch(client: ControlClient, url: string, workspace
   for (const tab of (await client.call(tabsList, {})).tabs) {
     if (workspaceIdOf(tab.url) === workspace) await client.call(tabsClose, { id: tab.id });
   }
-  await inTab(client, url, 'cadflow.document.deleteWorkspace', { workspace });
+  await inTab(client, url, (call) => call('cadflow.document.deleteWorkspace', { workspace }));
 }
