@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn, settingLimits } from '@cadflow/contracts/package';
 import { settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
-import { findPage } from '../src/devtools.ts';
+import { findPage, isOverlayPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { drag, key, press, typeText } from '../src/input.ts';
 import { launchApp } from '../src/launcher.ts';
@@ -71,7 +71,7 @@ for (const theme of ['light', 'dark'] as const) {
     saw(`${theme}: every type set from outside; a number out of range and an unknown choice refused`);
 
     // Typed past the limits, an item is refused with the limit in words, and stays in the box to fix.
-    const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+    const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage);
     try {
       // The picker shows a drag as it goes and sends one color when it lets go. A key step only
       // shows, and Enter closes the picker and sends it.

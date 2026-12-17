@@ -13,7 +13,7 @@ import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { saw } from '../src/evidence.ts';
@@ -27,7 +27,7 @@ const { client, userFolder, document } = app;
 const opened: Page[] = [];
 let program: ControlClient | undefined;
 try {
-  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage);
   opened.push(overlay);
   const mark = await logMark(client);
   const onshape = (await client.call(tabsOpen, { url: document })).tab.id;

@@ -1,5 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { isOwnPage, shellFile, shellPageUrl } from './own-page.ts';
 
 const built = shellPageUrl(undefined);
@@ -21,7 +23,10 @@ describe('isOwnPage', () => {
 });
 
 describe('shellFile', () => {
-  const root = join('/app', 'out', 'renderer');
+  const root = mkdtempSync(join(tmpdir(), 'cadflow-shell-'));
+  mkdirSync(join(root, 'assets'));
+  for (const file of ['index.html', join('assets', 'index-1.js'), join('assets', 'a b.woff2')]) writeFileSync(join(root, file), '');
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("names a file in the built shell's folder", () => {
     expect(shellFile(root, built)).toBe(join(root, 'index.html'));
@@ -35,5 +40,14 @@ describe('shellFile', () => {
     expect(shellFile(root, 'cadflow-shell://app/')).toBeNull();
     expect(shellFile(root, 'cadflow-shell://app/assets/..%2F..%2Fmain%2Findex.js')).toBeNull();
     expect(shellFile(root, 'cadflow-shell://app/%E0%A4%A')).toBeNull();
+  });
+
+  it('refuses a folder inside it, a file that is not there, a file named with a slash after it and a null byte', () => {
+    expect(shellFile(root, 'cadflow-shell://app/assets/')).toBeNull();
+    expect(shellFile(root, 'cadflow-shell://app/assets')).toBeNull();
+    expect(shellFile(root, 'cadflow-shell://app/missing.js')).toBeNull();
+    expect(shellFile(root, 'cadflow-shell://app/index.html/')).toBeNull();
+    expect(shellFile(root, 'cadflow-shell://app/index.html%5C')).toBeNull();
+    expect(shellFile(root, 'cadflow-shell://app/a%00b')).toBeNull();
   });
 });
