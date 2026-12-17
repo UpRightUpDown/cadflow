@@ -61,10 +61,10 @@ export interface OnshapeScreen {
   /** The host `dialogPlace` moved is gone: it is not put back. */
   dialogForget(id: string): void;
   /**
-   * Puts cadflow's layer for packages' interfaces last in the stacking context Onshape draws the
-   * document in, with no z-index, so it covers what Onshape leaves at that context's base, the model
-   * among it, and nothing Onshape raises: dialogs, menus and popups stay over it. On a page with no
-   * document it stays where it is.
+   * Puts cadflow's layer for packages' interfaces last in the fixed box Onshape draws the document
+   * in, a stacking context, with no z-index, so it covers what Onshape leaves at that box's base, the
+   * model among it, and nothing Onshape raises: dialogs, menus and popups stay over it. On a page
+   * with no document, or when the box is not in the shape cadflow expects, it stays where it is.
    */
   layer(): void;
 }
@@ -117,39 +117,24 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   };
 
   const computed = (element: El) => (any.getComputedStyle as (element: El) => Record<string, string | undefined>)(element);
-  // The nearest ancestor that CSS draws as a stacking context of its own, or the page's root.
-  // Everything inside one stacks against the rest of the page as one, whatever its own z-index.
-  // The walk passes a box that moves fixed elements with it, by a transform, filter or containment:
-  // the layer places everything in window coordinates. A box that only clips them still counts.
-  function stackingContext(element: El): El {
-    for (let at = element.parentElement; at && at !== doc.documentElement; at = at.parentElement) {
-      const style = computed(at);
-      const parent = at.parentElement ? computed(at.parentElement).display ?? '' : '';
-      const positioned = style.position !== 'static' || /flex|grid/.test(parent);
-      if (
-        style.position === 'fixed' ||
-        style.position === 'sticky' ||
-        (positioned && (style.zIndex ?? 'auto') !== 'auto') ||
-        Number(style.opacity ?? 1) < 1 ||
-        (style.mixBlendMode ?? 'normal') !== 'normal' ||
-        style.isolation === 'isolate' ||
-        ['clipPath', 'maskImage', 'maskBorderSource'].some((name) => (style[name] ?? 'none') !== 'none') ||
-        /opacity|isolation|mix-blend-mode|clip-path|mask/.test(style.willChange ?? '')
-      ) {
-        return at;
-      }
-    }
-    return doc.documentElement;
-  }
-  // cadflow's layer, which page-dom.ts makes, and the stacking context it went in for which area.
+  // cadflow's layer, which page-dom.ts makes.
   let layerElement: El | null = null;
-  let layerIn: { area: El; context: El } | null = null;
 
   // Each piece is one thing found in Onshape's page, with the shape it must have.
   const pieces: Record<string, Piece> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
     documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
+    // The box Onshape draws the document in. Fixed, so a stacking context: its dialogs and raised
+    // controls stack inside it, and its menus, lists and tooltips over it from the body.
+    documentBox: {
+      places: ['onshape', 'partStudio', 'assembly'],
+      find: () => {
+        const box = element('osx-row.os-content-container')();
+        if (computed(box).position !== 'fixed' || !box.querySelector('.document-and-user-splitter-container > .document-content-container')) throw shapeless();
+        return box;
+      },
+    },
     // The viewer's camera, which says where a point in the model falls on the canvas.
     camera: {
       places: ['partStudio', 'assembly'],
@@ -683,11 +668,10 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
     dialogForget: (id) => dialogs.forget(id),
     layer() {
-      const area = safely(() => use('documentArea') as El, null);
+      const box = safely(() => use('documentBox') as El, null);
       if (!layerElement?.isConnected) layerElement = doc.querySelector('[data-cadflow-screens]');
-      if (!area || !layerElement) return;
-      if (layerIn?.area !== area) layerIn = { area, context: stackingContext(area) };
-      if (layerElement.parentElement !== layerIn.context) layerIn.context.append(layerElement);
+      if (!box || !layerElement) return;
+      if (layerElement.parentElement !== box) box.append(layerElement);
     },
   };
 }
