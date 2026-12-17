@@ -171,8 +171,8 @@ describe('host code', () => {
   });
 
   it('refuses a tab that is not a tab id before asking cadflow', async () => {
-    const h = host(go("const codes = []; for (const tab of [1.5, null, '101']) { try { await cadflow.commands.run('globex.short', {}, { tab }); } catch (e) { codes.push(e.code); } } return codes;"));
-    expect(await h.call()).toEqual({ value: ['invalid-args', 'invalid-args', 'invalid-args'] });
+    const h = host(go("const codes = []; for (const tab of [1.5, null, '101', 0, -1]) { try { await cadflow.commands.run('globex.short', {}, { tab }); } catch (e) { codes.push(e.code); } } return codes;"));
+    expect(await h.call()).toEqual({ value: ['invalid-args', 'invalid-args', 'invalid-args', 'invalid-args', 'invalid-args'] });
   });
 });
 

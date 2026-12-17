@@ -29,7 +29,7 @@ const json = z.json();
 export const packageTabCall = z.discriminatedUnion('type', [
   z.object({ type: z.literal('setting'), id: z.string().max(200) }).strict(),
   z.object({ type: z.literal('call'), function: z.string().max(200), args: z.record(z.string(), json) }).strict(),
-  z.object({ type: z.literal('command'), id: z.string().max(200), args: z.record(z.string(), json), tab: z.number().int().optional() }).strict(),
+  z.object({ type: z.literal('command'), id: z.string().max(200), args: z.record(z.string(), json), tab: z.number().int().positive().optional() }).strict(),
   z.object({ type: z.literal('notify'), text: z.string().max(10_000) }).strict(),
   z.object({ type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), text: z.string().max(100_000) }).strict(),
 ]);

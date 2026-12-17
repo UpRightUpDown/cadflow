@@ -1162,7 +1162,7 @@ ${code}
           if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller)) throw (revoked = new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`));
         },
       });
-      if (revoked && !stoppedBy) return { error: failureOf(revoked, id) };
+      if (revoked) return { error: failureOf(revoked, id) };
       return { value: { ...(value === undefined ? {} : { result: value }), ...(stoppedBy ? { stoppedBy } : {}) } };
     } catch (error) {
       // The command never ran, whatever a handler that caught the refusal answered.

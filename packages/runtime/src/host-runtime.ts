@@ -551,7 +551,7 @@ export function startHost(port: HostPort): void {
         const args = m.args;
         if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', commandArgsNotAnObject)));
         const tab = m.tab;
-        if (tab !== undefined && !Number.isSafeInteger(tab)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give tab as a tab's id, such as one tabs.list answers.")));
+        if (tab !== undefined && !(Number.isSafeInteger(tab) && (tab as number) > 0)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give tab as a tab's id, such as one tabs.list answers.")));
         return toMain(m.id, (call) => ({ type: 'command', call, command: m.command, args: args as never, ...(tab === undefined ? {} : { tab: tab as number }) }));
       }
       // The main process shows the dialog and keeps the path: the host's own process may not reach it.
