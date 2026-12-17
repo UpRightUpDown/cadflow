@@ -90,7 +90,7 @@ const manifestCommand = z
     for (const [name, value] of Object.entries(c.defaults ?? {})) {
       const field = c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined;
       if (!field) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is not a field of args` });
-      else if (!['string', 'number', 'integer', 'boolean'].includes(field.type)) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is a ${field.type}: only a string, number, integer or boolean field takes a default` });
+      else if (!['string', 'number', 'integer', 'boolean'].includes(field.type)) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is of type ${field.type}: only a string, number, integer or boolean field takes a default` });
       else {
         const wrong = problemWith(field, value);
         if (wrong) context.addIssue({ code: 'custom', path: ['defaults', name], message: `The default does not fit ${name}: ${wrong.replace(/^the value: /, '')}` });

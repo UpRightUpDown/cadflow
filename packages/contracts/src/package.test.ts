@@ -244,7 +244,7 @@ describe('a typed command', () => {
 
   it('refuses a default for a field args lacks, for a field that is not a plain value, or that does not fit its field', () => {
     expect(problems(typed({ defaults: { under: 2 } }))).toEqual(['commands.0.defaults.under: under is not a field of args']);
-    expect(problems(typed({ args: under, defaults: { edges: 'a' } }))).toEqual(['commands.0.defaults.edges: edges is a array: only a string, number, integer or boolean field takes a default']);
+    expect(problems(typed({ args: under, defaults: { edges: 'a' } }))).toEqual(['commands.0.defaults.edges: edges is of type array: only a string, number, integer or boolean field takes a default']);
     expect(problems(typed({ args: under, defaults: { under: -1 } }))).toEqual([expect.stringMatching(/^commands\.0\.defaults\.under: The default does not fit under: /)]);
     expect(problems(typed({ args: under, defaults: { strict: 'yes' } }))).toEqual([expect.stringMatching(/^commands\.0\.defaults\.strict: The default does not fit strict: /)]);
   });

@@ -236,6 +236,9 @@ describe('a typed command', () => {
       message: expect.stringMatching(/^Find short edges cannot take the arguments a package in its chain passed on: under: /),
       fields: [{ path: 'under' }],
     });
+    // A required field the handler dropped is the chain's mistake, not the caller's.
+    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: {} }) }));
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under', message: 'Give a value for it' }] });
     // A field the handler dropped gets its default again.
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: 1 } }) }));
     expect(await commands.run('shop.short', { args: { under: 2, strict: false }, source: 'key' })).toEqual({ value: [0.31, 0.5] });

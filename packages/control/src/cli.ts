@@ -288,7 +288,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     const code = error instanceof ControlError ? error.code : error instanceof PackError ? 'invalid' : 'failed';
     const message = error instanceof Error ? error.message : String(error);
     if (code === 'closed' && argv.includes('--follow')) return 0;
-    io.err(json ? `${JSON.stringify({ error: { code, message } })}\n` : `${message}\n`);
+    const fields = error instanceof ControlError ? error.fields : undefined;
+    io.err(json ? `${JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } })}\n` : `${message}\n`);
     return 1;
   } finally {
     await (client as ControlClient | null)?.close();

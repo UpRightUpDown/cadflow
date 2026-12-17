@@ -420,6 +420,9 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
     await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the active tab.' });
+    // A document whose kind cadflow cannot tell yet is not the wrong place.
+    packages.pages.receive(1, { type: 'place', place: 'none' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available', message: 'Count features cannot run yet: the document in the active tab has not opened.' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
