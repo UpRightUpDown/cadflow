@@ -56,7 +56,8 @@ function edgePage(options: { elementType?: number; answers?: Record<string, Answ
       },
     },
   };
-  const world = pageWorld({ fail: options.fail ?? [] }, root);
+  const world = pageWorld(root);
+  for (const piece of options.fail ?? []) world.off.set(piece, 'Not found.');
   documentKit(world);
   world.add({ functions: { 'partStudio.configuration': { places: ['partStudio'], needs: [], run: () => ({ inputs: [], values: { ...state.configuration } }) } } });
   return { world, state };
