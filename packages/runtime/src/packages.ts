@@ -127,6 +127,9 @@ export class Packages {
   // Outside programs' calls running in each package's host. Host code is another process, so what
   // it asks of a tab meanwhile is counted as theirs, as a tab counts its packages' changes.
   readonly #hostWork = new Map<string, Set<readonly string[]>>();
+  // The commands running for a package's call, each with the tab it runs in or its host, so one
+  // that reaches itself again, as through another package's handler, stops there.
+  readonly #packageRuns = new Set<string>();
   readonly #dir: string;
   readonly #file: JsoncFile;
   readonly #commands: Commands;
@@ -225,6 +228,7 @@ export class Packages {
       packageLog: this.#packageLog,
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
+      runFor: (caller, command, args, page) => this.#runFor(caller, command, args, { page }),
       ...(options.ask ? { ask: options.ask } : {}),
       notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request) => this.#serve(pkg, request, 'page'),
@@ -250,6 +254,7 @@ export class Packages {
       // A note names its package, since it is not tied to the tab it shows in.
       onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancelable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancelable }))),
       callOut: (from, id, args) => this.#callOut(from, id, args),
+      runFor: (from, command, args, tab) => onBehalfOf(this.#hostPrograms(from), () => this.#runFor(from, command, args, { from: 'host', ...(tab === undefined ? {} : { tab }) })),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
       notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
@@ -756,7 +761,8 @@ export class Packages {
    */
   tabCall(id: string, call: PackageTabCall): PackageTabAnswer | Promise<PackageTabAnswer> {
     const m = this.#find(id)?.entry.manifest;
-    if (!m || !this.#active.has(id)) return failure('package-off', `${m?.name ?? id} is not running.`);
+    // Its own commands.run names the caller's package being off as revoked, as from page and host code.
+    if (!m || !this.#active.has(id)) return failure(call.type === 'command' ? 'revoked' : 'package-off', `${m?.name ?? id} is not running.`);
     switch (call.type) {
       case 'setting': {
         const setting = m.settings.find((s) => s.id === call.id);
@@ -768,12 +774,8 @@ export class Packages {
       case 'call':
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
-        // Its own commands only, as its page code runs them from its screen pieces.
-        if (!ownCommands(m).some((c) => c.id === call.id)) return failure('command-not-found', `${m.name} declares no command ${call.id}.`);
-        return this.#commands.run(call.id, { args: call.args as JsonObject, source: 'shell' }).then(
-          ({ value, stoppedBy }) => (stoppedBy ? failure('stopped', `${call.id} was stopped by ${stoppedBy}.`) : { value }),
-          (error: unknown) => ({ error: failureOf(error, call.id) }),
-        );
+        // As host code's: a program's call its host is working on may be what the tab waits on.
+        return onBehalfOf(this.#hostPrograms(id), () => this.#runFor(id, call.id, call.args as JsonObject, { from: 'own tab', ...(call.tab === undefined ? {} : { tab: call.tab }) }));
       case 'notify':
         this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
         return {};
@@ -1023,6 +1025,8 @@ ${code}
     }
     const was = this.#active;
     this.#active = this.#activeSet();
+    // Code that ran before a package stopped is not the code that runs once it is on again.
+    for (const p of next) if (was.has(p.id) && !this.#active.has(p.id)) p.revision = ++this.#revision;
     this.#restartDependents();
     for (const id of this.#on) {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
@@ -1121,8 +1125,83 @@ ${code}
   // A host's messages arrive in whatever context started it, maybe a program's call, so whom a call
   // is for comes only from the work counted for that host, and none is the person's own.
   async #callOut(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
-    const programs = [...new Set([...(this.#hostWork.get(from) ?? [])].flat())];
-    return onBehalfOf(programs, () => this.#callOutNow(from, id, args));
+    return onBehalfOf(this.#hostPrograms(from), () => this.#callOutNow(from, id, args));
+  }
+
+  #hostPrograms(from: string): string[] {
+    return [...new Set([...(this.#hostWork.get(from) ?? [])].flat())];
+  }
+
+  /**
+   * Runs a command for a package's code: page code in its own tab, host code and a package's tab in
+   * the tab named or the active tab. The command is the package's own, or another's that its
+   * manifest's needs list, which the person saw before turning it on. It runs as any command does,
+   * through its chain, for whoever the caller's work is for, and answers its result and the package
+   * that stopped it, if one did.
+   */
+  async #runFor(caller: string, id: string, args: JsonObject, at: { page: number } | { from: 'host' | 'own tab'; tab?: number }): Promise<FunctionAnswer> {
+    const p = this.#find(caller);
+    const m = p?.entry.manifest;
+    if (!p || !m || !this.#active.has(caller)) return failure('revoked', `${m?.name ?? caller} is not running, so it cannot run ${id}.`);
+    const revision = p.revision;
+    const callee = this.describeCommand(id);
+    // cadflow's own commands, and those only the person runs or that no package may stand between, stay theirs.
+    if (callee && (!callee.package || callee.person || !callee.chained)) return failure('protected', `${callee.title} is not a command a package may run.`);
+    const own = ownCommands(m).some((c) => c.id === id);
+    const lists = m.needs.filter((n) => n.commands?.includes(id));
+    if (!own && lists.length === 0) {
+      if (id.startsWith(`${caller}.`)) return failure('command-not-found', `${m.name} declares no command ${id}.`);
+      return failure('not-needed', `${m.name} does not list ${id} in its manifest's needs, so it cannot run it.`);
+    }
+    if (!callee?.package) return failure('package-off', `No package in your packages folder offers ${id}, so ${m.name} cannot run it.`);
+    // The person agreed to the package the manifest names, not to another whose id starts the same.
+    if (!own && !lists.some((n) => n.id === callee.package!.id)) return failure('not-needed', `${id} is ${callee.package.name}'s, not ${lists[0]!.id}'s as ${m.name}'s manifest says, so it cannot run it.`);
+    if (callee.unavailable?.code === 'package-off') return failure('package-off', callee.unavailable.message);
+    const inTab = this.#commands.inTab(id);
+    const tab = 'page' in at ? (inTab ? this.#tabOf(at.page) : undefined) : at.tab;
+    // Page code runs it in its own tab, never in whichever is on screen.
+    if ('page' in at && inTab && tab === undefined) return failure('not-available', `${callee.title} cannot run: the tab ${m.name} asked from has closed.`);
+    // Keyed by who asks and from where, so other packages and other tabs run it meanwhile, while a
+    // loop, which asks again from the same place, stops: needs never loop, so the keys are finite.
+    // shortcut: the same package asking twice at once from one place is refused too; a page's
+    // calls cannot be traced back to the handler that made them, so it cannot tell the two apart.
+    // No handler runs in a package's own tab, so commands running each other never pass through it: it has no key.
+    // With the caller's revision, so a call left running by code since turned off or reloaded holds back none of its new code's.
+    const running = 'page' in at ? `${id} ${caller} ${revision} page ${at.page}` : at.from === 'host' ? `${id} ${caller} ${revision} host ${at.tab ?? 'on screen'}` : undefined;
+    if (running !== undefined && this.#packageRuns.has(running)) {
+      return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`);
+    }
+    if (running !== undefined) this.#packageRuns.add(running);
+    // A handler in its chain may catch the refusal and answer; the caller still hears it.
+    let revoked: OperationError | undefined;
+    try {
+      const { value, stoppedBy } = await this.#commands.run(id, {
+        args,
+        // A program's work stays the program's; the rest is the person's, as the shell's.
+        source: programsNow().length > 0 ? 'outside' : 'shell',
+        package: caller,
+        ...(tab === undefined ? {} : { tab }),
+        // The caller may run it only while it runs as the person saw it: turned off or reloaded since, it does not.
+        starting: () => {
+          if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller)) throw (revoked = new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`));
+        },
+      });
+      if (revoked) return { error: failureOf(revoked, id) };
+      return { value: { ...(value === undefined ? {} : { result: value }), ...(stoppedBy ? { stoppedBy } : {}) } };
+    } catch (error) {
+      // The command never ran, whatever a handler that caught the refusal answered.
+      if (revoked) return { error: failureOf(revoked, id) };
+      // Its package went off, or no longer offers it, while it waited.
+      if (error instanceof OperationError && error.code === 'command-not-found') return failure('package-off', `${callee.title} cannot run: its package went off or no longer offers it.`);
+      return { error: failureOf(error, id) };
+    } finally {
+      if (running !== undefined) this.#packageRuns.delete(running);
+    }
+  }
+
+  // The tab a page is in, as commands name tabs.
+  #tabOf(page: number): number | undefined {
+    return this.#desktop?.tabs().find((tab) => this.#desktop!.pageOf(tab) === page);
   }
 
   async #callOutNow(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
@@ -1246,7 +1325,7 @@ ${code}
               ? {
                   available: () => this.#active.has(p.id) && this.hosts.usable(p.id),
                   unavailable: () => this.#notRunning(p, c.title) ?? { code: 'not-available', message: `${c.title} cannot run: ${this.hosts.state(p.id)?.problem ?? `${m.name}'s host is off.`}` },
-                  run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)),
+                  run: (args: JsonObject, _at: unknown, from: string | undefined) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args, from)),
                 }
               : {
                   inTab: true,
@@ -1254,7 +1333,7 @@ ${code}
                   unavailable: ({ tab }: Asked) => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, c.places, this.#pageOf(tab)),
                   ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
                   capture: (asked: Asked) => this.#aim(asked),
-                  run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
+                  run: (args: JsonObject, at: unknown, from: string | undefined) => this.pages.run(p.id, c.id, args, at as PageTarget | null, from),
                 }),
           }),
         );
@@ -1273,7 +1352,7 @@ ${code}
               this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape'], this.#pageOf(tab)) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
             ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
             capture: (asked: Asked) => this.#aim(asked),
-            run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
+            run: (args: JsonObject, at: unknown, from: string | undefined) => this.pages.run(p.id, c.id, args, at as PageTarget | null, from),
           }),
         );
       }

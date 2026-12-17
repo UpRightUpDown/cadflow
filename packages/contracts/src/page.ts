@@ -52,7 +52,10 @@ export type JsonObject = Record<string, z.core.util.JSONType>;
 export interface CommandEvent {
   command: string;
   args: JsonObject;
+  /** Who asked for it at first: a key, the shell, or outside programs, as the work that ran it was for. */
   source: CommandSource;
+  /** The package whose code ran it with cadflow.commands.run. `source` is then `outside` while the package works for a paired program, and otherwise `shell`. */
+  package?: string;
 }
 
 /** A package whose host runs, as a page gets it: the host functions its page code and others can call. */
@@ -69,7 +72,7 @@ export type MainToPage =
    */
   | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
-  | { type: 'run'; call: number; package: string; command: string; args: JsonObject; outside?: string[] }
+  | { type: 'run'; call: number; package: string; command: string; args: JsonObject; outside?: string[]; from?: string }
   /**
    * Calls a package's function for an outside program, or for a package's host code, named as
    * `caller` once the main process checked it may. The page answers `result` or `error`, as for `run`.
@@ -241,6 +244,17 @@ export const pageMessage = z.discriminatedUnion('type', [
   // A package's page code calls a host function. The main process checks the call and answers `answer`.
   // `outside`: the programs whose work runs in the page as it calls, so the call is theirs too.
   z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageField, function: z.string().max(200), args: z.record(z.string(), z.json()), outside: programIds.optional() }),
+  // A package's page code runs another package's command, which its manifest's needs list. The main
+  // process checks it, runs it in this tab and answers `answer`, with `result` and `stoppedBy`.
+  z.object({
+    type: z.literal('commandCall'),
+    call: z.number().int(),
+    package: packageField,
+    revision: z.number().int(),
+    command: z.string().max(200),
+    args: z.record(z.string(), z.json()),
+    outside: programIds.optional(),
+  }),
   // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
   z.object({ type: z.literal('service'), call: z.number().int(), package: packageField, revision: z.number().int(), request: packageRequest }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.

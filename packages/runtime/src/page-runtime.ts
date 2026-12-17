@@ -12,7 +12,7 @@ import { planVariableStudioChanges, variableStudioKinds } from '@cadflow/toolkit
 import { problemWith } from '@cadflow/contracts/value-type';
 import { isJsonObject, jsonCopy, Listeners } from './chain.ts';
 import { codeUrl, framesOf, guardCode } from './package-code.ts';
-import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
+import { callFunction, commandArgsNotAnObject, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
 import { lengthsCode } from './lengths.ts';
@@ -53,7 +53,9 @@ interface CadflowRaw {
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
 interface RawApi {
   /** Takes the code for one of the package's commands, wrapped so it answers instead of throwing. */
-  handle(command: string, fn: (args: unknown) => Promise<FunctionAnswer>): ToolkitAnswer;
+  handle(command: string, fn: (args: unknown, info: { package?: string }) => Promise<FunctionAnswer>): ToolkitAnswer;
+  /** Runs another package's command, which the package's manifest's needs list, in this tab, as this package. */
+  runCommand(id: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   setting(id: string): ToolkitAnswer;
   /** Adds a handler, answering its id for `off`. The bootstrap wraps the handler: see HandlerAnswer. */
   on(name: string, filter: unknown, handler: RawHandler): ToolkitAnswer;
@@ -333,8 +335,8 @@ const bootstrap = `(() => {
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   const service = (request) => Promise.resolve().then(() => raw.service(request)).then(unwrap);
-  // Files, the network and programs exist only in host code.
   const tabOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in your package's own tab, not in page code."), { code: 'not-available' }));
+  // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
   const answering = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).then(
@@ -475,7 +477,10 @@ const bootstrap = `(() => {
     }),
     commands: Object.freeze({
       handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); },
-      run: tabOnly('commands.run'),
+      run: (id, args, options) => Promise.resolve().then(() => {
+        if (options !== undefined && options !== null && options.tab !== undefined) throw Object.assign(new TypeError('Page code runs a command in its own tab, so it takes no tab.'), { code: 'invalid-args' });
+        return raw.runCommand(String(id), args === undefined ? {} : args);
+      }).then(unwrap),
     }),
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),
@@ -593,7 +598,7 @@ interface Running {
   /** The isolated world its code runs in. */
   world: number;
   alive: boolean;
-  handlers: Map<string, (args: unknown) => Promise<FunctionAnswer>>;
+  handlers: Map<string, (args: unknown, info: { package?: string }) => Promise<FunctionAnswer>>;
   functions: Offering['functions'];
   /** Whether its code started in this tab, once it is known. */
   ready: Promise<boolean>;
@@ -849,6 +854,14 @@ export function startPage(host: PageHost): void {
       // A call while programs' work runs in this tab is theirs too, as the tab knows and the main process may not.
       const programs = atWork();
       host.send({ type: 'hostCall', call, package: pkg.id, function: id, args, ...(programs.length > 0 ? { outside: programs } : {}) });
+    });
+  // Another package's command, which the main process checks and runs in this tab, answers as a host call does.
+  const runFor = (pkg: PagePackage) => (id: string, args: JsonObject) =>
+    new Promise<FunctionAnswer>((resolve) => {
+      const call = nextHostCall++;
+      hostCalls.set(call, { pkg, resolve });
+      const programs = atWork();
+      host.send({ type: 'commandCall', call, package: pkg.id, revision: pkg.revision, command: id, args, ...(programs.length > 0 ? { outside: programs } : {}) });
     });
   // The chains waiting on the main process to run what they are about.
   const proceeding = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
@@ -1566,6 +1579,12 @@ export function startPage(host: PageHost): void {
         if (!run.alive) return off(pkg.name);
         return called('call', id, () => callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a), hosts: () => hosts, callHost: callHost(pkg) }));
       },
+      runCommand(id, args) {
+        if (!run.alive) return off(pkg.name);
+        const copied = jsonCopy(args);
+        if (!isJsonObject(copied)) return { error: { code: 'invalid-args', message: commandArgsNotAnObject } };
+        return called('call', id, () => runFor(pkg)(id, copied));
+      },
       emit(name, data, final) {
         if (!run.alive) return off(pkg.name);
         return called('sent', name, () => emit(pkg, name, data, final));
@@ -1651,7 +1670,7 @@ export function startPage(host: PageHost): void {
     });
   }
 
-  async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
+  async function runCommand(call: number, pkg: string, command: string, args: JsonObject, from: string | undefined): Promise<void> {
     let run = running.get(pkg);
     // A panel's commands are the screen's: it shows the panel with the package's code or closes it.
     if (run?.pkg.panels.some((p) => panelCommands(p.id).includes(command as never))) {
@@ -1685,7 +1704,7 @@ export function startPage(host: PageHost): void {
     const begun = performance.now();
     // The bootstrap's wrapper answers instead of throwing; anything else that fails is said the same way.
     const answer = await Promise.resolve()
-      .then(() => fn(args))
+      .then(() => fn(args, from === undefined ? {} : { package: from }))
       .then(
         (got): FunctionAnswer => (got && typeof got === 'object' && ('value' in got || 'error' in got) ? got : { value: got }),
         (error: unknown): FunctionAnswer => ({ error: thrownFailure(error) }),
@@ -1866,7 +1885,7 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'run':
-        void forOutside(message.call, message.outside, () => runCommand(message.call, message.package, message.command, message.args));
+        void forOutside(message.call, message.outside, () => runCommand(message.call, message.package, message.command, message.args, message.from));
         break;
       case 'eval':
         void forOutside(message.call, message.outside, () => evaluate(message.call, message.package, message.code));

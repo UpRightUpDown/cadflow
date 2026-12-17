@@ -142,6 +142,7 @@ export class Hosts {
   readonly #say: (text: string, tone: 'info' | 'warning') => void;
   readonly #onChange: () => void;
   readonly #callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+  readonly #runFor: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<FunctionAnswer>;
   readonly #limits: HostLimits;
   readonly #pick: ((request: PickRequest) => Promise<string | null>) | undefined;
   readonly #onTasks: () => void;
@@ -169,6 +170,8 @@ export class Hosts {
     onChange: () => void;
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+    /** Runs another package's command a host's code asked for, as its package, in the tab named or the active tab. */
+    runFor: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<FunctionAnswer>;
     /** A package's notice. */
     notify: (from: string, text: string) => void;
     /** What a host's code asks of cadflow itself, as its package. */
@@ -188,6 +191,7 @@ export class Hosts {
     this.#say = options.say;
     this.#onChange = options.onChange;
     this.#callOut = options.callOut;
+    this.#runFor = options.runFor;
     this.#limits = { ...hostLimits, ...options.limits };
     this.#pick = options.pick;
     this.#onTasks = options.onTasks ?? (() => {});
@@ -241,8 +245,8 @@ export class Hosts {
   }
 
   /** Runs one of a package's commands in the app place in its host. */
-  async run(id: string, command: string, args: JsonObject): Promise<unknown> {
-    const { answer, ms } = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
+  async run(id: string, command: string, args: JsonObject, from?: string): Promise<unknown> {
+    const { answer, ms } = await this.#ask(id, (call) => ({ type: 'run', call, command, args, ...(from === undefined ? {} : { from }) }));
     this.#logAnswer(id, 'command', command, ms, answer, answer, args);
     // Named for its package, as a tab's command failure is: the same text as the log's notice, so the
     // shell shows one notice, not a second that drops the name.
@@ -419,6 +423,13 @@ export class Hosts {
           const begun = performance.now();
           const answer = await this.#callOut(id, message.function, message.args);
           this.#logEntry({ package: id, kind: 'call', name: message.function, ms: Math.round((performance.now() - begun) * 100) / 100, ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}) });
+          return answer;
+        });
+      case 'command':
+        return this.#answer(running, message.call, async () => {
+          const begun = performance.now();
+          const answer = await this.#runFor(id, message.command, message.args, message.tab);
+          this.#logEntry({ package: id, kind: 'call', name: message.command, ms: Math.round((performance.now() - begun) * 100) / 100, ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}) });
           return answer;
         });
       case 'service':

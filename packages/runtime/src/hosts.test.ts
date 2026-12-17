@@ -30,7 +30,7 @@ const answers = "cadflow.functions.handle('acme.go', (args) => args.n * 2); cadf
 
 type Pick = (asked: { package: string; save: boolean; title: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
 
-function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never>; pick?: Pick } = {}) {
+function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never>; runFor?: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<never>; pick?: Pick } = {}) {
   const made: Fake[] = [];
   const said: string[] = [];
   const watchers: (() => void)[] = [];
@@ -50,6 +50,7 @@ function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; cal
     locate: (_pkg, frames) => frames.map((f) => ({ at: `src/host.ts:${f.line}:${f.column}`, file: 'packages/acme/src/host.ts', line: f.line })),
     onChange: () => watchers.splice(0).forEach((w) => w()),
     callOut: options.callOut ?? (async () => ({ value: null }) as never),
+    runFor: options.runFor ?? (async () => ({ value: {} }) as never),
     ...(options.pick ? { pick: options.pick } : {}),
     notify: (from, text) => said.push(`${from}: ${text}`),
     serve: async () => ({ value: null }),
@@ -236,7 +237,7 @@ describe('Hosts', () => {
   });
 
   it('answers a call with an error when the host cannot start', async () => {
-    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, packageLog: new PackageLog(), locate: () => [], onChange: () => {}, callOut: async () => ({ value: null }), notify: () => {}, serve: async () => ({ value: null }) });
+    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, packageLog: new PackageLog(), locate: () => [], onChange: () => {}, callOut: async () => ({ value: null }), runFor: async () => ({ value: {} }), notify: () => {}, serve: async () => ({ value: null }) });
     h.sync([spec(answers)]);
     expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ error: { code: 'failed', message: expect.stringContaining('no process') } });
   });

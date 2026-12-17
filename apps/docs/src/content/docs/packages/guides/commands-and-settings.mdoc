@@ -61,7 +61,7 @@ cadflow.commands.handle('acme.count', async () => {
 });
 ```
 
-A command runs in the [active tab](/glossary/), even when several panes are visible, or in the tab an outside program named, which may be out of sight. If the current space is empty or no document is in the tab, the command does not run and outside control gets `not-available`; a named tab that is not open gets `tab-not-found`. While the document is still opening or your package is still starting, a key or the palette says the command cannot run yet, and an outside program's call waits. That call gets `not-available` if your package fails to start, or if it named no tab and another tab comes on screen first. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
+A command runs in the [active tab](/glossary/), even when several panes are visible, or in the tab an outside program or another package's code named, which may be out of sight. Run from another package's page code, it runs in that code's tab. If the current space is empty or no document is in the tab, the command does not run and outside control gets `not-available`; a named tab that is not open gets `tab-not-found`. While the document is still opening or your package is still starting, a key or the palette says the command cannot run yet, and an outside program's call waits. That call gets `not-available` if your package fails to start, or if it named no tab and another tab comes on screen first. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
 
 A command in page code has no time limit. It runs until its handler returns or throws, or until one of these ends it:
 

@@ -125,7 +125,7 @@ describe('registerBrowserCommands', () => {
     expect(commands.available('packages.resetPanels')).toBe(false);
   });
 
-  it('says why a command failed, whether a key, a button or the palette asked, and leaves outside programs their answer', async () => {
+  it('says why a command failed, whether a key, a button or the palette asked, and leaves outside programs and calling packages their answer', async () => {
     const commands = new Commands();
     const said: string[] = [];
     const logged: string[] = [];
@@ -146,6 +146,7 @@ describe('registerBrowserCommands', () => {
     });
     commands.register({ id: 'acme.fine', title: 'Fine', run: () => {} });
     for (const source of ['key', 'shell', 'outside'] as const) await commands.run('acme.views', { source }).catch(() => {});
+    await commands.run('acme.views', { source: 'shell', package: 'globex' }).catch(() => {});
     await commands.run('acme.broken', { source: 'shell' }).catch(() => {});
     await commands.run('acme.fine', { source: 'key' });
     // A command's page in the palette shows its own failure, so it is only logged.

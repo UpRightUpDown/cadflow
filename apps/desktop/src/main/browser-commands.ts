@@ -269,7 +269,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
  */
 export function sayFailures(commands: Commands, report: { log: (text: string) => void; warn: (text: string) => void }): void {
   commands.onFinished((event, error, shown) => {
-    if (!event.error || event.source === 'outside') return;
+    // A program, or a package's code that ran another's command, hears the failure and decides what to say.
+    if (!event.error || event.source === 'outside' || event.package !== undefined) return;
     // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
     // can run, so this was a second click or a race.
     if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
