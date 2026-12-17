@@ -25,7 +25,7 @@ const line = 'The command acme.typed.short of acme.typed, which it runs as you w
 const lengths = [0.31, 0.5, 1.9, 2];
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ env: { CADFLOW_THEME: theme }, packages: ['acme.typed', 'initech.inspect'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' } });
+  const app = await launchApp({ theme, packages: ['acme.typed', 'initech.inspect'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' } });
   const { client, userFolder } = app;
   const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
   const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
