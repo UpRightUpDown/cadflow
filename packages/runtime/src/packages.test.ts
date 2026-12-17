@@ -2141,6 +2141,8 @@ describe('how long a call into a tab runs', () => {
     await vi.advanceTimersByTimeAsync(1000);
     await commands.run('app.stop', { source: 'shell' });
     expect(await here).toMatchObject({ code: 'canceled' });
+    // The tab stays awake only while a call waits in it.
+    expect(tab.awake.at(-1)).toBe(false);
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'late' });
     expect(await settled(elsewhere)).toBe(false);
   });

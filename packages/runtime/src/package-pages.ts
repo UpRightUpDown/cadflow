@@ -942,6 +942,7 @@ export class PackagePages {
     const pending = this.#calls.get(call);
     if (!pending) return false;
     this.#calls.delete(call);
+    this.#wake(pending.page);
     this.#ended(pending);
     pending.reject(new OperationError('canceled', `${pending.name}: Stop what is running ended it before it finished.`));
     return true;
