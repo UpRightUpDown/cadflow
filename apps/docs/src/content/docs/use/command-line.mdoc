@@ -69,7 +69,7 @@ A cadflow on another user folder gets a browser profile of its own, so it runs b
 
 A command exits with code 0 when it did what you asked, 1 when it failed, and 2 when it was used wrongly, as with an unknown command. With code 2, it also prints how to use it.
 
-Add `--json` to print each answer as JSON. A command that fails then prints its error as `{"error":{"code":"…","message":"…"}}`.
+Add `--json` to print each answer as JSON. A command that fails then prints its error as `{"error":{"code":"…","message":"…"}}`. When the arguments or an answer do not fit, the error also has `fields`, which says what is wrong with each.
 
 ## Quit cadflow
 

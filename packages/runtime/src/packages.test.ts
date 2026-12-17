@@ -423,6 +423,12 @@ describe('Packages', () => {
     // A document whose kind cadflow cannot tell yet is not the wrong place.
     packages.pages.receive(1, { type: 'place', place: 'none' });
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available', message: 'Count features cannot run yet: the document in the active tab has not opened.' });
+    // Nor is one whose document model is there while its tab is still opening.
+    packages.pages.receive(1, { type: 'place', place: 'onshape' });
+    packages.pages.receive(1, { type: 'opening', waits: true });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
+    packages.pages.receive(1, { type: 'opening', waits: false });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {

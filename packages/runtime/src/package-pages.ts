@@ -799,8 +799,11 @@ export class PackagePages {
     if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in the active tab.` };
     if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the active tab.` };
     // Until the document opens, or with no btTs, cadflow cannot tell its kind, and no tab is told it is the wrong place.
-    if (page.place === 'none') return { code: 'not-available', message: `${title} cannot run yet: the document in the active tab has not opened.` };
+    const opening = { code: 'not-available', message: `${title} cannot run yet: the document in the active tab has not opened.` };
+    if (page.place === 'none') return opening;
     const inPlace = places.includes('onshape') || places.includes(page.place as Place);
+    // The document model comes a while before its tab, which reads as 'onshape' until then.
+    if (!inPlace && this.#opening.has(this.#active()!)) return opening;
     return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in the active tab.` };
   }
 

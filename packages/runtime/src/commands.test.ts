@@ -325,7 +325,8 @@ describe('a typed command', () => {
     const available = vi.fn<() => boolean>(() => false);
     commands.register({ ...short, package: 'shop', keys: ['Alt+S'], available, unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }), run: ran });
     commands.register({ id: 'app.approve', title: 'Allow the change', person: true, access: 'full', run: () => undefined });
-    expect(commands.describe('shop.short', [{ keys: 'Alt+S', command: 'shop.short', runs: true } as never])).toEqual({
+    // A preset's keys run it with other arguments, so they are not its keys.
+    expect(commands.describe('shop.short', [{ keys: 'Alt+S', command: 'shop.short', runs: true }, { keys: 'Alt+1', command: 'shop.short', runs: true, args: { under: 1 } }] as never)).toEqual({
       id: 'shop.short',
       title: 'Find short edges',
       keys: ['Alt+S'],
