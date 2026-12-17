@@ -20,6 +20,11 @@ describe('resultShape', () => {
     });
   });
 
+  it('shows rows with no values as JSON, and a column named constructor blank where a row lacks it', () => {
+    expect(resultShape([{}, {}])).toEqual({ kind: 'json', text: JSON.stringify([{}, {}], null, 2) });
+    expect(resultShape([{ constructor: 1 }, { a: 2 }])).toEqual({ kind: 'table', columns: ['constructor', 'a'], rows: [[1, null], [null, 2]] });
+  });
+
   it('keeps an empty list a list, and shows anything deeper as JSON', () => {
     expect(resultShape([])).toEqual({ kind: 'list', items: [] });
     expect(resultShape([{ edge: { id: 'e1' } }]).kind).toBe('json');

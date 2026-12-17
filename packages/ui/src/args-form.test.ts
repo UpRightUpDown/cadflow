@@ -76,6 +76,20 @@ describe('the arguments form', () => {
     expect(Object.fromEntries(problems)).toEqual({ lengths: ['Item 2: Expected number'], under: ['Expected number'] });
   });
 
+  it('treats an argument named constructor or toString as any other', () => {
+    const named = command({ type: 'object', properties: { constructor: { type: 'string' }, toString: { type: 'number' } }, required: ['constructor', 'toString'] }, {});
+    const fields = fieldsOf(named)!;
+    expect(fields.map((f) => [f.name, f.required, f.fallback])).toEqual([['constructor', true, undefined], ['toString', true, undefined]]);
+    expect(argsOf(fields, startingEntries(fields))).toEqual({});
+    expect(argsOf(fields, { constructor: 'a', toString: '2' })).toEqual({ constructor: 'a', toString: 2 });
+    expect(exampleCall(named, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"constructor":"text","toString":0}}'`);
+  });
+
+  it("gives an example number its type allows", () => {
+    const bounded = command({ type: 'object', properties: { below: { type: 'number', maximum: -2 }, count: { type: 'integer', minimum: 0.5 } }, required: ['below', 'count'] });
+    expect(exampleCall(bounded, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"below":-2,"count":1}}'`);
+  });
+
   it('makes an example call from the types alone, giving only what has no default, and none for a command only the person runs', () => {
     expect(exampleCall(short, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"lengths":[0]}}'`);
     expect(exampleCall(command(undefined), 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short"}'`);

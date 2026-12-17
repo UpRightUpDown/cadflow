@@ -24,9 +24,10 @@ export function resultShape(value: Json | undefined): ResultShape {
   if (Array.isArray(value)) {
     if (value.every(plain)) return { kind: 'list', items: value.map(text) };
     const rows = value.filter((row): row is Record<string, Json> => typeof row === 'object' && row !== null && !Array.isArray(row));
-    if (rows.length === value.length && rows.every((row) => Object.values(row).every(plain))) {
-      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-      return { kind: 'table', columns, rows: rows.map((row) => columns.map((column) => (row[column] ?? null) as Cell)) };
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+    if (rows.length === value.length && columns.length > 0 && rows.every((row) => Object.values(row).every(plain))) {
+      // Own keys only, so a row without a column named constructor shows it empty, not Object's.
+      return { kind: 'table', columns, rows: rows.map((row) => columns.map((column) => (Object.hasOwn(row, column) ? (row[column] ?? null) : null) as Cell)) };
     }
   }
   return { kind: 'json', text: JSON.stringify(value, null, 2) };

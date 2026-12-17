@@ -22,6 +22,9 @@ export interface Field {
 /** What has been put in each field: text for a box, on or off for a switch. */
 export type Entries = Record<string, string | boolean>;
 
+// Own keys only: an argument may be named constructor or toString, as the runtime allows.
+const own = <T>(record: Readonly<Record<string, T>> | undefined, name: string): T | undefined => (record && Object.hasOwn(record, name) ? record[name] : undefined);
+
 const plain = (type: ValueType | undefined) => type !== undefined && (type.type === 'string' || type.type === 'number' || type.type === 'integer');
 
 function kindOf(type: ValueType): FieldKind {
@@ -40,7 +43,7 @@ export function fieldsOf(command: Pick<CommandDescription, 'args' | 'defaults'>)
   const required = new Set(args.required ?? []);
   // A field with a default may be left empty even when the command requires it: cadflow fills it in.
   return Object.entries(args.properties ?? {}).map(([name, type]) => {
-    const fallback = command.defaults?.[name];
+    const fallback = own(command.defaults, name);
     // A switch has no way to say "not given", so a yes or no with no default is a choice of three.
     const kind = type.type === 'boolean' && typeof fallback !== 'boolean' ? 'choice' : kindOf(type);
     return { name, kind, type, required: required.has(name) && fallback === undefined, fallback };
@@ -83,7 +86,7 @@ function valueOf(field: Field, entry: string): Json {
 export function argsOf(fields: readonly Field[], entries: Entries): JsonObject {
   const args: JsonObject = {};
   for (const field of fields) {
-    const entry = entries[field.name];
+    const entry = own(entries, field.name);
     if (typeof entry === 'boolean') {
       if (entry !== field.fallback) args[field.name] = entry;
     }
@@ -119,8 +122,9 @@ function sampleOf(type: ValueType): Json {
     case 'string':
       return 'text';
     case 'number':
+      return type.minimum ?? Math.min(type.maximum ?? 0, 0);
     case 'integer':
-      return type.minimum ?? 0;
+      return type.minimum === undefined ? Math.min(Math.floor(type.maximum ?? 0), 0) : Math.ceil(type.minimum);
     case 'boolean':
       return false;
     case 'null':
@@ -128,7 +132,10 @@ function sampleOf(type: ValueType): Json {
     case 'array':
       return type.items ? [sampleOf(type.items)] : [];
     case 'object':
-      return Object.fromEntries((type.required ?? []).flatMap((name) => (type.properties?.[name] ? [[name, sampleOf(type.properties[name])]] : [])));
+      return Object.fromEntries((type.required ?? []).flatMap((name) => {
+        const property = own(type.properties, name);
+        return property ? [[name, sampleOf(property)]] : [];
+      }));
   }
 }
 
