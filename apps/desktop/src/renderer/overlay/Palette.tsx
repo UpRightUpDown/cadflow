@@ -212,7 +212,9 @@ function CommandPage({
       // changed since the page opened, or a value that does not fit, is said here.
       const now = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, outcomeOf);
       // Gone back to the list, or closed, while it was described: it does not run, and nothing is said.
-      if (!live.current || mine !== ticket()) return;
+      // A package may have stopped that close, so a page still open can be run again.
+      if (!live.current) return;
+      if (mine !== ticket()) return setRunning(false);
       if ('kind' in now) return settle(now);
       if (now.unavailable) return settle({ kind: 'error', code: now.unavailable.code, message: now.unavailable.message, fields: [] });
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;

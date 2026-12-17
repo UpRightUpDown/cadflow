@@ -79,6 +79,8 @@ interface RunOptions {
   tab?: number;
   /** Called just before the command's own code starts, after its chain; throwing stops it there. */
   starting?: () => void;
+  /** Whoever asked shows the answer, a failure included, so cadflow need not say it anywhere else. */
+  shown?: boolean;
 }
 
 /** What commands.describe tells of a registered command, before the owner's own details. */
@@ -112,13 +114,6 @@ export interface CommandFinished {
  * whether whoever asked shows its answer, a failure included, as a command's page in the palette does.
  */
 type FinishedListener = (event: CommandFinished, error: unknown, shown: boolean) => void;
-
-interface RunOptions {
-  args?: JsonObject;
-  source: CommandSource;
-  /** Whoever asked shows the answer, a failure included, so cadflow need not say it anywhere else. */
-  shown?: boolean;
-}
 
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
