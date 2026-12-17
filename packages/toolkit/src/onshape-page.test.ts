@@ -93,6 +93,16 @@ function page(elementType = 0, dataType = '') {
     // The Part Studio as the view drew it, with no parts, and where it draws each sketch's entities.
     getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} }, sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } } }) }),
     hasPendingBodiesToLoad: () => false,
+    // The view's own events, which it fires as it draws.
+    getEventDispatcher: () => events,
+  };
+  const heard = new Map<string, Set<() => void>>();
+  const events = {
+    on: (name: string, fn: () => void) => heard.set(name, (heard.get(name) ?? new Set()).add(fn)),
+    off: (name: string, fn: () => void) => heard.get(name)?.delete(fn),
+    fire: (name: string) => {
+      for (const fn of heard.get(name) ?? []) fn();
+    },
   };
   const partList = { parts: [] as unknown[], getPartsArray: () => partList.parts };
   const root = {
@@ -125,7 +135,7 @@ function page(elementType = 0, dataType = '') {
       getElementConfigurationPlainObject: (id: string) => (id === 'e1' ? configuration.values : null),
     },
   };
-  return { root, turned, element, model, selected, hovered, changes, documentChanges, configuration, partList };
+  return { root, turned, element, model, selected, hovered, changes, documentChanges, configuration, partList, events, heard };
 }
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
@@ -793,6 +803,47 @@ describe('onshapePage', () => {
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  // The view as drawn at `version`, which the view's own event says it has caught up to.
+  const drawnAt = (root: { btTs: { graphics: { viewer: { getActiveViewer: () => unknown } } } }, version: string) =>
+    Object.assign(root.btTs.graphics.viewer.getActiveViewer() as object, {
+      getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: version } }, bodyComponent: { idToMetaData: {} } } }) }),
+    });
+
+  it('fits once the view shows the model as it is, however long that takes, looking again as the view draws', async () => {
+    const { root, turned, events, heard } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    let answer: unknown;
+    void (toolkit.call('view.fit', {}) as Promise<unknown>).then((a) => (answer = a));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([answer, turned]).toEqual([undefined, []]);
+    drawnAt(root, 'm1');
+    events.fire('NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED');
+    await vi.advanceTimersByTimeAsync(100);
+    expect([answer, turned]).toEqual([{ value: undefined }, ['fit']]);
+    // Nothing is left listening.
+    expect([...heard.values()].every((fns) => fns.size === 0)).toBe(true);
+  });
+
+  it('ends a wait for the view to draw when another tab comes on screen, as every effect ends then', async () => {
+    const { root, turned } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    const answer = toolkit.call('view.turnTo', { view: 'top' });
+    toolkit.call('view.endEffects', {});
+    await expect(answer).resolves.toEqual({ error: { code: 'wrong-place', message: 'The tab on screen changed before Onshape drew it, so view.turnTo did nothing.' } });
+    expect(turned).toEqual([]);
+  });
+
+  it("waits only for the view to show the tab while a feature's dialog is open, as its preview is never the model as it is", async () => {
+    const { root, turned, element } = page();
+    drawnAt(root, 'preview');
+    element.attributes.idEditingFeature = 'F9';
+    const toolkit = onshapePage(root);
+    await expect(toolkit.call('view.fit', {})).resolves.toEqual({ value: undefined });
+    expect(turned).toEqual(['fit']);
+  });
+
   it('asks Onshape to turn even when the canvas already shows that view', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage(root);
@@ -837,6 +888,7 @@ describe('onshapePage', () => {
       { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },
       { piece: 'viewer', ok: false, message: 'Not found.' },
+      { piece: 'viewEvents', ok: false, message: 'Not found.' },
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
@@ -907,7 +959,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
+    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'viewEvents', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
   });
 
   describe('watch', () => {

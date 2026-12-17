@@ -54,7 +54,7 @@ describe('renderReference', () => {
     const turnTo = text.slice(text.indexOf('## `cadflow.view.turnTo`'), text.indexOf('## `cadflow.view.fit`'));
     expect(turnTo).toContain('turnTo(view: StandardView): Promise<void>;');
     expect(turnTo).toContain('**Works in:** a Part Studio, an Assembly.');
-    expect(turnTo).toContain('- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.');
+    expect(turnTo).toContain('- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.');
     expect(turnTo).toContain("await cadflow.view.turnTo('top');");
     expect(turnTo).toContain('**Types:** [`StandardView`](/packages/types/standardview/).');
   });

@@ -6,10 +6,11 @@
 // turns off only shapes. Nothing here sends anything to Onshape or touches the model: shapes live
 // in this page's renderer alone, and clicks pass through them.
 
-import { call, fail, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import type { WaitDrawn } from './onshape-page.ts';
 
 /** Adds shapes to the toolkit, and ends a caller's shapes, or every caller's with none named, when effects end. */
-export function shapesKit(world: PageWorld): void {
+export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
   type UIElement = { updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void; removeMeshIncrements(): void; setTransform(transform: Float64Array | null): void; remove(): void };
@@ -245,11 +246,23 @@ export function shapesKit(world: PageWorld): void {
     walk(manager.getElementRootNode());
     return found;
   }
+  // An item to copy that the view does not draw, which may be one it has not drawn yet.
+  class NotShown extends Failure {}
   function checkCopy(manager: Manager, viewer: Viewer, item: string): void {
     if (heldBy(manager, viewer, item).size === 0) {
-      throw fail('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
+      throw new NotShown('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
     }
   }
+  // An item the view has not drawn yet, such as an instance a change just made, is looked for once
+  // more after the view shows the model as it is.
+  const shownOrLater = (name: string, run: () => unknown) => {
+    try {
+      return run();
+    } catch (error) {
+      if (!(error instanceof NotShown)) throw error;
+      return untilDrawn(name).then(run);
+    }
+  };
 
   const empty = (node: Node) => {
     for (const child of (node.children ?? []).slice()) child.remove();
@@ -498,42 +511,44 @@ export function shapesKit(world: PageWorld): void {
     'view.addShapes': {
       places,
       needs: ['scene'],
-      run: (args, owner) => {
-        const { shapes, frame } = planned(args);
-        const id = `shapes${++made}`;
-        const group: Group = { owner, shapes, frame, element: null, copies: [] };
-        groups.set(id, group);
-        try {
-          show(group, use('scene') as Scene);
-        } catch (error) {
-          erase(id);
-          throw error;
-        }
-        return { id };
-      },
+      run: (args, owner) =>
+        shownOrLater('view.addShapes', () => {
+          const { shapes, frame } = planned(args);
+          const id = `shapes${++made}`;
+          const group: Group = { owner, shapes, frame, element: null, copies: [] };
+          groups.set(id, group);
+          try {
+            show(group, use('scene') as Scene);
+          } catch (error) {
+            erase(id);
+            throw error;
+          }
+          return { id };
+        }),
     },
     'view.updateShapes': {
       places,
       needs: ['scene'],
-      run: (args, owner) => {
-        const group = owned(args, owner);
-        const before = { shapes: group.shapes, frame: group.frame };
-        const next = planned(args);
-        // Without a frame it stays where it is.
-        Object.assign(group, { shapes: next.shapes, frame: args.frame === undefined ? group.frame : next.frame });
-        try {
-          show(group, use('scene') as Scene);
-        } catch (error) {
-          // Shows what it showed before, or ends: never half of each.
-          Object.assign(group, before);
+      run: (args, owner) =>
+        shownOrLater('view.updateShapes', () => {
+          const group = owned(args, owner);
+          const before = { shapes: group.shapes, frame: group.frame };
+          const next = planned(args);
+          // Without a frame it stays where it is.
+          Object.assign(group, { shapes: next.shapes, frame: args.frame === undefined ? group.frame : next.frame });
           try {
             show(group, use('scene') as Scene);
-          } catch {
-            erase(group.id);
+          } catch (error) {
+            // Shows what it showed before, or ends: never half of each.
+            Object.assign(group, before);
+            try {
+              show(group, use('scene') as Scene);
+            } catch {
+              erase(group.id);
+            }
+            throw error;
           }
-          throw error;
-        }
-      },
+        }),
     },
     'view.moveShapes': {
       places,

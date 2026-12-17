@@ -158,11 +158,7 @@ const inOwnWorkspace = async () => {
 };
 try {
   await client.call(settingsSet, { id: 'acme.folder', value: parts });
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  // view.setCamera does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-  await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
   home = await inOwnWorkspace();
 

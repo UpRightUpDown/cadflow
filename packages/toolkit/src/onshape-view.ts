@@ -6,9 +6,11 @@
 // It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
 // person's own settings, and nothing sends anything to Onshape but the named views' read.
 
-import { call, fail, Failure, has, Missing, oneNamed, sendToOnshape, shapeless, wait, type Any, type CallFlags, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, oneNamed, sendToOnshape, shapeless, type Any, type CallFlags, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-export function viewKit(world: PageWorld): void {
+import { drawnNeeds, type WaitDrawn } from './onshape-page.ts';
+
+export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   type Vector = [number, number, number];
   type Viewer = Any & {
     getCamera(): Camera;
@@ -383,6 +385,8 @@ export function viewKit(world: PageWorld): void {
     const eye = vectorOf(camera.eye, 'eye').map((n) => n / 1000) as Vector;
     const { direction, up } = turnOf(camera);
     if (camera.perspective !== undefined && typeof camera.perspective !== 'boolean') throw new RangeError('perspective is true or false.');
+    // A turn before Onshape has drawn the model is undone by the fit it makes once it has.
+    await untilDrawn('view.setCamera');
     // What the view keeps is read once it has stopped.
     await stopped();
     const viewer = use('viewCamera') as Viewer;
@@ -417,6 +421,7 @@ export function viewKit(world: PageWorld): void {
     const views = await namedViews();
     const view = Object.hasOwn(views, args.name) ? views[args.name]! : undefined;
     if (!view) throw fail('not-found', `This tab has no named view ${args.name}. Its named views are ${Object.keys(views).join(', ') || 'none'}.`);
+    await untilDrawn('view.showNamedView');
     await stopped();
     const viewer = use('viewCamera') as Viewer;
     // As the Named views dialog applies one: the camera, then its section planes or none.
@@ -829,7 +834,7 @@ export function viewKit(world: PageWorld): void {
   // A picture of the view as it draws the model, from a camera of its own and with only some parts
   // or instances, drawn and read in one go with the person's view drawn again after it, so the
   // screen never shows it. Onshape's own print and image of the view draw the same way.
-  function picture(args: Any): { format: 'png'; data: string; width: number; height: number } {
+  async function picture(args: Any): Promise<{ format: 'png'; data: string; width: number; height: number }> {
     for (const key of Object.keys(args)) if (!['camera', 'items', 'fit'].includes(key)) throw new RangeError(`picture takes camera, items and fit, not ${key}.`);
     if (args.fit !== undefined && typeof args.fit !== 'boolean') throw new RangeError('fit is true or false.');
     const camera = args.camera === undefined ? null : cameraOf(args.camera, 'picture', ['eye', 'direction', 'up', 'height']);
@@ -845,9 +850,9 @@ export function viewKit(world: PageWorld): void {
       });
       if (only.length === 0) throw new RangeError('Give items at least one id, or leave items out for everything the view shows.');
     }
+    await untilDrawn('view.picture');
     const kit = use('picture') as PictureKit;
     const { viewer, canvas } = kit;
-    if (!viewer.isReadyForDrawing()) throw fail('failed', 'The 3D view has not drawn the model yet. Try again once the tab has loaded.');
     const hidden = (only ? leftOut(kit, only) : []).map((shown) => ({ shown, was: shown.getVisibility() })).filter(({ was }) => was !== 0);
     const shot = viewer.getCamera().clone();
     if (turn) shot.setViewPositionAndOrientation(new Float32Array(eye ?? Array.from(shot.eye)), new Float32Array(turn.direction), new Float32Array(turn.up));
@@ -963,19 +968,19 @@ export function viewKit(world: PageWorld): void {
     },
     'view.isolate': { owner: 'effect', needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
     'view.camera': { needs: ['viewCamera'], run: cameraNow },
-    'view.setCamera': { needs: ['viewCamera'], run: setCamera },
+    'view.setCamera': { needs: ['viewCamera', ...drawnNeeds], run: setCamera },
     'view.namedViews': { needs: ['viewCamera', 'namedViews'], run: async () => Object.keys(await namedViews()) },
-    'view.showNamedView': { needs: ['viewCamera', 'namedViews', 'sections'], run: showNamedView },
+    'view.showNamedView': { needs: ['viewCamera', 'namedViews', 'sections', ...drawnNeeds], run: showNamedView },
     'view.renderMode': { needs: ['viewCamera', 'renderModes'], run: () => modeName((use('viewCamera') as Viewer).getRenderingMode()) },
     'view.setRenderMode': { needs: ['viewCamera', 'renderModes'], run: setRenderMode },
     'view.section': { needs: ['viewCamera', 'sections'], run: sectionNow },
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
-    'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
+    'view.picture': { needs: ['viewCamera', 'picture', ...drawnNeeds], run: picture },
   };
 
-  // A function that shows something on the tab on screen tries again for a while an item not shown
-  // yet. Calls made meanwhile wait their turn, so they land in the order they were made, an end of
-  // effects too.
+  // A function that shows something on the tab on screen looks again for an item not shown yet, once
+  // the view shows the model as it is. Calls made meanwhile wait their turn, so they land in the
+  // order they were made, an end of effects too.
   let waiting: Promise<unknown> | null = null;
   const queue = (run: Promise<unknown>) => {
     waiting = run;
@@ -999,22 +1004,27 @@ export function viewKit(world: PageWorld): void {
       return fn.run(given, owner);
     };
     const tab = elementNow();
-    const settle = async (): Promise<unknown> => {
-      for (const until = Date.now() + 10_000; ; await wait(250)) {
-        // A call made for one tab never lands in another.
-        if (elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
-        try {
-          return attempt();
-        } catch (error) {
-          if (!(error instanceof NotShown) || Date.now() >= until) throw error;
-        }
-      }
+    // A call made for one tab never lands in another.
+    const here = () => {
+      if (elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
     };
-    if (waiting) return queue(waiting.catch(() => undefined).then(settle));
+    // An item the view has not drawn yet, such as a part a change just made, shows once it has.
+    const later = async (): Promise<unknown> => {
+      here();
+      try {
+        return attempt();
+      } catch (error) {
+        if (!(error instanceof NotShown)) throw error;
+      }
+      await untilDrawn(name);
+      here();
+      return attempt();
+    };
+    if (waiting) return queue(waiting.catch(() => undefined).then(later));
     try {
       return attempt();
     } catch (error) {
-      if (error instanceof NotShown) return queue(settle());
+      if (error instanceof NotShown) return queue(later());
       throw error;
     }
   };

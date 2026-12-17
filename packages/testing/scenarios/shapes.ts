@@ -13,7 +13,6 @@ import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 import { poll, Stop } from '../src/poll.ts';
 
 const app = await launchOnshape({
@@ -25,10 +24,7 @@ const evaluate = async (id: string, code: string) => (await client.call(packages
 const drawn = (id: string) => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  // view.setCamera does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   // What cadflow has put in Onshape's scene: interface elements, those holding cadflow's meshes,
   // and its copies' nodes. Read
@@ -51,7 +47,6 @@ try {
       return { x: Math.round(box.left + box.width / 2), y: Math.round(box.bottom - 4) };`,
     )) as { x: number; y: number };
 
-  await app.untilModelDrawn('acme.measure');
   const parts = (await evaluate('acme.measure', 'return await cadflow.partStudio.parts();')) as { id: string; name: string }[];
   const features = (await evaluate('acme.measure', 'return (await cadflow.partStudio.features()).length;')) as number;
   assert.ok(parts.length > 0, 'The scratch document has no part.');

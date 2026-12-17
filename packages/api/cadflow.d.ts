@@ -2971,6 +2971,12 @@ export interface Frame {
  * lasts in this tab until something else changes it. A highlight or isolate is yours until you replace it or clear it with an empty
  * list, and shapes until you remove them. These three also end by themselves when your package
  * stops or another tab shows.
+ *
+ * Onshape draws the model a moment after a tab opens or a change, and again after each change. A
+ * turn, a fit, a named view or a picture waits until it has, however long that takes, and so does
+ * a highlight, isolate or copy of an item it has not drawn yet, such as a part a change just made.
+ * While a feature's dialog is open, the view draws its preview, and nothing waits for the model.
+ * A call that waits fails with `wrong-place` if another tab comes on screen first.
  */
 export interface ViewTools {
   /**
@@ -2978,19 +2984,20 @@ export interface ViewTools {
    * shows it.
    * @places partStudio, assembly
    * @throws invalid-args `view` is not one of the standard views.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
-   * @throws failed Onshape did not show the view in time, as while it still loads the model.
+   * @throws failed Onshape did not show the view in time.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * await cadflow.view.turnTo('top');
    */
   turnTo(view: StandardView): Promise<void>;
   /**
-   * Zooms the view so the whole model fits, as Onshape's own zoom to fit does. Answers once the
+   * Zooms the view so the whole model fits, as Onshape's own zoom to fit does. It fits once the view
+   * has drawn the model as it is, so what a change just moved is in the fit, and answers once the
    * view has stopped.
    * @places partStudio, assembly
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
    * @throws failed Onshape refused the call, or the view did not stop in time. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3017,9 +3024,9 @@ export interface ViewTools {
    * says where it is.
    * @places partStudio, assembly
    * @throws invalid-args A direction is `[0, 0, 0]`, `up` is along `direction`, or a field is not a camera's.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
-   * @throws failed Onshape did not show the view in time, as while it still loads the model.
+   * @throws failed Onshape did not show the view in time.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const before = await cadflow.view.camera();
@@ -3045,7 +3052,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws invalid-args `name` is not text.
    * @throws not-found The tab has no named view by that name.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find its named views.
    * @throws failed Onshape did not answer, or show the view, in time.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3116,7 +3123,7 @@ export interface ViewTools {
    * @throws invalid-args An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws busy The tab already shows five colors of highlight and yours is not one of them. Nothing of the call shows.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find its highlights.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3138,7 +3145,7 @@ export interface ViewTools {
    * @throws invalid-args An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
    * @throws busy The person, or another package, is isolating something in this tab.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find its isolate.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3156,9 +3163,9 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws invalid-args A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
    * @throws not-found Several parts or instances have the name given. The message gives their ids.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot find how its view draws a picture.
-   * @throws failed The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+   * @throws failed Onshape could not draw the picture.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
@@ -3175,7 +3182,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws invalid-args A shape is not in a shape this function takes, a point is not three numbers, the shapes hold more than a million points, or a frame's `z` is `[0, 0, 0]` or along its `x`. Nothing of the call shows.
    * @throws not-found A copy names a part or instance the tab on screen does not show.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -3193,7 +3200,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
    * @throws invalid-args A shape or the frame is not as `addShapes` takes them; the group stays as it was.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.
    * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

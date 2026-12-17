@@ -7,7 +7,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { documentIdOf, elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -21,10 +20,7 @@ const scratch = { document: documentIdOf(app.document)!, element: elementIdOf(ap
 const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: app.document });
-  // documents.find does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const listed = (await evaluate('return await cadflow.documents.find({ limit: 5 });')) as { id: string; name: string; modifiedAt: string; latestVersion: unknown }[];
   assert.ok(listed.length > 0 && listed.length <= 5 && listed.every((d) => /^[0-9a-f]{24}$/.test(d.id)), `The newest changed documents: ${JSON.stringify(listed)}`);
