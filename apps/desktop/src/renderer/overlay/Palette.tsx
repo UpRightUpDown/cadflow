@@ -48,13 +48,24 @@ export function Palette({ state }: { state: ShellState }) {
   }, []);
 
   // Only the newest Enter or Tab acts once its command is described or the palette has closed, so a
-  // slower answer never replaces a page opened since, two quick Enters run the command once, and a
-  // palette closed with Esc or a click outside runs nothing.
+  // slower answer never replaces a page opened since, and going back, Esc or a click outside runs
+  // nothing. While a close that runs a command is pending, another Enter waits for it.
   const asked = useRef(0);
+  const closing = useRef(false);
   const newest = (ticket: number) => mounted.current && ticket === asked.current;
+  const cancel = () => void asked.current++;
   const dismiss = () => {
-    asked.current++;
+    cancel();
     void close();
+  };
+  // The palette closes first, so a command that opens a screen or focuses a page keeps it. If a
+  // package stops the close, the palette stays and nothing runs behind it. Answers whether it closed.
+  const closeThenRun = async (id: string, args?: JsonObject): Promise<boolean> => {
+    const ticket = asked.current;
+    closing.current = true;
+    const closed = await close().finally(() => (closing.current = false));
+    if (closed && ticket === asked.current) void run(id, args);
+    return closed;
   };
 
   const open = async (id: string) => {
@@ -68,6 +79,7 @@ export function Palette({ state }: { state: ShellState }) {
     }
   };
   const choose = async (command: CommandInfo) => {
+    if (closing.current) return;
     const ticket = ++asked.current;
     setFailure(null);
     if (command.package) {
@@ -76,9 +88,7 @@ export function Palette({ state }: { state: ShellState }) {
       if (!newest(ticket)) return;
       if (described?.takes || described?.result) return setOpened({ command: described, ...(described.takes ? {} : { running: runOf(described.id, {}) }) });
     }
-    // The palette closes first, so a command that opens a screen or focuses a page keeps it.
-    // If a package stops the close, the palette stays and nothing runs behind it.
-    void close().then((closed) => closed && ticket === asked.current && run(command.id));
+    void closeThenRun(command.id);
   };
 
   return (
@@ -89,7 +99,7 @@ export function Palette({ state }: { state: ShellState }) {
       onPointerDown={(event) => event.target === event.currentTarget && dismiss()}>
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg raised">
         {opened ? (
-          <CommandPage key={opened.command.id} state={state} opened={opened} onBack={() => setOpened(null)} />
+          <CommandPage key={opened.command.id} state={state} opened={opened} closeThenRun={closeThenRun} onBack={() => (cancel(), setOpened(null))} />
         ) : (
           <div
             // It takes the focus a click on its empty part lets go of, so Esc and Tab still reach it.
@@ -145,7 +155,17 @@ const runOf = (id: string, args: JsonObject): Promise<Outcome> =>
 
 const placeable = (outcome: Outcome | null) => (outcome?.kind === 'error' ? givenProblems(outcome) : []);
 
-function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Opened; onBack: () => void }) {
+function CommandPage({
+  state,
+  opened,
+  closeThenRun,
+  onBack,
+}: {
+  state: ShellState;
+  opened: Opened;
+  closeThenRun: (id: string, args?: JsonObject) => Promise<boolean>;
+  onBack: () => void;
+}) {
   const { command } = opened;
   const fields = fieldsOf(command);
   const [entries, setEntries] = useState<Entries>(() => (fields ? startingEntries(fields) : {}));
@@ -192,10 +212,7 @@ function CommandPage({ state, opened, onBack }: { state: ShellState; opened: Ope
       const checked = now.args ? filledArgs(now.title, now.args, now.defaults, given) : null;
       if (checked && 'error' in checked) return settle({ kind: 'error', ...checked.error });
       // If a package stops the close, the page stays and nothing ran.
-      void close().then((closed) => {
-        if (closed) void run(command.id, given);
-        else setRunning(false);
-      });
+      void closeThenRun(command.id, given).then((closed) => closed || setRunning(false));
       return;
     }
     void runOf(command.id, given).then(settle);
