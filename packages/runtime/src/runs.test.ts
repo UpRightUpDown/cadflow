@@ -36,6 +36,7 @@ function setUp(options: { paired?: Map<string, Access>; tabs?: number[] } = {}) 
     allowed: (owner, access) => owner === '' || (paired.has(owner) && ['read', 'act', 'full'].indexOf(paired.get(owner)!) >= ['read', 'act', 'full'].indexOf(access)),
     log: (message) => logged.push(message),
     tabOpen: (tab) => tabs.has(tab),
+    off: (id) => (id.startsWith('acme.off') ? { code: 'package-off', message: 'Acme off is turned off.' } : undefined),
     now: () => clock,
   });
   return {
@@ -129,6 +130,17 @@ describe('Runs', () => {
     expect(() => runs.start({ id: 'acme.none' }, person)).toThrow(expect.objectContaining({ code: 'command-not-found' }));
     expect(() => runs.start({ id: 'acme.slow', tab: 9 }, person)).toThrow(expect.objectContaining({ code: 'tab-not-found' }));
     expect(ran).toEqual([]);
+  });
+
+  it('says a command whose package is off is off, when asked for and when it goes off in its chain, as commands.run does', async () => {
+    const { runs, commands, chains, hold } = setUp();
+    expect(() => runs.start({ id: 'acme.off.go' }, person)).toThrow(expect.objectContaining({ code: 'package-off', message: 'Acme off is turned off.' }));
+    hold();
+    const remove = commands.register({ id: 'acme.off.soon', title: 'Soon off', run: () => 'ran' });
+    const { run } = runs.start({ id: 'acme.off.soon' }, person);
+    remove();
+    chains[0]!.fail(await chains[0]!.proceed().catch((error: unknown) => error));
+    expect(await runs.get(run.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'package-off' } });
   });
 
   it('keeps a joined request answering after its tab closed', () => {

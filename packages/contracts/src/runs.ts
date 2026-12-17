@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { tabId } from './operations.ts';
+import { fieldProblems } from './value-type.ts';
 
 // Runs: a command asked for now and followed later, so a program can let go of a long command,
 // come back for it after losing its connection, and ask for it again without running it twice.
@@ -17,8 +18,9 @@ const runStatus = z
   );
 
 const runError = z.object({
-  code: z.string().describe("One of commands.run's errors, invalid-args when the command refused its arguments, or internal. not-allowed also when you lost the access before its code started"),
+  code: z.string().describe("One of commands.run's errors, or internal. not-allowed also when you lost the access before its code started"),
   message: z.string(),
+  fields: fieldProblems.optional().describe('For invalid-args, each argument that does not fit'),
 });
 
 /** A run as its owner reads it. */
@@ -59,6 +61,7 @@ export const runsStart = defineOperation({
   result: z.object({ run: runInfo, joined: z.boolean().describe('Whether the run is one the same request started before') }),
   errors: {
     'command-not-found': 'There is no command with that id.',
+    'package-off': "The command's package is installed but turned off, or cannot be used because its manifest has a mistake.",
     'tab-not-found': 'No open tab has that id.',
     'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
     'not-allowed': 'The command needs more access than you have, or only the person can run it.',

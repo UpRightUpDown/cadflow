@@ -45,6 +45,7 @@ export class Runs {
   readonly #allowed: (owner: string, access: Access) => boolean;
   readonly #log: (message: string) => void;
   readonly #tabOpen: (tab: number) => boolean;
+  readonly #off: (id: string) => { code: string; message: string } | undefined;
   readonly #now: () => number;
   // A run id from before cadflow started again is told apart from one never given.
   readonly #start = randomBytes(4).toString('hex');
@@ -60,9 +61,12 @@ export class Runs {
     allowed: (owner: string, access: Access) => boolean;
     log: (message: string) => void;
     tabOpen: (tab: number) => boolean;
+    /** Why a command that is not registered cannot run, as its package being off, as commands.run says it. */
+    off?: (id: string) => { code: string; message: string } | undefined;
     now?: () => number;
   }) {
     this.#tabOpen = options.tabOpen;
+    this.#off = options.off ?? (() => undefined);
     this.#commands = options.commands;
     this.#allowed = options.allowed;
     this.#log = options.log;
@@ -91,7 +95,7 @@ export class Runs {
       this.#readable(run, caller);
       return { run: this.#copy(run), joined: true };
     }
-    if (!this.#commands.has(id)) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+    if (!this.#commands.has(id)) throw this.#missing(id);
     const access = this.#commands.access(id);
     if (!allows(caller.access, access)) throw new OperationError('not-allowed', `${id} needs ${access} access.`);
     if (caller.via === 'outside' && this.#commands.forPerson(id)) throw new OperationError('not-allowed', `Only the person can run ${id}, from a key or the palette.`);
@@ -212,13 +216,20 @@ export class Runs {
 
   // As commands.run answers it: its documented errors as they are, a command's own error as failed,
   // and a bug in cadflow as internal, without detail.
-  #failure(error: unknown, id: string): NonNullable<RunInfo['error']> {
+  #failure(thrown: unknown, id: string): NonNullable<RunInfo['error']> {
+    // A command gone while its chain ran, as when its package was turned off, says why as commands.run does.
+    const error = thrown instanceof OperationError && thrown.code === 'command-not-found' ? this.#missing(id) : thrown;
     if (!(error instanceof OperationError)) {
       this.#log(`The run of ${id} failed: ${String(error)}`);
       return { code: 'internal', message: `${id} failed inside cadflow.` };
     }
     const code = error.code in commandsRun.errors || error.code === 'invalid-args' ? error.code : 'failed';
-    return { code, message: error.message };
+    return { code, message: error.message, ...(error.fields ? { fields: [...error.fields] } : {}) };
+  }
+
+  #missing(id: string): OperationError {
+    const off = this.#off(id);
+    return off?.code === 'package-off' ? new OperationError('package-off', off.message) : new OperationError('command-not-found', `There is no command named ${id}.`);
   }
 
   #copy(run: Run): RunInfo {
