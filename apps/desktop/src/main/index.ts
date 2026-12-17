@@ -286,11 +286,6 @@ function push(): void {
   setImmediate(() => {
     pushQueued = false;
     if (!shell || shell.window.isDestroyed()) return;
-    // A package that stopped takes its own tabs with it, restored ones included.
-    shell.tabs.closeWhere((url) => {
-      const tab = readPackageTabUrl(url);
-      return tab !== null && !packages.runs(tab.id);
-    });
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
     const now = state(shell);
@@ -509,6 +504,7 @@ packages.ownTabs = {
     if (id !== undefined) await shell!.tabs.close(id);
   },
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
+  closeAll: (id) => shell?.tabs.closeWhere((url) => readPackageTabUrl(url)?.id === id),
 };
 registerBrowserOperations(operations, browser);
 registerRuns(operations, { commands, programs, log, tabOpen });

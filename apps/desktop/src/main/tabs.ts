@@ -246,8 +246,10 @@ export class Tabs {
     );
   }
 
-  /** Closes, without asking its page and past reopening, each tab whose address fails the test, as when a package stops. */
+  /** Closes, without asking its page and past reopening, each tab whose address passes the test, as when a package stops. */
   closeWhere(test: (url: string) => boolean): void {
+    // A tab closed earlier would come back as a dead page.
+    this.#closed = this.#closed.filter(({ url }) => !test(url));
     for (const entry of [...this.#entries.values()].filter((each) => test(this.#address(each)))) this.#remove(entry.id, false);
   }
 

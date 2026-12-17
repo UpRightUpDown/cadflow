@@ -415,6 +415,34 @@ describe('Packages', () => {
     expect(tab.last('packages')!.packages[0]!.revision).toBeGreaterThan(before);
   });
 
+  it('closes the tabs of a package once, as it stops: turned off, broken or removed, and not when it is read again', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    const closed: string[] = [];
+    packages.ownTabs = { ...packages.ownTabs, closeAll: (id) => closed.push(id) };
+    packages.reload('acme.views');
+    packages.load();
+    expect(closed).toEqual([]);
+    packages.turnOff('acme.views');
+    packages.turnOff('acme.views');
+    expect(closed).toEqual(['acme.views']);
+    packages.turnOn('acme.views');
+    writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": "acme.views" }');
+    packages.load();
+    expect(closed).toEqual(['acme.views', 'acme.views']);
+    rmSync(join(folder, 'packages', 'other'), { recursive: true });
+    packages.load();
+    expect(closed).toEqual(['acme.views', 'acme.views', 'acme.other']);
+  });
+
+  it('closes the tabs of a package that stops because a package it requires stopped', () => {
+    const report = { id: 'initech.report', name: 'Initech report', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.views' }] };
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views", "initech.report"] }', more: { report } });
+    const closed: string[] = [];
+    packages.ownTabs = { ...packages.ownTabs, closeAll: (id) => closed.push(id) };
+    packages.turnOff('acme.views');
+    expect(closed.sort()).toEqual(['acme.views', 'initech.report']);
+  });
+
   it("offers a command only where its place matches the tab on screen, and runs it there with the page's answer", async () => {
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
@@ -1658,7 +1686,12 @@ describe('Packages with tabs of their own', () => {
   it('gives each tab a command to show it and one to close it, only while the package is on', async () => {
     const { commands, packages } = withTab();
     const open = new Set<string>();
-    packages.ownTabs = { show: async (url) => void open.add(url), close: async (url) => void open.delete(url), isOpen: (url) => open.has(url) };
+    packages.ownTabs = {
+      show: async (url) => void open.add(url),
+      close: async (url) => void open.delete(url),
+      isOpen: (url) => open.has(url),
+      closeAll: (id) => open.forEach((url) => url.startsWith(`cadflow-package://${id}/`) && open.delete(url)),
+    };
     expect(commands.has('acme.tabs.parts.show')).toBe(false);
     packages.turnOn('acme.tabs');
     const listed = () => commands.list([]).filter((c) => c.id.startsWith('acme.tabs.parts.'));
@@ -1677,8 +1710,10 @@ describe('Packages with tabs of their own', () => {
     const tab = page(packages, 1);
     tab.load(doc);
     expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts.show', title: 'Show Parts browser' });
+    await commands.run('acme.tabs.parts.show', { source: 'outside' });
     packages.turnOff('acme.tabs');
     expect(commands.has('acme.tabs.parts.show')).toBe(false);
+    expect(open.size).toBe(0);
   });
 
   it('serves the files of a package that runs from its own folder, and nothing outside it', () => {
@@ -1708,7 +1743,7 @@ describe('Packages with tabs of their own', () => {
   it("runs its package's own commands for a tab, and no other", async () => {
     const { commands, packages } = withTab();
     const opened: string[] = [];
-    packages.ownTabs = { show: async (url) => (opened.push(url), 'opened'), close: async () => {}, isOpen: () => false };
+    packages.ownTabs = { show: async (url) => (opened.push(url), 'opened'), close: async () => {}, isOpen: () => false, closeAll: () => {} };
     let ranOther = false;
     commands.register({ id: 'tabs.new', title: 'New tab', run: () => void (ranOther = true) });
     packages.turnOn('acme.tabs');
