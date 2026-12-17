@@ -25,7 +25,15 @@ import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
+// Each workspace an example branches is named for this run alone, so an example that fails partway
+// leaves one the run can find and delete, and no other run's.
+const runMark = randomUUID().slice(0, 8);
+const branchNamed = /(\.document\.branch\([^,]+, ')([^']+)'/g;
+const written = examplesOf(readSources()).filter((example) => example.lang === 'ts');
+const named = written.flatMap((example) => [...example.code.matchAll(branchNamed)].map((m) => `${m[2]!} ${runMark}`));
+assert.equal(named.length, written.flatMap((example) => [...example.code.matchAll(/\.document\.branch\(/g)]).length, 'Every example that branches names its workspace in quotes, so the run can mark it.');
+const branches = [...new Set(named)];
+const examples = written.map((example) => ({ ...example, code: example.code.replaceAll(branchNamed, `$1$2 ${runMark}'`) }));
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio.');
 const placeOf = (example: (typeof examples)[number]) =>
@@ -36,13 +44,6 @@ const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
 const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))].filter((id) => !declared.has(id));
-// Each workspace an example branches is named for this run alone, so an example that fails partway
-// leaves one the run can find and delete, and no other run's.
-const runMark = randomUUID().slice(0, 8);
-const branchNamed = /(\.document\.branch\([^,]+, ')([^']+)'/g;
-const named = examples.flatMap((example) => [...example.code.matchAll(branchNamed)].map((m) => `${m[2]!} ${runMark}`));
-assert.equal(named.length, examples.flatMap((example) => [...example.code.matchAll(/\.document\.branch\(/g)]).length, 'Every example that branches names its workspace in quotes, so the run can mark it.');
-const branches = [...new Set(named)];
 const manifest = {
   ...acmeManifest,
   // An example deletes the workspace it branched.
@@ -93,8 +94,7 @@ cadflow.commands.handle('acme.assemblyTidy', async (args) => {
   if (ids.length > 0) await cadflow.assembly.change(ids.map((id) => ({ delete: id })));
   return ids;
 });`;
-const handler = (example: (typeof examples)[number], index: number) =>
-  `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code.replaceAll(branchNamed, `$1$2 ${runMark}'`)}\n});`;
+const handler = (example: (typeof examples)[number], index: number) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`;
 const page = [tidy, ...examples.flatMap((example, index) => (example.host || example.tab ? [] : [handler(example, index)]))].join('\n\n');
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
@@ -121,7 +121,7 @@ const { client } = app;
 // What was there before the run, which it leaves. Without it, the run tidies nothing.
 let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
-// The run's own workspace.
+// The run's own workspace, once its tab is known to be there: until then the run takes nothing out.
 let home: string | null = null;
 let inStudioTab = false;
 let inAssemblyTab = false;
@@ -129,6 +129,13 @@ let inAssemblyTab = false;
 let ownTab: Page | null = null;
 let tidied = false;
 let skipped = 0;
+// Onshape opens another workspace when it cannot load the one asked for: the examples run, and the
+// run takes things out, only in its own. This answers the workspace the tab on screen is in.
+const inOwnWorkspace = async () => {
+  const landed = (await client.call(commandsRun, { id: 'acme.workspace' })).result as string;
+  assert.ok(document.includes(`/w/${landed}/`), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
+  return landed;
+};
 try {
   await client.call(settingsSet, { id: 'acme.folder', value: parts });
   const mark = await logMark(client);
@@ -137,11 +144,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
-  // Onshape opens another workspace when it cannot load the one asked for: the examples run, and
-  // the run takes things out, only in its own.
-  const landed = (await client.call(commandsRun, { id: 'acme.workspace' })).result as string;
-  assert.ok(document.includes(`/w/${landed}/`), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
-  home = landed;
+  home = await inOwnWorkspace();
 
   // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.
   const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
@@ -169,6 +172,7 @@ try {
       await logLine(client, 'acme: Started in a tab', opened);
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
+      await inOwnWorkspace();
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
       // A command for Variable Studios is not offered in an Assembly.
       await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'not-available', message: /cannot run now/ });
