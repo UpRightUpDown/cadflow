@@ -3,7 +3,6 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { MainToPage } from '@cadflow/contracts/page';
 import { startPage } from '@cadflow/runtime/page-runtime';
-import { watchSignIn } from '@cadflow/runtime/sign-back-in';
 import { iconShape } from 'virtual:cadflow-icons';
 import library from 'virtual:cadflow-screen-world';
 import toolkitWorld from 'virtual:cadflow-toolkit';
@@ -11,8 +10,6 @@ import { reportTextFocus } from './editable.ts';
 import { pageDom } from './page-dom.ts';
 
 const packageTyping = reportTextFocus();
-// The login the person signs in to Onshape with goes to the main process, to sign them back in later.
-watchSignIn(document, (login) => ipcRenderer.send(channels.signIn, login));
 
 // A page that went while a step waited leaves its tab awake; the new one has nothing waiting yet.
 ipcRenderer.send(channels.awake, false);

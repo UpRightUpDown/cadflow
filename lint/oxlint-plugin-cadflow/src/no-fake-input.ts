@@ -3,10 +3,9 @@ import { isTest, workspaceOfFile } from './scope.ts';
 
 // cadflow acts through Onshape's page code and WebSocket, never by input a person did not give.
 // The scenario launcher drives the app as its user would, and tests stand in for a person's input.
-// Signing back in (apps/desktop/src/main/sign-in.ts) types the saved login on Onshape's sign-in
-// page through the tab's debugger, as a password manager would. It is the one exception, and never
-// acts on a document.
 const inputEvents = new Set(['MouseEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'TouchEvent', 'WheelEvent', 'DragEvent']);
+// A method of the DevTools protocol's Input domain, such as Input.dispatchMouseEvent, which a debugger sends as a person's input.
+const devtoolsInput = /^Input\.\w+$/;
 
 interface Member {
   type: string;
@@ -31,6 +30,13 @@ export const noFakeInput: Rule = {
       },
       NewExpression: (node: { callee: { type: string; name?: string } }) => {
         if (node.callee.type === 'Identifier' && inputEvents.has(node.callee.name ?? '')) report(node, `new ${node.callee.name}`);
+      },
+      Literal: (node: { value: unknown }) => {
+        if (typeof node.value === 'string' && devtoolsInput.test(node.value)) report(node, node.value);
+      },
+      TemplateLiteral: (node: { expressions: unknown[]; quasis: { value: { cooked: string | null } }[] }) => {
+        const text = node.expressions.length === 0 ? node.quasis[0]?.value.cooked : null;
+        if (text && devtoolsInput.test(text)) report(node, text);
       },
     };
   },

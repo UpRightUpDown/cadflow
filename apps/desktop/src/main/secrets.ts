@@ -6,7 +6,7 @@ import { writeWhole } from '@cadflow/runtime/jsonc-file';
 import type { SecretStore } from '@cadflow/runtime/settings';
 
 // Where Linux has no secret store, safeStorage falls back to a fixed key, which hides nothing.
-export const encrypts = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
+const encrypts = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 
 // Each secret, sealed, with the package it was given to, or null for cadflow's own.
 const file = z.record(z.string(), z.object({ owner: z.string().nullable(), sealed: z.string() }));

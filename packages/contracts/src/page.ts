@@ -7,9 +7,6 @@ import type { SettingValue } from './shell.ts';
 // trusts the main process, so what it sends has types only; what a page sends is checked here,
 // because a page is where Onshape's code and every package's code run.
 
-/** The login a person sent on Onshape's sign-in page (channels.signIn). */
-export const typedSignIn = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(1024) });
-
 /** Whether a step or one of Onshape's commands waits on Onshape in a tab now (channels.awake). */
 export const tabAwake = z.boolean();
 

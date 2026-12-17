@@ -64,21 +64,19 @@ A live run needs the Onshape test account and its scratch document, which a main
 
 ### Look without changing
 
-`npm run live -- --user-folder <empty folder> --url <address>` starts the built app signed in on the shared session, to look at something by hand or with `npx cadflow`. It works in the scratch document's main workspace, which everyone's runs share, so a live check only looks. A check that changes the document is a scenario, which gets a branch of its own.
+`npm run live -- --user-folder <empty folder> --url <scratch document>` starts the built app signed in on the shared session and opens the document, to look at something by hand or with `npx cadflow`. It works in the scratch document's main workspace, which everyone's runs share, so a live check only looks. A check that changes the document is a scenario, which gets a branch of its own.
 
 Outside control cannot send the pointer or keys. To check hover, keys or focus, a separate Electron script loads the built shell off screen and sends input through the DevTools protocol. The `test-cadflow` skill in `.agents/skills/` holds the recipe.
 
 ### Signing in
 
-Every live run, a scenario or `npm run live`, starts on an empty profile of its own and is signed in on one shared session of the Onshape test account, so any number run at once with no profile to wait for.
+Every live run, a scenario or `npm run live`, starts on an empty profile of its own, signed in on one shared session of the Onshape test account, so any number run at once.
 
-- Before it opens Onshape, the session's cookies go into its profile through DevTools. They are kept in `~/.cadflow-test-session`, readable only by its owner.
-- Onshape lets many browsers use one session, and each run renews it. Onshape ends it after four idle hours.
-- A run tells whether the session has ended by asking the page for the current user, as Onshape's own session check does, not by where the page is: a page can stay on `/documents` after its session has ended.
-- When Onshape has ended it, the run starts cadflow on a profile kept beside the cookies, which signs itself back in with its saved login as cadflow does for anyone, and every run takes the new session from it. That profile is kept, not made fresh, because a login one profile saved cannot be read by another.
-- cadflow's sign-back-in starts when a tab lands on Onshape's sign-in page, and a freshly loaded page with an ended session goes there within seconds. If the kept profile's page stays on `/documents` with an ended session anyway, the run sends it to the sign-in page itself.
+- A person signs the test account in with `npm run sign-in`. It opens cadflow on a profile kept in `~/.cadflow-test-session`, at Onshape's sign-in page. The person signs in, and cadflow closes once Onshape lets them in. Chromium's own cookie store in that profile holds the session, and no password is saved anywhere.
+- Before a run starts cadflow, it copies that cookie store into its own profile. Onshape lets many browsers use one session, and each run renews it.
+- A run opens an Onshape document and counts as signed in once the toolkit reports the document's place. If Onshape sends the tab to its sign-in page instead, the session has ended: the run stops at once and says to run `npm run sign-in`.
 
-A person signs that profile in by hand with `npm run sign-in` once per computer, and again only when cadflow stops signing in on its own, after Onshape refuses the login or someone signs out in it; a run says when.
+Onshape ends the session after four idle hours, so after a gap with no live run, a person signs in again.
 
 ### Prove mode
 

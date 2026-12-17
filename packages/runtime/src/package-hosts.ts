@@ -8,7 +8,7 @@ import { OperationError } from './operations.ts';
 /** What no host may be given: cadflow's own folders. */
 export interface Guarded {
   userFolder: string;
-  /** Chromium's profile, which holds the Onshape sign-in. */
+  /** Chromium's profile, which holds the Onshape session. */
   profileFolder?: string;
 }
 
@@ -40,7 +40,7 @@ const real = (path: string, depth = 0): string => {
 /**
  * Why a folder the person chose cannot be given to a host, or null. It may not hold the user folder,
  * where control.json gives an outside program full access, nor the profile, which holds the Onshape
- * sign-in, nor lie inside cadflow's own package folders.
+ * session, nor lie inside cadflow's own package folders.
  */
 export function chosenFolderProblem(path: string, guarded: Guarded): string | null {
   const chosen = real(path);
@@ -48,7 +48,7 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
   if (within(chosen, user)) return 'It holds your user folder, where cadflow keeps its settings and the key outside programs use.';
   if (guarded.profileFolder) {
     const profile = real(guarded.profileFolder);
-    if (within(chosen, profile) || within(profile, chosen)) return "It holds cadflow's browser profile, where your Onshape sign-in is kept.";
+    if (within(chosen, profile) || within(profile, chosen)) return "It holds cadflow's browser profile, which keeps your Onshape session and package secrets.";
   }
   if (['packages', 'data', '.staging'].some((name) => within(real(join(guarded.userFolder, name)), chosen))) return "It is inside cadflow's own packages or their data.";
   return null;
@@ -61,7 +61,7 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
 export function pickedFileProblem(path: string, guarded: Guarded): string | null {
   const picked = real(path);
   if (within(real(guarded.userFolder), picked)) return 'It is in your user folder, where cadflow keeps its settings and the key outside programs use.';
-  if (guarded.profileFolder && within(real(guarded.profileFolder), picked)) return "It is in cadflow's browser profile, where your Onshape sign-in is kept.";
+  if (guarded.profileFolder && within(real(guarded.profileFolder), picked)) return "It is in cadflow's browser profile, which keeps your Onshape session and package secrets.";
   return null;
 }
 

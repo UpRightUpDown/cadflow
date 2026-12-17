@@ -12,16 +12,6 @@ describe('registerBrowserCommands', () => {
     expect(ids.filter((id) => !reservedIds.includes(id.split('.')[0]!))).toEqual([]);
   });
 
-  it('forgets the saved Onshape login, and is offered only while one is saved', async () => {
-    const commands = new Commands();
-    let saved = true;
-    registerBrowserCommands(commands, { signBackIn: { get saved() { return saved; }, forget: () => (saved = false) } } as unknown as Browser);
-    expect(commands.available('app.forgetOnshapeLogin')).toBe(true);
-    await commands.run('app.forgetOnshapeLogin', { source: 'shell' });
-    expect(saved).toBe(false);
-    expect(commands.available('app.forgetOnshapeLogin')).toBe(false);
-  });
-
   it('puts the command line on the PATH and takes it off, says what it did, and needs full access', async () => {
     const commands = new Commands();
     const said: string[] = [];

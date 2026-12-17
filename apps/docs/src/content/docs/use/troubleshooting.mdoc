@@ -31,14 +31,7 @@ Fix the line and save the file. cadflow reads it again within a second, and the 
 
 ## Onshape signed you out
 
-When Onshape ends your session, cadflow signs you back in with the login you last typed, as [Stay signed in](/use/install/#stay-signed-in) says. If you see Onshape's sign-in page anyway, one of these happened:
-
-- You signed out, or ran **Forget the saved Onshape login**. Sign in by hand once, and cadflow signs you back in again from then on.
-- Onshape refused the saved login, as after you change your password. Sign in by hand with the new password, and cadflow saves it.
-- Onshape asked for more than your email and password. Finish signing in yourself.
-- Your system has no key store, so cadflow cannot save the login. Sign in by hand.
-
-When cadflow gives up or cannot save the login, the [log](#read-the-log) says why.
+Onshape ends a session by its own rules, as it does in a browser. Sign in again on Onshape's sign-in page.
 
 ## Onshape changed its page
 
@@ -73,7 +66,7 @@ Go back only as far as you need:
 - **A setting.** Click **Reset** beside it on the **Settings** screen.
 - **A key.** Delete its line from `keys.json`. A key cadflow or a package suggested comes back once the line that took it away is gone.
 - **Everything you chose.** Quit cadflow, then rename or move the `.cadflow` folder in your home folder. The next start makes a new, empty one, as on the first start, with the tour. Your settings, keys and packages are in the old folder, should you want them back.
-- **This computer's data.** Quit cadflow, then delete the `cadflow` folder in your system's app data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `~/.config` on Linux. This signs you out of Onshape and deletes the saved login, the tabs cadflow reopens, the places of its windows, where you moved packages' panels, and every package secret.
+- **This computer's data.** Quit cadflow, then delete the `cadflow` folder in your system's app data folder: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `~/.config` on Linux. This signs you out of Onshape and deletes the tabs cadflow reopens, the places of its windows, where you moved packages' panels, and every package secret.
 
 {% aside type="caution" %}
 Deleting the app data folder cannot be undone. You sign in to Onshape again, set every package secret again, and move your panels again.
