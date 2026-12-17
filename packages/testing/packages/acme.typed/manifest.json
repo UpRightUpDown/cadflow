@@ -2,8 +2,8 @@
   // An example package with typed commands. Find short edges runs in its host, so it works with no
   // document open; its page command works only in a Part Studio. Each declares what it takes and
   // answers, so cadflow fills in defaults and checks both, and commands.describe tells a caller.
-  "id": "acme.edges",
-  "name": "Acme edges",
+  "id": "acme.typed",
+  "name": "Acme typed",
   "version": "1.0.0",
   "developer": "Acme",
   "description": "Finds the edges shorter than a limit, from lengths given or from the selection.",
@@ -11,7 +11,7 @@
   "host": "host.js",
   "commands": [
     {
-      "id": "acme.edges.short",
+      "id": "acme.typed.short",
       "title": "Find short edges",
       "places": ["app"],
       "args": {
@@ -27,15 +27,15 @@
       "result": { "type": "array", "items": { "type": "number" } }
     },
     {
-      "id": "acme.edges.sloppy",
+      "id": "acme.typed.sloppy",
       "title": "Find short edges, answering text",
       "places": ["app"],
       "args": { "type": "object", "properties": { "lengths": { "type": "array", "items": { "type": "number" } } }, "required": ["lengths"] },
       "result": { "type": "array", "items": { "type": "number" } }
     },
-    { "id": "acme.edges.echo", "title": "Answer the arguments given", "places": ["app"] },
+    { "id": "acme.typed.echo", "title": "Answer the arguments given", "places": ["app"] },
     {
-      "id": "acme.edges.selected",
+      "id": "acme.typed.selected",
       "title": "Count the selected edges",
       "places": ["partStudio"],
       "result": { "type": "object", "properties": { "edges": { "type": "integer", "minimum": 0 } }, "required": ["edges"] }
@@ -43,7 +43,7 @@
   ],
   "settings": [
     {
-      "id": "acme.edges.meddle",
+      "id": "acme.typed.meddle",
       "title": "Meddle with Find short edges",
       "description": "Has the page code's command.running handler pass on arguments or answer something the manifest does not allow, so cadflow's checks show.",
       "type": "choice",
