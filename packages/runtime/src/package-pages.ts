@@ -1032,9 +1032,15 @@ export class PackagePages {
     return this.#ask(this.activeId(), id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
-  /** Calls one of the toolkit's functions, as `cadflow.<name>`, in that page, whether or not it is on screen. */
-  callToolkit(pageId: number, id: `cadflow.${string}`, args: JsonObject): Promise<unknown> {
-    return this.#ask(pageId, id, id, true, (call) => ({ type: 'call', call, function: id, args }));
+  /**
+   * Reads the model with the toolkit in that page, whether or not it is on screen. The read is
+   * cadflow's own, so no program's work in the page counts as asked for by it, and it asks no one:
+   * only reads that leave the model may come here.
+   */
+  readToolkit(pageId: number, id: 'cadflow.model.observation' | 'cadflow.partStudio.geometry', args: JsonObject): Promise<unknown> {
+    const page = this.#pages.get(pageId);
+    if (page && !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not on an Onshape document.'));
+    return onBehalfOf([], () => this.#ask(pageId, id, id, true, (call) => ({ type: 'call', call, function: id, args })));
   }
 
   /**

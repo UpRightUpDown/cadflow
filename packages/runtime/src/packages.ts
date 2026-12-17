@@ -251,7 +251,7 @@ export class Packages {
         return p?.entry.manifest ? { name: p.entry.manifest.name, version: p.entry.manifest.version, revision: p.revision } : null;
       },
       tabOf: (page) => this.#desktop?.tabOf(page),
-      read: (page, name, args) => this.pages.callToolkit(page, name, args as JsonObject),
+      read: (page, name, args) => this.pages.readToolkit(page, name, args as JsonObject),
     });
     this.hosts = new Hosts({
       spawn:

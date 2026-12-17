@@ -2881,6 +2881,35 @@ describe('proposals', () => {
     expect(await packages.proposals.check(closed, undefined)).toMatchObject({ state: 'stale', reason: 'Its tab closed.' });
   });
 
+  it('cannot check a proposal while its tab is off the document, and asks that page for nothing', async () => {
+    const { packages, tab, propose } = running();
+    const id = idOf(await propose());
+    tab.go('https://cad.onshape.com/documents');
+    const asked = calls(tab).length;
+    await expect(packages.proposals.check(id, undefined)).rejects.toMatchObject({ code: 'not-available' });
+    expect(calls(tab).length).toBe(asked);
+  });
+
+  it("gives a program none of the person's proposals made while it checks its own", async () => {
+    const { packages, tab, propose } = running();
+    const mine = idOf(await propose('acme.rounds', ['p1']));
+    const answer = tab.toolkit.answer!;
+    let persons: Promise<MainToPage> | undefined;
+    let proposing = false;
+    tab.toolkit.answer = (name, args) => {
+      // The person proposes in the tab while p1's check reads its model.
+      if (!proposing) {
+        proposing = true;
+        persons = propose();
+      }
+      return answer(name, args);
+    };
+    expect(await onBehalfOf(['p1'], () => packages.proposals.check(mine, 'p1'))).toMatchObject({ state: 'proposed' });
+    const made = idOf(await persons!);
+    expect(packages.proposals.list('p1').map((p) => p.id)).toEqual([mine]);
+    expect(packages.proposals.list(undefined).map((p) => p.id)).toContain(made);
+  });
+
   it('goes stale as its package goes off, even if it is back on before anyone checks', async () => {
     const { packages, propose } = running();
     const id = idOf(await propose());
