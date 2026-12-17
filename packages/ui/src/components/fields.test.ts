@@ -3,7 +3,7 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Checkbox } from './checkbox.tsx';
-import { ColorField, hexToHsv, hsvToHex, parseColor } from './color-field.tsx';
+import { ColorField, hexToHsv, hsvToHex, parseColor, pick, settled, shownColor, type Picker, type PickerAction } from './color-field.tsx';
 import { Input } from './input.tsx';
 import { addItem, ListField } from './list-field.tsx';
 import { NumberField } from './number-field.tsx';
@@ -66,6 +66,69 @@ describe('ColorField', () => {
     expect(html).not.toContain('type="color"');
     expect(html).toMatch(/<button[^>]*aria-label="Pick a color"[^>]*aria-haspopup="dialog"|<button[^>]*aria-haspopup="dialog"[^>]*aria-label="Pick a color"/);
     expect(html).toMatch(/id="mark"[^>]*value="#e0792f"|value="#e0792f"[^>]*id="mark"/);
+  });
+});
+
+describe('the color picker', () => {
+  const closed = (value: string): Picker => ({ open: false, hsv: hexToHsv(value), sent: null });
+  // Runs the person's actions against a screen that keeps `value` as it is, and answers what was sent.
+  const run = (value: string, actions: PickerAction[], from = closed(value)) => {
+    let picker = from;
+    const sent: string[] = [];
+    for (const action of actions) {
+      const next = pick(settled(picker, value), action, value);
+      picker = next.picker;
+      if (next.send) sent.push(next.send);
+    }
+    return { picker: settled(picker, value), sent };
+  };
+  const green = hexToHsv('#2f9e6a');
+  const blue = hexToHsv('#3366cc');
+
+  it('shows a drag as it goes and sends one color when it lets go', () => {
+    const during = run('#e0792f', [{ type: 'open' }, { type: 'move', to: blue }, { type: 'move', to: green }]);
+    expect(during.sent).toEqual([]);
+    expect(shownColor(during.picker, '#e0792f')).toBe('#2f9e6a');
+    expect(run('#e0792f', [{ type: 'open' }, { type: 'move', to: blue }, { type: 'let go', to: green }]).sent).toEqual(['#2f9e6a']);
+  });
+
+  it('sends a color moved by keys when the picker closes, and nothing when it did not move', () => {
+    expect(run('#e0792f', [{ type: 'open' }, { type: 'move', to: blue }, { type: 'move', to: green }, { type: 'close' }]).sent).toEqual(['#2f9e6a']);
+    expect(run('#e0792f', [{ type: 'open' }, { type: 'close' }]).sent).toEqual([]);
+    expect(run('#e0792f', [{ type: 'open' }, { type: 'let go', to: green }, { type: 'close' }]).sent).toEqual(['#2f9e6a']);
+  });
+
+  it('keeps its own color while open, whatever value comes from outside', () => {
+    const { picker } = run('#e0792f', [{ type: 'open' }, { type: 'move', to: green }]);
+    expect(shownColor(settled(picker, '#000000'), '#000000')).toBe('#2f9e6a');
+  });
+
+  it('shows the color it sent until the screen answers, then whatever value says', () => {
+    const { picker } = run('#e0792f', [{ type: 'open' }, { type: 'let go', to: green }, { type: 'close' }]);
+    expect(shownColor(picker, '#e0792f')).toBe('#2f9e6a');
+    expect(shownColor(settled(picker, '#2f9e6a'), '#2f9e6a')).toBe('#2f9e6a');
+    // A Reset back to the first color, once the answer came, shows the reset color.
+    expect(shownColor(settled(settled(picker, '#2f9e6a'), '#e0792f'), '#e0792f')).toBe('#e0792f');
+  });
+
+  it('opens on the color shown, keeping the hue of a gray it was dragged to', () => {
+    const opened = run('#e0792f', [{ type: 'open' }]).picker;
+    expect(hsvToHex(opened.hsv)).toBe('#e0792f');
+    const gray = { h: 200, s: 0, v: 0.5 };
+    const { picker } = run('#e0792f', [{ type: 'open' }, { type: 'let go', to: gray }, { type: 'close' }, { type: 'open' }]);
+    expect(picker.hsv).toEqual(gray);
+  });
+
+  it('sends nothing for a drag let go of after the picker closed', () => {
+    expect(run('#e0792f', [{ type: 'open' }, { type: 'close' }, { type: 'let go', to: green }]).sent).toEqual([]);
+  });
+
+  it('sends a typed color, open or closed, unless it is the one kept', () => {
+    expect(run('#e0792f', [{ type: 'type', color: '#2f9e6a' }]).sent).toEqual(['#2f9e6a']);
+    expect(run('#e0792f', [{ type: 'type', color: '#e0792f' }]).sent).toEqual([]);
+    const open = run('#e0792f', [{ type: 'open' }, { type: 'type', color: '#2f9e6a' }]);
+    expect(open.sent).toEqual(['#2f9e6a']);
+    expect(shownColor(open.picker, '#e0792f')).toBe('#2f9e6a');
   });
 });
 

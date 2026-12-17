@@ -9,7 +9,7 @@ import { packagesTurnOn, settingLimits } from '@cadflow/contracts/package';
 import { settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
-import { key, press, typeText } from '../src/input.ts';
+import { drag, key, press, typeText } from '../src/input.ts';
 import { launchApp } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -73,6 +73,27 @@ for (const theme of ['light', 'dark'] as const) {
     // Typed past the limits, an item is refused with the limit in words, and stays in the box to fix.
     const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
     try {
+      // The picker shows a drag as it goes and sends one color when it lets go. A key step only
+      // shows, and Enter closes the picker and sends it.
+      const hex = () => overlay.read<string>(`document.querySelector('[id="acme.settings.highlight"]').value`);
+      const area = '[aria-label="Saturation and brightness"]';
+      await press(overlay, '[aria-label="Pick a color"]');
+      await app.windowShot('color-picker-open');
+      await drag(overlay, area, { x: -60, y: 40 });
+      await poll('the dragged color kept', async () => (await setting('highlight'))?.value === (await hex()));
+      const dragged = await hex();
+      assert.notEqual(dragged, '#2f9e6a');
+      await key(overlay, 'ArrowUp', { shift: true });
+      await poll('the key step shown in the hex box', async () => (await hex()) !== dragged);
+      assert.equal((await setting('highlight'))?.value, dragged);
+      await app.windowShot('color-picker-changed');
+      const stepped = await hex();
+      await key(overlay, 'Enter');
+      await poll('the stepped color kept once the picker closed', async () => (await setting('highlight'))?.value === stepped);
+      await poll('the picker closed', () => overlay.read<boolean>(`document.querySelector('${area}') === null`));
+      await app.windowShot('color-picker-closed');
+      saw(`${theme}: a drag in the picker kept ${dragged} when it let go; a key step showed ${stepped} and kept nothing until Enter closed the picker`);
+
       const box = '[id="acme.settings.prefixes"]';
       const refused = async (text: string, message: string, shot: string) => {
         const before = (await setting('prefixes'))?.value;
