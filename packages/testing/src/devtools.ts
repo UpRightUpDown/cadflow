@@ -15,7 +15,7 @@ const onshapeHome = 'https://cad.onshape.com/documents';
 
 /**
  * Starts the built app on `userFolder` and `profile` with DevTools on a port Chromium picks, so
- * every helper here can reach it. The window works off screen unless `show`, or
+ * every helper here can reach it from source. The window works off screen unless `show`, or
  * CADFLOW_SHOW_WINDOW=1 in `env`, for a person who wants to watch. `quit` closes it by its windows
  * and answers once its process has ended.
  */
