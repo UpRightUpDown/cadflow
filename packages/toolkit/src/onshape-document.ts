@@ -3,7 +3,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { edgeRef, observation as observationShape, type EdgeRef, type Observation } from '@cadflow/contracts/geometry';
+import type { EdgeRef, Observation } from '@cadflow/contracts/geometry';
 import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, sendToOnshape, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
 export function documentKit(world: PageWorld): void {
@@ -719,10 +719,15 @@ export function documentKit(world: PageWorld): void {
     if (now.microversion !== asked.microversion) throw fail('stale', 'The model changed since this read was made against it. Read it again.');
     if ((await configurationOf(now)) !== asked.configuration) throw fail('stale', 'Another configuration shows since this read was made against it. Read it again.');
   }
+  // These hold to the contract's schemas by hand: Zod in Onshape's world would leave its globals
+  // on the page's window. A test checks them against the schemas.
+  const isRefId = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 200;
   const observationOf = (value: unknown): Observation => {
-    const read = observationShape.safeParse(value);
-    if (!read.success) throw new RangeError('Give the observation as model.observation answers it.');
-    return read.data;
+    const o = value as Partial<Record<keyof Observation, unknown>> | null;
+    const fields = ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'];
+    if (typeof o !== 'object' || o === null || Array.isArray(o) || Object.keys(o).some((key) => !fields.includes(key)) || !isRefId(o.documentId) || !isRefId(o.workspaceId) || !isRefId(o.elementId) || typeof o.configuration !== 'string' || !isRefId(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
+      throw new RangeError('Give the observation as model.observation answers it.');
+    return { documentId: o.documentId, workspaceId: o.workspaceId, elementId: o.elementId, place: o.place, configuration: o.configuration, microversion: o.microversion };
   };
 
   // A read measures at most this many edges, within this long; the rest answer `limit`, so a big
@@ -735,9 +740,9 @@ export function documentKit(world: PageWorld): void {
     // Edges past what one read measures each still answer `limit`, so the list itself is bounded too.
     if (value.length > 10_000) throw new RangeError('Give at most 10,000 edges; one read measures the first 100.');
     return value.map((given) => {
-      const read = edgeRef.safeParse(given);
-      if (!read.success) throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');
-      return read.data;
+      const { id: edgeId, path } = (typeof given === 'object' && given !== null ? given : {}) as { id?: unknown; path?: unknown };
+      if (!isRefId(edgeId) || (path !== undefined && (!Array.isArray(path) || path.length === 0 || path.length > 50 || !path.every(isRefId)))) throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');
+      return path === undefined ? { id: edgeId } : { id: edgeId, path: path as string[] };
     });
   };
   // Each edge is measured on its own, as Measure lists one edge's length; with more selected it

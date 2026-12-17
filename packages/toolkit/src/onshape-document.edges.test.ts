@@ -1,3 +1,4 @@
+import { edgeRef, observation } from '@cadflow/contracts/geometry';
 import { describe, expect, it, vi } from 'vitest';
 import { pageWorld } from './onshape-base.ts';
 import { documentKit } from './onshape-document.ts';
@@ -208,6 +209,16 @@ describe('model.edgeLengths', () => {
     expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, place: 'drawing' } })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, microversion: 'm'.repeat(201) } })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: Array.from({ length: 10_001 }, () => ({ id: 'E1' })) })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("refuses just what the contract's schemas refuse, though it checks by hand", async () => {
+    const { world } = edgePage();
+    const refused = async (args: unknown) => ((await world.call('model.edgeLengths', args)) as { error?: { code: string } }).error?.code === 'invalid-args';
+    const long = 'x'.repeat(201);
+    const refs: unknown[] = [{ id: 'E1' }, { id: 'E1', path: ['I1'] }, { id: 'E1', kind: 'edge' }, { id: '' }, { id: long }, { id: 'x'.repeat(200) }, { id: 7 }, { id: 'E1', path: [] }, { id: 'E1', path: ['I1', ''] }, { id: 'E1', path: [long] }, { id: 'E1', path: Array.from({ length: 50 }, () => 'I1') }, { id: 'E1', path: Array.from({ length: 51 }, () => 'I1') }, { id: 'E1', path: 'I1' }, null, 'E1'];
+    for (const ref of refs) expect([ref, await refused({ edges: [ref] })]).toEqual([ref, !edgeRef.safeParse(ref).success]);
+    const observations: unknown[] = [seen, { ...seen, place: 'drawing' }, { ...seen, configuration: 3 }, { ...seen, configuration: '' }, { ...seen, microversion: long }, { ...seen, documentId: '' }, { ...seen, note: 'mine' }, { documentId: 'd1' }, [], null];
+    for (const given of observations) expect([given, await refused({ edges: [], observation: given })]).toEqual([given, !observation.safeParse(given).success]);
   });
 
   it('refuses an observation with anything added to it, as the contract does', async () => {

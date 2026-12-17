@@ -15,7 +15,7 @@ const id = z.string().min(1).max(200);
  * and in any tab, which a tab that uses another, as an Assembly uses its Part Studios, needs; a
  * configuration switch does not. The configuration is the value of each of the tab's inputs,
  * defaults included, as JSON sorted by input id, or '' for a tab without inputs. The toolkit
- * checks an observation it is given with this.
+ * checks an observation it is given to the same shape, by hand, as Zod has no place in Onshape's world.
  */
 export const observation = z
   .object({
