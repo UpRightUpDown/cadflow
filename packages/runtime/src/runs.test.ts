@@ -143,6 +143,13 @@ describe('Runs', () => {
     expect(await runs.get(run.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'package-off' } });
   });
 
+  it("keeps the fields of a typed command's refusal, as commands.run gives them", async () => {
+    const { runs, commands } = setUp();
+    commands.register({ id: 'acme.typed', title: 'Typed', args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] }, run: () => 'ran' });
+    const { run } = runs.start({ id: 'acme.typed' }, person);
+    expect(await runs.get(run.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] } });
+  });
+
   it('keeps a joined request answering after its tab closed', () => {
     const { runs, tabs } = setUp();
     const { run } = runs.start({ id: 'acme.slow', tab: 2, requestId: 'r1', start: runs.started }, program('p1'));

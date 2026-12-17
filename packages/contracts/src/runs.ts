@@ -20,7 +20,7 @@ const runStatus = z
 const runError = z.object({
   code: z.string().describe("One of commands.run's errors, or internal. not-allowed also when you lost the access before its code started"),
   message: z.string(),
-  fields: fieldProblems.optional().describe('For invalid-args, each argument that does not fit'),
+  fields: fieldProblems.optional().describe('For missing-args, invalid-args and invalid-result, what is wrong with each field'),
 });
 
 /** A run as its owner reads it. */
