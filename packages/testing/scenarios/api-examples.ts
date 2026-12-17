@@ -21,7 +21,7 @@ import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { findPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -140,7 +140,7 @@ try {
   await client.call(settingsSet, { id: 'acme.folder', value: parts });
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme: Started in a tab', mark);
+  // view.setCamera does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
@@ -158,20 +158,14 @@ try {
     if (placeOf(example) === 'variableStudio' && !inStudioTab) {
       // The run's branch is deleted when it quits, and the Variable Studio with it.
       const studio = (await client.call(commandsRun, { id: 'acme.addStudio' })).result as { elementId: string; name: string };
-      const opened = await logMark(client);
       await client.call(tabsOpen, { url: document.replace(/\/e\/[0-9a-f]{24}/, `/e/${studio.elementId}`) });
-      await logLine(client, 'acme: Started in a tab', opened);
-      await logLine(client, 'toolkit: The self-test found everything', opened);
       inStudioTab = true;
       await inOwnWorkspace();
       assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
       console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
-      const opened = await logMark(client);
       await client.call(tabsOpen, { url: assemblyUrl });
-      await logLine(client, 'acme: Started in a tab', opened);
-      await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
       await inOwnWorkspace();
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
@@ -193,11 +187,12 @@ try {
     }
     const inPlace = (place: string) =>
       poll(`the tab on screen back in a ${place} before ${example.where}`, async () => {
-        try {
-          return (await client.call(commandsRun, { id: 'acme.place' })).result === place;
-        } catch {
-          return false;
-        }
+        // The command waits for Acme to start and Onshape to open the document, so not-available is
+        // a fault. A tab that loads again ends the call, which is tried again.
+        const answer = await client.call(commandsRun, { id: 'acme.place' }).catch((error: Error & { code?: string }) => {
+          throw error.code === 'not-available' ? new Stop(error.message) : error;
+        });
+        return answer.result === place;
       }, 30_000);
     const run = async (id: string) => {
       try {

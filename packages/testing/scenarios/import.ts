@@ -8,7 +8,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -25,13 +24,7 @@ const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error
 const importing = async (file: { name: string; data: string }, options: Record<string, unknown> = {}) => (await evaluate(`return await cadflow.document.import(${JSON.stringify(file)}, ${JSON.stringify(options)});`)) as Imported & Failed;
 const tabAddress = (elementId: string) => document.replace(/\/e\/[0-9a-f]{24}/, `/e/${elementId}`);
 const named = (tabs: Tab[]) => tabs.map((t) => `${t.name} (${t.type})`).join(', ');
-// Opens a tab of the document and answers once the package runs in it and the toolkit is ready.
-const open = async (url: string) => {
-  const mark = await logMark(client);
-  await client.call(tabsOpen, { url });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-};
+const open = (url: string) => client.call(tabsOpen, { url });
 const volume = async (parts?: string[]) => ((await evaluate(`return await cadflow.partStudio.massProperties(${JSON.stringify(parts)});`)) as { volume: number }).volume;
 
 // A binary STL of a cube with sides of one unit: an 80-byte header, the triangle count, 50 bytes each.

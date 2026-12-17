@@ -46,9 +46,7 @@ const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflo
 const styles = (id: string) => `return document.querySelectorAll('style[data-cadflow-style="${id}"]').length;`;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const tab = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
 
   const begun = await logMark(client);
@@ -165,9 +163,7 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
 
   // An Assembly's mate dialog is heard the same way.
-  const opening = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
-  await logLine(client, 'toolkit: The self-test found everything', opening);
   await listen();
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');");
   const mate = await heardAfter('the mate dialog', 0);

@@ -27,7 +27,7 @@ const elementOf = (address: string) => /\/e\/([0-9a-f]+)/.exec(address)![1]!;
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.measure: Started in a tab', mark);
+  // view.setCamera does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document.split('?')[0]!));
   // What cadflow has put in Onshape's scene: interface elements, those holding cadflow's meshes,
@@ -127,9 +127,7 @@ try {
 
   // 6. A package that stops takes its shapes with it. A reload stops it and starts it again in
   // place, with the document open.
-  const off = await logMark(client);
   await client.call(packagesReload, { id: 'acme.measure' });
-  await logLine(client, 'acme.measure: Started in a tab', off);
   const left = await poll('the shapes gone', async () => {
     const now = await scene().catch(() => undefined);
     return now && now.copies.length === 0 && now.ours === 0 ? now : undefined;
@@ -167,8 +165,8 @@ try {
   }, 30_000);
   saw(`after the tab moved to the Assembly, moving the shapes: ${ended}`);
 
-  // 8. In the Assembly, a copy of an instance draws beside it. Its edits say not-available until
-  // the Assembly has loaded.
+  // 8. In the Assembly, a copy of an instance draws beside it. tabs.open can answer before the
+  // tab's place is known, and a change says wrong-place until it is.
   // A try refused with one of `waitOn` is tried again. Any other failure, or one of outside control,
   // ends it, so a change is never sent twice.
   const until = (what: string, code: string, waitOn: string[]) =>
@@ -180,9 +178,9 @@ try {
       if (answer.code !== undefined && waitOn.includes(answer.code)) return null;
       throw new Stop(`${answer.code}: ${answer.message}`);
     }, 30_000);
-  const inserted = (await until('the Assembly to take the instance', `return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a;`, ['wrong-place', 'not-available'])).value as string;
+  const inserted = (await until('the Assembly to take the instance', `return (await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: ${JSON.stringify(part.name)}, ref: 'a' } }])).refs.a;`, ['wrong-place'])).value as string;
   // The view draws the instance a moment after the change answers: until then it is not-found.
-  await until('the instance copy to draw', `({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); return true;`, ['not-found', 'not-available']);
+  await until('the instance copy to draw', `({ id: globalThis.copy } = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } })); return true;`, ['not-found']);
   await evaluate('globex.panel', 'await cadflow.view.fit(); return null;');
   await drawn('globex.panel');
   await app.screenshot('assembly-copy');

@@ -35,7 +35,7 @@ try {
     client,
     join(app.run, 'profile'),
     async () => {
-      await logLine(client, 'acme.views: Started in a tab', mark);
+      // view.setCamera does not wait for Onshape to open the document, as a change does.
       await logLine(client, 'toolkit: The self-test found everything', mark);
 
       // Over MCP, functions.call runs one of Acme's functions and answers what Acme gave.

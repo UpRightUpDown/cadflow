@@ -33,8 +33,6 @@ const inserted: string[] = [];
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.blocks: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   start = await all();
   saw(`the branch starts with: ${start.join(', ')}`);
 

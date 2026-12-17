@@ -19,20 +19,16 @@ const { client, runCommand: run } = app;
 type Feature = { id: string; name: string; type: string };
 const features = async () => (await run('acme.dialogs.features')) as Feature[];
 const names = async () => (await features()).map((feature) => feature.name);
-const opened = async (mark: number) => {
-  await logLine(client, 'acme.dialogs: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-};
 try {
-  let mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await opened(mark);
   // The list, with ids that stay the same across a reload.
   const listed = (await run('acme.dialogs.list')) as string[];
   for (const id of ['newSketch', 'extrude', 'fillet']) assert.ok(listed.includes(id), `${id} is not in ${listed.join(', ')}`);
-  mark = await logMark(client);
+  // Until the page loaded anew says so, cadflow takes the page going away for the one loaded.
+  const mark = await logMark(client);
   await client.call(tabsNavigate, { to: document });
-  await opened(mark);
+  await logLine(client, 'acme.dialogs: Started in a tab', mark);
+  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.deepEqual(await run('acme.dialogs.list'), listed);
   saw(`${listed.length} commands, the same after a reload, starting ${listed.slice(0, 6).join(', ')}`);
   // Read once listing has waited for Onshape to load the Part Studio.
@@ -70,9 +66,7 @@ try {
   saw(`unknown id: ${unknown.code}: ${unknown.message}`);
 
   // The Assembly's tools, and a fastened mate, closed again.
-  mark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await opened(mark);
   const tools = (await run('acme.dialogs.list')) as string[];
   assert.ok(tools.includes('mate:FASTENED'), `mate:FASTENED is not in ${tools.join(', ')}`);
   assert.deepEqual(await run('acme.dialogs.run', { id: 'mate:FASTENED' }), { dialog: true });

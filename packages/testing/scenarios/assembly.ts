@@ -32,8 +32,6 @@ const inserted: string[] = [];
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await logLine(client, 'acme.pairs: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.deepEqual(await tree(), [], 'The scratch Assembly must start empty.');
 
   // Two instances and a fastened mate, as one step.
