@@ -69,6 +69,9 @@ import type { ShellWindow } from './shell-window.ts';
 // Who asked a command to run: the shell's own buttons, or an outside program.
 const sourceOf = (caller: { via: string }) => (caller.via === 'shell' ? 'shell' : 'outside');
 
+// How long tabs.open takes at most: the page loading, then a document saying where it is.
+const openWait = 30_000;
+
 const secretNeedsFull = "A secret is the person's to give a package or take away, so changing one needs full access.";
 
 export function registerBrowserOperations(
@@ -90,7 +93,16 @@ export function registerBrowserOperations(
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(layoutGet, () => ({ layout: tabs().layoutState }));
-  operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
+  operations.handle(tabsOpen, async ({ url }) => {
+    const asked = Date.now();
+    const tab = await tabs().open(url, { wait: true });
+    // Onshape fills in its document a while after the page loads; only then does the page know where it is.
+    const page = tabs().contentsOf(tab.id);
+    const place = page ? await packages.pages.placeOf(page.id, Math.max(0, openWait - (Date.now() - asked))) : null;
+    // As the tab is once its place is known. Asked of a window closed meanwhile, tabs() would open another.
+    const now = place === null ? tab : (tabs().list().find((open) => open.id === tab.id) ?? tab);
+    return { tab: now, ...(place === null ? {} : { place }) };
+  });
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
   // The shell's buttons and outside control close, reopen, quit and add a package from a folder
   // through the commands, so a package's chain hears them as it hears the keys.

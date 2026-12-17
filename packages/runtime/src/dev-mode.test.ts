@@ -79,6 +79,7 @@ async function setUp() {
       queueMicrotask(() => toPage?.(JSON.parse(JSON.stringify(message)) as MainToPage));
     },
     reload: () => {},
+    awake: () => {},
   });
   packages.pages.setActive(() => 1);
   startPage(host);

@@ -1,14 +1,12 @@
 import { z } from 'zod';
-import { eventKinds, pagePlace, toolkitCheck, type Manifest } from './package.ts';
+import { pagePlace } from './operations.ts';
+import { eventKinds, toolkitCheck, type Manifest } from './package.ts';
 import type { WatchedOutside } from './events.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and the page runtime in each tab (channels.page). The page
 // trusts the main process, so what it sends has types only; what a page sends is checked here,
 // because a page is where Onshape's code and every package's code run.
-
-/** Whether a step or one of Onshape's commands waits on Onshape in a tab now (channels.awake). */
-export const tabAwake = z.boolean();
 
 export type PagePlace = z.infer<typeof pagePlace>;
 

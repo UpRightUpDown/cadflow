@@ -47,7 +47,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
   const levels: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
-  const desktop = { opened: [] as string[], closed: [] as number[], awake: [] as number[] };
+  const desktop = { opened: [] as string[], closed: [] as number[] };
   const packages = new Packages({
     userFolder: folder,
     commands,
@@ -64,7 +64,6 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
       tabs: () => desktop.opened.map((_, index) => index + 11).filter((tab) => !desktop.closed.includes(tab)),
       // A tab's page has another id, as in the app: tab 101 shows page 1. Tabs up to 100 have none yet.
       pageOf: (tab) => (tab > 100 ? tab - 100 : null),
-      awake: (tab) => (desktop.awake.push(tab), () => desktop.awake.push(-tab)),
     },
   });
   packages.load();
@@ -76,6 +75,8 @@ function page(packages: Packages, id: number, url = doc) {
   const answering = new Map<number, (answer: MainToPage) => void>();
   let at = url;
   let reloads = 0;
+  // Each time the page was kept awake, or let go.
+  const awake: boolean[] = [];
   packages.pages.attach({
     id,
     url: () => at,
@@ -84,9 +85,11 @@ function page(packages: Packages, id: number, url = doc) {
       if (message.type === 'answer') answering.get(message.call)?.(message);
     },
     reload: () => reloads++,
+    awake: (on) => awake.push(on),
   });
   return {
     sent,
+    awake,
     /** The answer to a call, once the page is sent it. */
     answer: (call: number) => new Promise<MainToPage>((resolve) => {
       const found = sent.find((m) => m.type === 'answer' && m.call === call);
@@ -575,7 +578,7 @@ describe('Packages', () => {
     });
 
     it('runs a command in the tab named, and its chain there, whichever tab is on screen', async () => {
-      const { commands, packages, tab, desktop } = listening(['command.running']);
+      const { commands, packages, tab } = listening(['command.running']);
       const shown = page(packages, 2);
       packages.pages.receive(2, { type: 'hello' });
       packages.pages.setActive(() => 2);
@@ -584,8 +587,8 @@ describe('Packages', () => {
       expect([available(), available(101), available(1)]).toEqual([false, true, false]);
       const ran = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
       const chain = tab.last('chain')!;
-      // The tab named is awake from its chain on, though out of sight.
-      expect(desktop.awake).toEqual([101]);
+      // The tab named is awake from its chain on, though out of sight; the tab on screen is left as it is.
+      expect([tab.awake, shown.awake]).toEqual([[true], []]);
       packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
       expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
       expect(shown.sent.some((m) => m.type === 'chain' || m.type === 'run')).toBe(false);
@@ -594,7 +597,7 @@ describe('Packages', () => {
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'turned' });
       await expect(ran).resolves.toEqual({ value: 'turned' });
       // And until the command finished there.
-      expect(desktop.awake).toEqual([101, -101]);
+      expect(tab.awake).toEqual([true, false]);
       // Not where the person is either, with no tab on screen: never another tab.
       packages.pages.setActive(() => null);
       expect(available(101)).toBe(true);
@@ -605,17 +608,60 @@ describe('Packages', () => {
     });
 
     it('keeps the tab named awake until the command finishes, though a handler answered without waiting for it', async () => {
-      const { commands, packages, tab, desktop } = listening(['command.running']);
+      const { commands, packages, tab } = listening(['command.running']);
       let done = false;
       const ran = commands.run('acme.views.turn', { source: 'outside', tab: 101 }).finally(() => (done = true));
       const chain = tab.last('chain')!;
       packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'early' });
       await settle();
-      expect([done, desktop.awake]).toEqual([false, [101]]);
+      expect([done, tab.awake]).toEqual([false, [true]]);
       packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
       await expect(ran).resolves.toEqual({ value: 'early' });
-      expect(desktop.awake).toEqual([101, -101]);
+      expect(tab.awake).toEqual([true, false]);
+    });
+
+    it('says where a page is once it has said so, at once for a page that is no document, and nothing for one that does not say in time', async () => {
+      const { packages } = setUp();
+      page(packages, 3, 'https://example.com/');
+      const shown = page(packages, 4);
+      const where = packages.pages.placeOf(4, 1000);
+      await expect(packages.pages.placeOf(3, 1000)).resolves.toBe('none');
+      packages.pages.receive(4, { type: 'hello' });
+      // While Onshape opens the document it reads onshape, which is not where the tab settles.
+      packages.pages.receive(4, { type: 'opening', waits: true });
+      packages.pages.receive(4, { type: 'place', place: 'onshape' });
+      packages.pages.receive(4, { type: 'place', place: 'assembly' });
+      expect(await Promise.race([where, Promise.resolve('waiting')])).toBe('waiting');
+      packages.pages.receive(4, { type: 'opening', waits: false });
+      await expect(where).resolves.toBe('assembly');
+      // Loading again, it is nowhere until it says, even none; loading somewhere that is no document says none.
+      shown.load(doc);
+      await expect(packages.pages.placeOf(4, 10)).resolves.toBeNull();
+      const none = packages.pages.placeOf(4, 1000);
+      packages.pages.receive(4, { type: 'place', place: 'none' });
+      await expect(none).resolves.toBe('none');
+      shown.load(doc);
+      const left = packages.pages.placeOf(4, 1000);
+      shown.load('https://cad.onshape.com/signin');
+      await expect(left).resolves.toBe('none');
+      // A crash ends the wait at once, long before its limit.
+      shown.load(doc);
+      const crashed = packages.pages.placeOf(4, 60_000);
+      packages.pages.gone(4);
+      await expect(crashed).resolves.toBeNull();
+    });
+
+    it('keeps a page awake while a step runs in it, and lets it go once the step ends or the page loads again', () => {
+      const { tab, packages } = listening([]);
+      const step = { package: 'acme.views', place: 'partStudio', done: 0, of: 2 } as const;
+      packages.pages.receive(1, { type: 'step', step });
+      packages.pages.receive(1, { type: 'step', step: { ...step, done: 1 } });
+      packages.pages.receive(1, { type: 'step', step: null });
+      expect(tab.awake).toEqual([true, false]);
+      packages.pages.receive(1, { type: 'step', step });
+      tab.load(doc);
+      expect(tab.awake).toEqual([true, false, true, false]);
     });
 
     it("refuses to run a command's code where its tab moved to another element, or loaded again, after it was asked for", async () => {

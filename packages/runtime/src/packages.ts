@@ -101,8 +101,6 @@ export interface Desktop {
   tabs(): number[];
   /** The id of a tab's page, as packages know it, or null for a tab with none yet. */
   pageOf(tab: number): number | null;
-  /** Keeps a tab awake though it is out of sight, while a command aimed at it runs there; answers how to let it go. */
-  awake(tab: number): () => void;
 }
 
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
@@ -266,16 +264,7 @@ export class Packages {
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
-    // A named tab out of sight is throttled and reads Onshape late, so it stays awake for the chain
-    // and the command's code alike, as it does for a step.
-    options.commands.setChain(async (event, final, { unchained, tab }) => {
-      const release = tab === undefined ? undefined : this.#desktop?.awake(tab);
-      try {
-        return await this.pages.command(event, final, unchained, this.#pageOf(tab));
-      } finally {
-        release?.();
-      }
-    });
+    options.commands.setChain((event, final, { unchained, tab }) => this.pages.command(event, final, unchained, this.#pageOf(tab)));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.
