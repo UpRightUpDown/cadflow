@@ -534,7 +534,6 @@ export class PageScreen {
     // knows it before the pointer moves. From this log line on, the package is listening.
     tell({ type: 'over', id: this.#kit()?.hovered() ?? null });
     this.#send({ type: 'log', package: pkg.id, level: 'info', message: `${pkg.name} took the keyboard and pointer.` });
-    this.#send({ type: 'input', package: pkg.id });
     return ok;
   }
 
@@ -606,7 +605,6 @@ export class PageScreen {
       }
     }
     this.#send({ type: 'log', package: holder.pkg, level: 'info', message: `${holder.pkg} gave back the keyboard and pointer.` });
-    this.#send({ type: 'input', package: null });
   }
 
   #onshapeUi(pkg: PagePackage, where: 'toolbar' | 'menu', items: unknown, own: (command: unknown) => boolean): ToolkitAnswer {

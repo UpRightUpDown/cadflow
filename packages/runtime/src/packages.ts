@@ -255,18 +255,21 @@ export class Packages {
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Stops the step of changes in the tab on screen, which takes back what it made, or else the
-    // newest task of a package's host that can be canceled, so it has no default key.
+    // newest task of a package's host that can be canceled, or else ends the newest call running in
+    // the tab on screen. A command has no time limit, so this is how the person ends one that hangs.
+    // It has no default key.
     options.commands.register({
       id: 'app.stop',
       title: 'Stop what is running',
       menu: { in: 'view.stop', onlyWhenAvailable: true },
-      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable),
-      // What to stop is settled when asked, in the tab asked in: a step that ends while the chain
-      // runs leaves nothing to stop, rather than a host task the person did not mean.
-      capture: () => ({ tab: this.pages.activeId(), task: this.pages.step() === null ? this.hosts.tasks().findLast((t) => t.cancelable)?.id : undefined }),
-      run: (_args, captured) => {
-        const { tab, task } = captured as { tab: number | null; task: string | undefined };
-        if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
+      // No package's handler can stop or hold the way out of a hung command.
+      unchained: true,
+      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable) || this.pages.newestCall() !== null,
+      run: () => {
+        const task = this.hosts.tasks().findLast((t) => t.cancelable)?.id;
+        const call = this.pages.newestCall();
+        const stopped = this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
+        if (!stopped) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
@@ -279,11 +282,9 @@ export class Packages {
   }
 
   // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.
-  // The package's commands wait as long as the person takes in the dialog.
   #guardPick(pick: (request: PickRequest) => Promise<string | null>) {
     return async (request: PickRequest) => {
-      this.pages.dialog(request.id, true);
-      const path = await pick(request).finally(() => this.pages.dialog(request.id, false));
+      const path = await pick(request);
       const problem = path === null ? null : pickedFileProblem(path, this.#guarded);
       if (problem) throw new OperationError('not-allowed', `cadflow cannot give that file to ${request.package}. ${problem}`);
       return path;

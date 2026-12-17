@@ -115,7 +115,7 @@ To try something without writing a command, run code in the package's world in t
 cadflow --user-folder /tmp/acme-run call packages.eval '{"id":"acme","code":"return (await cadflow.partStudio.features()).map((f) => f.name);"}'
 ```
 
-The answer has `result`, which must turn into JSON. Code that has not finished within 60 seconds fails with `failed`. If the code throws, the answer has `error` instead, with the error's `code`, such as a toolkit error's `wrong-place`, or `failed` when it has none, and its `message`. Add `"tab"` with an id from `tabs.list` to run it in another tab. This is how to read the model back after a change: ask the toolkit, through your own package, what is there now.
+The answer has `result`, which must turn into JSON. The code has no time limit. If it never finishes, switch to its tab and run **Stop what is running**, and the call fails with `canceled`. If the code throws, the answer has `error` instead, with the error's `code`, such as a toolkit error's `wrong-place`, or `failed` when it has none, and its `message`. Add `"tab"` with an id from `tabs.list` to run it in another tab. This is how to read the model back after a change: ask the toolkit, through your own package, what is there now.
 
 ## Look at it
 
