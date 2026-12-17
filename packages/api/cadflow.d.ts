@@ -1358,14 +1358,15 @@ export interface Commands {
   /**
    * Gives cadflow the code to run for one of your package's commands. cadflow runs it when the
    * person presses the command's key or picks it in the palette, or when an outside program runs
-   * it: page code in the tab on screen, or the tab an outside program named, host code in your host. The code gets the command's arguments: those an outside program gave,
-   * as changed by any package on the way, or an empty object. What the code returns, as JSON, is
-   * the command's answer to outside control. If it throws, the command fails with the error's
-   * message. A command in page code has no time limit. It ends when its code returns or throws,
-   * when its tab closes or loads again, when your package stops, or when the person runs Stop what
-   * is running, which fails it with `canceled`: cadflow does not stop its code then, and drops what
-   * it returns later. Handing over the same id again replaces
-   * the code. A command that is not in the manifest never runs.
+   * it: page code in the tab on screen, or the tab an outside program named, host code in your
+   * host. The code gets the command's arguments: those an outside program gave, as changed by any
+   * package on the way, or an empty object. What the code returns, as JSON, is the command's
+   * answer to outside control. If it throws, the command fails with the error's message. A command
+   * in page code has no time limit. It ends when its code returns or throws, when its tab closes
+   * or loads again, when your package stops, or when the person runs Stop what is running, which
+   * fails it with `canceled`: cadflow does not stop its code then, and drops what it returns
+   * later. Handing over the same id again replaces the code. A command that is not in the
+   * manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
    * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
