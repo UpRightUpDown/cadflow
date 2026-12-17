@@ -67,15 +67,8 @@ try {
     { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
   ]); return null;`);
   await evaluate('await cadflow.view.fit(); return null;');
-  // The block's part shows in the list a moment after the change.
-  const parts = await poll(
-    "the block's part in the Part Studio's list beside Part 1",
-    async () => {
-      const ids = (await evaluate('return (await cadflow.partStudio.parts()).map((p) => p.id);')) as string[];
-      return ids.length >= 2 ? ids : null;
-    },
-    20_000,
-  );
+  const parts = (await evaluate('return (await cadflow.partStudio.parts()).map((p) => p.id);')) as string[];
+  assert.ok(parts.length >= 2, `The block's part is in the Part Studio's list beside Part 1: ${JSON.stringify(parts)}`);
 
   // A note typed into the text box, and the tab's details copied with it.
   await run('acme.notes.panel.show');
