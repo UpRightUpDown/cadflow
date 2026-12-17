@@ -357,8 +357,9 @@ describe("the screen beside the page's reader", () => {
 
 // A page as Onshape draws a document: the body and the box the document sits in each fixed, so
 // each a stacking context, with cadflow's layer where page-dom.ts first puts it, last in the page.
-function stacked(document = true) {
-  type Box = { name: string; parentElement: Box | null; children: Box[]; style: Record<string, string>; append(child: Box): void; getAttribute(name: string): string | null; querySelector(selector: string): Box | null; isConnected: boolean };
+// `held` is false for a document area no longer inside Onshape's box.
+function stacked({ document = true, held = true } = {}) {
+  type Box = { name: string; parentElement: Box | null; children: Box[]; style: Record<string, string>; append(child: Box): void; closest(selector: string): Box | null; getAttribute(name: string): string | null; isConnected: boolean };
   const box = (name: string, parent: Box | null, style: Record<string, string> = {}): Box => {
     const made: Box = {
       name,
@@ -370,8 +371,8 @@ function stacked(document = true) {
         child.parentElement = made;
         made.children.push(child);
       },
+      closest: (selector) => (name === 'area' && held && selector === 'osx-row.os-content-container' ? content : null),
       getAttribute: (attribute) => (attribute === 'data-cadflow-screens' && name === 'layer' ? '' : null),
-      querySelector: (selector) => (name === 'content' && selector.includes('document-content-container') ? area : null),
       isConnected: true,
     };
     parent?.children.push(made);
@@ -380,21 +381,18 @@ function stacked(document = true) {
   const html = box('html', null);
   const body = box('body', html, { position: 'fixed' });
   const content = box('content', body, { position: 'fixed' });
-  const view = box('view', content, { position: 'absolute' });
-  const area = box('area', view, { position: 'absolute' });
+  const area = box('area', content, { position: 'absolute' });
   const layer = box('layer', html, { position: 'fixed' });
-  const style = (at: Box) => ({ position: 'static', zIndex: 'auto', opacity: '1', display: 'block', ...at.style });
   const root = {
     document: {
-      querySelector: (selector: string) =>
-        selector === 'osx-row.os-content-container' ? (document ? content : null) : selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null,
+      querySelector: (selector: string) => (selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null),
       querySelectorAll: () => [],
       body,
       documentElement: html,
     },
-    getComputedStyle: style,
+    getComputedStyle: (at: Box) => ({ position: at.style.position ?? 'static' }),
   };
-  return { html, content, view, layer, screen: onshapeScreen(root) };
+  return { html, content, layer, screen: onshapeScreen(root) };
 }
 
 describe('onshapeScreen.layer', () => {
@@ -403,17 +401,30 @@ describe('onshapeScreen.layer', () => {
     screen.layer();
     expect(layer.parentElement).toBe(content);
     expect(content.children.at(-1)).toBe(layer);
+    expect(layer.style.zIndex).toBeUndefined();
   });
 
-  it("leaves the layer where it is when the document's box is no longer fixed", () => {
+  it('puts the layer back in the box after Onshape takes it out', () => {
     const { html, content, layer, screen } = stacked();
-    content.style.position = 'relative';
     screen.layer();
-    expect(layer.parentElement).toBe(html);
+    // Onshape's redraw drops it, and page-dom.ts puts it back at the end of the page.
+    html.append(layer);
+    screen.layer();
+    expect(layer.parentElement).toBe(content);
+  });
+
+  it("leaves the layer where it is when the document's box is not fixed, or does not hold the document", () => {
+    const notFixed = stacked();
+    notFixed.content.style.position = 'relative';
+    notFixed.screen.layer();
+    expect(notFixed.layer.parentElement).toBe(notFixed.html);
+    const notHeld = stacked({ held: false });
+    notHeld.screen.layer();
+    expect(notHeld.layer.parentElement).toBe(notHeld.html);
   });
 
   it('leaves the layer where it is on a page with no document', () => {
-    const { html, layer, screen } = stacked(false);
+    const { html, layer, screen } = stacked({ document: false });
     screen.layer();
     expect(layer.parentElement).toBe(html);
   });

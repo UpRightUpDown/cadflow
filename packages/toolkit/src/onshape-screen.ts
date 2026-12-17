@@ -69,6 +69,9 @@ export interface OnshapeScreen {
   layer(): void;
 }
 
+// The area Onshape draws the document in, inside the splitter that holds its user panel.
+const documentArea = '.document-and-user-splitter-container > .document-content-container';
+
 export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const { root: any, use } = world;
   // The few parts of the page's DOM this uses, typed here: the toolkit is checked without the DOM library.
@@ -76,6 +79,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     getBoundingClientRect(): Rect;
     querySelector(selector: string): El | null;
     querySelectorAll(selector: string): Iterable<El>;
+    closest(selector: string): El | null;
     parentElement: El | null;
     append(...nodes: El[]): void;
     remove(): void;
@@ -116,22 +120,23 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     return found as Any;
   };
 
-  const computed = (element: El) => (any.getComputedStyle as (element: El) => Record<string, string | undefined>)(element);
-  // cadflow's layer, which page-dom.ts makes.
+  // cadflow's layer, which page-dom.ts makes, and the box it was last put in.
   let layerElement: El | null = null;
+  let layerBox: El | null = null;
 
   // Each piece is one thing found in Onshape's page, with the shape it must have.
   const pieces: Record<string, Piece> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
-    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
+    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element(documentArea) },
     // The box Onshape draws the document in. Fixed, so a stacking context: its dialogs and raised
     // controls stack inside it, and its menus, lists and tooltips over it from the body.
     documentBox: {
       places: ['onshape', 'partStudio', 'assembly'],
       find: () => {
-        const box = element('osx-row.os-content-container')();
-        if (computed(box).position !== 'fixed' || !box.querySelector('.document-and-user-splitter-container > .document-content-container')) throw shapeless();
+        const box = element(documentArea)().closest('osx-row.os-content-container');
+        const style = box && (any.getComputedStyle as (element: El) => { position: string })(box);
+        if (!box || style?.position !== 'fixed') throw shapeless();
         return box;
       },
     },
@@ -668,9 +673,13 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
     dialogForget: (id) => dialogs.forget(id),
     layer() {
-      const box = safely(() => use('documentBox') as El, null);
       if (!layerElement?.isConnected) layerElement = doc.querySelector('[data-cadflow-screens]');
-      if (!box || !layerElement) return;
+      // Already in its box, so nothing is read on this frame. Onshape taking the layer out, or a
+      // new document, has it placed again.
+      if (!layerElement || (layerBox?.isConnected && layerElement.parentElement === layerBox)) return;
+      const box = safely(() => use('documentBox') as El, null);
+      if (!box) return;
+      layerBox = box;
       if (layerElement.parentElement !== box) box.append(layerElement);
     },
   };
