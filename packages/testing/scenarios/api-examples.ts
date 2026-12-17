@@ -35,6 +35,8 @@ const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
 const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))].filter((id) => !declared.has(id));
+// The names examples give the workspaces they branch.
+const branchNames = [...new Set(examples.flatMap((example) => [...example.code.matchAll(/\.document\.branch\([^,]+, '([^']+)'\)/g)].map((m) => m[1]!)))];
 const manifest = {
   ...acmeManifest,
   // An example deletes the workspace it branched.
@@ -47,6 +49,8 @@ const manifest = {
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
     { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['variableStudio'] },
     { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
+    { id: 'acme.workspaces', title: 'List the workspaces', places: ['onshape'] },
+    { id: 'acme.deleteWorkspaces', title: 'Delete the workspaces examples left', places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
     ...examples.flatMap((example, index) => (example.tab ? [] : [{ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) }])),
@@ -63,6 +67,14 @@ cadflow.commands.handle('acme.tidy', async (args) => {
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
 cadflow.commands.handle('acme.place', async () => (await cadflow.document.info()).place);
+cadflow.commands.handle('acme.workspaces', async () => ({ open: (await cadflow.document.info()).workspaceId, all: await cadflow.document.workspaces() }));
+// An example that stops between branching and deleting may leave the tab in its branch: the tab
+// goes back to the run's own workspace first, as cadflow deletes no workspace open in it.
+cadflow.commands.handle('acme.deleteWorkspaces', async (args) => {
+  if (args.ids.includes((await cadflow.document.info()).workspaceId)) await cadflow.document.switchWorkspace(args.home);
+  for (const id of args.ids) await cadflow.document.deleteWorkspace(id);
+  return args.ids;
+});
 cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
@@ -101,6 +113,8 @@ const { client } = app;
 // What was there before the run, which it leaves. Without it, the run tidies nothing.
 let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
+// The workspaces there before the run, and the one its tab opened in.
+let workspaces: { open: string; all: { id: string; name: string }[] } | null = null;
 let inStudioTab = false;
 let inAssemblyTab = false;
 // acme's own tab, through DevTools, once an example needs it.
@@ -115,6 +129,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
+  workspaces = (await client.call(commandsRun, { id: 'acme.workspaces' })).result as typeof workspaces;
 
   // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.
   const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
@@ -206,6 +221,18 @@ try {
   await app.screenshot('after-examples');
 } finally {
   ownTab?.close();
+  // An example that failed before deleting the workspace it branched leaves it, maybe with the tab
+  // in it: the run deletes those first, by the names examples give them, and leaves the workspaces
+  // that were there before.
+  if (workspaces) {
+    const before = workspaces;
+    const now = (await client.call(commandsRun, { id: 'acme.workspaces' }).catch(() => null))?.result as typeof workspaces;
+    const ids = (now?.all ?? []).filter((w) => branchNames.includes(w.name) && !before.all.some((was) => was.id === w.id)).map((w) => w.id);
+    if (ids.length > 0) {
+      const left = await client.call(commandsRun, { id: 'acme.deleteWorkspaces', args: { ids, home: before.open } }).catch((error: unknown) => ({ result: String(error) }));
+      console.log(`  deleted the workspaces examples left: ${JSON.stringify(left.result)}`);
+    }
+  }
   // Leaves the Assembly and the Part Studio as they were.
   const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
   if (cleanup) {
