@@ -25,8 +25,6 @@ jobs:
       url: https://cadflow.dev
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       # Each page's "last updated" date comes from its last commit, so the build needs the history.
       - uses: actions/checkout@v4
@@ -36,7 +34,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # The site never runs Electron, so the install skips the desktop workspace's download of it.
+      - run: npm ci --ignore-scripts
       - run: npm run check:site
       # Wrangler runs from npx, pinned, rather than as a dependency, so every other job's npm ci
       # skips its download.

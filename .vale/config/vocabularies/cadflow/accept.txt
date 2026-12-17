@@ -29,7 +29,6 @@ Segoe
 semibold
 shaders
 subprotocol
-svgo
 (?i)ui
 undoable
 (?i)unpair(ing)?
