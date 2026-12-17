@@ -4,7 +4,7 @@
 // them; they change the end type and then Solid to Thin with real clicks, Onshape redraws the rows,
 // and the row stays. Closing the dialog takes the row away; editing Extrude 1 again, by a
 // double-click in the feature list, shows what was kept for it. A sketch and an Assembly's mate
-// dialog stay open past the shape check and are not turned off. Turning Acme supplier off takes its
+// dialog pass the shape check and are told, and nothing is turned off. Turning Acme supplier off takes its
 // stylesheet away. Then Globex panel breaks a dialog as Onshape changing it would, and cadflow takes
 // Globex's row and stylesheet out and says so once, while the dialog works on. Every dialog is
 // closed without its feature, so the document does not change.
@@ -24,7 +24,7 @@ const { client, document, assembly } = app;
 const evaluate = (code: string, id = 'acme.supplier') => app.evaluate(id, code);
 const drawn = () => app.drawn('acme.supplier');
 // Answers what `test`, run in the page, finds, once it finds something within 5 seconds.
-const until = (what: string, test: string) => poll(what, () => evaluate(test), 5000);
+const until = (what: string, test: string, id = 'acme.supplier') => poll(what, () => evaluate(test, id), 5000);
 // Where a leaf element with this text shows on top inside `within`, and not inside `not`, once it does.
 const spot = (text: string, within: string, not: string) =>
   until(
@@ -38,8 +38,10 @@ const spot = (text: string, within: string, not: string) =>
     }
     return null;`,
   ) as Promise<{ x: number; y: number }>;
-// Longer than the toolkit's shape check waits for a dialog to take its shape.
-const pastTheCheck = 'await new Promise((done) => setTimeout(done, 4000)); return null;';
+// The dialogs heard since `listen`, once there are more than `before`. A dialog is told only once it
+// has the shape the check looks for.
+const heardAfter = (what: string, before: number) =>
+  until(what, `return globalThis.heard.length > ${before} ? globalThis.heard : null;`) as Promise<{ feature: string; parameters: string[] }[]>;
 const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflow-screen]").length;';
 const styles = (id: string) => `return document.querySelectorAll('style[data-cadflow-style="${id}"]').length;`;
 
@@ -136,9 +138,10 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   tab.close();
 
-  // A sketch held open past the shape check is a dialog cadflow knows.
+  // A sketch's dialog has the shape the check looks for, so cadflow tells it.
+  const sketching = ((await evaluate('return globalThis.heard.length;')) as number);
   await evaluate("return await cadflow.onshape.run('newSketch');");
-  await evaluate(pastTheCheck);
+  saw(`a sketch's dialog was told: ${(await heardAfter("the sketch's dialog", sketching)).at(-1)!.feature}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
 
   // An Assembly's mate dialog is heard the same way.
@@ -147,8 +150,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', opening);
   await listen();
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');");
-  await evaluate(pastTheCheck);
-  const mate = (await evaluate('return globalThis.heard;')) as { feature: string; parameters: string[] }[];
+  const mate = await heardAfter('the mate dialog', 0);
   assert.equal(mate[0]?.feature, 'mate', `The mate dialog was not heard: ${JSON.stringify(mate)}`);
   assert.ok(mate[0].parameters.includes('mateType'), `The mate dialog's rows were not told: ${mate[0].parameters.join(', ')}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
@@ -171,19 +173,29 @@ try {
   assert.equal(await evaluate("return document.querySelectorAll('style[data-cadflow-style]').length;", 'globex.panel'), 0, "Acme's stylesheet outlived its package.");
   saw("turning Acme supplier off took its stylesheet away");
 
-  // Onshape changes its dialogs, as Globex panel makes it seem: each one opens without saying which
-  // feature it is. cadflow takes Globex's row and stylesheet out and says so once; the dialog works on.
+  // Onshape changes its dialogs, as Globex panel makes it seem: the open dialog, with Globex's row in
+  // it, stops saying which feature it is. cadflow takes Globex's row and stylesheet out and says so
+  // once; the dialog works on.
   await evaluate(
     `
     cadflow.screen.dialogRow({ feature: 'mate' }, () => 'Globex');
     cadflow.screen.css(':--dialog :--label { color: #d97706 !important; }');
-    new MutationObserver(() => document.querySelector('#feature-dialog[feature-type]')?.removeAttribute('feature-type')).observe(document.documentElement, { childList: true, subtree: true });
     return null;`,
     'globex.panel',
   );
   assert.equal(await evaluate(styles('globex.panel'), 'globex.panel'), 1, "Globex's stylesheet is not in the page.");
-  const changed = await logMark(client);
   await evaluate("return await cadflow.onshape.run('mate:FASTENED');", 'globex.panel');
+  assert.equal(await until("Globex's row in the mate dialog", rowShows, 'globex.panel'), 1, "Globex's row showed more than once in the mate dialog.");
+  const changed = await logMark(client);
+  await evaluate(
+    `
+    const strip = () => document.querySelector('#feature-dialog[feature-type]')?.removeAttribute('feature-type');
+    new MutationObserver(strip).observe(document.documentElement, { childList: true, subtree: true });
+    strip();
+    document.querySelector('#feature-dialog').append(document.createElement('div'));
+    return null;`,
+    'globex.panel',
+  );
   await logLine(client, "these are off: dialogShape", changed);
   const broken = await evaluate(
     `return [document.querySelectorAll('[data-cadflow-screen]').length, document.querySelectorAll('style[data-cadflow-style="globex.panel"]').length, !!document.querySelector('#feature-dialog')];`,

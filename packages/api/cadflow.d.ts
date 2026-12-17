@@ -1562,8 +1562,9 @@ export interface EventMap extends PackageEvents {
    * and checks. Your code may also change the dialog in Onshape's page itself, as any script on it
    * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
    * `data-parameter-id`, names Onshape may change without notice. cadflow checks each dialog that
-   * opens: if one is not as it expects, the event stops coming and the person is told once that
-   * part of cadflow is off.
+   * opens and tells it only once it is as cadflow expects. If one never is, or stops being so, the
+   * event stops coming and the person is told once that part of cadflow is off; Onshape's dialog
+   * stays open and works as before.
    */
   'dialog.opened': OpenDialog;
 }

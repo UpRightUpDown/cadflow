@@ -52,7 +52,7 @@ export interface OnshapeScreen {
    * expects, a sheet that uses one stays out. An unknown name is an error.
    */
   css(owner: string, text: string): ToolkitAnswer;
-  /** Tells each feature dialog as its rows show and as it goes; null while the dialogs are off. */
+  /** Tells each feature dialog once it has the shape cadflow relies on, and as it goes; null while the dialogs are off. */
   dialogs(fn: (event: DialogEvent) => void): (() => void) | null;
   /** The feature dialog open now, as `dialogs` told it, or null. */
   dialog(): Extract<DialogEvent, { type: 'opened' }> | null;
