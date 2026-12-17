@@ -393,6 +393,6 @@ export const windowScreenshot = defineOperation({
   args: z.object({}),
   result: screenshot,
   errors: {
-    'not-on-screen': 'The window is not drawn: it is covered, minimized or on a locked screen.',
+    'not-on-screen': 'The window is not drawn: it is covered, minimized or on a locked screen, or its page is busy.',
   },
 });

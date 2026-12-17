@@ -260,23 +260,21 @@ export class PackagePages {
   }
 
   /**
-   * Where a page is once it says: none for a page that shows no Onshape document. Null if it has
-   * not said within `within` ms, or it closed.
+   * Where a page is once it says: none for a page that shows no Onshape document, null once it
+   * closed or its process went. It waits as long as the page takes.
    */
-  placeOf(id: number, within: number): Promise<PagePlace | null> {
+  placeOf(id: number): Promise<PagePlace | null> {
     const known = this.#knownPlace(id);
     if (known !== undefined) return Promise.resolve(known);
     return new Promise((resolve) => {
       const wait = {
         page: id,
         done: (place: PagePlace | null) => {
-          clearTimeout(timer);
           this.#placeWaits.delete(wait);
           this.#wake(id);
           resolve(place);
         },
       };
-      const timer = setTimeout(() => wait.done(null), within);
       this.#placeWaits.add(wait);
       this.#wake(id);
     });

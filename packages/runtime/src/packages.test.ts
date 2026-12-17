@@ -682,12 +682,12 @@ describe('Packages', () => {
       expect(tab.awake).toEqual([true, false]);
     });
 
-    it('says where a page is once it has said so, at once for a page that is no document, and nothing for one that does not say in time', async () => {
+    it('says where a page is once it has said so, at once for a page that is no document, and nothing once its tab closed', async () => {
       const { packages } = setUp();
       page(packages, 3, 'https://example.com/');
       const shown = page(packages, 4);
-      const where = packages.pages.placeOf(4, 1000);
-      await expect(packages.pages.placeOf(3, 1000)).resolves.toBe('none');
+      const where = packages.pages.placeOf(4);
+      await expect(packages.pages.placeOf(3)).resolves.toBe('none');
       packages.pages.receive(4, { type: 'hello' });
       // While Onshape opens the document it reads onshape, which is not where the tab settles.
       packages.pages.receive(4, { type: 'opening', waits: true });
@@ -698,19 +698,22 @@ describe('Packages', () => {
       await expect(where).resolves.toBe('assembly');
       // Loading again, it is nowhere until it says, even none; loading somewhere that is no document says none.
       shown.load(doc);
-      await expect(packages.pages.placeOf(4, 10)).resolves.toBeNull();
-      const none = packages.pages.placeOf(4, 1000);
+      const none = packages.pages.placeOf(4);
       packages.pages.receive(4, { type: 'place', place: 'none' });
       await expect(none).resolves.toBe('none');
       shown.load(doc);
-      const left = packages.pages.placeOf(4, 1000);
+      const left = packages.pages.placeOf(4);
       shown.load('https://cad.onshape.com/signin');
       await expect(left).resolves.toBe('none');
-      // A crash ends the wait at once, long before its limit.
+      // A crash ends the wait, and so does closing.
       shown.load(doc);
-      const crashed = packages.pages.placeOf(4, 60_000);
+      const crashed = packages.pages.placeOf(4);
       packages.pages.gone(4);
       await expect(crashed).resolves.toBeNull();
+      packages.pages.receive(4, { type: 'hello' });
+      const closed = packages.pages.placeOf(4);
+      packages.pages.detach(4);
+      await expect(closed).resolves.toBeNull();
     });
 
     it('keeps a page awake while a step runs in it, and lets it go once the step ends or the page loads again', () => {

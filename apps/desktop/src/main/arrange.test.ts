@@ -27,7 +27,7 @@ function draw(layout: Layout, from: number | null = null): string {
 }
 
 // What every layout must be: what the schema takes, each id and tab once, the focus on a pane of
-// its space showing one of its tabs, and a zoom on a node that holds the focus.
+// its space showing one of its tabs, and a zoom on a node that holds the focus and is not the whole space.
 function holds(layout: Layout): Layout {
   const wrong: string[] = [];
   const ids: number[] = [];
@@ -41,6 +41,7 @@ function holds(layout: Layout): Layout {
     walk(each.root);
     if (each.root ? findNode(each.root, each.focus)?.kind !== 'pane' : each.focus !== null || each.zoom !== null) wrong.push(`space ${each.id} focuses no pane of its own`);
     if (each.zoom !== null && !findNode(findNode(each.root, each.zoom) ?? null, each.focus)) wrong.push(`space ${each.id} zooms away from its focus`);
+    if (each.zoom !== null && each.zoom === each.root?.id) wrong.push(`space ${each.id} zooms on the whole of it`);
   }
   if (!layoutSchema.safeParse(layout).success) wrong.push('the schema refuses it');
   if (new Set(ids).size !== ids.length) wrong.push('a pane or split id repeats');
@@ -70,6 +71,14 @@ describe('closing a tab', () => {
     const tree = x(20, pane(10, [1]), y(21, pane(11, [2]), pane(12, [3])));
     expect(currentSpace(holds(take(spaces(space(1, tree, 11, 11)), 2))).zoom).toBeNull();
     expect(currentSpace(holds(take(spaces(space(1, tree, 12, 21)), 2))).zoom).toBe(12);
+  });
+
+  it('ends a zoom once what it was on is the whole space', () => {
+    const two = spaces(space(1, x(20, pane(10, [1]), pane(11, [2])), 10, 10));
+    expect(currentSpace(holds(take(two, 2))).zoom).toBeNull();
+    expect(currentSpace(arrange(two, { type: 'merge' })).zoom).toBeNull();
+    const tree = x(20, pane(10, [1]), y(21, pane(11, [2]), pane(12, [3])));
+    expect(currentSpace(holds(take(spaces(space(1, tree, 12, 21)), 1))).zoom).toBeNull();
   });
 
   it('leaves a space empty, never removed, once its last tab closes', () => {
@@ -207,6 +216,10 @@ describe('panes and zoom', () => {
     expect(currentSpace(now).zoom).toBeNull();
     now = arrange(arrange(now, { type: 'zoom' }), { type: 'zoom' });
     expect(currentSpace(now).zoom).toBeNull();
+  });
+
+  it('does not zoom a space of one pane, which already fills the view', () => {
+    expect(currentSpace(arrange(spaces(space(1, pane(10, [1]))), { type: 'zoom' })).zoom).toBeNull();
   });
 
   it('stacks every tab of the space in the focused pane, and evens out splits by the panes side by side', () => {

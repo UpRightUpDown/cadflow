@@ -4,6 +4,7 @@ import type { Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { OperationError } from '@cadflow/runtime/operations';
 import { pageLayout } from '@cadflow/ui/layout';
+import { picture } from './drawn.ts';
 import { arrange, fit, focusedTab, insert, move, order, show, startLayout, step, take, topId } from './arrange.ts';
 
 /**
@@ -15,12 +16,7 @@ const isPackageTab = (url: string) => readPackageTabUrl(url) !== null;
 // The page an address names, without its query or fragment: a package tab's window place is kept by it.
 const pageOf = (url: string) => url.replace(/[?#].*$/, '');
 
-// tabs.open answers once the page has loaded, so a screenshot after it shows the page. A page that
-// keeps loading gets its answer after this long anyway.
-const longestLoad = 30_000;
-const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen.';
-// How long a picture waits for a page just opened to draw its first frame.
-const firstFrameWait = 2000;
+const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen, or the page is busy.';
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
 // Each page's tab, by the page's id, until the page is gone. It outlives a closing tab and a closed
@@ -30,6 +26,31 @@ const tabOfPage = new Map<number, number>();
 /** The tab a page is in, by the page's id, until the page is gone. */
 export function tabOf(page: number): number | undefined {
   return tabOfPage.get(page);
+}
+
+// Chromium's code for a load cut short, as when the page sends itself elsewhere while it loads.
+const aborted = -3;
+// Whether a page whose load was cut short loads after all: a page that sent itself elsewhere is
+// still loading, and loaded if it stops with a page finished and no failure. The page it left may
+// finish first, so only the stop decides. One that sends itself on once it has loaded answers at
+// its first address.
+function replaced(contents: WebContents): Promise<boolean> {
+  if (contents.isDestroyed() || !contents.isLoading()) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let finished = false;
+    let failed = false;
+    const finish = () => (finished = true);
+    const fail = (_event: unknown, code: number, _description: string, _url: string, mainFrame: boolean) => {
+      if (mainFrame && code !== aborted) failed = true;
+    };
+    const end = (ok: boolean) => {
+      contents.off('did-finish-load', finish).off('did-fail-load', fail).off('did-stop-loading', stopped).off('destroyed', gone);
+      resolve(ok);
+    };
+    const stopped = () => end(finished && !failed);
+    const gone = () => end(false);
+    contents.on('did-finish-load', finish).on('did-fail-load', fail).on('did-stop-loading', stopped).on('destroyed', gone);
+  });
 }
 
 interface Entry {
@@ -199,17 +220,26 @@ export class Tabs {
   }
 
   /** Opens a tab last in the focused pane, or at place `at` among the tabs of `pane`, while that pane stands. */
-  async open(url: string, options: { background?: boolean; wait?: boolean; pane?: number; at?: number; shown?: string } = {}): Promise<Tab> {
+  async open(url: string, options: { background?: boolean; pane?: number; at?: number; shown?: string } = {}): Promise<Tab> {
+    return this.#describe(this.#open(url, options).id);
+  }
+
+  /**
+   * Opens a tab as `open` does, and answers once its page has loaded, so a picture after it shows
+   * the page, or failed to: `loaded` says which.
+   */
+  async load(url: string): Promise<{ tab: Tab; loaded: boolean }> {
+    const { id, loaded } = this.#open(url, {});
+    const ok = await loaded;
+    return { tab: this.#describe(id), loaded: ok };
+  }
+
+  #open(url: string, options: { background?: boolean; pane?: number; at?: number; shown?: string }): { id: number; loaded: Promise<boolean> } {
     const entry = this.#add(url, options.shown);
     const loaded = this.#createView(entry);
     if (isPackageTab(url) && this.#places.has(this.#placeOf(entry))) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
     else this.#place(entry, { pane: options.pane, index: options.at }, options.background);
-    if (options.wait) {
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([loaded, new Promise((resolve) => (timer = setTimeout(resolve, longestLoad)))]);
-      clearTimeout(timer);
-    }
-    return this.#describe(entry.id);
+    return { id: entry.id, loaded };
   }
 
   /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
@@ -448,18 +478,17 @@ export class Tabs {
     const minimized = () => (entry.window ?? this.#window).isMinimized();
     if (!onScreen() || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
-    // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing. So does
-    // one just opened, such as a reopened tab, until its first frame: that gets a moment to come.
-    const end = Date.now() + firstFrameWait;
-    for (;;) {
-      const image = await live.capturePage().catch(() => null);
-      // The tab may have left the screen meanwhile; a picture of it would be of a hidden page.
+    // The tab may leave the screen while its page draws; a picture of it would be of a hidden page.
+    const stillShown = () => {
       if (live.isDestroyed() || !onScreen()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
       if (minimized()) throw new OperationError('not-on-screen', 'The window is minimized: restore it first.');
-      if (image && !image.isEmpty()) return image;
-      if (Date.now() >= end) throw new OperationError('not-on-screen', notDrawn);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    };
+    const image = await picture(live, notDrawn).catch((error: unknown) => {
+      stillShown();
+      throw error;
+    });
+    stillShown();
+    return image;
   }
 
   /**
@@ -632,12 +661,15 @@ export class Tabs {
     return { ...common, preload: this.#options.preload };
   }
 
-  #createView(entry: Entry): Promise<void> {
+  // Whether the page loaded. One that fails to load still has its tab, showing Chromium's error page.
+  #createView(entry: Entry): Promise<boolean> {
     const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url) });
     entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
-    // A page that fails to load still has its tab, showing Chromium's error page.
-    return view.webContents.loadURL(entry.url).catch(() => {});
+    return view.webContents.loadURL(entry.url).then(
+      () => true,
+      (error: { errno?: number }) => (error.errno === aborted ? replaced(view.webContents) : false),
+    );
   }
 
   #attach(entry: Entry, view: WebContentsView): void {
