@@ -37,10 +37,10 @@ try {
   assert.equal(on.package?.state, 'on');
   assert.equal((await edges())?.host?.state ?? 'stopped', 'stopped');
   saw('turned on, it is available, and describing it still started no host');
-  // The palette and keys offer no command that takes something they cannot give.
+  // The palette asks for what it takes with a form; a key needs a preset that gives it.
   assert.equal(on.takes, 'lengths');
   assert.equal((await client.call(commandsList, {})).commands.find((c) => c.id === 'acme.typed.short')?.takes, 'lengths');
-  saw('it takes lengths, which have no default, so the palette and keys do not offer it');
+  saw('it takes lengths, which have no default, so the palette asks for them and a key needs a preset');
 
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.typed.short', args: { lengths } }), { result: [0.31, 0.5, 1.9] });
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.typed.short', args: { lengths, under: 0.5 } }), { result: [0.31] });

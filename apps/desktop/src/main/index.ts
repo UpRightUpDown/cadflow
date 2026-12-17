@@ -7,7 +7,7 @@ import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
 import type { JsonObject } from '@cadflow/contracts/page';
-import { previewBounds, shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { previewBounds, shellCall, unshownText, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
@@ -490,13 +490,11 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
-sayFailures(commands, {
-  log: (text) => log.write('warn', 'cadflow', text),
-  // A package's failing command may have said so already.
-  warn: (text) => {
-    if (packages.notice?.text !== text) packages.pages.say(text, 'warning');
-  },
-});
+// A package's failing command may have said so already.
+const warnPerson = (text: string) => {
+  if (packages.notice?.text !== text) packages.pages.say(text, 'warning');
+};
+sayFailures(commands, { log: (text) => log.write('warn', 'cadflow', text), warn: warnPerson });
 packages.ownTabs = {
   show: (url) => browser.shell().tabs.show(url),
   close: async (url) => {
@@ -563,6 +561,10 @@ ipcMain.on(channels.preview, (event, value: unknown) => {
   const parsed = previewBounds.safeParse(value);
   if (parsed.success) shell.preview(parsed.data);
 });
+ipcMain.on(channels.unshown, (event, text: unknown) => {
+  const parsed = unshownText.safeParse(text);
+  if (shell?.isShellFrame(event) && parsed.success) warnPerson(parsed.data);
+});
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
   const parsed = tourAnchorSchema.nullable().safeParse(value);
   if (!shell?.isShellFrame(event) || !parsed.success || JSON.stringify(parsed.data) === JSON.stringify(tourAnchor)) return;
@@ -575,7 +577,7 @@ ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswe
   const parsed = shellCall.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
-    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell' }) };
+    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell', ...(parsed.data.shows ? { shows: true } : {}) }) };
   } catch (error) {
     const failure = error instanceof OperationError ? error : new OperationError('internal', 'Failed inside cadflow.');
     if (failure.code === 'internal') log.write('error', 'cadflow', `${parsed.data.name} failed: ${String(failure.cause ?? error)}`);

@@ -1,21 +1,14 @@
-import { isDeepStrictEqual } from 'node:util';
 import { getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { JsonObject } from '@cadflow/contracts/page';
+import { filledArgs, type ValueType } from '@cadflow/contracts/value-type';
 import { presetArgs, type Binding } from '@cadflow/contracts/shell';
 import { KeyDispatcher, resolveBindings, type UserBinding } from './bindings.ts';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
 import { OperationError } from './operations.ts';
-
-/** One of your bindings as keys.list showed it: its place in keys.json, its text-box choice and its preset. */
-interface Row {
-  entry: number;
-  inText: boolean;
-  args?: JsonObject;
-}
 
 const header = `// Your keys. Each entry binds keys to a command: { "keys": "Ctrl+Shift+T", "command": "tabs.reopen" }.
 // "command": "-tabs.reopen" takes away a binding cadflow suggested. The keys screen writes here too.
@@ -30,6 +23,13 @@ const fileEntry = z.object({ keys: z.string(), command: z.union([z.string(), pre
 const presetHelp = 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.';
 
 const commandValue = (command: string, args: JsonObject | undefined) => (args ? { id: command, args } : command);
+
+/** What a command of a package that is off takes, from its manifest. */
+export interface OffCommand {
+  title: string;
+  args: ValueType;
+  defaults?: Readonly<Record<string, string | number | boolean>>;
+}
 
 /**
  * Every binding: what the commands suggest, changed by the person's `keys.json`,
@@ -84,13 +84,16 @@ export class Keymap {
   #fileProblems: Problem[] = [];
 
   #off: ReadonlyMap<string, readonly string[]> = new Map();
+  #offTypes: ReadonlyMap<string, OffCommand> = new Map();
 
   /**
    * Works the bindings out again, as when a command is added. `off`: the commands of packages that
-   * are off, with the keys each suggests, kept until given again.
+   * are off, with the keys each suggests, kept until given again. `offTypes`: what those that
+   * declare their arguments take, so a preset for one is checked while its package is off too.
    */
-  refresh(off = this.#off): void {
+  refresh(off = this.#off, offTypes = this.#offTypes): void {
     this.#off = off;
+    this.#offTypes = offTypes;
     const { bindings, problems } = resolveBindings(
       this.#commands.suggested(),
       this.#entries,
@@ -112,17 +115,21 @@ export class Keymap {
     if (!chords) throw new OperationError('invalid-keys', `"${keys}" is not a key cadflow knows.`);
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
     if (args) this.#canHavePreset(command);
+    this.#check(command, args ?? {});
     const value = { keys: formatKeys(chords, this.#platform), command: commandValue(command, args), ...(inText ? { inText } : {}) };
     this.#save(() => ({ path: [this.#fileLength], value, insertAt: this.#fileLength }));
   }
 
-  /** `source` picks the row when your binding and cadflow's have the same keys; without it, yours. */
-  remove(keys: string, command: string, source?: 'you' | 'cadflow', row?: Row): void {
+  /**
+   * `source` picks the binding when yours and cadflow's have the same keys; without it, yours.
+   * `entry` picks which of yours, by its place in keys.json as keys.list gave it.
+   */
+  remove(keys: string, command: string, source?: 'you' | 'cadflow', entry?: number): void {
     const chords = parseKeys(keys, this.#platform);
     const text = chords ? formatKeys(chords, this.#platform) : keys;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
-      const own = source === 'cadflow' ? undefined : this.#own(command, same, row);
+      const own = source === 'cadflow' ? undefined : this.#own(command, same, entry);
       if (own) return { path: [own.index], value: undefined };
       if (source !== 'you' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
         return { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength };
@@ -133,11 +140,12 @@ export class Keymap {
 
   /**
    * Gives a binding new keys, a new preset or both in one save, so a failed save leaves the old
-   * binding in place. `source` says which row: your own binding has only what is given rewritten,
+   * binding in place. `source` says which binding: your own has only what is given rewritten,
    * keeping its comments and whether it runs in text boxes; a suggested one is taken away and yours
-   * added. `args` null takes a preset away.
+   * added. `args` null takes a preset away. The arguments the key will run with are checked against
+   * the command's types, so a key never holds a run that must fail.
    */
-  change(command: string, from: string, to: string | undefined, source: 'you' | 'cadflow', row?: Row, args?: JsonObject | null): void {
+  change(command: string, from: string, to: string | undefined, source: 'you' | 'cadflow', entry?: number, args?: JsonObject | null): void {
     if (to === undefined && args === undefined) throw new OperationError('invalid-args', 'Give new keys, a new preset or both.');
     if (source === 'cadflow' && to === undefined && args === null) throw new OperationError('invalid-args', 'A suggested binding has no preset to take away.');
     const chords = to === undefined ? undefined : parseKeys(to, this.#platform);
@@ -148,14 +156,16 @@ export class Keymap {
     const keys = chords ? formatKeys(chords, this.#platform) : text;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
-      const own = source === 'you' ? this.#own(command, same, row) : undefined;
+      const own = source === 'you' ? this.#own(command, same, entry) : undefined;
       if (own) {
+        this.#check(command, (args === undefined ? own.args : args) ?? {});
         return [
           ...(chords ? [{ path: [own.index, 'keys'], value: keys }] : []),
           ...(args === undefined ? [] : [{ path: [own.index, 'command'], value: commandValue(command, args ?? undefined) }]),
         ];
       }
       if (source === 'cadflow' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
+        this.#check(command, args ?? {});
         return [
           { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength },
           { path: [this.#fileLength + 1], value: { keys, command: commandValue(command, args ?? undefined) }, insertAt: this.#fileLength + 1 },
@@ -165,15 +175,24 @@ export class Keymap {
     });
   }
 
-  // One of your bindings: the one at `entry` in keys.json when given, and only if it still is that
-  // binding, with the same command, keys and text-box choice, so a change made to the file
-  // meanwhile is never applied to another entry.
-  #own(command: string, same: (b: { keys: string }) => boolean, row: Row | undefined) {
+  // One of your bindings: the one at `entry` in keys.json when given, and only while it still has
+  // that command and those keys, so a line moved since it was listed is refused. Two lines alike
+  // are told apart by place alone: delete the first by hand and the second takes its entry.
+  #own(command: string, same: (b: { keys: string }) => boolean, entry: number | undefined) {
     const matches = (e: UserBinding & { index: number }) => e.command === command && same(e);
-    if (!row) return this.#entries.find(matches);
-    const at = this.#entries.find((e) => e.index === row.entry);
-    if (at && matches(at) && (at.inText ?? false) === row.inText && isDeepStrictEqual(at.args, row.args)) return at;
+    if (entry === undefined) return this.#entries.find(matches);
+    const at = this.#entries.find((e) => e.index === entry);
+    if (at && matches(at)) return at;
     throw new OperationError('binding-not-found', 'keys.json has changed since that binding was listed. Look again.');
+  }
+
+  // Against the command's types: as registered while its package is on, from its manifest while off.
+  // A running package's command wins over an off one's of the same id, as it does when it runs.
+  #check(command: string, args: JsonObject): void {
+    const declared = this.#commands.has(command) ? undefined : this.#offTypes.get(command);
+    if (!declared) return this.#commands.check(command, args);
+    const filled = filledArgs(declared.title, declared.args, declared.defaults, args);
+    if ('error' in filled) throw new OperationError(filled.error.code, filled.error.message, { fields: filled.error.fields });
   }
 
   #canHavePreset(command: string): void {

@@ -149,9 +149,11 @@ describe('registerBrowserCommands', () => {
     await commands.run('acme.views', { source: 'shell', package: 'globex' }).catch(() => {});
     await commands.run('acme.broken', { source: 'shell' }).catch(() => {});
     await commands.run('acme.fine', { source: 'key' });
+    // A command's page in the palette shows its own failure, so it is only logged.
+    await commands.run('acme.views', { source: 'shell', shown: true }).catch(() => {});
     expect(said).toEqual(['No view is open.', 'No view is open.', 'acme.broken failed inside cadflow.']);
     // The log keeps what a bug threw, which the person is not shown.
-    expect(logged).toEqual(['acme.views: No view is open.', 'acme.views: No view is open.', 'acme.broken: TypeError: views is undefined']);
+    expect(logged).toEqual(['acme.views: No view is open.', 'acme.views: No view is open.', 'acme.broken: TypeError: views is undefined', 'acme.views: No view is open.']);
   });
 
   it("says a package's command cannot run now, but not cadflow's own, whose buttons show only when it can", async () => {

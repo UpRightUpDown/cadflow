@@ -154,7 +154,7 @@ export function registerBrowserOperations(
     const starting = () => {
       if (program !== undefined && !programs.allows(program, needed)) throw (refused = new OperationError('not-allowed', `The program no longer has ${needed} access, so ${id} did not start.`));
     };
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), starting, ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), starting, shown: caller.shows === true, ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
       // The refusal stands over what the chain did next, such as an answer its result does not allow.
       if (refused) throw refused;
       // A command whose package is installed but not on, or went off while its chain ran, says so.
@@ -270,13 +270,13 @@ export function registerBrowserOperations(
     keymap.add(keys, command, inText, args);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source, row, args }, caller) => {
+  operations.handle(keysChange, ({ command, from, to, source, entry, args }, caller) => {
     bindable(command, caller);
-    keymap.change(command, from, to, source, row, args);
+    keymap.change(command, from, to, source, entry, args);
     return {};
   });
-  operations.handle(keysRemove, ({ keys, command, source, row }) => {
-    keymap.remove(keys, command, source, row);
+  operations.handle(keysRemove, ({ keys, command, source, entry }) => {
+    keymap.remove(keys, command, source, entry);
     return {};
   });
   operations.handle(programsList, () => ({ programs: programs.list(), waiting: programs.waiting, problems: programs.problems }));

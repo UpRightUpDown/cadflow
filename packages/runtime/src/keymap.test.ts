@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { ValueType } from '@cadflow/contracts/value-type';
 import { Commands } from './commands.ts';
 import { Keymap } from './keymap.ts';
 
@@ -104,12 +105,12 @@ describe('Keymap', () => {
     const twins = '[\n  { "keys": "Ctrl+J", "command": "keys.open" },\n  { "keys": "Ctrl+J", "command": "keys.open", "inText": true }\n]';
     const { keymap, path } = keymapIn(twins);
     expect(keymap.bindings.filter((b) => b.source === 'you').map((b) => b.entry)).toEqual([0, 1]);
-    keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', { entry: 1, inText: true });
+    keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 1);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([
       { keys: 'Ctrl+J', command: 'keys.open' },
       { keys: 'Ctrl+M', command: 'keys.open', inText: true },
     ]);
-    keymap.remove('Ctrl+M', 'keys.open', 'you', { entry: 1, inText: true });
+    keymap.remove('Ctrl+M', 'keys.open', 'you', 1);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([{ keys: 'Ctrl+J', command: 'keys.open' }]);
   });
 
@@ -127,16 +128,10 @@ describe('Keymap', () => {
     }
   });
 
-  it('refuses a picked binding whose place now holds a different one, even with the same keys', () => {
-    const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open", "inText": true }\n]');
-    expect(() => keymap.remove('Ctrl+J', 'keys.open', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-  });
-
   it('refuses to change a binding whose place in keys.json now holds another', () => {
     const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open" }\n]');
-    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', { entry: 3, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    expect(() => keymap.remove('Ctrl+K', 'keys.open', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 3)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.remove('Ctrl+K', 'keys.open', 'you', 0)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
   });
 
   it("removes the row you picked when your binding and cadflow's have the same keys", () => {
@@ -178,22 +173,54 @@ describe('Keymap presets', () => {
     expect(readFileSync(path, 'utf8')).toBe(before);
   });
 
+  it("checks what a key will run its command with against the command's types when it is saved, naming each field", () => {
+    const short = { type: 'object' as const, properties: { lengths: { type: 'array' as const, items: { type: 'number' as const } }, under: { type: 'number' as const } }, required: ['lengths', 'under'] };
+    const { keymap, path } = keymapIn('[]', (commands) => commands.register({ id: 'acme.short', title: 'Find short edges', package: 'acme', args: short, defaults: { under: 2 }, run: () => {} }));
+    expect(() => keymap.add('Ctrl+J', 'acme.short')).toThrow(expect.objectContaining({ code: 'missing-args', fields: [{ path: 'lengths', message: 'Give a value for it' }] }));
+    expect(() => keymap.add('Ctrl+J', 'acme.short', false, { lengths: [1, 'x'] })).toThrow(expect.objectContaining({ code: 'invalid-args', fields: [expect.objectContaining({ path: 'lengths.1' })] }));
+    expect(() => keymap.add('Ctrl+J', 'acme.short', false, { lengths: [1], extra: 1 })).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+    expect(read(path)).toEqual([]);
+    keymap.add('Ctrl+J', 'acme.short', false, { lengths: [1] });
+    expect(() => keymap.change('acme.short', 'Ctrl+J', undefined, 'you', 0, null)).toThrow(expect.objectContaining({ code: 'missing-args' }));
+    expect(() => keymap.change('acme.short', 'Ctrl+J', undefined, 'you', 0, { under: 1 })).toThrow(expect.objectContaining({ code: 'missing-args' }));
+    keymap.change('acme.short', 'Ctrl+J', 'Ctrl+K', 'you', 0);
+    expect(read(path)).toEqual([{ keys: 'Ctrl+K', command: { id: 'acme.short', args: { lengths: [1] } } }]);
+  });
+
   it('changes a preset while its package is off', () => {
     const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } } }\n]');
     keymap.refresh(new Map([['acme.find', []]]));
-    keymap.change('acme.find', 'Ctrl+J', undefined, 'you', { entry: 0, inText: false, args: { under: 2 } }, { under: 0.5 });
+    keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, { under: 0.5 });
     expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 0.5 } } }]);
+  });
+
+  it("checks a preset against the command's manifest while its package is off", () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } } }\n]');
+    const args: ValueType = { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] };
+    keymap.refresh(new Map([['acme.find', []]]), new Map([['acme.find', { title: 'Find short edges', args }]]));
+    expect(() => keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, { under: 'two' })).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+    expect(() => keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, null)).toThrow(expect.objectContaining({ code: 'missing-args' }));
+    expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 2 } } }]);
+  });
+
+  it("checks a preset against a running package's command, not an off one's of the same id", () => {
+    const under: ValueType = { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] };
+    const name: ValueType = { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] };
+    const { keymap, path } = keymapIn(undefined, (commands) => commands.register({ id: 'acme.typed.short', title: 'Find short edges', package: 'acme.typed', args: under, run: () => {} }));
+    keymap.refresh(new Map([['acme.typed.short', []]]), new Map([['acme.typed.short', { title: 'Name it', args: name }]]));
+    expect(() => keymap.add('Ctrl+J', 'acme.typed.short', false, { name: 'x' })).toThrow(expect.objectContaining({ code: 'missing-args' }));
+    keymap.add('Ctrl+J', 'acme.typed.short', false, { under: 1 });
+    expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.typed.short', args: { under: 1 } } }]);
   });
 
   it('changes a preset in place, keeping comments and the text-box choice, and takes it away with null', () => {
     const { keymap, path } = withPackage('[\n  // short edges\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } }, "inText": true }\n]\n');
-    const row = { entry: 0, inText: true, args: { under: 2 } };
-    keymap.change('acme.find', 'Ctrl+J', undefined, 'you', row, { under: 0.5 });
+    keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, { under: 0.5 });
     expect(readFileSync(path, 'utf8')).toContain('// short edges');
     expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 0.5 } }, inText: true }]);
-    keymap.change('acme.find', 'Ctrl+J', 'Ctrl+K', 'you', { ...row, args: { under: 0.5 } });
+    keymap.change('acme.find', 'Ctrl+J', 'Ctrl+K', 'you', 0);
     expect(read(path)).toEqual([{ keys: 'Ctrl+K', command: { id: 'acme.find', args: { under: 0.5 } }, inText: true }]);
-    keymap.change('acme.find', 'Ctrl+K', undefined, 'you', { ...row, args: { under: 0.5 } }, null);
+    keymap.change('acme.find', 'Ctrl+K', undefined, 'you', 0, null);
     expect(read(path)).toEqual([{ keys: 'Ctrl+K', command: 'acme.find', inText: true }]);
   });
 
@@ -204,17 +231,6 @@ describe('Keymap presets', () => {
       { keys: 'Ctrl+Shift+F', command: '-acme.find' },
       { keys: 'Ctrl+Shift+F', command: { id: 'acme.find', args: { under: 1 } } },
     ]);
-  });
-
-  it('refuses to change or remove a preset that was edited since it was listed', () => {
-    const { keymap, path } = withPackage('[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } } }\n]');
-    writeFileSync(path, '[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 9 } } }\n]');
-    const row = { entry: 0, inText: false, args: { under: 2 } };
-    expect(() => keymap.remove('Ctrl+J', 'acme.find', 'you', row)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    expect(() => keymap.change('acme.find', 'Ctrl+J', 'Ctrl+K', 'you', row)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    expect(() => keymap.remove('Ctrl+J', 'acme.find', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    keymap.remove('Ctrl+J', 'acme.find', 'you', { ...row, args: { under: 9 } });
-    expect(read(path)).toEqual([]);
   });
 
   it('skips a preset it cannot read and names its line', () => {

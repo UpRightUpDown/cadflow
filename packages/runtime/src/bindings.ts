@@ -58,7 +58,7 @@ export function resolveBindings(
   const entries: Entry[] = [];
   for (const { command, keys, package: from } of suggested) {
     const chords = parseKeys(keys, platform);
-    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false, ...(from ? { package: from } : {}) });
+    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, source: 'cadflow', inText: false, ...(from ? { package: from } : {}) });
   }
   for (const { keys, command, inText, args, line, index } of user) {
     const chords = parseKeys(keys, platform);
@@ -99,7 +99,7 @@ export function resolveBindings(
         if (entries[i]!.source === 'cadflow' && entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
       }
     } else {
-      entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false, ...(index === undefined ? {} : { entry: index }), ...(args ? { args } : {}) });
+      entries.push({ keys: text, chords, command: id, source: 'you', inText: inText ?? false, ...(index === undefined ? {} : { entry: index }), ...(args ? { args } : {}) });
     }
   }
 
@@ -115,7 +115,7 @@ export function resolveBindings(
     problems,
     bindings: entries.map((entry, index) => {
       const clashes = entries.filter(
-        (other) => other !== entry && other.place === entry.place && (startsWith(other.chords, entry.chords) || startsWith(entry.chords, other.chords)),
+        (other) => other !== entry && (startsWith(other.chords, entry.chords) || startsWith(entry.chords, other.chords)),
       );
       const { chords: _chords, ...binding } = entry;
       return { ...binding, runs: runsWhen(index, false), runsInText: runsWhen(index, true), clashesWith: clashes.map((other) => other.command) };

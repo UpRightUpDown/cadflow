@@ -105,6 +105,30 @@ export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
 /** Words for the problems problemsWith found. */
 export const fieldsText = (problems: readonly FieldProblem[]) => problems.map(({ path, message }) => `${path || 'the value'}: ${message}`).join('; ');
 
+/**
+ * A command's arguments with its defaults put where nothing was given, or why cadflow refuses them:
+ * what is missing, or what does not fit. The palette checks with it before it closes to run one.
+ */
+export function filledArgs(
+  title: string,
+  type: ValueType,
+  defaults: Readonly<Record<string, unknown>> | undefined,
+  given: Readonly<Record<string, unknown>>,
+  chained = false,
+): { args: Record<string, unknown> } | { error: { code: 'missing-args' | 'invalid-args'; message: string; fields: FieldProblem[] } } {
+  const args: Record<string, unknown> = { ...given };
+  // Own fields only: a name such as constructor is a field like any other, not Object's.
+  const left = (name: string) => !Object.hasOwn(args, name) || args[name] === undefined;
+  for (const [name, value] of Object.entries(defaults ?? {})) if (left(name)) args[name] = value;
+  const missing: FieldProblem[] = (type.required ?? []).filter(left).map((name) => ({ path: name, message: 'Give a value for it' }));
+  // Only the caller leaves a field out; a package in its chain that drops one passed on arguments that do not fit.
+  if (missing.length > 0 && !chained) return { error: { code: 'missing-args', message: `${title} needs ${missing.map((m) => m.path).join(', ')}.`, fields: missing } };
+  const wrong = [...missing, ...problemsWith(type, args).filter((p) => !missing.some((m) => m.path === p.path))];
+  const which = chained ? 'the arguments a package in its chain passed on' : 'these arguments';
+  if (wrong.length > 0) return { error: { code: 'invalid-args', message: `${title} cannot take ${which}: ${fieldsText(wrong)}.`, fields: wrong } };
+  return { args };
+}
+
 /** Checks a value against a value type, and answers what is wrong with it in words, or null. */
 export function problemWith(type: ValueType, value: unknown): string | null {
   const problems = problemsWith(type, value);

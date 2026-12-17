@@ -1,8 +1,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import type { Binding, ShellState } from '@cadflow/contracts/shell';
 import { chordFromInput, formatKeys, type Chord, type KeyboardLayout } from '@cadflow/runtime/keys';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { failureMessage } from '../bridge.ts';
+
+/** Says which other commands the keys already run, before they are kept. */
+export function KeysTaken({ state, keys, other }: { state: ShellState; keys: string; other: (binding: Binding) => boolean }) {
+  const taken = state.bindings.filter((binding) => binding.keys === keys && other(binding));
+  if (taken.length === 0) return null;
+  const titles = taken.map((binding) => state.commands.find((c) => c.id === binding.command)?.title ?? binding.command);
+  return (
+    <Notice tone="warning">
+      {keys} is also {titles.join(', ')}. Once kept, the Keys screen shows which one runs.
+    </Notice>
+  );
+}
 
 // A binding, or a key setting, is at most this many presses long.
 const longest = 3;

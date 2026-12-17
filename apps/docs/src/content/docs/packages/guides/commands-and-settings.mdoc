@@ -49,7 +49,7 @@ While your command can run, its key is cadflow's: the key no longer reaches Onsh
 
 ## What a command answers
 
-The handler gets the command's arguments as an object. An outside program can give some, as in `cadflow call commands.run '{"id":"acme.turn","args":{"view":"top"}}'`, and a package wrapping the command can change them on the way. A key or the palette gives none, so the object is empty.
+The handler gets the command's arguments as an object. An outside program can give some, as in `cadflow call commands.run '{"id":"acme.turn","args":{"view":"top"}}'`, and a package wrapping the command can change them on the way. A key gives its preset, if the person saved one, and the palette gives what the person filled in on its form. Otherwise the object is empty.
 
 What the handler returns is the command's answer, as JSON: `cadflow call commands.run '{"id":"acme.count"}'` prints it. A handler may return nothing. If the handler throws, the command fails with the error's message, and outside control gets the error `failed`:
 
@@ -90,7 +90,7 @@ A command can say what it takes and what it answers, with the same types as a fu
 
 cadflow fills in the defaults and checks the arguments before your handler runs, and checks the answer before the caller gets it, so your handler never sees arguments the manifest does not allow. The caller gets `missing-args` for a required field with no default that it left out, `invalid-args` for one that does not fit, and `invalid-result` when your handler, or a package wrapping the command, answers something `result` does not allow. Each error's message names the fields, and outside control and the shell also get them in `fields`. A command without `args` or `result` takes any object and answers any JSON, unchecked.
 
-The palette, keys and menu do not offer a command with a required field that has no default, since they have nothing to give it, and cadflow refuses a manifest that suggests keys for one. `commands.describe` tells an outside program, or another package's developer, what a command takes and answers, its defaults and why it cannot run now, even while your package is off.
+The palette asks for the arguments with a form made from `args`: the simplest box for each field's type, its `description` under it, and its default as the box's hint. It shows what the command answers. The menu does not offer a command with a required field that has no default, and a key runs one only with a preset that gives that field: cadflow refuses a manifest that suggests keys for such a command, and a binding whose preset leaves the field out. `commands.describe` tells an outside program, or another package's developer, what a command takes and answers, its defaults and why it cannot run now, even while your package is off.
 
 ## Add a setting
 

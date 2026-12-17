@@ -7,7 +7,7 @@ import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
-import { KeyRecorder } from './KeyRecorder.tsx';
+import { KeyRecorder, KeysTaken } from './KeyRecorder.tsx';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
 
@@ -37,25 +37,16 @@ function Recorder({
   replacing: Binding | null;
   onDone: () => void;
 }) {
-  const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
   return (
     <KeyRecorder
       platform={state.platform}
       layout={state.keyboardLayout}
       onDone={onDone}
       keep={async (text) => {
-        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, row: rowOf(replacing) });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, ...entryOf(replacing) });
         else await call(keysAdd, { keys: text, command: command.id });
       }}
-      renderWarning={(text) => {
-        const taken = state.bindings.filter((b) => b.keys === text && (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id);
-        if (taken.length === 0) return null;
-        return (
-          <Notice tone="warning">
-            {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Once kept, the list shows which one runs.
-          </Notice>
-        );
-      }}
+      renderWarning={(text) => <KeysTaken state={state} keys={text} other={(b) => (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id} />}
     />
   );
 }
@@ -79,14 +70,14 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
 // the meantime cannot make the save act on another entry; keys.change refuses if it no longer matches.
 type Editing = { command: string; replacing: Binding | null } | null;
 
-const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText, ...(binding.args ? { args: binding.args } : {}) });
+const entryOf = (binding: Binding) => (binding.entry === undefined ? {} : { entry: binding.entry });
 
 // A preset's values on one line, such as under: "0.5 mm", count: 3.
 const presetText = (args: NonNullable<Binding['args']>) => Object.entries(args).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join(', ');
 
 /**
- * Every binding with its command, keys, place and source, where any of them can
- * be changed, added or removed.
+ * Every binding with its command, keys, the places it runs in and its source, where
+ * any of them can be changed, added or removed.
  */
 export function KeysScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
@@ -95,13 +86,13 @@ export function KeysScreen({ state }: { state: ShellState }) {
   const [refused, setRefused] = useState<{ id: string; command: string; message: string } | null>(null);
   const remove = (binding: Binding) => {
     setRefused(null);
-    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, row: rowOf(binding) }).catch((failure: unknown) =>
+    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, ...entryOf(binding) }).catch((failure: unknown) =>
       setRefused({ id: idOf(binding), command: binding.command, message: failureMessage(failure) }),
     );
   };
   const done = useCallback(() => setEditing(null), []);
-  // A key cannot name what a command must be given, so such a command shows only to remove a key
-  // someone bound to it by hand.
+  // Only a preset gives a key what a command must be given, and a preset is saved from the
+  // command's page in the palette, so such a command shows here only once a key is bound to it.
   const commands = state.commands.filter(
     (c) => (!c.takes || state.bindings.some((b) => b.command === c.id)) && matches(search, c.title, c.id, ...state.bindings.filter((b) => b.command === c.id).map((b) => b.keys)),
   );

@@ -19,7 +19,7 @@ ipcRenderer.on(channels.event, (_event, next: unknown) => {
 });
 
 const bridge = {
-  call: (name: string, args: unknown): Promise<unknown> => ipcRenderer.invoke(channels.call, { name, args } satisfies ShellCall),
+  call: (name: string, args: unknown, shows?: boolean): Promise<unknown> => ipcRenderer.invoke(channels.call, { name, args, shows } satisfies ShellCall),
   /** Calls back with every new state, starting with the latest one if it has come. */
   onState(listener: (state: ShellState) => void): () => void {
     const each = listener as (state: unknown) => void;
@@ -33,6 +33,7 @@ const bridge = {
     return () => eventListeners.delete(each);
   },
   setRecording: (recording: boolean) => ipcRenderer.send(channels.recording, recording),
+  sayUnshown: (text: string) => ipcRenderer.send(channels.unshown, text),
   setTourAnchor: (anchor: TourAnchor | null) => ipcRenderer.send(channels.tourAnchor, anchor),
   preview: (bounds: PreviewBounds) => ipcRenderer.send(channels.preview, bounds),
 };

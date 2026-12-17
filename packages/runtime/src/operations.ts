@@ -80,6 +80,8 @@ interface Caller {
   access: Access;
   /** Where the call came from: cadflow's own shell, or an outside program. */
   via: 'shell' | 'outside';
+  /** The shell's screen that asked shows the answer, a failure included. */
+  shows?: boolean;
   /** The paired program that called, by id. None is the shell, or a program holding the control file's token, as the person does. */
   program?: string;
 }

@@ -1054,6 +1054,11 @@ ${code}
           !m || removeCommands ? [] : [...m.commands, ...panelCommandsOf(m), ...tabCommandsOf(m)].map((c) => [c.id, c.keys ?? []] as const),
         ),
       ),
+      new Map(
+        next.flatMap(({ entry: { manifest: m }, removeCommands }) =>
+          !m || removeCommands ? [] : declaredCommands(m).flatMap((c) => (c.args ? [[c.id, { title: c.title, args: c.args, ...(c.defaults ? { defaults: c.defaults } : {}) }] as const] : [])),
+        ),
+      ),
     );
     this.pages.sync();
     // A package that stopped, turned off, broken or removed, takes its own tabs with it.
@@ -1534,7 +1539,7 @@ const offWords: Record<'off' | 'waiting' | 'invalid', string> = {
   invalid: 'cannot be used: its manifest has a mistake',
 };
 
-/** A typed command's required arguments that have no default, which the palette and keys cannot give. */
+/** A typed command's required arguments that have no default: what the palette's form asks for and a key's preset must give. */
 const takes = (c: Manifest['commands'][number]): string | undefined => {
   const needed = (c.args?.required ?? []).filter((name) => !c.defaults || !Object.hasOwn(c.defaults, name));
   return needed.length > 0 ? needed.join(', ') : undefined;
