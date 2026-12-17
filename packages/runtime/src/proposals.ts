@@ -49,6 +49,8 @@ function elsewhere(was: Observation, now: Observation): string | null {
 export class Proposals {
   readonly #world: ProposalWorld;
   readonly #kept: Kept[] = [];
+  // The fillets whose edges are being checked, each ended once its package goes off or is read again.
+  readonly #checking = new Set<{ id: string; revision: number; ended: boolean }>();
 
   constructor(world: ProposalWorld) {
     this.#world = world;
@@ -63,18 +65,16 @@ export class Proposals {
     const pkg = this.#world.running(made.package);
     const tab = this.#world.tabOf(made.page);
     if (!pkg || tab === undefined) throw new OperationError('off', `${made.package} stopped, or its tab closed, before the proposal was kept.`);
-    const before = await this.#observe(made.page, true);
-    if (before.place !== 'partStudio') throw new OperationError('wrong-place', 'A fillet is proposed in a Part Studio, and the tab on screen is an Assembly.');
     const { edges, radius } = made.asked;
-    const read = await this.#world.read(made.page, 'cadflow.partStudio.geometry', { ids: edges });
-    const items = Array.isArray(read) ? (read as ({ kind?: unknown } | null)[]) : [];
-    const at = edges.findIndex((_, index) => items[index]?.kind !== 'edge');
-    if (at !== -1) throw new OperationError('invalid-args', `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.`);
-    const now = await this.#observe(made.page, true);
-    if (!sameModel(before, now)) throw new OperationError('stale', 'The model changed while cadflow checked the edges. Propose it again.');
-    // The package may have gone off or been read again during the reads, after sync() last ran.
-    const still = this.#world.running(made.package);
-    if (still?.revision !== pkg.revision) throw new OperationError('off', `${made.package} stopped while cadflow checked the edges.`);
+    const checking = { id: made.package, revision: pkg.revision, ended: false };
+    this.#checking.add(checking);
+    let now: Observation;
+    try {
+      now = await this.#checkEdges(made.page, edges);
+      if (checking.ended) throw new OperationError('off', `${made.package} stopped while cadflow checked the edges.`);
+    } finally {
+      this.#checking.delete(checking);
+    }
     const when = new Date().toISOString();
     const proposal: Proposal = {
       id: randomUUID(),
@@ -92,8 +92,25 @@ export class Proposals {
     return structuredClone(proposal);
   }
 
-  /** Marks stale, for good, every proposal whose package went off or was read again. Called whenever packages change. */
+  /** The model the page shows, once each edge is found in it and it is read again unchanged. */
+  async #checkEdges(page: number, edges: string[]): Promise<Observation> {
+    const before = await this.#observe(page, true);
+    if (before.place !== 'partStudio') throw new OperationError('wrong-place', 'A fillet is proposed in a Part Studio, and the tab on screen is an Assembly.');
+    const read = await this.#world.read(page, 'cadflow.partStudio.geometry', { ids: edges });
+    const items = Array.isArray(read) ? (read as ({ kind?: unknown } | null)[]) : [];
+    const at = edges.findIndex((_, index) => items[index]?.kind !== 'edge');
+    if (at !== -1) throw new OperationError('invalid-args', `propose.fillet: edges.${at}: ${edges[at]} is not an edge of a part in this Part Studio.`);
+    const now = await this.#observe(page, true);
+    if (!sameModel(before, now)) throw new OperationError('stale', 'The model changed while cadflow checked the edges. Propose it again.');
+    return now;
+  }
+
+  /**
+   * Marks stale, for good, every proposal whose package went off or was read again, and ends the
+   * checks of those not kept yet. Called whenever packages change.
+   */
   sync(): void {
+    for (const checking of this.#checking) if (this.#world.running(checking.id)?.revision !== checking.revision) checking.ended = true;
     for (const k of this.#kept) {
       if (k.proposal.state !== 'proposed') continue;
       const reason = this.#packageChange(k);

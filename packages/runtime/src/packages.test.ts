@@ -2920,6 +2920,16 @@ describe('proposals', () => {
     expect(packages.proposals.list(undefined).map((p) => p.id)).toContain(made);
   });
 
+  it('keeps no fillet whose package went off while its edges were checked, even if it is back on by then', async () => {
+    const { packages, world, propose } = running();
+    world.duringGeometry = () => {
+      packages.turnOff('acme.rounds');
+      packages.turnOn('acme.rounds');
+    };
+    await propose();
+    expect(packages.proposals.list(undefined)).toEqual([]);
+  });
+
   it('goes stale as its package goes off, even if it is back on before anyone checks', async () => {
     const { packages, propose } = running();
     const id = idOf(await propose());
