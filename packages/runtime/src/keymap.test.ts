@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { ValueType } from '@cadflow/contracts/value-type';
 import { Commands } from './commands.ts';
 import { Keymap } from './keymap.ts';
 
@@ -191,6 +192,15 @@ describe('Keymap presets', () => {
     keymap.refresh(new Map([['acme.find', []]]));
     keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, { under: 0.5 });
     expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 0.5 } } }]);
+  });
+
+  it("checks a preset against the command's manifest while its package is off", () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } } }\n]');
+    const args: ValueType = { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] };
+    keymap.refresh(new Map([['acme.find', []]]), new Map([['acme.find', { title: 'Find short edges', args }]]));
+    expect(() => keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, { under: 'two' })).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+    expect(() => keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, null)).toThrow(expect.objectContaining({ code: 'missing-args' }));
+    expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 2 } } }]);
   });
 
   it('changes a preset in place, keeping comments and the text-box choice, and takes it away with null', () => {

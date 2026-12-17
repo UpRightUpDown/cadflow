@@ -2,6 +2,7 @@ import { getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { JsonObject } from '@cadflow/contracts/page';
+import { filledArgs, type ValueType } from '@cadflow/contracts/value-type';
 import { presetArgs, type Binding } from '@cadflow/contracts/shell';
 import { KeyDispatcher, resolveBindings, type UserBinding } from './bindings.ts';
 import type { Commands } from './commands.ts';
@@ -22,6 +23,13 @@ const fileEntry = z.object({ keys: z.string(), command: z.union([z.string(), pre
 const presetHelp = 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.';
 
 const commandValue = (command: string, args: JsonObject | undefined) => (args ? { id: command, args } : command);
+
+/** What a command of a package that is off takes, from its manifest. */
+export interface OffCommand {
+  title: string;
+  args: ValueType;
+  defaults?: Readonly<Record<string, string | number | boolean>>;
+}
 
 /**
  * Every binding: what the commands suggest, changed by the person's `keys.json`,
@@ -76,13 +84,16 @@ export class Keymap {
   #fileProblems: Problem[] = [];
 
   #off: ReadonlyMap<string, readonly string[]> = new Map();
+  #offTypes: ReadonlyMap<string, OffCommand> = new Map();
 
   /**
    * Works the bindings out again, as when a command is added. `off`: the commands of packages that
-   * are off, with the keys each suggests, kept until given again.
+   * are off, with the keys each suggests, kept until given again. `offTypes`: what those that
+   * declare their arguments take, so a preset for one is checked while its package is off too.
    */
-  refresh(off = this.#off): void {
+  refresh(off = this.#off, offTypes = this.#offTypes): void {
     this.#off = off;
+    this.#offTypes = offTypes;
     const { bindings, problems } = resolveBindings(
       this.#commands.suggested(),
       this.#entries,
@@ -104,7 +115,7 @@ export class Keymap {
     if (!chords) throw new OperationError('invalid-keys', `"${keys}" is not a key cadflow knows.`);
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
     if (args) this.#canHavePreset(command);
-    this.#commands.check(command, args ?? {});
+    this.#check(command, args ?? {});
     const value = { keys: formatKeys(chords, this.#platform), command: commandValue(command, args), ...(inText ? { inText } : {}) };
     this.#save(() => ({ path: [this.#fileLength], value, insertAt: this.#fileLength }));
   }
@@ -147,14 +158,14 @@ export class Keymap {
     this.#save(() => {
       const own = source === 'you' ? this.#own(command, same, entry) : undefined;
       if (own) {
-        this.#commands.check(command, (args === undefined ? own.args : args) ?? {});
+        this.#check(command, (args === undefined ? own.args : args) ?? {});
         return [
           ...(chords ? [{ path: [own.index, 'keys'], value: keys }] : []),
           ...(args === undefined ? [] : [{ path: [own.index, 'command'], value: commandValue(command, args ?? undefined) }]),
         ];
       }
       if (source === 'cadflow' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
-        this.#commands.check(command, args ?? {});
+        this.#check(command, args ?? {});
         return [
           { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength },
           { path: [this.#fileLength + 1], value: { keys, command: commandValue(command, args ?? undefined) }, insertAt: this.#fileLength + 1 },
@@ -173,6 +184,14 @@ export class Keymap {
     const at = this.#entries.find((e) => e.index === entry);
     if (at && matches(at)) return at;
     throw new OperationError('binding-not-found', 'keys.json has changed since that binding was listed. Look again.');
+  }
+
+  // Against the command's types: as registered while its package is on, from its manifest while off.
+  #check(command: string, args: JsonObject): void {
+    const declared = this.#off.has(command) ? this.#offTypes.get(command) : undefined;
+    if (!declared) return this.#commands.check(command, args);
+    const filled = filledArgs(declared.title, declared.args, declared.defaults, args);
+    if ('error' in filled) throw new OperationError(filled.error.code, filled.error.message, { fields: filled.error.fields });
   }
 
   #canHavePreset(command: string): void {

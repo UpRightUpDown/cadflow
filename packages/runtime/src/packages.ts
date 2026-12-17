@@ -1017,6 +1017,11 @@ ${code}
           !m || removeCommands ? [] : [...m.commands, ...panelCommandsOf(m), ...tabCommandsOf(m)].map((c) => [c.id, c.keys ?? []] as const),
         ),
       ),
+      new Map(
+        next.flatMap(({ entry: { manifest: m }, removeCommands }) =>
+          !m || removeCommands ? [] : declaredCommands(m).flatMap((c) => (c.args ? [[c.id, { title: c.title, args: c.args, ...(c.defaults ? { defaults: c.defaults } : {}) }] as const] : [])),
+        ),
+      ),
     );
     this.pages.sync();
   }
