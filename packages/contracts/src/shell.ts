@@ -104,6 +104,9 @@ const pixel = z.int32().nonnegative();
 export const previewBounds = z.object({ x: pixel, y: pixel, width: pixel, height: pixel }).nullable();
 export type PreviewBounds = z.infer<typeof previewBounds>;
 
+/** A failure the shell's screen could not show, which the address bar says instead: one short line. */
+export const unshownText = z.string().trim().min(1).transform((text) => text.slice(0, 300));
+
 const updateState = z.object({
   state: z.enum(['idle', 'checking', 'available', 'downloading', 'ready', 'failed']),
   version: z.string().optional(),

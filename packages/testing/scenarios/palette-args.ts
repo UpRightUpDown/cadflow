@@ -174,6 +174,7 @@ for (const theme of ['light', 'dark'] as const) {
     saw(`${theme}: with Acme typed turned off, Run said "${off}"`);
   } finally {
     overlay.close();
+    shellPage.close();
     await app.quit();
   }
 }

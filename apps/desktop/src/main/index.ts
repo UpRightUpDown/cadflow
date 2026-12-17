@@ -7,7 +7,7 @@ import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
 import { tabAwake, type JsonObject } from '@cadflow/contracts/page';
-import { previewBounds, shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { previewBounds, shellCall, unshownText, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
@@ -576,7 +576,8 @@ ipcMain.on(channels.preview, (event, value: unknown) => {
   if (parsed.success) shell.preview(parsed.data);
 });
 ipcMain.on(channels.unshown, (event, text: unknown) => {
-  if (shell?.isShellFrame(event) && typeof text === 'string') warnPerson(text.slice(0, 300));
+  const parsed = unshownText.safeParse(text);
+  if (shell?.isShellFrame(event) && parsed.success) warnPerson(parsed.data);
 });
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
   const parsed = tourAnchorSchema.nullable().safeParse(value);

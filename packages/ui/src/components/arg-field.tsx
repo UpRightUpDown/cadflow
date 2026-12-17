@@ -38,6 +38,7 @@ export function ArgField({
   const props = {
     id,
     'aria-invalid': problems !== undefined,
+    'aria-required': field.required || undefined,
     'aria-describedby': [help ? helpId : undefined, problems ? errorId : undefined].filter(Boolean).join(' ') || undefined,
   };
   let box: ReactNode;
@@ -79,7 +80,8 @@ export function ArgField({
         </p>
       )}
       {problems && (
-        <Notice id={errorId} tone="error">
+        // Read with its box, which it describes; the refusal under the form is the one read out at once.
+        <Notice id={errorId} tone="error" role={undefined}>
           {problems.join(' ')}
         </Notice>
       )}
