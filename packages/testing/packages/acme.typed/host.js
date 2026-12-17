@@ -1,4 +1,4 @@
-// Acme typed' host code. The arguments arrive checked, with their defaults filled in.
+// Acme typed's host code. The arguments arrive checked, with their defaults filled in.
 
 cadflow.commands.handle('acme.typed.short', ({ lengths, under, strict }) => lengths.filter((length) => (strict ? length < under : length <= under)));
 

@@ -1,4 +1,4 @@
-// Acme typed' page code, in each Onshape document tab while it is on.
+// Acme typed's page code, in each Onshape document tab while it is on.
 
 cadflow.commands.handle('acme.typed.selected', async () => ({ edges: (await cadflow.selection.items()).filter((item) => item.kind === 'edge').length }));
 

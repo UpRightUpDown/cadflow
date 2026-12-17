@@ -10,6 +10,7 @@ import { commandsDescribe, commandsList, commandsRun } from '@cadflow/contracts/
 import { main } from '@cadflow/control/cli';
 import { ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
@@ -28,23 +29,23 @@ try {
   assert.equal((await edges())?.host, undefined);
   assert.deepEqual(await refusal(client.call(commandsRun, { id: 'acme.typed.short', args: { lengths } })), { code: 'package-off', message: 'Find short edges cannot run: Acme typed is turned off.' });
   assert.deepEqual(await refusal(client.call(commandsDescribe, { id: 'acme.typed.none' })), { code: 'command-not-found', message: 'There is no command named acme.typed.none.' });
-  console.log('  described Find short edges while Acme typed was off, with its defaults and answer, and started no host; running it said package-off');
+  saw('described Find short edges while Acme typed was off, with its defaults and answer, and started no host; running it said package-off');
 
   await client.call(packagesTurnOn, { id: 'acme.typed' });
   const on = (await client.call(commandsDescribe, { id: 'acme.typed.short' })).command;
   assert.equal(on.available, true);
   assert.equal(on.package?.state, 'on');
   assert.equal((await edges())?.host?.state ?? 'stopped', 'stopped');
-  console.log('  turned on, it is available, and describing it still started no host');
+  saw('turned on, it is available, and describing it still started no host');
   // The palette and keys offer no command that takes something they cannot give.
   assert.equal(on.takes, 'lengths');
   assert.equal((await client.call(commandsList, {})).commands.find((c) => c.id === 'acme.typed.short')?.takes, 'lengths');
-  console.log('  it takes lengths, which have no default, so the palette and keys do not offer it');
+  saw('it takes lengths, which have no default, so the palette and keys do not offer it');
 
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.typed.short', args: { lengths } }), { result: [0.31, 0.5, 1.9] });
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.typed.short', args: { lengths, under: 0.5 } }), { result: [0.31] });
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.typed.short', args: { lengths, strict: false } }), { result: [0.31, 0.5, 1.9, 2] });
-  console.log('  with the default limit of 2 mm, strict, it found 3 edges; with 0.5 mm, 1; with the limit included, 4');
+  saw('with the default limit of 2 mm, strict, it found 3 edges; with 0.5 mm, 1; with the limit included, 4');
 
   const missing = await refusal(client.call(commandsRun, { id: 'acme.typed.short', args: {} }));
   assert.deepEqual(missing, { code: 'missing-args', message: 'Find short edges needs lengths.', fields: [{ path: 'lengths', message: 'Give a value for it' }] });
@@ -53,16 +54,16 @@ try {
   assert.deepEqual(malformed && typeof malformed === 'object' ? malformed.fields?.map((f) => f.path) : [], ['lengths.1']);
   const sloppy = await refusal(client.call(commandsRun, { id: 'acme.typed.sloppy', args: { lengths } }));
   assert.equal(sloppy && typeof sloppy === 'object' ? sloppy.code : sloppy, 'invalid-result');
-  console.log(`  refused: ${JSON.stringify(missing)}; ${JSON.stringify(malformed)}; ${JSON.stringify(sloppy)}`);
+  saw(`refused: ${JSON.stringify(missing)}; ${JSON.stringify(malformed)}; ${JSON.stringify(sloppy)}`);
 
   assert.deepEqual(await client.call(commandsRun, { id: 'acme.typed.echo', args: { anything: [1, 'a', null] } }), { result: { anything: [1, 'a', null] } });
-  console.log('  a command without types took any arguments and answered them, as before');
+  saw('a command without types took any arguments and answered them, as before');
 
   const page = (await client.call(commandsDescribe, { id: 'acme.typed.selected' })).command;
   assert.equal(page.available, false);
   assert.equal(page.unavailable?.code, 'not-available');
   assert.deepEqual(await refusal(client.call(commandsRun, { id: 'acme.typed.selected' })), { code: 'not-available', message: page.unavailable?.message });
-  console.log(`  its Part Studio command, with no document on screen: ${page.unavailable?.message}`);
+  saw(`its Part Studio command, with no document on screen: ${page.unavailable?.message}`);
 
   // The command line and MCP call the same operation.
   const printed: string[] = [];
@@ -76,7 +77,7 @@ try {
   });
   const described = ((await mcp.json()) as { result: { structuredContent: { command: { args: unknown } } } }).result.structuredContent.command;
   assert.deepEqual(described.args, on.args);
-  console.log('  the command line and MCP described the same command');
+  saw('the command line and MCP described the same command');
 } finally {
   await app.quit();
 }
