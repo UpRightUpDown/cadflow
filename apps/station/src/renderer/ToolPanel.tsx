@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
-import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { argsOf, fieldsOf, givenProblems, problemsByField, startingEntries, type Entries } from '@cadflow/ui/args-form';
+import { ArgField } from '@cadflow/ui/components/arg-field';
 import { Notice } from '@cadflow/ui/components/notice';
-import { NumberField } from '@cadflow/ui/components/number-field';
-import { Input } from '@cadflow/ui/components/input';
-import { Switch } from '@cadflow/ui/components/switch';
+import { ResultView } from '@cadflow/ui/components/result-view';
 import { Textarea } from '@cadflow/ui/components/textarea';
 import type { Json, RunView, StationState, Target, Tool } from '../shared/state.ts';
-import { argsOf, fieldsOf, problemsByField, startingEntries, type Entries, type Field } from './args-form.ts';
-import { ResultView } from './ResultView.tsx';
 
 const ask = window.station.request;
 
@@ -45,7 +42,7 @@ function ArgsForm({ tool, target, run, elsewhere }: { tool: Tool; target: Target
   const [text, setText] = useState('{}');
   const [mistake, setMistake] = useState<string | null>(null);
   const running = run !== null && going(run);
-  const problems = problemsByField(fields ?? [], run?.error?.fields ?? []);
+  const problems = problemsByField(fields ?? [], run?.error ? givenProblems({ code: run.error.code, fields: run.error.fields ?? [] }) : []);
   const submit = () => {
     const send = (args: Record<string, Json>) => void ask({ type: 'run', tool: description.id, target, args });
     if (fields) return send(argsOf(fields, entries));
@@ -82,7 +79,7 @@ function ArgsForm({ tool, target, run, elsewhere }: { tool: Tool; target: Target
         <p className="text-xs text-muted-foreground">It takes no arguments.</p>
       ) : (
         fields.map((field) => (
-          <FieldRow key={field.name} field={field} entry={entries[field.name]} problems={problems.get(field.name)} onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))} />
+          <ArgField key={field.name} field={field} entry={entries[field.name]} problems={problems.get(field.name)} onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))} />
         ))
       )}
       <div className="flex gap-2">
@@ -103,70 +100,6 @@ function ArgsForm({ tool, target, run, elsewhere }: { tool: Tool; target: Target
         !tool.available && <p className="text-xs text-muted-foreground">cadflow says it cannot run here now. Run it to see why.</p>
       )}
     </form>
-  );
-}
-
-function FieldRow({ field, entry, problems, onChange }: { field: Field; entry: string | boolean | undefined; problems: string[] | undefined; onChange: (entry: string | boolean) => void }) {
-  const id = `arg-${field.name}`;
-  const helpId = `${id}-help`;
-  const errorId = `${id}-error`;
-  const text = typeof entry === 'string' ? entry : '';
-  const fallback = field.fallback === undefined ? undefined : String(field.fallback);
-  // A switch always says on or off, so only a box can be left empty.
-  const empty = field.required || field.kind === 'switch' ? undefined : fallback === undefined ? 'You can leave it out.' : `Left empty, it is ${fallback}.`;
-  const help = [field.type.description, field.kind === 'list' ? 'Separate them with commas.' : field.kind === 'json' ? 'Write it as JSON.' : undefined, empty]
-    .filter((part): part is string => part !== undefined && part !== '')
-    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
-    .join(' ');
-  const props = {
-    id,
-    'aria-invalid': problems !== undefined,
-    'aria-describedby': [help ? helpId : undefined, problems ? errorId : undefined].filter(Boolean).join(' ') || undefined,
-  };
-  let box: React.ReactNode;
-  switch (field.kind) {
-    case 'switch':
-      box = <Switch {...props} checked={entry === true} onCheckedChange={onChange} />;
-      break;
-    case 'choice':
-      box = (
-        <NativeSelect {...props} value={text} onChange={(event) => onChange(event.target.value)}>
-          <option value="">{fallback === undefined ? 'Leave out' : `Default (${fallback})`}</option>
-          {field.type.enum?.map((value) => (
-            <option key={value} value={String(value)}>
-              {value}
-            </option>
-          ))}
-        </NativeSelect>
-      );
-      break;
-    case 'number':
-      box = <NumberField {...props} placeholder={fallback} value={text} onChange={(event) => onChange(event.target.value)} />;
-      break;
-    case 'json':
-      box = <Textarea {...props} className="font-mono" placeholder={fallback} value={text} onChange={(event) => onChange(event.target.value)} />;
-      break;
-    default:
-      box = <Input {...props} placeholder={fallback} value={text} onChange={(event) => onChange(event.target.value)} />;
-  }
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-medium text-foreground">
-        {field.name}
-        {field.required && <span className="text-muted-foreground"> (needed)</span>}
-      </label>
-      {box}
-      {help && (
-        <p id={helpId} className="text-xs text-muted-foreground">
-          {help}
-        </p>
-      )}
-      {problems && (
-        <p id={errorId} className="text-xs text-destructive">
-          {problems.join(' ')}
-        </p>
-      )}
-    </div>
   );
 }
 

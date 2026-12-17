@@ -43,7 +43,7 @@ The list under **Tools** shows the packages' commands for that target. **Not her
 
 ## Run a command
 
-Select a tool, fill in its arguments and click its **Run** button. The station shows each argument the command declares as a box that fits its type. A box you leave empty is left out, so cadflow fills in its default. The help under the box gives that default. A switch starts at its default. A command that declares no arguments takes them as JSON.
+Select a tool, fill in its arguments and click its **Run** button. The station shows each argument the command declares as a box that fits its type. A box you leave empty is left out, so cadflow fills in its default. The help under the box gives that default. A switch starts at its default and is sent only when you change it, and a yes or no with no default is a choice you can leave out. The form is the one the palette shows. A command that declares no arguments takes them as JSON.
 
 The station checks nothing itself. cadflow checks the arguments before the command runs. When they do not fit, the run fails and the station shows what cadflow says of each field under that field. When cadflow refuses a command for another reason, such as the wrong kind of tab, the station shows cadflow's message and its error code. [The manifest reference](/packages/reference/manifest/) says how a command declares its arguments.
 
