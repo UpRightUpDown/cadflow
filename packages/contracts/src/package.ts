@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
-import { problem, tabId, tabNotFound } from './operations.ts';
+import { pagePlace, problem, tabId, tabNotFound } from './operations.ts';
 import { fieldName, problemWith, valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -44,9 +44,6 @@ export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variab
 export type Place = z.infer<typeof place>;
 /** Each place as the person reads it. */
 export const placeNames: Record<Place, string> = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', variableStudio: 'Variable Studios', drawing: 'Drawings' };
-
-/** Where the tab on screen is: `none` for a page that is not an Onshape document. */
-export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');

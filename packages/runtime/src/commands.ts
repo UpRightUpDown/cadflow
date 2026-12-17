@@ -7,10 +7,6 @@ import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
 import { failureOf, OperationError } from './operations.ts';
 
-interface Asked {
-  args: JsonObject;
-}
-
 /** A named action. Packages add theirs the same way. */
 interface CommandSpec {
   id: string;
@@ -19,15 +15,17 @@ interface CommandSpec {
   package?: string;
   /** Suggested keys, such as `Mod+T`, where Mod is Cmd on macOS and Ctrl elsewhere. */
   keys?: string[];
-  /** Whether it can run now. A command that cannot is hidden from the palette. */
+  /** Whether it can run now, as asked: in the tab named, or else the tab on screen. A command that cannot is hidden from the palette. */
   available?: (asked: Asked) => boolean;
   /** Why it cannot run now, asked only when it cannot. Without it, the reason is not-available. */
-  unavailable?: () => Unavailable | undefined;
+  unavailable?: (asked: Asked) => Unavailable | undefined;
   /**
-   * What it acts on, taken when it is asked for, such as the tab on screen. Its chain may take a
-   * while, and the person may switch tabs meanwhile; the command still acts on what they meant.
+   * What it acts on, taken when it is asked for, such as the tab on screen or the tab named. Its
+   * chain may take a while, and the person may switch tabs meanwhile; the command still acts on what they meant.
    */
   capture?: (asked: Asked) => unknown;
+  /** It acts in a tab, so a caller may name the tab instead of the one on screen. One without it refuses a named tab. */
+  inTab?: boolean;
   /**
    * Only the person runs it, from a key or the shell: outside control is refused, as for approving
    * its own changes. It runs without packages' handlers, so none can stop, change or hold what the person chose.
@@ -65,7 +63,23 @@ interface Unavailable {
  * Packages set it; without one a command just runs. `settle` checks what the chain ended with, and
  * throws for an answer the command may not give, so a chain tells its packages only a checked answer.
  */
-type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, options: { unchained: boolean; settle: (outcome: Outcome) => Outcome }) => Promise<Outcome>;
+type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, options: { unchained: boolean; settle: (outcome: Outcome) => Outcome; tab?: number }) => Promise<Outcome>;
+
+/** How a command was asked for, before its chain: its arguments, and the tab a caller named, never one taken from what is on screen. */
+export interface Asked {
+  args: JsonObject;
+  tab?: number;
+}
+
+/** How a command is asked for. */
+interface RunOptions {
+  args?: JsonObject;
+  source: CommandSource;
+  /** The tab it runs in, and its chain with it, instead of the tab on screen. */
+  tab?: number;
+  /** Called just before the command's own code starts, after its chain; throwing stops it there. */
+  starting?: () => void;
+}
 
 /** What commands.describe tells of a registered command, before the owner's own details. */
 interface CommandDescription {
@@ -126,6 +140,11 @@ export class Commands {
     return this.#specs.get(id)?.takes;
   }
 
+  /** Whether the command acts in a tab, so a caller may name the tab. */
+  inTab(id: string): boolean {
+    return this.#specs.get(id)?.inTab === true;
+  }
+
   /** Whether only the person may run the command, so only they may bind a key to it. */
   forPerson(id: string): boolean {
     return this.#specs.get(id)?.person === true;
@@ -142,13 +161,14 @@ export class Commands {
     );
   }
 
-  list(bindings: readonly Binding[]): CommandInfo[] {
+  /** Every command, and whether it can run now: in the tab named, which only a command that acts in a tab can, or else the tab on screen. */
+  list(bindings: readonly Binding[], tab?: number): CommandInfo[] {
     return [...this.#specs.values()].map((spec) => ({
       id: spec.id,
       title: spec.title,
       // A preset's keys run the command with other arguments than the palette gives it.
       keys: bindings.filter((b) => b.command === spec.id && b.runs && !b.args).map((b) => b.keys),
-      available: spec.available?.({ args: {} }) ?? true,
+      available: tab === undefined || spec.inTab === true ? (spec.available?.({ args: {}, ...(tab === undefined ? {} : { tab }) }) ?? true) : false,
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
       ...(spec.accepts ? { accepts: spec.accepts } : {}),
@@ -166,7 +186,7 @@ export class Commands {
       // A preset's keys run the command with other arguments, as in list.
       keys: bindings.filter((b) => b.command === id && b.runs && !b.args).map((b) => b.keys),
       available,
-      ...(available ? {} : { unavailable: whyNot(spec) }),
+      ...(available ? {} : { unavailable: whyNot(spec, { args: {} }) }),
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
       ...(spec.accepts ? { accepts: spec.accepts } : {}),
@@ -195,24 +215,27 @@ export class Commands {
    * arguments or stop it; one only the person runs goes straight to its code. Answers what it gave
    * back, and the package that stopped it if one did.
    */
-  run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+  run(id: string, options: RunOptions): Promise<Outcome> {
     // A key or the shell is the person, whatever a program's call left behind where it reached cadflow.
     return options.source === 'outside' ? this.#run(id, options) : onBehalfOf([], () => this.#run(id, options));
   }
 
-  async #run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
+  async #run(id: string, options: RunOptions): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
     const done = { command: id, source: options.source };
-    const asked = { args: options.args ?? {} };
     const refuse = (error: OperationError) => {
       // Not offered to the chain, but a button that asked for it hears why.
       this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
       return error;
     };
+    // A command that does not act in a tab is refused one, rather than run somewhere else.
+    if (options.tab !== undefined && !spec.inTab) throw refuse(new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`));
+    const tab = options.tab === undefined ? {} : { tab: options.tab };
+    const asked: Asked = { args: options.args ?? {}, ...tab };
     if (!(spec.available?.(asked) ?? true)) {
-      const { code, message } = whyNot(spec);
+      const { code, message } = whyNot(spec, asked);
       throw refuse(new OperationError(code, message));
     }
     let args: JsonObject;
@@ -222,7 +245,7 @@ export class Commands {
       throw refuse(error as OperationError);
     }
     const event: CommandEvent = { command: id, args, source: options.source };
-    const captured = spec.capture?.({ args });
+    const captured = spec.capture?.({ args, ...tab });
     // The command may have gone while the chain ran, as when a handler turned its package off, or
     // come back as another version, as when its package reloaded: then it does not run, since the
     // caller asked for this one. A tab's answer ends the chain, so the command runs for whoever
@@ -231,7 +254,9 @@ export class Commands {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
-      const value = await spec.run(checkedArgs(spec, passed.args, true), captured);
+      const checked = checkedArgs(spec, passed.args, true);
+      options.starting?.();
+      const value = await spec.run(checked, captured);
       return checkedResult(spec, value, spec.package ?? 'cadflow');
     });
     // A handler can stop the command and answer for it, or answer for it once it ran.
@@ -243,7 +268,7 @@ export class Commands {
       // No package's handler stands between the person and a command only they run, as Allow; nor
       // between anyone and one that manages packages, which a package must not stop or redirect.
       // The answer is checked again here, whatever the chain did with it.
-      const outcome = settle(spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle }));
+      const outcome = settle(spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle, ...tab }));
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {
@@ -260,7 +285,7 @@ export class Commands {
 /** The codes a command's own code can end with that reach its caller as they are; any other is failed. */
 export const keptCommandCodes: readonly string[] = ['refused', 'canceled'];
 
-const whyNot = (spec: CommandSpec): Unavailable => spec.unavailable?.() ?? { code: 'not-available', message: `${spec.title} cannot run now.` };
+const whyNot = (spec: CommandSpec, asked: Asked): Unavailable => spec.unavailable?.(asked) ?? { code: 'not-available', message: `${spec.title} cannot run ${asked.tab === undefined ? 'now' : 'in that tab now'}.` };
 
 /**
  * A typed command's arguments with its defaults filled in, or the error that names each field that

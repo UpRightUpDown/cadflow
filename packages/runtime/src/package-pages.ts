@@ -5,7 +5,7 @@ import { placeNames, type Place, type toolkitCheck } from '@cadflow/contracts/pa
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
-import { documentIdOf, isOnshapeDocument } from '@cadflow/toolkit/onshape-address';
+import { documentIdOf, isOnshapeDocument, placeOf } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
@@ -24,6 +24,15 @@ interface PageLink {
   send(message: MainToPage): void;
   /** Loads the page again: the only way to stop code a package started in it. */
   reload(): void;
+  /** Keeps the page awake though its tab is out of sight, or lets it be throttled again. */
+  awake(on: boolean): void;
+}
+
+/** Where a command asked for in a page acts, as `target` took it. */
+export interface PageTarget {
+  page: number;
+  load: number;
+  place: string | null;
 }
 
 interface PageState {
@@ -33,6 +42,8 @@ interface PageState {
   /** Counts the page's hellos, so an answer meant for the page before it loaded again is dropped. */
   generation: number;
   place: PagePlace;
+  /** Whether this load of the page said its place yet: until then a document's `none` is not where it is. */
+  placeSaid: boolean;
   checks: Check[] | null;
   /** The packages whose code this page was given, which may still be running there. */
   given: Set<string>;
@@ -55,6 +66,8 @@ interface PageState {
   step: StepProgress | null;
   /** The panels each package has open in this page, by id. */
   panels: Map<string, Set<string>>;
+  /** Whether the page is kept awake, as `#wake` last set it. */
+  awake: boolean;
 }
 
 type StepProgress = NonNullable<Extract<PageMessage, { type: 'step' }>['step']>;
@@ -100,7 +113,7 @@ const slow = 'A package in this tab did not answer in time';
 
 /**
  * The tabs where packages run: what each was sent, which packages started there, the place it
- * shows and what its toolkit found. Commands of packages run in the tab on screen.
+ * shows and what its toolkit found. Commands of packages run in the tab on screen, or the tab an outside program named.
  */
 export class PackagePages {
   readonly #pages = new Map<number, PageState>();
@@ -127,6 +140,8 @@ export class PackagePages {
   #outsideWatch: WatchedOutside[] = [];
   // The packages whose own events pages send, for an outside program that reads them.
   #outsidePackages: string[] = [];
+  // Callers waiting for a page to say where it is.
+  readonly #placeWaits = new Set<{ page: number; done: (place: PagePlace | null) => void }>();
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   // `outside`: the programs a call is for, while it runs in its page.
   #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; held: boolean; expire: () => void; stop: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
@@ -231,7 +246,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', placeSaid: false, checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null, awake: false });
   }
 
   /** The id of the Onshape document tab `page` shows, or null where it shows none or is not a tab. */
@@ -240,10 +255,59 @@ export class PackagePages {
     return shown ? documentIdOf(shown.link.url()) : null;
   }
 
+  // A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
+  // stretch. So a page stays awake while cadflow waits on it: for a chain, a call, a step, or to say where it is.
+  #wake(id: number): void {
+    const page = this.#pages.get(id);
+    if (!page) return;
+    const busy = page.step !== null || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
+    if (busy !== page.awake) page.link.awake((page.awake = busy));
+  }
+
+  /**
+   * Where a page is once it says: none for a page that shows no Onshape document. Null if it has
+   * not said within `within` ms, or it closed.
+   */
+  placeOf(id: number, within: number): Promise<PagePlace | null> {
+    const known = this.#knownPlace(id);
+    if (known !== undefined) return Promise.resolve(known);
+    return new Promise((resolve) => {
+      const wait = {
+        page: id,
+        done: (place: PagePlace | null) => {
+          clearTimeout(timer);
+          this.#placeWaits.delete(wait);
+          this.#wake(id);
+          resolve(place);
+        },
+      };
+      const timer = setTimeout(() => wait.done(null), within);
+      this.#placeWaits.add(wait);
+      this.#wake(id);
+    });
+  }
+
+  // Undefined while a document has not said where it is yet, or Onshape is still opening it: until
+  // then a document reads `onshape`, which is not where it settles.
+  #knownPlace(id: number): PagePlace | null | undefined {
+    const page = this.#pages.get(id);
+    if (!page || this.#gone.has(id)) return null;
+    if (!isOnshapeDocument(page.link.url())) return 'none';
+    return page.placeSaid && !this.#opening.has(id) ? page.place : undefined;
+  }
+
+  #placesKnown(): void {
+    for (const wait of this.#placeWaits) {
+      const known = this.#knownPlace(wait.page);
+      if (known !== undefined) wait.done(known);
+    }
+  }
+
   detach(id: number): void {
     const page = this.#pages.get(id);
     this.#pages.delete(id);
     this.#gone.delete(id);
+    this.#placesKnown();
     this.#end(id, page, 'the tab closed before the command finished.');
   }
 
@@ -255,6 +319,7 @@ export class PackagePages {
       page.step = null;
     }
     this.#gone.add(id);
+    this.#placesKnown();
     this.#end(id, page, 'the tab stopped working before the command finished.');
   }
 
@@ -284,11 +349,12 @@ export class PackagePages {
   }
 
   /**
-   * Runs a command through its chain in the tab on screen, where its packages' handlers are, then
-   * tells that tab it finished. With no handler there, or `unchained`, the command just runs.
+   * Runs a command through its chain in the tab it was asked for in, the tab on screen unless
+   * named, where its packages' handlers are, then tells that tab it finished. With no handler
+   * there, or `unchained`, the command just runs.
    */
-  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, { unchained = false, settle = (outcome: Outcome) => outcome }: { unchained?: boolean; settle?: (outcome: Outcome) => Outcome } = {}): Promise<Outcome> {
-    const page = this.#activePage();
+  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, { unchained = false, settle = (outcome: Outcome) => outcome, pageId }: { unchained?: boolean; settle?: (outcome: Outcome) => Outcome; pageId?: number } = {}): Promise<Outcome> {
+    const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
       const args = (changed as { args?: unknown } | null)?.args;
@@ -327,6 +393,7 @@ export class PackagePages {
         timer: setTimeout(() => this.#giveUp(chain, slow), chainWait),
       };
       this.#chains.set(chain, state);
+      this.#wake(page.link.id);
       page.link.send({ type: 'chain', chain, name, event, ...(programs.length > 0 ? { outside: [...programs] } : {}) });
     });
   }
@@ -342,6 +409,7 @@ export class PackagePages {
       if (why === slow) this.say(`${slow}, so cadflow carried on without it.`, 'warning');
     }
     (state.ran ??= (state.final as (event: unknown) => Promise<unknown>)(state.event)).then((value) => state.resolve({ value }), state.reject);
+    this.#wake(state.page);
   }
 
   // Once every package given to a page that loaded again has started or failed, it hears what
@@ -394,9 +462,16 @@ export class PackagePages {
     if (!state || state.page !== page.link.id) return;
     this.#chains.delete(message.chain);
     clearTimeout(state.timer);
-    if (!message.error) return state.resolve({ value: message.value, ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}) });
-    // The failure of what the event was about keeps its own error; any other is the chain's.
+    this.#wake(state.page);
     const ran = state.ran;
+    if (!message.error) {
+      // A handler that answered without waiting for next still has the command running: the chain
+      // ends with it, so a tab kept awake for it stays awake until then.
+      const outcome = { value: message.value, ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}) };
+      if (ran) return void ran.then(() => state.resolve(outcome), () => state.resolve(outcome));
+      return state.resolve(outcome);
+    }
+    // The failure of what the event was about keeps its own error; any other is the chain's.
     if (ran) return void ran.then(() => state.reject(new OperationError('failed', message.error!.message)), state.reject);
     state.reject(new OperationError('failed', message.error.message));
   }
@@ -501,6 +576,7 @@ export class PackagePages {
       clearTimeout(pending.timer);
       pending.reject(new OperationError('failed', `${pending.name}: ${why}`));
     }
+    this.#wake(page);
   }
 
   /**
@@ -508,6 +584,7 @@ export class PackagePages {
    * needs nothing: the old document's code went with it, and the new one says hello.
    */
   navigated(id: number): void {
+    this.#placesKnown();
     const page = this.#pages.get(id);
     if (!page?.ready) return;
     if (page.document !== null && documentIdOf(page.link.url()) !== page.document) {
@@ -564,6 +641,9 @@ export class PackagePages {
         // A page loaded anew is nowhere until it says where it is.
         if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
+        page.placeSaid = false;
+        this.#wake(id);
+        this.#placesKnown();
         // Before the packages, so a panel a package shows as it starts goes where it was left.
         page.link.send({ type: 'panelPlaces', panels: this.#panelPlaces.list() });
         this.#send(page);
@@ -573,7 +653,9 @@ export class PackagePages {
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);
         page.place = message.place;
+        page.placeSaid = true;
         this.#openDocument(page);
+        this.#placesKnown();
         break;
       case 'checks': {
         // Each place tests its own pieces; what an earlier place found stays, as it stays off.
@@ -609,6 +691,7 @@ export class PackagePages {
         if (!pending || pending.page !== id) return;
         this.#calls.delete(message.call);
         clearTimeout(pending.timer);
+        this.#wake(id);
         if (message.type === 'result') pending.resolve(message.value);
         // A refusal or a cancel stays one, so a program can tell the person's No or Stop from a fault.
         else if (pending.keepCode) pending.reject(new OperationError(message.code, message.message));
@@ -740,6 +823,7 @@ export class PackagePages {
       case 'opening':
         if (message.waits) this.#opening.add(id);
         else this.#opening.delete(id);
+        this.#placesKnown();
         this.#holdCalls();
         return;
       case 'input':
@@ -752,6 +836,7 @@ export class PackagePages {
         return;
       case 'step':
         page.step = message.step;
+        this.#wake(id);
         break;
       case 'panels': {
         // Kept by package, so a package whose manifest broke still clears what it had open.
@@ -786,30 +871,31 @@ export class PackagePages {
     this.#onChange();
   }
 
-  /** Whether a package's command can run in the tab on screen. */
-  canRun(pkg: string, places: readonly Place[]): boolean {
-    return this.whyNot(pkg, '', places) === undefined;
+  /** Whether a package's command can run in a page, the active tab unless named. */
+  canRun(pkg: string, places: readonly Place[], pageId?: number): boolean {
+    return this.whyNot(pkg, '', places, pageId) === undefined;
   }
 
-  /** Why a package's command cannot run in the active tab, or nothing when it can. */
-  whyNot(pkg: string, title: string, places: readonly Place[]): { code: string; message: string } | undefined {
-    const page = this.#activePage();
-    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and the active tab is not one.` };
+  /** Why a package's command cannot run in a page, the active tab unless named, or nothing when it can. */
+  whyNot(pkg: string, title: string, places: readonly Place[], pageId?: number): { code: string; message: string } | undefined {
+    const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
+    const where = pageId === undefined ? 'the active tab' : 'the tab named';
+    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and ${pageId === undefined ? 'the active tab is not one' : 'the tab named is not one, or has no page yet'}.` };
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
-    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in the active tab.` };
-    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in the active tab.` };
+    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in ${where}.` };
+    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in ${where}.` };
     // Until the document opens, or with no btTs, cadflow cannot tell its kind, and no tab is told it is the wrong place.
-    const opening = { code: 'not-available', message: `${title} cannot run yet: the document in the active tab has not opened.` };
+    const opening = { code: 'not-available', message: `${title} cannot run yet: the document in ${where} has not opened.` };
     if (page.place === 'none') return opening;
     const inPlace = places.includes('onshape') || places.includes(page.place as Place);
     // The document model comes a while before its tab, which reads as 'onshape' until then.
     if (!inPlace && page.place === 'onshape' && this.#opening.has(page.link.id)) return opening;
-    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in the active tab.` };
+    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in ${where}.` };
   }
 
-  /** Whether a package's panel is open in the tab on screen. */
-  panelOpen(pkg: string, id: string): boolean {
-    return this.#activePage()?.panels.get(pkg)?.has(id) ?? false;
+  /** Whether a package's panel is open in a page, the tab on screen unless named. */
+  panelOpen(pkg: string, id: string, pageId?: number): boolean {
+    return (pageId === undefined ? this.#activePage() : this.#pages.get(pageId))?.panels.get(pkg)?.has(id) ?? false;
   }
 
   /** What the packages started in the tab on screen show in the shell's top row, in the person's order. */
@@ -855,11 +941,30 @@ export class PackagePages {
   }
 
   /**
-   * Runs a package's command and answers what it gave back: in the page it was asked for in, or
-   * the tab on screen.
+   * Where a command asked for now acts, in a page, the tab on screen unless named: the page, which
+   * load of it, and where in Onshape it is. Null when there is no such page.
    */
-  run(pkg: string, command: string, args: JsonObject, pageId: number | null = this.activeId()): Promise<unknown> {
-    return this.#ask(pageId, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
+  target(pageId: number | null = this.activeId()): PageTarget | null {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
+    return page ? { page: page.link.id, load: page.generation, place: placeOf(page.link.url()) } : null;
+  }
+
+  /**
+   * Runs a package's command and answers what it gave back: in the page it was asked for in, or
+   * the tab on screen. Given where it was asked for, it runs only if the page is still there: a
+   * page that loaded again or moved to another element would be a different target, so it refuses.
+   */
+  run(pkg: string, command: string, args: JsonObject, at: PageTarget | null = this.target()): Promise<unknown> {
+    const page = at === null ? undefined : this.#pages.get(at.page);
+    // A tab whose process went says so, as any call into it does.
+    if (at && page && !this.#gone.has(at.page)) {
+      // A page loading again counts its load only once it is ready, so one still loading has changed too.
+      const loaded = !page.ready || page.generation !== at.load;
+      if (loaded || placeOf(page.link.url()) !== at.place) {
+        return Promise.reject(new OperationError('target-changed', `The tab ${loaded ? 'loaded again' : 'moved to another element'} after the command was asked for, so it did not run there.`));
+      }
+    }
+    return this.#ask(at?.page ?? null, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
   }
 
   /**
@@ -900,6 +1005,7 @@ export class PackagePages {
         since = performance.now();
         entry.timer = setTimeout(() => {
           this.#calls.delete(call);
+          this.#wake(entry.page);
           reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
         }, left);
       };
@@ -910,6 +1016,7 @@ export class PackagePages {
       if (this.#waits(entry)) entry.held = true;
       else entry.expire();
       this.#calls.set(call, entry);
+      this.#wake(entry.page);
       page.link.send(programs.length > 0 && (sent.type === 'run' || sent.type === 'call' || sent.type === 'eval') ? { ...sent, outside: [...programs] } : sent);
     });
   }

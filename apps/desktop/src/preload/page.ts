@@ -11,9 +11,6 @@ import { pageDom } from './page-dom.ts';
 
 const packageTyping = reportTextFocus();
 
-// A page that went while a step waited leaves its tab awake; the new one has nothing waiting yet.
-ipcRenderer.send(channels.awake, false);
-
 startPage({
   origin: location.origin,
   send: (message) => ipcRenderer.send(channels.page, message),
@@ -31,6 +28,5 @@ startPage({
   run: async (id, script) => {
     await webFrame.executeJavaScriptInIsolatedWorld(id, [script]);
   },
-  awake: (on) => ipcRenderer.send(channels.awake, on),
   screen: { library, icon: iconShape, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
 });

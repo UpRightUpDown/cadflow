@@ -8,7 +8,7 @@ import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { CommandDescription, SettingValue } from '@cadflow/contracts/shell';
-import type { Commands } from './commands.ts';
+import type { Asked, Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
@@ -20,7 +20,7 @@ import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog, type Located } from './package-log.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
-import { PackagePages, type Asker } from './package-pages.ts';
+import { PackagePages, type Asker, type PageTarget } from './package-pages.ts';
 import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
@@ -99,6 +99,8 @@ export interface Desktop {
   openTab(url: string): Promise<number>;
   /** The ids of the tabs open now. */
   tabs(): number[];
+  /** The id of a tab's page, as packages know it, or null for a tab with none yet. */
+  pageOf(tab: number): number | null;
 }
 
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
@@ -261,8 +263,8 @@ export class Packages {
         if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
-    // Every command runs through its chain in the tab on screen.
-    options.commands.setChain((event, final, how) => this.pages.command(event, final, how));
+    // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
+    options.commands.setChain((event, final, { tab, ...how }) => this.pages.command(event, final, { ...how, pageId: this.#pageOf(tab) }));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.
@@ -1182,6 +1184,16 @@ ${code}
     }
   }
 
+  // A tab a caller named, as the page packages know; one with no page yet is no page (-1), never the tab on screen.
+  #pageOf(tab: number | undefined): number | undefined {
+    return tab === undefined ? undefined : (this.#desktop?.pageOf(tab) ?? -1);
+  }
+
+  // Where a page command acts, as asked: the tab named, or the tab on screen.
+  #aim({ tab }: Asked): PageTarget | null {
+    return this.pages.target(this.#pageOf(tab));
+  }
+
   #addCommands(p: Installed): void {
     const m = p.entry.manifest!;
     const removes: (() => void)[] = [];
@@ -1205,10 +1217,11 @@ ${code}
                   run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)),
                 }
               : {
-                  available: () => this.pages.canRun(p.id, c.places),
-                  unavailable: () => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, c.places),
-                  capture: () => this.pages.activeId(),
-                  run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+                  inTab: true,
+                  available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, this.#pageOf(tab)),
+                  unavailable: ({ tab }: Asked) => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, c.places, this.#pageOf(tab)),
+                  capture: (asked: Asked) => this.#aim(asked),
+                  run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
                 }),
           }),
         );
@@ -1221,10 +1234,12 @@ ${code}
             title: c.title,
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
-            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(p.id, c.panel) === c.open,
-            unavailable: () => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape']) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
-            capture: () => this.pages.activeId(),
-            run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+            inTab: true,
+            available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
+            unavailable: ({ tab }: Asked) =>
+              this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape'], this.#pageOf(tab)) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
+            capture: (asked: Asked) => this.#aim(asked),
+            run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
           }),
         );
       }

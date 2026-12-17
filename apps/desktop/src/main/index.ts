@@ -6,7 +6,7 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
-import { tabAwake, type JsonObject } from '@cadflow/contracts/page';
+import type { JsonObject } from '@cadflow/contracts/page';
 import { previewBounds, shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
@@ -32,6 +32,7 @@ import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
+import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
@@ -132,6 +133,9 @@ commands.onFinished((event) => outsideEvents.add('command.finished', { ...event 
 const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+const tabOpen = (tab: number) => shell?.tabs.list().some((t) => t.id === tab) ?? false;
+// A tab's page, for a command a caller aimed at the tab; none for a tab not open or never shown.
+const tabContents = (tab: number) => (shell && tabOpen(tab) ? shell.tabs.contentsOf(tab) : null);
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -168,6 +172,7 @@ const packages = new Packages({
       return (await shell.tabs.open(url)).id;
     },
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
+    pageOf: (tab) => tabContents(tab)?.id ?? null,
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
@@ -413,6 +418,11 @@ function openWindow(): ShellWindow {
           reloading = true;
           contents.reload();
         },
+        // Out of sight a tab is throttled: its page reads Onshape's socket seconds late and its timers
+        // stretch. So it stays awake while cadflow waits on work in it.
+        awake: (on) => {
+          if (!contents.isDestroyed()) contents.setBackgroundThrottling(!on);
+        },
       });
       contents.on('will-prevent-unload', (event) => {
         if (reloading) event.preventDefault();
@@ -516,6 +526,7 @@ packages.ownTabs = {
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
 };
 registerBrowserOperations(operations, browser);
+registerRuns(operations, { commands, programs, log, tabOpen });
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
 operations.handle(shellNotify, ({ text }) => {
@@ -556,12 +567,6 @@ const packageWatcher = packages.watch(fileChanged);
 // page (isShellFrame) or a tab's own page (isTabFrame), never a frame inside either.
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
-});
-// A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
-// stretch. So a tab where a step waits on Onshape stays awake until the step ends.
-ipcMain.on(channels.awake, (event, message: unknown) => {
-  const awake = tabAwake.safeParse(message);
-  if (shell?.isTabFrame(event) && awake.success && !event.sender.isDestroyed()) event.sender.setBackgroundThrottling(!awake.data);
 });
 ipcMain.on(channels.holding, (event, holding: unknown) => {
   if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);

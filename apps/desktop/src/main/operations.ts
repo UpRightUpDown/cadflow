@@ -70,6 +70,9 @@ import type { ShellWindow } from './shell-window.ts';
 // Who asked a command to run: the shell's own buttons, or an outside program.
 const sourceOf = (caller: { via: string }) => (caller.via === 'shell' ? 'shell' : 'outside');
 
+// How long tabs.open takes at most: the page loading, then a document saying where it is.
+const openWait = 30_000;
+
 const secretNeedsFull = "A secret is the person's to give a package or take away, so changing one needs full access.";
 
 export function registerBrowserOperations(
@@ -91,7 +94,16 @@ export function registerBrowserOperations(
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(layoutGet, () => ({ layout: tabs().layoutState }));
-  operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
+  operations.handle(tabsOpen, async ({ url }) => {
+    const asked = Date.now();
+    const tab = await tabs().open(url, { wait: true });
+    // Onshape fills in its document a while after the page loads; only then does the page know where it is.
+    const page = tabs().contentsOf(tab.id);
+    const place = page ? await packages.pages.placeOf(page.id, Math.max(0, openWait - (Date.now() - asked))) : null;
+    // As the tab is once its place is known. Asked of a window closed meanwhile, tabs() would open another.
+    const now = place === null ? tab : (tabs().list().find((open) => open.id === tab.id) ?? tab);
+    return { tab: now, ...(place === null ? {} : { place }) };
+  });
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
   // The shell's buttons and outside control close, reopen, quit and add a package from a folder
   // through the commands, so a package's chain hears them as it hears the keys.
@@ -124,17 +136,29 @@ export function registerBrowserOperations(
     return stoppedBy ? { stoppedBy } : {};
   });
 
-  operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
+  const openTab = (id: number | undefined) => {
+    if (id !== undefined && !tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
+  };
+  operations.handle(commandsList, ({ tab }) => (openTab(tab), { commands: commands.list(keymap.bindings, tab) }));
   operations.handle(commandsDescribe, ({ id }) => {
     const command = packages.describeCommand(id);
     if (!command) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     return { command };
   });
-  operations.handle(commandsRun, async ({ id, args }, caller) => {
+  operations.handle(commandsRun, async ({ id, args, tab }, caller) => {
     // A command that does what an operation does needs that operation's access, however it is asked.
     const needed = commands.access(id);
     if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
+    // A tab is looked for only for a command that takes one, so each wrong call answers as runs.start does.
+    if (commands.has(id) && commands.inTab(id)) openTab(tab);
+    // Just before the command's own code starts, after its chain, a program must still be paired at
+    // that access, as for a run. A handler in its chain may catch the refusal; it still stands.
+    let refused: OperationError | undefined;
+    const program = caller.program;
+    const starting = () => {
+      if (program !== undefined && !programs.allows(program, needed)) throw (refused = new OperationError('not-allowed', `The program no longer has ${needed} access, so ${id} did not start.`));
+    };
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), starting, ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
       // A command whose package is installed but not on, or went off while its chain ran, says so.
       // So does one whose package cannot be used, whose manifest cadflow could not read.
       const off = error instanceof OperationError && error.code === 'command-not-found' ? (packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id)) : undefined;
@@ -144,6 +168,7 @@ export function registerBrowserOperations(
       if (!(error instanceof OperationError) || error.code in commandsRun.errors) throw error;
       throw new OperationError('failed', error.message, { cause: error });
     });
+    if (refused && !stoppedBy) throw refused;
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));

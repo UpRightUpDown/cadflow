@@ -31,7 +31,7 @@ const calls = onshapeToolkit({}).toolkit.calls;
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen']) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, screen?: PageHost['screen']) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
@@ -52,7 +52,6 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     run: async (id, { code, url }) => {
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
-    ...(awake ? { awake } : {}),
     ...(screen ? { screen } : {}),
   };
   startPage(host);
@@ -1652,27 +1651,6 @@ describe('startPage', () => {
       expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
     });
 
-    it('keeps the tab awake from the first call that waits on Onshape until the last one ends, so a tab out of sight is not held up', async () => {
-      const calls: string[] = [];
-      const page = tab(
-        {
-          element: () => 'e1',
-          call: (name: string) => {
-            if (name === 'onshape.pin') return { value: { tab: 'e1', dialog: null } };
-            calls.push(`start ${name}`);
-            return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: {} })), 30));
-          },
-        },
-        undefined,
-        (on) => calls.push(on ? 'awake' : 'may sleep'),
-      );
-      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const undone = cadflow.onshape.undo(); return [await step, await undone];`;
-      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
-      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
-      await page.settle();
-      expect(calls).toEqual(['awake', 'start partStudio.change', 'end partStudio.change', 'start onshape.undo', 'end onshape.undo', 'may sleep']);
-    });
-
     it('changes units and workspaces after a step before them, bound to the workspace open when each was asked for', async () => {
       const calls: string[] = [];
       const sent: unknown[] = [];
@@ -2315,7 +2293,7 @@ describe("the progress notes of packages' hosts", () => {
   const task = (id: string, text: string, more: { done?: number; cancelable?: boolean } = {}) => ({ id, text, cancelable: false, ...more });
 
   it('shows each note in a world of its own, keeps it up to date, ends it when it goes, and sends its Cancel', async () => {
-    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    const page = tab({}, undefined, { library, icon: () => null, dom: undefined as never });
     await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { cancelable: true }), task('globex/1', 'Globex: Reading')] });
     await page.settle();
     const notes = () => page.worlds[0]!.context.notes as Note[];
@@ -2333,7 +2311,7 @@ describe("the progress notes of packages' hosts", () => {
   });
 
   it('makes no world until a host shows a note, and none in a page without a screen', async () => {
-    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    const page = tab({}, undefined, { library, icon: () => null, dom: undefined as never });
     await page.send({ type: 'hostTasks', tasks: [] });
     await page.settle();
     expect(page.worlds).toEqual([]);
@@ -2348,7 +2326,7 @@ describe("the progress notes of packages' hosts", () => {
     const page = tab({}, async () => {
       tries++;
       if (tries === 1) throw new Error('The world could not be made.');
-    }, undefined, { library, icon: () => null, dom: undefined as never });
+    }, { library, icon: () => null, dom: undefined as never });
     for (const done of [0.1, 0.2, 0.3]) {
       await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { done })] });
       await page.settle();
