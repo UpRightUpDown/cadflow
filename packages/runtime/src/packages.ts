@@ -758,7 +758,8 @@ export class Packages {
       case 'call':
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
-        return this.#runFor(id, call.id, call.args as JsonObject, { from: 'own tab', ...(call.tab === undefined ? {} : { tab: call.tab }) });
+        // As host code's: a program's call its host is working on may be what the tab waits on.
+        return onBehalfOf(this.#hostPrograms(id), () => this.#runFor(id, call.id, call.args as JsonObject, { from: 'own tab', ...(call.tab === undefined ? {} : { tab: call.tab }) }));
       case 'notify':
         this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
         return {};
@@ -1109,7 +1110,7 @@ ${code}
 
   /**
    * Runs a command for a package's code: page code in its own tab, host code and a package's tab in
-   * the tab named or the tab on screen. The command is the package's own, or another's that its
+   * the tab named or the active tab. The command is the package's own, or another's that its
    * manifest's needs list, which the person saw before turning it on. It runs as any command does,
    * through its chain, for whoever the caller's work is for, and answers its result and the package
    * that stopped it, if one did.

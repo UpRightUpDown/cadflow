@@ -78,7 +78,7 @@ export const hostMessage = z.discriminatedUnion('type', [
   // The host's code calls a function, of its own package or of a package it needs.
   z.object({ type: z.literal('call'), call: z.number().int(), function: z.string().max(200), args: z.record(z.string(), z.json()) }),
   // The host's code runs another package's command, which its manifest's needs list, in the tab named
-  // or the tab on screen. The main process answers `answer`, with `result` and `stoppedBy`.
+  // or the active tab. The main process answers `answer`, with `result` and `stoppedBy`.
   z.object({ type: z.literal('command'), call: z.number().int(), command: z.string().max(200), args: z.record(z.string(), z.json()), tab: z.number().int().optional() }),
   // The host's code asks the person to pick a file in a dialog; the main process keeps its path and
   // answers a number for it, which only this host's readPicked and writePicked take.

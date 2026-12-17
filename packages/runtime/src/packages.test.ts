@@ -2520,4 +2520,24 @@ describe("a package running another package's command", () => {
     packages.pages.receive(1, { type: 'result', call: run.call, value: [0.5] });
     expect(await went).toEqual({ value: [{ result: 20 }, { code: 'missing-args' }, { code: 'not-needed' }, { result: [0.5] }] });
   });
+
+  it("runs one from the package's own tab for the program whose call its host is working on", async () => {
+    const { commands, packages } = withHosts();
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    for (const p of tab.last('packages')!.packages) packages.pages.receive(1, { type: 'started', package: p.id, revision: p.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const sources: string[] = [];
+    commands.onFinished((event) => event.command === 'shop.tally' && sources.push(event.source));
+    // A program's call keeps Scout's host working while Scout's own tab runs a command.
+    const went = onBehalfOf(['p1'], () => commands.run('scout.go', { args: { runs: [['shop.short', { under: 1 }, { tab: 101 }]] } as never, source: 'outside' }));
+    const run = await vi.waitUntil(() => tab.last('run'));
+    expect(await packages.tabCall('scout', { type: 'command', id: 'shop.tally', args: { n: 2 } })).toEqual({ value: { result: 20 } });
+    packages.pages.receive(1, { type: 'result', call: run.call, value: [0.5] });
+    await went;
+    // Once that call is over, what the tab runs is the person's.
+    await packages.tabCall('scout', { type: 'command', id: 'shop.tally', args: { n: 2 } });
+    expect(sources).toEqual(['outside', 'shell']);
+  });
 });

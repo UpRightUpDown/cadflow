@@ -1582,9 +1582,9 @@ export interface CommandFinishedEvent {
  * rest happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
-  /** Before: a command is about to run, asked for by a key, the shell, an outside program or a package's code. Runs in the active tab, or the tab its caller named, or, from a package's page code, that code's tab. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
+  /** Before: a command is about to run, asked for by a key, the shell, an outside program or a package's code. A command for an Onshape document runs in the active tab, the tab its caller named or, from a package's page code, that code's tab; one that works anywhere is heard in the active tab. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
   'command.running': CommandEvent;
-  /** After: a command finished, with its result or its error. Told in the tab it ran in: the active tab, the tab its caller named, or a package's page code's tab, for every command but those only the person runs. */
+  /** After: a command finished, with its result or its error. Told where its `command.running` was: for a command for an Onshape document, the active tab, the tab its caller named or a package's page code's tab, and for one that works anywhere, the active tab. For every command but those only the person runs. */
   'command.finished': CommandFinishedEvent;
   /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };

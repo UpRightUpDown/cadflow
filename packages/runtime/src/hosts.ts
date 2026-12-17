@@ -172,7 +172,7 @@ export class Hosts {
     onChange: () => void;
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
-    /** Runs another package's command a host's code asked for, as its package, in the tab named or the tab on screen. */
+    /** Runs another package's command a host's code asked for, as its package, in the tab named or the active tab. */
     runFor: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<FunctionAnswer>;
     /** A package's notice. */
     notify: (from: string, text: string) => void;
