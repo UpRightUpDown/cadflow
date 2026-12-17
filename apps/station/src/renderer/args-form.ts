@@ -74,13 +74,14 @@ function valueOf(field: Field, entry: string): Json {
  * missing; the station checks nothing itself, so what cadflow refuses is what the person sees.
  */
 export function argsOf(fields: readonly Field[], entries: Entries): Record<string, Json> {
-  const args: Record<string, Json> = {};
+  // Built from entries, so every name is an own key, __proto__ included.
+  const args: [string, Json][] = [];
   for (const field of fields) {
     const entry = Object.hasOwn(entries, field.name) ? entries[field.name] : undefined;
-    if (typeof entry === 'boolean') args[field.name] = entry;
-    else if (entry !== undefined && entry.trim() !== '') args[field.name] = valueOf(field, entry);
+    if (typeof entry === 'boolean') args.push([field.name, entry]);
+    else if (entry !== undefined && entry.trim() !== '') args.push([field.name, valueOf(field, entry)]);
   }
-  return args;
+  return Object.fromEntries(args);
 }
 
 /** cadflow's word on each field, by field name. The rest is in the message of the error that carries them. */

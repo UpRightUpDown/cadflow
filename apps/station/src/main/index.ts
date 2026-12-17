@@ -78,9 +78,7 @@ void app.whenReady().then(() => {
     window.setBounds({ x: left - size.width - 100, y: 0, ...size });
     window.showInactive();
   } else window.show();
-  // Closing the window ends the connection, and with it the pairing. The station quits once the
-  // connection has closed, not as the window goes.
-  app.on('window-all-closed', () => {});
+  // Closing the window ends the connection, and with it the pairing.
   window.on('closed', () => {
     unsubscribe();
     void station.close().finally(() => app.quit());

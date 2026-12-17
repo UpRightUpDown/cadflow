@@ -85,7 +85,7 @@ for (const theme of ['light', 'dark'] as const) {
   } catch (error) {
     // With no page to close its window by, the station is stopped; it keeps no session to lose.
     station.stop();
-    await app.quit();
+    await app.quit().catch(() => {});
     throw error;
   }
   try {

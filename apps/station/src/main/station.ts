@@ -241,9 +241,9 @@ export class Station {
     } catch (error) {
       if (closed(error)) return;
       // Only a refusal runs.start declares, or one any operation gives before it starts, says it did
-      // not run. Anything else, such as internal or an answer the station cannot read, may follow a
-      // run that started, so that one is unknown.
-      const refused = error instanceof CadflowError && (Object.hasOwn(runsStart.errors, error.code) || refusals.has(error.code));
+      // not run, unless the refusal itself says what happened is not known. Anything else, such as
+      // internal or an answer the station cannot read, may follow a run that started, so it is unknown.
+      const refused = error instanceof CadflowError && !notKnown.has(error.code) && (Object.hasOwn(runsStart.errors, error.code) || refusals.has(error.code));
       return this.#show(view, { status: refused ? 'not-run' : 'unknown', error: problem(error) });
     }
     this.#runId = run.id;
@@ -300,6 +300,8 @@ function seen(run: RunInfo): Partial<RunView> {
 
 // Errors any operation answers before its own code starts.
 const refusals = new Set(['unknown-operation', 'invalid-args', 'not-allowed']);
+// runs.start's refusals of a request id or start that say an earlier request's outcome is not known.
+const notKnown = new Set(['restarted', 'request-expired']);
 
 function problem(error: unknown): NonNullable<RunView['error']> {
   const failure = error instanceof CadflowError ? error : new CadflowError('failed', message(error));
