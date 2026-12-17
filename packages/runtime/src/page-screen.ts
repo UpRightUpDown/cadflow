@@ -174,6 +174,8 @@ export class PageScreen {
 
   /** The screen part of a package's world's link to cadflow. */
   raw(pkg: PagePackage, alive: () => boolean): ScreenRaw {
+    // A new run of the package, as after a rebuild or turning it off and on, gets its interface back.
+    this.#off.delete(pkg.id);
     const gone = (): ToolkitAnswer | null =>
       !alive() ? fail('off', `${pkg.name} is turned off.`) : this.#off.has(pkg.id) ? fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`) : !this.#dom ? fail('not-available', 'This page has no screen.') : null;
     const own = (command: unknown) => typeof command === 'string' && pkg.commands.some((c) => c.id === command);

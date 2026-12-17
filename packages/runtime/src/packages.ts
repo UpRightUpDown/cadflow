@@ -211,8 +211,6 @@ export class Packages {
     this.#log = options.log;
     this.pages = new PackagePages({
       source: () => this.#running(),
-      // A tab keeps a package's code only while it is on and installed; otherwise the tab reloads.
-      on: () => this.#on.filter((id) => this.#find(id)),
       log: options.log,
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,

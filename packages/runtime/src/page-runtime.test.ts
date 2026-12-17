@@ -1170,6 +1170,17 @@ describe('startPage', () => {
       expect(needing.worlds.find((w) => w.name === 'globex.b')?.context.out).toEqual(['ok', 'unknown-event', 'ok']);
     });
 
+    it('tries code that failed to start again once its package left the tab and came back, as when turned off and on', async () => {
+      const page = tab();
+      const failing = pkg('acme.a', 'missing();', 1, offers);
+      await page.send(packages([failing]));
+      await page.send(packages([failing]));
+      expect(page.of('failed')).toHaveLength(1);
+      await page.send(packages([]));
+      await page.send(packages([failing]));
+      expect(page.of('failed')).toHaveLength(2);
+    });
+
     it('starts a package after the packages it needs, and not at all when a package it requires failed to start', async () => {
       const page = tab();
       await page.send(packages([pkg('globex.b', "cadflow.log('b starts');", 1, needsA), pkg('acme.a', "cadflow.log('a starts');", 1, offers)]));
@@ -1281,6 +1292,7 @@ describe('startPage', () => {
           element: () => 'e1',
           call: ((name: string, args: { plan: unknown; more: (result: unknown, hold: () => () => void) => Promise<unknown> }) => {
             if (name === 'document.name') return { value: 'Arm' };
+            if (name === 'view.endEffects') return { value: null };
             return (async () => {
               plans.push(args.plan);
               for (;;) {
@@ -1320,6 +1332,71 @@ describe('startPage', () => {
         expect(plans).toHaveLength(2);
         (world.finish as () => void)();
         expect(await (world.step as Promise<unknown>)).toEqual({ added: ['F1'], refs: {} });
+      });
+
+      it('sends no part of a step once its package has stopped, as when it is turned off', async () => {
+        const { page, plans, open } = forPrograms();
+        const world = await open();
+        const step = (world.step as Promise<unknown>).catch((error: { code: string }) => error.code);
+        await page.send(packages([pkg('globex.b', '')]));
+        expect(await step).toBe('off');
+        const sent = (world.send as (changes: unknown) => Promise<unknown>)([{ add: { type: 'extrude' } }]);
+        expect(await sent.catch((error: { code: string }) => error.code)).toBe('off');
+        expect(plans).toHaveLength(1);
+      });
+
+      it('sends no part the person allows after its package stopped, and takes the question back', async () => {
+        const { page, plans, open } = forPrograms();
+        const world = await open();
+        (world.step as Promise<unknown>).catch(() => {});
+        await page.send({ type: 'call', call: 1, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+        const ask = page.of('ask')[0]!.ask;
+        await page.send(packages([pkg('globex.b', '')]));
+        expect(page.of('unask')).toEqual([{ type: 'unask', ask }]);
+        await page.send({ type: 'answered', ask, allowed: true });
+        await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 1 })]));
+        expect(plans).toHaveLength(1);
+      });
+
+      it('lets the toolkit go when the package stops, whether between parts or while one is made', async () => {
+        for (const midPart of [false, true]) {
+          let land: (() => void) | undefined;
+          let asked = false;
+          const outcome: unknown[] = [];
+          const page = tab({
+            element: () => 'e1',
+            call: ((name: string, args: { more: (result: unknown, hold: () => () => void) => Promise<unknown> }) => {
+              if (name !== 'partStudio.change') return { value: null };
+              return (async () => {
+                if (midPart) await new Promise<void>((done) => (land = done));
+                asked = true;
+                const part = await args.more({ added: ['F1'], refs: {} }, () => () => {});
+                outcome.push(part);
+                return part ?? { value: { added: ['F1'], refs: {} } };
+              })();
+            }) as never,
+          });
+          // The function keeps on after its part fails, as a retry loop would, so only the stop can end the step.
+          await page.send(packages([pkg('acme.a', "globalThis.step = cadflow.partStudio.change(async (step) => { try { await step.change([{ add: { type: 'extrude' } }]); } catch {} await new Promise((done) => setTimeout(done, 60_000)); });")]));
+          const step = (page.worlds.find((w) => w.name === 'acme.a')!.context.step as Promise<unknown>).catch((error: { code: string }) => error.code);
+          await vi.waitFor(() => expect(midPart ? land : asked).toBeTruthy());
+          await page.send(packages([]));
+          land?.();
+          await vi.waitFor(() => expect(outcome).toEqual([{ error: expect.objectContaining({ code: 'off' }) }]));
+          expect(await step).toBe('off');
+        }
+      });
+
+      it('ends a step whose package stops before its first part, so the package can change the model once it runs again', async () => {
+        const page = tab({ element: () => 'e1', call: () => ({ value: { added: ['F1'], refs: {} } }) });
+        await page.send(packages([pkg('acme.a', 'globalThis.step = cadflow.partStudio.change(async () => { await new Promise((done) => setTimeout(done, 60_000)); });')]));
+        const first = (page.worlds.find((w) => w.name === 'acme.a')!.context.step as Promise<unknown>).catch((error: { code: string }) => error.code);
+        await page.send(packages([]));
+        expect(await first).toBe('off');
+        await page.send(packages([pkg('acme.a', "globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }]).then(() => 'changed', (error) => error.code);")]));
+        const second = page.worlds.filter((w) => w.name === 'acme.a').at(-1)!.context;
+        expect(await (second.out as Promise<unknown>)).toBe('changed');
       });
 
       it("stops the step's minute again for a part sent after the person refused one", async () => {

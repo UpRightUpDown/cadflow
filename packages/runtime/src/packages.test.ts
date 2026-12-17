@@ -74,7 +74,6 @@ function page(packages: Packages, id: number, url = doc) {
   const sent: MainToPage[] = [];
   const answering = new Map<number, (answer: MainToPage) => void>();
   let at = url;
-  let reloads = 0;
   // Each time the page was kept awake, or let go.
   const awake: boolean[] = [];
   packages.pages.attach({
@@ -84,7 +83,6 @@ function page(packages: Packages, id: number, url = doc) {
       sent.push(message);
       if (message.type === 'answer') answering.get(message.call)?.(message);
     },
-    reload: () => reloads++,
     awake: (on) => awake.push(on),
   });
   return {
@@ -96,7 +94,8 @@ function page(packages: Packages, id: number, url = doc) {
       if (found) resolve(found);
       else answering.set(call, resolve);
     }),
-    reloads: () => reloads,
+    /** The ids of the packages the page was last told to run. */
+    running: () => sent.filter((m): m is Extract<MainToPage, { type: 'packages' }> => m.type === 'packages').at(-1)?.packages.map((p) => p.id),
     last: <T extends MainToPage['type']>(type: T) => sent.filter((m): m is Extract<MainToPage, { type: T }> => m.type === type).at(-1),
     go: (next: string) => {
       at = next;
@@ -138,7 +137,6 @@ describe('Packages', () => {
     expect(packages.list().map((p) => p.id)).toEqual(['acme.other', 'acme.views', 'acme.broken']);
     // Every tab gets the new order at once; nothing restarts.
     expect(tab.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other', 'acme.views']);
-    expect(tab.reloads()).toBe(0);
     packages.move('acme.other', 99);
     expect(packages.list().map((p) => p.id).slice(0, 2)).toEqual(['acme.views', 'acme.other']);
     expect(() => packages.move('acme.broken', 0)).toThrow(expect.objectContaining({ code: 'not-on' }));
@@ -213,7 +211,7 @@ describe('Packages', () => {
     expect(tab.last('settings')).toEqual({ type: 'settings', package: 'acme.views', values: { 'acme.views.view': 'front' } });
   });
 
-  it('runs no package code on a page outside Onshape documents, and reloads a document page that leaves for the sign-in page in place', () => {
+  it('runs no package code on a page outside Onshape documents, and stops it in a document page that leaves for the sign-in page in place', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const plain = page(packages, 1, 'https://example.com/documents/x');
     packages.pages.receive(1, { type: 'hello' });
@@ -221,11 +219,8 @@ describe('Packages', () => {
     const tab = page(packages, 2);
     packages.pages.receive(2, { type: 'hello' });
     expect(tab.last('packages')?.packages).toHaveLength(1);
-    // A package's code cannot be stopped in a page, only by loading the page again.
     tab.go('https://cad.onshape.com/signin');
-    expect(tab.reloads()).toBe(1);
-    packages.pages.receive(2, { type: 'hello' });
-    expect(tab.last('packages')?.packages).toEqual([]);
+    expect(tab.last('packages')).toMatchObject({ packages: [], onshape: false });
   });
 
   it('says how far the step running in the tab on screen has got, and stops it there', () => {
@@ -259,37 +254,25 @@ describe('Packages', () => {
     expect(packages.pages.step()).toBeNull();
   });
 
-  it('reloads no page that loaded a new document of its own', () => {
-    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
-    const tab = page(packages, 1);
-    packages.pages.receive(1, { type: 'hello' });
-    tab.load('https://example.com/');
-    expect(tab.reloads()).toBe(0);
-  });
-
-  it('turning a package off reloads every page its code ran in, and no other', () => {
+  it('turning a package off stops it in place in every page, and loads no page again', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
     const a = page(packages, 1);
     const b = page(packages, 2);
     const plain = page(packages, 3, 'https://example.com/');
     for (const id of [1, 2, 3]) packages.pages.receive(id, { type: 'hello' });
     packages.turnOff('acme.views');
-    expect([a.reloads(), b.reloads(), plain.reloads()]).toEqual([1, 1, 0]);
-    packages.pages.receive(1, { type: 'hello' });
-    expect(a.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other']);
+    expect([a.running(), b.running(), plain.running()]).toEqual([['acme.other'], ['acme.other'], []]);
   });
 
-  it('stops a package that broke while on in place, without reloading, and reloads once it is turned off', () => {
+  it('stops a package that broke while on in place, and lets it be turned off', () => {
     const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     writeFileSync(join(folder, 'packages', 'views', 'page.js'), 'function (');
     packages.load();
-    expect(tab.reloads()).toBe(0);
     expect(tab.last('packages')?.packages).toEqual([]);
     expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ state: 'invalid', problem: expect.stringContaining('packages/views/page.js') });
-    packages.turnOff('acme.views');
-    expect(tab.reloads()).toBe(1);
+    expect(packages.turnOff('acme.views')).toMatchObject({ on: false });
   });
 
   it('ends a command running in a page that loads again, rather than wait out its time', async () => {
@@ -302,6 +285,39 @@ describe('Packages', () => {
     const ran = commands.run('acme.views.turn', { source: 'key' });
     packages.pages.receive(1, { type: 'hello' });
     await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('loaded again') });
+  });
+
+  it('forgets what a package turned off showed and failed in a tab, so it starts afresh when turned on again', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    packages.pages.receive(1, { type: 'topRow', package: 'acme.views', item: { text: '3 parts' } });
+    expect(packages.pages.topRow()).toEqual([expect.objectContaining({ package: 'acme.views' })]);
+    packages.turnOff('acme.views');
+    packages.turnOn('acme.views');
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    expect(packages.pages.topRow()).toEqual([]);
+    packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined' });
+    expect(packages.pages.failure('acme.views')).toBeDefined();
+    packages.turnOff('acme.views');
+    packages.turnOn('acme.views');
+    expect(packages.pages.failure('acme.views')).toBeUndefined();
+  });
+
+  it('ends a command of a package turned off at once, as its code stops in place', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const ran = commands.run('acme.views.turn', { source: 'key' });
+    packages.turnOff('acme.views');
+    await expect(ran).rejects.toMatchObject({ code: 'package-off', message: expect.stringContaining('Acme views: its package stopped before it finished') });
+    expect(tab.running()).toEqual(['acme.other']);
   });
 
   it("refuses two packages whose ids start the same way, since their names could clash", () => {
@@ -321,25 +337,25 @@ describe('Packages', () => {
     expect(packages.list().find((p) => p.folder === 'packages/broken')?.problem).toContain('line 4');
   });
 
-  it('reloads the tabs of a package that is on when its folder goes, and still lets it be turned off', () => {
+  it('stops a package that is on in its tabs when its folder goes, and still lets it be turned off', () => {
     const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     rmSync(join(folder, 'packages', 'views'), { recursive: true });
     packages.load();
-    expect(tab.reloads()).toBe(1);
+    expect(tab.running()).toEqual([]);
     expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ on: true, state: 'invalid' });
     expect(packages.turnOff('acme.views')).toMatchObject({ on: false });
     expect(packages.list().map((p) => p.id)).not.toContain('acme.views');
   });
 
-  it('reloads the tabs of a package that is on when its manifest breaks past reading its id, and turns it off by id', () => {
+  it('stops a package that is on in its tabs when its manifest breaks past reading its id, and turns it off by id', () => {
     const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
     writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": ');
     packages.load();
-    expect(tab.reloads()).toBe(1);
+    expect(tab.running()).toEqual([]);
     expect(() => packages.turnOff('acme.views')).not.toThrow();
   });
 
@@ -353,7 +369,7 @@ describe('Packages', () => {
     expect(packages.list().find((p) => p.folder === 'packages/acme.views')).toMatchObject({ id: 'packages/acme.views', state: 'invalid' });
   });
 
-  it('reloads the tabs of a package whose folder is named for it when its manifest breaks', () => {
+  it('stops a package in its tabs when its folder is named for it and its manifest breaks', () => {
     const { folder, packages } = setUp();
     mkdirSync(join(folder, 'packages', 'acme.named'));
     writeFileSync(join(folder, 'packages', 'acme.named', 'manifest.json'), JSON.stringify({ id: 'acme.named', name: 'Named', version: '1', developer: 'Acme', page: 'page.js' }));
@@ -362,9 +378,10 @@ describe('Packages', () => {
     packages.turnOn('acme.named');
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
+    expect(tab.running()).toContain('acme.named');
     writeFileSync(join(folder, 'packages', 'acme.named', 'manifest.json'), '{ "id": ');
     packages.load();
-    expect(tab.reloads()).toBe(1);
+    expect(tab.running()).not.toContain('acme.named');
   });
 
   it('refuses both folders that have the same id, so neither takes the other\'s place', () => {
@@ -395,7 +412,6 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'hello' });
     const before = tab.last('packages')!.packages[0]!.revision;
     packages.reload('acme.views');
-    expect(tab.reloads()).toBe(0);
     expect(tab.last('packages')!.packages[0]!.revision).toBeGreaterThan(before);
   });
 
@@ -487,7 +503,6 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const revision = tab.last('packages')!.packages[0]!.revision;
     packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined', line: 3 });
-    expect(tab.reloads()).toBe(0);
     const info = packages.list().find((p) => p.id === 'acme.views');
     expect(info).toMatchObject({ state: 'failed', problem: 'packages/views/page.js, line 3: x is not defined' });
     expect(packages.problems).toContainEqual({ file: 'packages/views/page.js', line: 3, message: 'Acme views was turned off: x is not defined', package: 'acme.views' });
@@ -858,14 +873,15 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'document.closed', event: { documentId: 'fedcba9876543210fedcba98', inThisTab: false } });
     });
 
-    it('tells listening tabs when a package is turned on, whoever did it; a tab that ran one turned off loads again instead', () => {
+    it('tells listening tabs when a package is turned on or off, whoever did it, after a package turned off has stopped', () => {
       const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": [] }' });
       writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"] }');
       packages.load();
       expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.views', on: true } });
       packages.turnOff('acme.views');
-      expect(tab.reloads()).toBe(1);
-      expect(tab.sent.filter((m) => m.type === 'event')).toHaveLength(1);
+      const stopped = tab.sent.findLastIndex((m) => m.type === 'packages');
+      expect(tab.sent[stopped]).toMatchObject({ packages: [] });
+      expect(tab.sent.slice(stopped).find((m) => m.type === 'event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.views', on: false } });
     });
     it("sends a command to the tab's chain only when some handler's filter fits it", async () => {
       const { commands, packages, tab } = listening([]);
@@ -909,18 +925,6 @@ describe('Packages', () => {
       expect(logged.filter((line) => line.includes('was skipped'))).toHaveLength(1);
     });
 
-    it('tells the packages in a tab that loaded again to stop one turned off, once they start afresh', () => {
-      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
-      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
-      packages.turnOff('acme.other');
-      expect(tab.reloads()).toBe(1);
-      packages.pages.receive(1, { type: 'hello' });
-      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
-      expect(tab.last('event')).toBeUndefined();
-      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
-      expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
-    });
-
     it("runs a package's command in the tab it was asked for in, even if another is on screen once its chain is done", async () => {
       const { commands, packages, tab } = listening(['command.running']);
       let active = 1;
@@ -937,16 +941,10 @@ describe('Packages', () => {
       packages.pages.receive(1, { type: 'chained', chain, value: 'turned' });
       await expect(ran).resolves.toEqual({ value: 'turned' });
     });
-    it('tells a reloaded tab what it waited for, even if a package it was given has no code to run any more', () => {
-      const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
-      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
+    it('tells the packages left in a tab about one turned off at once, with no reload to wait for', () => {
+      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
       packages.turnOff('acme.other');
-      packages.pages.receive(1, { type: 'hello' });
-      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
-      expect(tab.last('event')).toBeUndefined();
-      // acme.views stays on, but its code is gone, so it will never say it started.
-      rmSync(join(folder, 'packages', 'views', 'page.js'));
-      packages.reload('acme.views');
+      expect(tab.running()).toEqual(['acme.views']);
       expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
     });
 

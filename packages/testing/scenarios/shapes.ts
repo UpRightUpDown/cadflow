@@ -126,7 +126,7 @@ try {
   assert.equal(await evaluate('acme.measure', 'return (await cadflow.partStudio.features()).length;'), features);
 
   // 6. A package that stops takes its shapes with it. A reload stops it and starts it again in
-  // place, with the document open; turning it off would load the whole tab again.
+  // place, with the document open.
   const off = await logMark(client);
   await client.call(packagesReload, { id: 'acme.measure' });
   await logLine(client, 'acme.measure: Started in a tab', off);

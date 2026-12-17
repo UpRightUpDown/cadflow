@@ -94,9 +94,10 @@ type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
 // `code` (a copied error keeps only its message on the way between worlds). It also keeps track of
 // the timers, animation frames, event listeners and mutation observers the package's code starts,
-// so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
-// its own copies of these functions, so this changes nothing for the page or another package. Code
-// that means harm can get round it; turning a package off reloads the tab instead.
+// so that stopping the package, as it is turned off or rebuilt or after a failed start, ends them
+// too. Each world has its own copies of these functions, so this changes nothing for the page or
+// another package. Code that means harm can get round it, but a stopped package's bridge to
+// cadflow is cut, so it keeps only what any script in the page can do.
 // cadflow's own world in a tab runs the screen library and this, and nothing of a package's. It
 // shows the progress notes of packages' hosts, and says when the person cancels one.
 const cadflowBootstrap = `(() => {
@@ -677,7 +678,7 @@ const settleFor = 10_000;
 export function startPage(host: PageHost): void {
   const running = new Map<string, Running>();
   // Code that failed as it started is not run again in this page, so what it left behind does not
-  // pile up; a new revision gets a new try.
+  // pile up; a new revision, or the package turned off and on again, gets a new try.
   const failedHere = new Set<string>();
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
@@ -855,8 +856,10 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
-  // The packages with a step in parts open in this tab.
-  const inParts = new Set<string>();
+  // The packages with a step in parts open in this tab, each with its step, and what ends that
+  // step when its package stops: its function may never return once its timers are gone.
+  const inParts = new Map<string, object>();
+  const endSteps = new Map<string, () => void>();
   function check(): void {
     if (!toolkit) return;
     const now = toolkit.place();
@@ -972,6 +975,7 @@ export function startPage(host: PageHost): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
+    endSteps.get(run.pkg.id)?.();
     withEffects.delete(run.pkg.id);
     toolkit?.call('view.endEffects', { owner: run.pkg.id });
     run.handlers.clear();
@@ -1213,7 +1217,8 @@ export function startPage(host: PageHost): void {
 
     // A step in parts: the package's function sends each part with step.change and reads the model
     // between. The toolkit asks for each next part once the last one answered, and keeps them one step.
-    inParts.add(pkg.id);
+    const step = {};
+    inParts.set(pkg.id, step);
     let whole: Promise<ToolkitAnswer> | undefined;
     let finished: FunctionAnswer | undefined;
     let toolkitWaits: ((part: unknown) => void) | undefined;
@@ -1235,6 +1240,8 @@ export function startPage(host: PageHost): void {
         packageWaits = undefined;
         waiting?.({ value: result });
         if (finished) resolve(ending(finished));
+        // Its package stopped while the toolkit made the last part: nothing more comes.
+        else if (ended) resolve(ended);
         else toolkitWaits = resolve;
       });
     let ended: ToolkitAnswer | undefined;
@@ -1242,7 +1249,24 @@ export function startPage(host: PageHost): void {
     let failedWith: ((answer: ToolkitAnswer) => void) | undefined;
     const failed = new Promise<ToolkitAnswer>((resolve) => (failedWith = resolve));
     let sending = false;
+    // Its package stopped: the toolkit, a part still waiting and the call all hear so at once, and
+    // the person's open question about a part is taken back.
+    endSteps.set(pkg.id, () => {
+      if (ended || finished) return;
+      const answer = off(pkg.name);
+      ended = answer;
+      withdraw();
+      const toolkitWaiting = toolkitWaits;
+      toolkitWaits = undefined;
+      toolkitWaiting?.(answer);
+      const waiting = packageWaits;
+      packageWaits = undefined;
+      waiting?.(answer);
+      failedWith?.(answer);
+    });
     const part = (given: unknown): ToolkitAnswer | Promise<ToolkitAnswer> => {
+      // A package stopped mid-step, as when it is turned off, sends nothing more.
+      if (!alive(pkg)) return off(pkg.name);
       if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
       if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
       sending = true;
@@ -1296,7 +1320,12 @@ export function startPage(host: PageHost): void {
         const result = await whole;
         return 'value' in result ? { value: jsonCopy(result.value) } : result;
       });
-    return Promise.race([fromFunction, failed]).finally(() => inParts.delete(pkg.id));
+    return Promise.race([fromFunction, failed]).finally(() => {
+      // An old step that ends late leaves a newer one's entry alone.
+      if (inParts.get(pkg.id) !== step) return;
+      inParts.delete(pkg.id);
+      endSteps.delete(pkg.id);
+    });
   }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
@@ -1712,6 +1741,9 @@ export function startPage(host: PageHost): void {
         hosts = message.hosts;
         const given = new Map(message.packages.map((p) => [p.id, p]));
         for (const run of running.values()) if (given.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
+        // A package left out may start again later, as when it is turned back on, so code that
+        // failed here gets another try then.
+        for (const failed of failedHere) if (!given.has(failed.slice(0, failed.lastIndexOf('@')))) failedHere.delete(failed);
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {

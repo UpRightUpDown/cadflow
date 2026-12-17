@@ -1,6 +1,6 @@
 // Effects on the 3D view, on the scratch document's part: Acme measure highlights it, outlines it,
 // then isolates it. While Acme measure isolates, Globex panel is refused. Turning Acme measure off
-// loads the tab again, which ends its effects, and then Globex panel's isolate goes through.
+// stops its code in place, which ends its effects, and then Globex panel's isolate goes through.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
@@ -47,21 +47,15 @@ try {
   assert.equal((refused as { code?: string }).code, 'busy');
   saw("while Acme measure isolates, Globex panel's isolate is refused with busy");
 
-  // Turning Acme measure off ends its effects, so Globex panel may isolate now.
-  const off = await logMark(client);
+  // Turning Acme measure off ends its effects, so Globex panel may isolate now. The page keeps
+  // running, so the call goes through at once.
   await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await logLine(client, 'globex.panel: Started in a tab', off);
-  // The page loaded again, and the call waits for it to open the document.
   assert.equal(await evaluate('globex.panel', `await cadflow.view.isolate(${items}, { opacity: 0.6 }); return 'isolated';`), 'isolated');
   await poll("Onshape's Isolate panel for Globex panel's isolate", () => panelOpen('globex.panel'), 5000);
   await drawn('globex.panel');
   await app.screenshot('globex-isolate');
-  // The self-test runs once the page runtime has looked at the tab's place, and that look leaves an
-  // isolate made in the tab before it as it is.
-  await logLine(client, 'toolkit: The self-test found everything', off);
-  await drawn('globex.panel');
   assert.ok(await panelOpen('globex.panel'), "Globex panel's isolate did not hold.");
-  saw("once Acme measure is off, Globex panel's isolate goes through and holds after the tab's place is looked at again");
+  saw("once Acme measure is off, Globex panel's isolate goes through and holds");
   await evaluate('globex.panel', 'await cadflow.view.isolate([]); return null;');
   await poll("Onshape's Isolate panel to close", async () => !(await panelOpen('globex.panel')), 5000);
 } finally {

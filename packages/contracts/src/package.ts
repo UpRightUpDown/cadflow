@@ -695,7 +695,7 @@ export const packagesTurnOn = defineOperation({
 export const packagesTurnOff = defineOperation({
   name: 'packages.turnOff',
   description:
-    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. It runs the command of the same name.',
+    'Turn a package off: its commands, bindings and settings go at once, and its code stops in every tab, which stays as it is. Saved to packages.json. It runs the command of the same name.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),

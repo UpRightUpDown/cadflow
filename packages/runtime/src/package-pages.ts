@@ -21,8 +21,6 @@ interface PageLink {
   id: number;
   url(): string;
   send(message: MainToPage): void;
-  /** Loads the page again: the only way to stop code a package started in it. */
-  reload(): void;
   /** Keeps the page awake though its tab is out of sight, or lets it be throttled again. */
   awake(on: boolean): void;
 }
@@ -44,7 +42,7 @@ interface PageState {
   /** Whether this load of the page said its place yet: until then a document's `none` is not where it is. */
   placeSaid: boolean;
   checks: Check[] | null;
-  /** The packages whose code this page was given, which may still be running there. */
+  /** The packages whose code this page was last given to run. */
   given: Set<string>;
   started: Map<string, number>;
   failed: Map<string, Failure>;
@@ -54,11 +52,6 @@ interface PageState {
   document: string | null;
   /** The packages and events whose failing handlers the person was told about, once each. */
   told: Set<string>;
-  /**
-   * Events that happened while the page loaded again to stop a package that was turned off, for
-   * the packages that start in it afresh; null when it is not loading for that.
-   */
-  waiting: { name: EventName; event: object }[] | null;
   /** What each package shows in the shell's top row while this page is on screen. */
   topRow: Map<string, TopRowItem>;
   /** How far the step of changes running in this page has got, as it last said. */
@@ -117,7 +110,6 @@ const slow = 'A package in this tab did not answer in time';
 export class PackagePages {
   readonly #pages = new Map<number, PageState>();
   readonly #source: () => PagePackage[];
-  readonly #on: () => string[];
   readonly #log: (level: Level, source: string, message: string) => void;
   readonly #onChange: () => void;
   readonly #names: (id: string) => string;
@@ -171,8 +163,6 @@ export class PackagePages {
 
   constructor(options: {
     source: () => PagePackage[];
-    /** The packages the person turned on, whether or not they can run now. */
-    on: () => string[];
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     names: (id: string) => string;
@@ -203,7 +193,6 @@ export class PackagePages {
     this.#notify = options.notify;
     this.#serve = options.serve;
     this.#source = options.source;
-    this.#on = options.on;
     this.#log = options.log;
     this.#onChange = options.onChange;
     this.#names = options.names;
@@ -251,7 +240,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', placeSaid: false, checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null, awake: false });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', placeSaid: false, checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), topRow: new Map(), panels: new Map(), step: null, awake: false });
   }
 
   /** The id of the Onshape document tab `page` shows, or null where it shows none or is not a tab. */
@@ -343,8 +332,6 @@ export class PackagePages {
   }
 
   #tell(page: PageState, name: EventName, event: object): void {
-    // A page loading again to stop a package hears, once its packages start afresh.
-    if (page.waiting) return void page.waiting.push({ name, event });
     if (page.ready && this.#hears(page, name, event)) page.link.send({ type: 'event', name, event });
   }
 
@@ -414,19 +401,6 @@ export class PackagePages {
     }
     (state.ran ??= (state.final as (event: unknown) => Promise<unknown>)(state.event)).then((value) => state.resolve({ value }), state.reject);
     this.#wake(state.page);
-  }
-
-  // Once every package given to a page that loaded again has started or failed, it hears what
-  // happened meanwhile, such as the package turned off that made it load.
-  // A package that changed or went meanwhile does not hold the rest up: only the code the page
-  // runs now must have started or failed.
-  #deliverWaiting(page: PageState): void {
-    if (!page.waiting || !page.ready) return;
-    const settled = (p: PagePackage) => page.started.get(p.id) === p.revision || page.failed.get(p.id)?.revision === p.revision;
-    if (!this.#source().filter((p) => page.given.has(p.id)).every(settled)) return;
-    const waiting = page.waiting;
-    page.waiting = null;
-    for (const { name, event } of waiting) this.#tell(page, name, event);
   }
 
   #endChains(page: number): void {
@@ -573,12 +547,14 @@ export class PackagePages {
     }
   }
 
-  #endCalls(page: number, why: string): void {
+  // Calls of packages that stopped end with `package-off`, the code a package that is off answers
+  // with; calls cut short by the tab end with `failed`.
+  #endCalls(page: number, why: string, packages?: string[]): void {
     for (const [call, pending] of this.#calls) {
-      if (pending.page !== page) continue;
+      if (pending.page !== page || (packages && !packages.includes(pending.pkg ?? ''))) continue;
       this.#calls.delete(call);
       clearTimeout(pending.timer);
-      pending.reject(new OperationError('failed', `${pending.name}: ${why}`));
+      pending.reject(new OperationError(packages ? 'package-off' : 'failed', `${pending.name}: ${why}`));
     }
     this.#wake(page);
   }
@@ -595,13 +571,14 @@ export class PackagePages {
       this.#closeDocument(page);
       this.#openDocument(page);
     }
-    if (this.#send(page)) page.link.send({ type: 'navigated' });
+    this.#send(page);
+    page.link.send({ type: 'navigated' });
   }
 
   /** Sends every page the packages that are on now. */
   sync(): void {
     for (const page of this.#pages.values()) {
-      if (page.ready && this.#send(page)) this.#deliverWaiting(page);
+      if (page.ready) this.#send(page);
     }
     this.#onChange();
   }
@@ -675,7 +652,6 @@ export class PackagePages {
         page.failed.delete(message.package);
         this.#log('info', message.package, 'Started in a tab.');
         this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, ...(message.ms === undefined ? {} : { ms: message.ms }) });
-        this.#deliverWaiting(page);
         break;
       case 'failed': {
         if (message.revision !== current(message.package)) return;
@@ -686,7 +662,6 @@ export class PackagePages {
         const entry = this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, error: loggedError({ message: message.message }, places) });
         this.#log('error', message.package, failureLine(entry));
         this.say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
-        this.#deliverWaiting(page);
         break;
       }
       case 'result':
@@ -810,7 +785,7 @@ export class PackagePages {
         if (message.revision !== current(message.package)) return;
         const entry = this.#packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
         this.#log('error', message.package, `Its interface was turned off in a tab: ${failureLine(entry)}`);
-        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; reload the tab to bring it back.`, 'warning');
+        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; turn the package off and on, or reload the tab, to bring it back.`, 'warning');
         page.topRow.delete(message.package);
         break;
       }
@@ -1053,31 +1028,25 @@ export class PackagePages {
     return id === null ? undefined : this.#pages.get(id);
   }
 
-  // Sends a page the packages it should run, and answers whether it did. A package the person
-  // turned off, or one left behind as the page leaves the documents, may have code still running
-  // there (timers, listeners) that nothing can stop, so that page loads again instead.
-  // A package that is still on but changed or broke, as while a developer rebuilds it, is stopped
-  // or restarted in place, so the document stays open.
-  #send(page: PageState): boolean {
+  // Sends a page the packages it should run. The page stops the code of each package left out in
+  // place, in that package's own world: one turned off, removed or broken, or all of them as the
+  // page leaves the documents. Onshape's page never loads again for it.
+  #send(page: PageState): void {
     const onshape = isOnshapeDocument(page.link.url());
     const packages = onshape ? this.#source() : [];
-    const allowed = new Set(onshape ? this.#on() : []);
-    const dropped = [...page.given].filter((id) => !allowed.has(id));
-    if (dropped.length > 0) {
-      this.#log('info', 'cadflow', `A tab reloads to stop the code of ${dropped.join(', ')}.`);
-      this.#endCalls(page.link.id, 'the tab loaded again to stop a package that was turned off.');
-      page.ready = false;
-      page.given.clear();
-      page.started.clear();
-      // A page that loads again twice keeps what it was already waiting to hear.
-      page.waiting ??= [];
-      page.link.reload();
-      return false;
+    const sent = new Set(packages.map((p) => p.id));
+    const dropped = [...page.given].filter((id) => !sent.has(id));
+    if (dropped.length > 0) this.#endCalls(page.link.id, 'its package stopped before it finished.', dropped);
+    // A package turned on again starts afresh: nothing it showed, failed or was told stays.
+    for (const id of dropped) {
+      page.given.delete(id);
+      page.started.delete(id);
+      page.failed.delete(id);
+      page.topRow.delete(id);
+      for (const key of page.told) if (key.startsWith(`${id} `)) page.told.delete(key);
     }
-    for (const p of packages) page.given.add(p.id);
-    if (page.given.size === 0) page.waiting = null;
+    for (const id of sent) page.given.add(id);
     page.link.send({ type: 'packages', packages, hosts: onshape ? this.#hosts() : [], onshape });
-    return true;
   }
 
   // The same failure in many tabs is said once.

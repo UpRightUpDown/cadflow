@@ -157,19 +157,12 @@ try {
   const lost = await client.call(logsRead, { after: begun, grep: 'these are off: dialogShape' });
   assert.deepEqual(lost.lines, [], 'A dialog Onshape drew as usual was taken as one cadflow does not know.');
 
-  // Turning Acme supplier off takes its stylesheet away: the tabs load again without it.
+  // Turning Acme supplier off stops its code in place and takes its stylesheet away.
   assert.equal(await evaluate(styles('acme.supplier')), 1, "Acme's stylesheet is not in the page.");
   await evaluate("cadflow.screen.css(''); return null;");
   assert.equal(await evaluate(styles('acme.supplier')), 0, "Empty text did not take Acme's stylesheet away.");
   await evaluate("cadflow.screen.css(':--dialog(extrude) :--label { color: #d97706 !important; }'); return null;");
-  let off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.supplier' });
-  // Both tabs load again; the log does not say which tab is ready, so wait for both.
-  for (let started = 0; started < 2; ) {
-    const { lines, next } = await client.call(logsRead, { after: off, grep: 'toolkit: The self-test found everything', wait: true });
-    started += lines.length;
-    off = next;
-  }
   assert.equal(await evaluate("return document.querySelectorAll('style[data-cadflow-style]').length;", 'globex.panel'), 0, "Acme's stylesheet outlived its package.");
   saw("turning Acme supplier off took its stylesheet away");
 

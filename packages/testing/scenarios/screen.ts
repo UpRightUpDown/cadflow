@@ -18,6 +18,7 @@ import { saw } from '../src/evidence.ts';
 import { press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 import { whileRunning } from '../src/running.ts';
 
 
@@ -132,15 +133,11 @@ try {
   await app.screenshot('picking');
 
   // Turning Acme measure off ends the pick and takes its toolbar section away.
-  const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await assert.rejects(picking, /turned off/);
-  await logLine(client, 'globex.panel: Started in a tab', off);
-  await logLine(client, 'toolkit: The self-test found everything', off);
-  // Globex's own toolbar entry shows the toolbar is drawn again; Acme's is not in it.
-  await appears('[data-cadflow-tool="globex.panel"]', 'globex.panel');
+  await assert.rejects(picking, /stopped before it finished/);
+  // Its code stops in place, so Acme's section leaves the toolbar with the page still open.
+  await poll("Acme's toolbar section gone", async () => ((await center('[data-cadflow-tool="acme.measure"]', 'globex.panel')) === null ? true : undefined), 10_000);
   await drawn('globex.panel');
-  assert.equal(await center('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
   await app.windowShot('measure-off');
 } finally {
   if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));
