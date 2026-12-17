@@ -2100,14 +2100,14 @@ describe('how long a call into a tab runs', () => {
     const { packages, commands, changes } = setUp();
     const tab = ready(packages);
     const before = changes();
-    const quick = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const quick = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     // Whatever else tells the shell meanwhile, it does not offer Stop for the short call.
     expect(commands.available('app.stop')).toBe(false);
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'quick' });
     expect(await quick).toEqual({ value: 'quick' });
     await vi.advanceTimersByTimeAsync(5000);
     expect(changes()).toBe(before);
-    const slow = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const slow = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     await vi.advanceTimersByTimeAsync(1000);
     expect(changes()).toBe(before + 1);
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'slow' });
@@ -2122,7 +2122,7 @@ describe('how long a call into a tab runs', () => {
     packages.pages.receive(1, { type: 'started', package: started.id, revision: started.revision });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     await vi.advanceTimersByTimeAsync(1000);
     await commands.run('app.stop', { source: 'shell' });
     expect(await run).toMatchObject({ code: 'canceled' });
