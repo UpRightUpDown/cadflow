@@ -71,14 +71,22 @@ export const session = `(async () => {
 async function sessionKept(env: NodeJS.ProcessEnv): Promise<boolean> {
   const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
   const profile = join(run, 'profile');
-  const { client, quit } = await startOnSession({ userFolder: join(run, 'user'), profile, env });
   try {
-    const seen = await onOnshape(client, profile, (page) => poll('Onshape to say whether the kept session signs a new profile in', () => page.read<string | null>(session)));
-    return seen === 'signed-in';
+    const { client, quit } = await startOnSession({ userFolder: join(run, 'user'), profile, env });
+    try {
+      const seen = await onOnshape(client, profile, (page) => poll('Onshape to say whether the kept session signs a new profile in', () => page.read<string | null>(session)));
+      return seen === 'signed-in';
+    } finally {
+      await quit();
+    }
   } finally {
-    await quit();
-    // The copy holds a live session, so it does not stay in the temp folder.
-    rmSync(run, { recursive: true, force: true, maxRetries: 5 });
+    // The copy holds a live session, so it does not stay in the temp folder; failing to remove it
+    // must not change what the check found.
+    try {
+      rmSync(run, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      console.log(`The copy of the session in ${run} could not be removed. Delete it by hand.`);
+    }
   }
 }
 
@@ -135,7 +143,7 @@ if (import.meta.main) {
     unchecked = error instanceof Error ? error.message : String(error);
   }
   if (kept) console.log(`Signed in. Test runs now start from the session kept in ${keptProfile}.`);
-  else if (unchecked) console.log(`Onshape let you in, but checking that a new profile with a copy of the cookie store kept in ${keptProfile} is signed in did not finish: ${unchecked} Run \`npm run sign-in\` again.`);
+  else if (unchecked) console.log(`Onshape let you in, but checking that a new profile with a copy of the cookie store kept in ${keptProfile} is signed in did not finish:\n${unchecked}\nRun \`npm run sign-in\` again.`);
   else if (signedIn) console.log(`Onshape let you in, but a new profile with a copy of the cookie store kept in ${keptProfile} is not signed in, so test runs would not be. Run \`npm run sign-in\` again.`);
   else console.log('Onshape did not let you in before cadflow closed. Run `npm run sign-in` again.');
   process.exit(kept ? 0 : 1);
