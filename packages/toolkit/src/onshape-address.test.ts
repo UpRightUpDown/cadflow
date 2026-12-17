@@ -44,14 +44,16 @@ describe('an Onshape document address', () => {
     expect(elementIdOf(`https://example.org/documents/${id}/w/${w}/e/${e}`)).toBeNull();
   });
 
-  it('opens another tab of the same document and workspace, on the same site', () => {
+  it('opens another tab of the same document and workspace, on the same site, with no query of its own', () => {
     expect(elementAddress(`https://acme.onshape.com/documents/${id}/w/${w}/e/${e}`, other)).toBe(`https://acme.onshape.com/documents/${id}/w/${w}/e/${other}`);
+    expect(elementAddress(`https://cad.onshape.com/documents/${id}/w/${w}/e/${e}?configuration=Large#top`, other)).toBe(`https://cad.onshape.com/documents/${id}/w/${w}/e/${other}`);
     expect(elementAddress(`https://cad.onshape.com/documents/${id}/w/${w}`, other)).toBeNull();
   });
 
-  it('opens the same tab in another workspace, on the same site', () => {
+  it('opens the same tab in another workspace, on the same site, with no query of its own', () => {
     expect(inWorkspace(`https://acme.onshape.com/documents/${id}/w/${w}/e/${e}`, other)).toBe(`https://acme.onshape.com/documents/${id}/w/${other}/e/${e}`);
     expect(inWorkspace(`https://cad.onshape.com/documents/${id}/v/${w}/e/${e}`, other)).toBe(`https://cad.onshape.com/documents/${id}/w/${other}/e/${e}`);
+    expect(inWorkspace(`https://cad.onshape.com/documents/${id}/w/${w}/e/${e}?configuration=Large`, other)).toBe(`https://cad.onshape.com/documents/${id}/w/${other}/e/${e}`);
     expect(inWorkspace(`https://cad.onshape.com/documents/${id}/w/${w}`, other)).toBeNull();
     expect(inWorkspace(`https://example.org/documents/${id}/w/${w}/e/${e}`, other)).toBeNull();
   });

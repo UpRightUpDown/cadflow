@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
@@ -85,7 +86,7 @@ try {
   // The faces and edges a feature made, or every one, from Onshape's own page: nothing in the api
   // lists them. The view can still show the model from before the last change, so each is waited
   // for until it is there.
-  const page = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(app.document.split('/e/')[0]!));
+  const page = await findPage(join(app.run, 'profile'), 'the document', (url) => workspaceIdOf(url) === workspaceIdOf(app.document));
   const find = (what: string, test: (item: Item) => boolean, feature?: string) =>
     poll(`the 3D view to show ${what}`, async () => {
       const ids = await page.read<string[]>(

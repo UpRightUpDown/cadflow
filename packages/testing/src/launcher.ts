@@ -7,7 +7,7 @@ import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { readTestRun, type TestRun } from '@cadflow/contracts/test-run';
-import { documentIdOf, elementIdOf, inWorkspace } from '@cadflow/toolkit/onshape-address';
+import { documentIdOf, elementIdOf, inWorkspace, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { startWithDevtools } from './devtools.ts';
 import { evidenceFolder, keepPicture, keepRecording } from './evidence.ts';
 import { encodeGif, readPng } from './gif.ts';
@@ -187,7 +187,8 @@ export async function launchOnshape(
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
-  if (elementIdOf(document) === null || elementIdOf(assembly) === null || documentIdOf(document) !== documentIdOf(assembly)) {
+  const workspaceTab = (url: string) => workspaceIdOf(url) !== null && elementIdOf(url) !== null;
+  if (!workspaceTab(document) || !workspaceTab(assembly) || documentIdOf(document) !== documentIdOf(assembly)) {
     throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be the addresses of two tabs of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.');
   }
   const app = await launchApp({ ...options, onshape: document });

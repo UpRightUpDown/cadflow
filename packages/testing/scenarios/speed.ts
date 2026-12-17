@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
+import { elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { poll } from '../src/poll.ts';
@@ -57,7 +58,6 @@ const armDrawn = (page: Page, what: string, before: string, condition: string) =
     requestAnimationFrame(check);
   })))`));
 const drawn = (page: Page, what: string) => within(what, page.read<number>('window.cadflowDrawn'));
-const element = (address: string) => address.split('/e/')[1]!;
 
 // Start: from starting the app to the shell's first frame with something in it.
 const starts: number[] = [];
@@ -107,8 +107,8 @@ try {
   const { tab: assembly } = await client.call(tabsOpen, { url: app.assembly });
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const pages = new Map([
-    [studio.id, await findPage(profile, 'the Part Studio', (url) => url.includes(element(app.document)))],
-    [assembly.id, await findPage(profile, 'the Assembly', (url) => url.includes(element(app.assembly)))],
+    [studio.id, await findPage(profile, 'the Part Studio', (url) => elementIdOf(url) === elementIdOf(app.document))],
+    [assembly.id, await findPage(profile, 'the Assembly', (url) => elementIdOf(url) === elementIdOf(app.assembly))],
   ]);
 
   // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown.
