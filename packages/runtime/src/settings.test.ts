@@ -395,7 +395,8 @@ describe('Settings', () => {
       const refused = () => {
         throw new Error('The saved secrets could not be opened');
       };
-      const { settings } = withSecret(undefined, { read: refused, has: refused, ownedBy: refused, write: refused, forget: refused });
+      const settings = new Settings([...definitions, secret], join(mkdtempSync(join(tmpdir(), 'cadflow-settings-')), 'settings.json'), { read: refused, has: refused, ownedBy: refused, write: refused, forget: refused });
+      settings.load();
       expect(() => settings.secret('acme.key')).toThrow(expect.objectContaining({ code: 'not-available', message: 'The saved secrets could not be opened' }));
       expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved', message: 'The saved secrets could not be opened' }));
       expect(() => settings.reset('acme.key')).toThrow(expect.objectContaining({ code: 'not-saved' }));
