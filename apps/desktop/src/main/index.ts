@@ -572,8 +572,7 @@ const packageWatcher = packages.watch(fileChanged);
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (shell?.isTabFrame(event)) packages.pages.receive(event.sender.id, message);
 });
-// A tab out of sight is throttled: its page reads Onshape's socket seconds late and its timers
-// stretch. So a tab where a step waits on Onshape stays awake until the step ends.
+// A step waiting on Onshape keeps its tab awake; keepAwake says why.
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
   if (shell?.isTabFrame(event) && awake.success) keepAwake(event.sender, 'step', awake.data);
