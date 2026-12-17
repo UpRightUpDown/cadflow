@@ -1894,7 +1894,7 @@ describe('onshapeChanges', () => {
   it("says so when Onshape's model never shows the undo of a refused step, rather than answer that nothing is left", async () => {
     const page = studio({ undoUnshown: true });
     const changes = onshapeChanges(page.root);
-    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }, { setVariable: 'width', expression: '60 mm +' }]) });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([variable('width', '40 mm', 'w'), { edit: 'w', parameters: { lengthValue: '60 mm +' } }]) });
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining("cadflow sent Onshape's undo for the 2 changes the step made, but Onshape has not shown it yet.") } });
   }, 10_000);
 
