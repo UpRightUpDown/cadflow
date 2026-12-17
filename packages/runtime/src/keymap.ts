@@ -187,8 +187,9 @@ export class Keymap {
   }
 
   // Against the command's types: as registered while its package is on, from its manifest while off.
+  // A running package's command wins over an off one's of the same id, as it does when it runs.
   #check(command: string, args: JsonObject): void {
-    const declared = this.#off.has(command) ? this.#offTypes.get(command) : undefined;
+    const declared = this.#commands.has(command) ? undefined : this.#offTypes.get(command);
     if (!declared) return this.#commands.check(command, args);
     const filled = filledArgs(declared.title, declared.args, declared.defaults, args);
     if ('error' in filled) throw new OperationError(filled.error.code, filled.error.message, { fields: filled.error.fields });

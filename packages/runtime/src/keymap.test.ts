@@ -203,6 +203,16 @@ describe('Keymap presets', () => {
     expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.find', args: { under: 2 } } }]);
   });
 
+  it("checks a preset against a running package's command, not an off one's of the same id", () => {
+    const under: ValueType = { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] };
+    const name: ValueType = { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] };
+    const { keymap, path } = keymapIn(undefined, (commands) => commands.register({ id: 'acme.typed.short', title: 'Find short edges', package: 'acme.typed', args: under, run: () => {} }));
+    keymap.refresh(new Map([['acme.typed.short', []]]), new Map([['acme.typed.short', { title: 'Name it', args: name }]]));
+    expect(() => keymap.add('Ctrl+J', 'acme.typed.short', false, { name: 'x' })).toThrow(expect.objectContaining({ code: 'missing-args' }));
+    keymap.add('Ctrl+J', 'acme.typed.short', false, { under: 1 });
+    expect(read(path)).toEqual([{ keys: 'Ctrl+J', command: { id: 'acme.typed.short', args: { under: 1 } } }]);
+  });
+
   it('changes a preset in place, keeping comments and the text-box choice, and takes it away with null', () => {
     const { keymap, path } = withPackage('[\n  // short edges\n  { "keys": "Ctrl+J", "command": { "id": "acme.find", "args": { "under": 2 } }, "inText": true }\n]\n');
     keymap.change('acme.find', 'Ctrl+J', undefined, 'you', 0, { under: 0.5 });
