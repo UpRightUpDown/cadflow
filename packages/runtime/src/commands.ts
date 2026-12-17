@@ -38,7 +38,7 @@ interface CommandSpec {
    * package must not keep itself on or turn another on. Packages still hear command.finished.
    */
   unchained?: boolean;
-  /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
+  /** What it must be given. The palette and keys do not offer one of cadflow's own commands that takes something; for a package's, the palette asks and a key needs a preset. */
   takes?: string;
   /** What it may also be given, without which it acts on what is on screen. The palette still offers it. */
   accepts?: string;

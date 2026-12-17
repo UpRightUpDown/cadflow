@@ -16,7 +16,7 @@ const commandInfo = z.object({
   keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
   available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
   package: z.string().optional().describe('The package it came from'),
-  takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys cannot give it, so they do not offer it'),
+  takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys do not offer one of cadflow\'s own commands that takes something; for a package\'s, the palette asks for it and a key needs a preset that gives it'),
   accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
@@ -199,7 +199,7 @@ const commandDescription = z.object({
   args: valueType.optional().describe('The arguments it takes. Without it, it takes any object, unchecked'),
   defaults: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('The value of each argument a caller may leave out'),
   result: valueType.optional().describe('What it answers. Without it, any JSON'),
-  takes: z.string().optional().describe('What it must be given, which the palette and keys cannot give, so they do not offer it: words for one of cadflow\'s own commands, the required arguments without a default for a package\'s'),
+  takes: z.string().optional().describe('What it must be given: words for one of cadflow\'s own commands, which the palette and keys then do not offer; the required arguments without a default for a package\'s, which the palette asks for and a key needs a preset to give'),
   accepts: z.string().optional().describe("What it may also be given, such as a tab's id as id. Without it, it acts on what is on screen"),
   access: z.enum(['read', 'act', 'full']).describe('The access an outside program needs to run it'),
   person: z.boolean().describe('Only the person runs it, from a key or the palette'),
