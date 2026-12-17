@@ -93,7 +93,7 @@ cadflow.commands.handle('acme.hole', async () => {
 
 ## Take the keyboard and pointer
 
-While a command runs, `screen.takeInput` gives your package the keys the person presses, and presses, drags and clicks of the left button over the view. Onshape gets none of them meanwhile; the other buttons still turn and move the view. One package holds input at a time, and Esc always gives it back, which calls your `end`. The [`screen.takeInput` reference](/packages/reference/screen/#cadflowscreentakeinput) has an example.
+While a command runs, `screen.takeInput` gives your package the keys the person presses, except those bound to closing a tab, reopening one and quitting, and presses, drags and clicks of the left button over the view. Onshape gets none of them meanwhile; the other buttons still turn and move the view. One package holds input at a time, and Esc always gives it back, which calls your `end`. The [`screen.takeInput` reference](/packages/reference/screen/#cadflowscreentakeinput) has an example.
 
 ## Messages
 

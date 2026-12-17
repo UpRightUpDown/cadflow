@@ -18,7 +18,7 @@ export const reservedIds = ['address', 'app', 'bars', 'cadflow', 'commands', 'ke
 export const eventKinds = {
   'command.running': 'before',
   'command.finished': 'after',
-  'tab.closing': 'before',
+  'tab.closing': 'after',
   'place.changed': 'after',
   'document.opened': 'after',
   'document.closed': 'after',

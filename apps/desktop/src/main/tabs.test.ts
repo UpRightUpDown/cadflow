@@ -126,7 +126,7 @@ let mainFocused = false;
 let size = { width: 800, height: 600 };
 let shellHidden = false;
 let main: EventEmitter;
-function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
+function tabs(onPage: (contents: Electron.WebContents) => void = () => {}, closing: (contents: Electron.WebContents, id: number) => void = () => {}) {
   const window = Object.assign(new EventEmitter(), {
     contentView: contentView([]),
     getContentBounds: () => ({ x: 0, y: 0, ...size }),
@@ -141,7 +141,7 @@ function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
     },
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing: async () => ({}), newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
+  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing, newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
 }
 
 beforeEach(() => {
@@ -301,7 +301,7 @@ describe("a package's tab", () => {
     const strip = tabs();
     await strip.open('https://cad.onshape.com/');
     const tab = await strip.open(parts);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect(strip.canReopen).toBe(true);
     strip.closeWhere((url) => url.startsWith('cadflow-package://acme/'));
     expect(strip.canReopen).toBe(false);
@@ -362,7 +362,7 @@ describe("a package's tab in a window of its own", () => {
     expect(strip.canReopen).toBe(true);
     await strip.reopen();
     expect(strip.list().map((each) => [each.url, each.window])).toEqual([[parts, true]]);
-    await strip.close(strip.list()[0]!.id);
+    strip.close(strip.list()[0]!.id);
     await strip.show(parts);
     expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
     expect(strip.count).toBe(0);
@@ -374,7 +374,7 @@ describe("a package's tab in a window of its own", () => {
     const strip = tabs();
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     const open = await strip.show(report);
     strip.toWindow(open.id);
     strip.takeOver(new Map([[parts, start]]));
@@ -389,7 +389,7 @@ describe("a package's tab in a window of its own", () => {
     strip.toStrip();
     strip.takeOver(new Map([[parts, { x: 100, y: 100, width: 600, height: 500 }]]));
     const id = strip.find(parts)!;
-    await strip.close(id);
+    strip.close(id);
     expect((await strip.show(parts)).window).toBeUndefined();
   });
 
@@ -397,7 +397,7 @@ describe("a package's tab in a window of its own", () => {
     const strip = tabs();
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect(strip.saved().places).toEqual([{ page: parts, bounds: { x: 5, y: 5, width: 400, height: 300 } }]);
   });
 
@@ -406,7 +406,7 @@ describe("a package's tab in a window of its own", () => {
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
     strip.toStrip(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     await strip.show(parts);
     expect(strip.count).toBe(1);
   });
@@ -511,7 +511,7 @@ describe('a tab in a window of its own, asked for by id', () => {
     const strip = tabs();
     const tab = await strip.show(parts);
     strip.toWindow(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect(strip.canReopen).toBe(true);
     expect((await strip.reopen()).url).toBe(parts);
   });
@@ -579,6 +579,17 @@ describe('Tabs.load', () => {
   });
 });
 
+describe('Tabs.close', () => {
+  it("tells the tab's packages it is closing while it is still open, then closes it", async () => {
+    const heard: [number, boolean][] = [];
+    const strip = tabs(undefined, (_contents, id) => heard.push([id, strip.list().some((tab) => tab.id === id)]));
+    const tab = await strip.open('https://example.com/');
+    strip.close(tab.id);
+    expect(heard).toEqual([[tab.id, true]]);
+    expect(strip.list().some((each) => each.id === tab.id)).toBe(false);
+  });
+});
+
 describe('Tabs.find', () => {
   const parts = 'cadflow-package://acme/tabs/parts.html';
 
@@ -590,7 +601,7 @@ describe('Tabs.find', () => {
     expect(strip.find(parts)).toBe(tab.id);
     strip.toWindow(tab.id);
     expect(strip.find(parts)).toBe(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect(strip.find(parts)).toBeUndefined();
   });
 });
@@ -623,7 +634,7 @@ describe('Tabs.show with more than one tab of a package', () => {
     made.at(-1)!.url = report;
     strip.saved();
     strip.toStrip(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect((await strip.show(parts)).window).toBeUndefined();
   });
 
@@ -652,7 +663,7 @@ describe('Tabs.show with more than one tab of a package', () => {
     await strip.show(report);
     strip.saved();
     strip.toStrip(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect((await strip.show(parts)).window).toBeUndefined();
     expect(strip.saved().places).toEqual([]);
   });
@@ -661,7 +672,7 @@ describe('Tabs.show with more than one tab of a package', () => {
     const strip = tabs();
     const tab = await strip.show(parts);
     made.at(-1)!.url = report;
-    await strip.close(tab.id);
+    strip.close(tab.id);
     await strip.reopen();
     expect(strip.find(parts)).toBeDefined();
     expect(strip.count).toBe(1);
@@ -700,7 +711,7 @@ describe('Tabs.pageOf and tabOf', () => {
     const strip = tabs();
     const tab = await strip.open('https://example.com/');
     const page = strip.pageOf(tab.id);
-    await strip.close(tab.id);
+    strip.close(tab.id);
     expect(tabOf(page)).toBe(tab.id);
     views.at(-1)!.webContents.emit('destroyed');
     expect(tabOf(page)).toBeUndefined();
@@ -710,7 +721,7 @@ describe('Tabs.pageOf and tabOf', () => {
     let said: number | undefined;
     const strip = tabs((contents) => contents.once('destroyed', () => (said = tabOf(contents.id))));
     const tab = await strip.open('https://example.com/');
-    await strip.close(tab.id);
+    strip.close(tab.id);
     views.at(-1)!.webContents.emit('destroyed');
     expect(said).toBe(tab.id);
   });
@@ -837,7 +848,7 @@ describe('Tabs in spaces and panes', () => {
     const root = { kind: 'split' as const, id: 10, axis: 'x' as const, ratio: 0.5, first: pane(11, 1), second: { kind: 'split' as const, id: 12, axis: 'x' as const, ratio: 0.5, first: pane(13, 3), second: pane(14, 5) } };
     strip.restore([1, 3, 5].map((id) => ({ id, url: `https://example.com/${id}`, title: '' })), { spaces: [{ id: 1, name: 'Space 1', root, focus: 13, zoom: null }], current: 1, sidebar: true });
     page(strip, 3)!.webContents.focus();
-    await strip.close(3);
+    strip.close(3);
     // Chromium hands the keyboard to tab 1's page as tab 3's goes; the pane beside tab 3's still takes over.
     expect(strip.activeId).toBe(5);
     expect(keyboard).toBe(page(strip, 5));
@@ -934,10 +945,10 @@ describe('Tabs in spaces and panes', () => {
 
   it('reopens a closed tab at its place in its pane while the pane stands, else in the focused pane', async () => {
     const strip = restored();
-    await strip.close(1);
+    strip.close(1);
     const back = await strip.reopen();
     expect(currentSpace(strip.layoutState).root).toMatchObject({ first: { id: 11, tabs: [back.id, 2] } });
-    await strip.close(3);
+    strip.close(3);
     const again = await strip.reopen();
     expect(currentSpace(strip.layoutState).root).toMatchObject({ kind: 'pane', tabs: [back.id, 2, again.id] });
   });

@@ -103,22 +103,18 @@ export function registerBrowserOperations(
   });
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
   // The shell's buttons and outside control close, reopen, quit and add a package from a folder
-  // through the commands, so a package's chain hears them as it hears the keys.
+  // through the commands, so packages hear them finish as they hear the keys. Only adding a folder
+  // goes through the chain.
   operations.handle(tabsClose, async ({ id }, caller) => {
-    // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
+    // Checked first, so a wrong id is tab-not-found.
     if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
-    const { value, stoppedBy } = await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) }).catch((error: unknown) => {
-      // The tab can close while the chain runs.
-      throw error instanceof OperationError && error.code === 'not-available' ? new OperationError('tab-not-found', 'No open tab has that id.', { cause: error }) : error;
-    });
-    const by = stoppedBy ?? (value as { stoppedBy?: string } | undefined)?.stoppedBy;
-    return by ? { stoppedBy: by } : {};
+    await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) });
+    return {};
   });
   operations.handle(tabsMove, ({ id, index }) => ({ tabs: tabs().move(id, index) }));
   operations.handle(tabsReopen, async (_args, caller) => {
     if (!tabs().canReopen) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
-    const { value, stoppedBy } = await commands.run('tabs.reopen', { source: sourceOf(caller) });
-    if (stoppedBy) throw new OperationError('canceled', `${stoppedBy} stopped it.`);
+    const { value } = await commands.run('tabs.reopen', { source: sourceOf(caller) });
     return { tab: value as Tab };
   });
   operations.handle(tabsNavigate, ({ id, to }) => ({
@@ -128,8 +124,8 @@ export function registerBrowserOperations(
   operations.handle(windowScreenshot, () => windowPicture(shell()));
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
-    const { stoppedBy } = await commands.run('app.quit', { source: sourceOf(caller) }).catch(() => (quit(), {} as { stoppedBy?: string }));
-    return stoppedBy ? { stoppedBy } : {};
+    await commands.run('app.quit', { source: sourceOf(caller) }).catch(() => quit());
+    return {};
   });
 
   const openTab = (id: number | undefined) => {

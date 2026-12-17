@@ -22,11 +22,8 @@ cadflow.events.on('command.running', { command: 'page.reload' }, (event, next) =
   return { held: true };
 });
 
-cadflow.events.on('tab.closing', (event, next) => {
-  if (!cadflow.settings.get('globex.watch.keepTabs')) return next();
-  cadflow.notify('Kept this document open.');
-  return { kept: true };
-});
+// Told once the tab is on its way to closing, which nothing here can stop.
+cadflow.events.on('tab.closing', (event) => cadflow.log(`Tab ${event.tab} is closing.`));
 
 // Acme views is optional: with it off, the call fails with package-off, and Globex says so.
 cadflow.commands.handle('globex.watch.ask', async () => {

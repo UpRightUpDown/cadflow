@@ -405,6 +405,12 @@ export class PackagePages {
     for (const page of this.#pages.values()) this.#tell(page, name, event);
   }
 
+  /** Tells one page's packages about an after-event that is that page's alone. */
+  tell(id: number, name: EventName, event: object): void {
+    const page = this.#pages.get(id);
+    if (page) this.#tell(page, name, event);
+  }
+
   #tell(page: PageState, name: EventName, event: object): void {
     if (page.ready && this.#hears(page, name, event)) page.link.send({ type: 'event', name, event });
   }

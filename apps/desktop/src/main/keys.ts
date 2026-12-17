@@ -4,6 +4,10 @@ import { keyboardLayout } from '@cadflow/contracts/shell';
 import type { KeyDispatcher } from '@cadflow/runtime/bindings';
 import { chordFromInput, type KeyboardLayout } from '@cadflow/runtime/keys';
 
+// The person's way back, as in a browser: whatever keys these are bound to reach cadflow even
+// while a package holds the keyboard.
+const wayBack = ['tabs.close', 'tabs.reopen', 'app.quit'];
+
 /**
  * Runs bindings from every page in the window: the shell's and each tab's. The main process sees
  * a key before the page does, so a bound key never reaches the page, and every other key reaches
@@ -20,7 +24,8 @@ export class KeyInput {
   #reading = false;
   // Whether each page's focus is in a text box, as its preload last said.
   readonly #inText = new Map<number, boolean>();
-  // The pages where a package holds the keyboard and pointer: their keys, Esc among them, all reach the page.
+  // The pages where a package holds the keyboard and pointer: their keys, Esc among them, reach the
+  // page, all but the way back's.
   readonly #holding = new Map<number, boolean>();
   #recording = false;
 
@@ -111,11 +116,11 @@ export class KeyInput {
       if (!this.#layout || changed) this.#refreshLayout();
       // The keys screen is listening for keys to bind; they must not run anything.
       if (this.#recording && this.#isShell(contents)) return;
-      // A package holds the keyboard: every key goes to the page, where Esc gives it back.
-      if (this.#holding.get(id)) return;
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta }, this.#layout);
       if (!chord) return;
-      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);
+      // A package holds the keyboard: every other key goes to the page, where Esc gives it back.
+      const held = this.#holding.get(id) ? (command: string) => wayBack.includes(command) : undefined;
+      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available, held);
       if (result.kind === 'pass') return;
       event.preventDefault();
       if (result.kind === 'run') this.#run(result.command, result.args);

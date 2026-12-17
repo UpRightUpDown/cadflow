@@ -69,8 +69,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   };
   // Within a group of macOS's menu bar, as in the palette, commands keep the order they are added in.
   const add = commands.register.bind(commands);
-  // Closing, reloading and going back or forward act on the tab on screen when they were asked
-  // for, even if a package's chain ran long and the person switched tabs meanwhile.
+  // Reloading and going back or forward act on the tab on screen when they were asked for, even if
+  // a package's chain ran long and the person switched tabs meanwhile. Closing, with no chain, too.
   const asked = () => tabs().focusedId;
   const still = (id: unknown): number => {
     if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
@@ -86,13 +86,10 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     keys: ['Mod+W'],
     accepts: "another tab's id as id",
     available: ({ args }) => args.id !== undefined || typeof asked() === 'number',
-    capture: ({ args }) => ({ id: args.id, focused: asked() }),
-    run: (args, captured) => {
-      const at = captured as { id: unknown; focused: unknown };
-      // A package in the chain may name another tab. One that drops the id must not close the tab on screen instead.
-      if (at.id !== undefined && args.id === undefined) throw new OperationError('not-available', 'The tab to close changed before the command ran.');
-      return tabs().close(still(args.id ?? at.focused));
-    },
+    capture: asked,
+    // Closing is the person's way back: no package's handler stands between them and it.
+    unchained: true,
+    run: (args, focused) => tabs().close(still(args.id ?? focused)),
   });
   // A package's own tab can sit in a window of its own, such as on a second screen, and come back.
   add({
@@ -115,7 +112,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     capture: () => (page()?.window ? page()!.id : null),
     run: (args, id) => tabs().toStrip(args.id === undefined ? (typeof id === 'number' ? still(id) : undefined) : still(args.id)),
   });
-  add({ id: 'tabs.reopen', title: 'Reopen closed tab', menu: { in: 'file.tabs' }, keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
+  add({ id: 'tabs.reopen', title: 'Reopen closed tab', menu: { in: 'file.tabs' }, keys: ['Mod+Shift+T'], unchained: true, available: () => tabs().canReopen, run: () => tabs().reopen() });
   const stacked = () => (pane()?.tabs.length ?? 0) > 1;
   add({ id: 'tabs.next', title: 'Next tab', menu: { in: 'go.tabs' }, keys: ['Ctrl+Tab'], available: stacked, run: () => tabs().step(1) });
   add({ id: 'tabs.previous', title: 'Previous tab', menu: { in: 'go.tabs' }, keys: ['Ctrl+Shift+Tab'], available: stacked, run: () => tabs().step(-1) });
@@ -221,7 +218,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'app.removeFromPath', title: 'Take the cadflow command line off your PATH', menu: { in: 'app.path' }, access: 'full', run: path(() => browser.commandLine.remove()) });
 
   add({ id: 'packages.resetPanels', title: 'Put panels back', menu: { in: 'view.bars' }, available: () => browser.panels.moved(), run: () => browser.panels.reset() });
-  add({ id: 'app.quit', title: 'Quit cadflow', menu: { in: 'app.quit', opensWindow: true }, keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
+  add({ id: 'app.quit', title: 'Quit cadflow', menu: { in: 'app.quit', opensWindow: true }, keys: mac ? ['Cmd+Q'] : [], unchained: true, run: browser.quit });
 
   // The person's answer to a change an outside program asked for, and what programs may do in the
   // document on screen. Only the person runs these or binds a key to them, so a program never

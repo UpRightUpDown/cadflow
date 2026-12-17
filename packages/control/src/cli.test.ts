@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventsRead } from '@cadflow/contracts/events';
-import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
+import { docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
 import { type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog } from '@cadflow/contracts/package-dev';
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
@@ -41,8 +41,7 @@ async function running() {
   operations.handle(tabsNavigate, ({ id, to }) => ({ tab: { ...page, id: id ?? 1, url: `https://${to}/` } }));
   operations.handle(tabsMove, ({ id, index }) => ({ tabs: [{ ...page, id: id + 1 }, { ...page, id: index + 10 }] }));
   operations.handle(tabsReopen, () => ({ tab: { ...page, id: 3 } }));
-  operations.handle(tabsClose, ({ id }) => (id === 2 ? { stoppedBy: 'acme.drafts' } : {}));
-  operations.handle(appQuit, () => ({ stoppedBy: 'acme.drafts' }));
+  operations.handle(tabsClose, () => ({}));
   operations.handle(tabsScreenshot, () => ({ png: Buffer.from('png').toString('base64'), width: 1, height: 1 }));
   operations.handle(logsRead, () => ({
     lines: [{ seq: 0, time: '2026-12-06T10:00:00.000Z', level: 'info' as const, source: 'cadflow', message: 'started' }],
@@ -133,21 +132,13 @@ describe('the cadflow command line', () => {
     expect((await cli('tabs', 'navigate', 'example.org', '--user-folder', folder)).out).toBe('* 1\tExample Domain\thttps://example.org/\n');
     expect(JSON.parse((await cli('tabs', 'navigate', 'example.net', '--tab', '2', '--user-folder', folder, '--json')).out).tab.id).toBe(2);
     expect((await cli('tabs', 'move', '1', '0', '--user-folder', folder, '--json')).out).toBe(`${JSON.stringify({ tabs: [{ ...page, id: 2 }, { ...page, id: 10 }] })}\n`);
+    expect(await cli('tabs', 'close', '1', '--user-folder', folder)).toEqual({ code: 0, out: 'Closed.\n', err: '' });
     expect((await cli('tabs', 'reopen', '--user-folder', folder)).out).toBe('* 3\tExample Domain\thttps://example.com/\n');
     expect((await cli('tabs', 'navigate', 'onshape', 'gears', '--user-folder', folder)).out).toContain('https://onshape gears/');
     expect((await cli('tabs', 'move', '1', '', '--user-folder', folder)).code).toBe(2);
     const { code, err } = await cli('tabs', 'move', '1', '--user-folder', folder);
     expect(code).toBe(2);
     expect(err).toContain('is not a place in the tab list');
-  });
-
-  it('says which package kept a tab or cadflow open, and exits with a failing code', async () => {
-    const folder = await running();
-    expect(await cli('tabs', 'close', '1', '--user-folder', folder)).toEqual({ code: 0, out: 'Closed.\n', err: '' });
-    expect(await cli('tabs', 'close', '2', '--user-folder', folder)).toEqual({ code: 1, out: '', err: 'acme.drafts kept the tab open.\n' });
-    const quit = await cli('quit', '--user-folder', folder, '--json');
-    expect(quit.code).toBe(1);
-    expect(JSON.parse(quit.err)).toEqual({ error: { code: 'stopped', message: 'acme.drafts kept cadflow open.' } });
   });
 
   it('runs any operation by name', async () => {

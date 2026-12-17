@@ -58,6 +58,43 @@ describe('KeyInput', () => {
     expect(ran).toEqual(['palette.close', 'palette.close']);
   });
 
+  it('runs the keys bound to closing a tab and reopening one even where a package holds the keyboard', () => {
+    const { input, ran } = keys();
+    const tab = page();
+    input.attach(tab.contents);
+    input.holding(tab.contents.id, true);
+    expect(tab.press('w', 'KeyW', { control: true })).toBe(true);
+    // Reopening is bound to Alt+Z here, not cadflow's own Mod+Shift+T: the binding is what counts.
+    expect(tab.press('z', 'KeyZ', { alt: true })).toBe(true);
+    expect(tab.press('t', 'KeyT', { shift: true, control: true })).toBe(false);
+    expect(ran).toEqual(['tabs.close', 'tabs.reopen']);
+  });
+
+  // Ctrl+W is cadflow's suggestion for Close tab, Ctrl+Q here for Quit, and G H a sequence of the person's.
+  function held(own: { command: string; keys: string }[], fromPackage: { command: string; keys: string; package: string }[] = []) {
+    const dispatcher = new KeyDispatcher();
+    const suggested = [{ command: 'tabs.close', keys: 'Mod+W' }, { command: 'app.quit', keys: 'Mod+Q' }, ...fromPackage];
+    dispatcher.set(resolveBindings(suggested, own.map((b, line) => ({ ...b, line })), 'win32', () => true).bindings);
+    const ran: string[] = [];
+    const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available: () => true, isShell: () => false, layout: () => Promise.resolve({}), layoutChanged: () => {} });
+    const tab = page();
+    input.attach(tab.contents);
+    return { input, ran, tab };
+  }
+
+  it("follows the person's own keys while a package holds the keyboard, and a package's suggestion cannot take the way back's", () => {
+    const { input, ran, tab } = held([{ command: 'page.reload', keys: 'Ctrl+W' }, { command: 'page.reload', keys: 'G H' }], [{ command: 'acme.grab', keys: 'Mod+Q', package: 'acme' }]);
+    expect(tab.press('g', 'KeyG')).toBe(true);
+    input.holding(tab.contents.id, true);
+    // The person gave Ctrl+W to reloading, so it reaches the page, as does G, whose H would reload.
+    expect(tab.press('w', 'KeyW', { control: true })).toBe(false);
+    expect(tab.press('g', 'KeyG')).toBe(false);
+    expect(tab.press('h', 'KeyH')).toBe(false);
+    // Acme suggests Ctrl+Q too, and while it holds the keyboard, Quit still has it.
+    expect(tab.press('q', 'KeyQ', { control: true })).toBe(true);
+    expect(ran).toEqual(['app.quit']);
+  });
+
   it("runs a bound key from a tab's page and keeps it from the page", () => {
     const { input, ran } = keys();
     const tab = page();

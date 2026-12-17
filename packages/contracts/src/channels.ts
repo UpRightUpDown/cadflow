@@ -17,7 +17,7 @@ export const channels = {
   tourAnchor: 'cadflow:tour-anchor',
   /** Shell to main: draw or clear the drop target over the native pages. */
   preview: 'cadflow:preview',
-  /** A tab to main: whether a package holds its keyboard and pointer now, so every key reaches the page, Esc among them. */
+  /** A tab to main: whether a package holds its keyboard and pointer now, so its keys reach the page, Esc among them, all but the way back's. */
   holding: 'cadflow:holding',
   /** Between main and the page runtime in a tab, both ways: packages, commands and the toolkit's findings. */
   page: 'cadflow:page',

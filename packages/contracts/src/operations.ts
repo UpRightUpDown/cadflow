@@ -62,10 +62,10 @@ export const tabsSwitch = defineOperation({
 
 export const tabsClose = defineOperation({
   name: 'tabs.close',
-  description: "Close a tab. A package in the tab listening for tab.closing can stop it, such as to ask the person first.",
+  description: 'Close a tab. Packages in it hear tab.closing, and none can keep it open.',
   access: 'act',
   args: z.object({ id: tabId }),
-  result: z.object({ stoppedBy: z.string().optional().describe('The package that kept the tab open, if one did') }),
+  result: z.object({}),
   errors: tabNotFound,
 });
 
@@ -93,7 +93,7 @@ export const tabsReopen = defineOperation({
   access: 'act',
   args: z.object({}),
   result: z.object({ tab }),
-  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.', canceled: "A package's command.running handler stopped it." },
+  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.' },
 });
 
 export const tabsNavigate = defineOperation({
@@ -156,10 +156,10 @@ export const logsRead = defineOperation({
 
 export const appQuit = defineOperation({
   name: 'app.quit',
-  description: "Close cadflow as closing its window does. It runs the app.quit command, which a package's command.running handler can stop. Answers before cadflow closes.",
+  description: 'Close cadflow as closing its window does. No package can keep it open. Answers before cadflow closes.',
   access: 'act',
   args: z.object({}),
-  result: z.object({ stoppedBy: z.string().optional().describe('The package that kept cadflow open, if one did') }),
+  result: z.object({}),
   errors: {},
 });
 

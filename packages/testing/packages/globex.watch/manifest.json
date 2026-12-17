@@ -5,7 +5,7 @@
   "name": "Globex watch",
   "version": "1.0.0",
   "developer": "Globex",
-  "description": "Can hold Acme's view turns and page reloads, keep document tabs open, and notes what happens.",
+  "description": "Can hold Acme's view turns and page reloads, and notes what happens, a closing tab included.",
   "page": "page.js",
   // It asks Acme views for its view when Acme is there, and says so when it is not.
   "needs": [{ "id": "acme.views", "optional": true }],
@@ -30,13 +30,6 @@
         { "value": "right", "label": "Right" }
       ],
       "default": "chosen"
-    },
-    {
-      "id": "globex.watch.keepTabs",
-      "title": "Keep document tabs open",
-      "description": "Stops a tab with a document in it from closing.",
-      "type": "boolean",
-      "default": false
     }
   ]
 }

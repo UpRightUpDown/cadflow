@@ -19,7 +19,7 @@ interface ShellWindowOptions {
   onPage: (contents: WebContents) => void;
   onChange: () => void;
   onPageClosed: () => void;
-  closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
+  closing: (contents: WebContents, id: number) => void;
 }
 
 const preloads = join(import.meta.dirname, '../preload');

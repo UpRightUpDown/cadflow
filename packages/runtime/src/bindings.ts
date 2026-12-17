@@ -131,6 +131,7 @@ interface Dispatchable {
   args?: JsonObject;
   inText: boolean;
   source: Binding['source'];
+  package?: string;
 }
 
 /**
@@ -138,7 +139,7 @@ interface Dispatchable {
  * one, or matches none. In a text box, a binding whose keys so far include one that types text is
  * left out unless it applies there, so the text is typed, even partway through a sequence.
  */
-function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: boolean): { kind: 'run'; index: number } | { kind: 'wait' } | { kind: 'none' } {
+function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: boolean): { kind: 'run'; index: number } | { kind: 'wait'; longer: Dispatchable[] } | { kind: 'none' } {
   let candidates = bindings
     .map((binding, index) => ({ binding, index }))
     .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
@@ -147,7 +148,8 @@ function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: bo
   // sequence starts with the person's key.
   const own = candidates.filter(({ binding }) => binding.source === 'you');
   if (own.length > 0) candidates = own;
-  if (candidates.some(({ binding }) => binding.chords.length > sequence.length)) return { kind: 'wait' };
+  const longer = candidates.filter(({ binding }) => binding.chords.length > sequence.length).map(({ binding }) => binding);
+  if (longer.length > 0) return { kind: 'wait', longer };
   return { kind: 'run', index: candidates.at(-1)!.index };
 }
 
@@ -168,26 +170,36 @@ export class KeyDispatcher {
     // kept, in the order resolveBindings gives, where a later one wins: the winner is picked at each
     // press among those that may run there, so one that applies in text boxes runs in one even
     // when another of the same keys wins elsewhere.
-    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source, ...(b.args ? { args: b.args } : {}) }));
+    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source, ...(b.args ? { args: b.args } : {}), ...(b.package ? { package: b.package } : {}) }));
     this.#pending = [];
   }
 
-  /** `inText`: the focus is in a text box, where a key that types text types it. */
   /**
+   * `inText`: the focus is in a text box, where a key that types text types it.
+   *
    * `usable` leaves out bindings whose command cannot run now, such as a package's outside its
    * place, so their keys fall back to the next binding or reach the page.
+   *
+   * `held`: a package holds the keyboard, and only a command it admits runs. Every other key reaches
+   * the page, the winner being picked as ever, so the person's own key still beats a suggestion,
+   * but a package's suggested key does not count: it must not stand on a key `held` admits.
    */
-  press(chord: Chord, inText: boolean, now = Date.now(), usable: (command: string) => boolean = () => true): Dispatch {
+  press(chord: Chord, inText: boolean, now = Date.now(), usable: (command: string) => boolean = () => true, held?: (command: string) => boolean): Dispatch {
     // The start of a sequence left this long is forgotten, so a key much later starts afresh.
     if (now - this.#pendingSince > sequencePause) this.#pending = [];
     const sequence = [...this.#pending, chord];
-    const bindings = this.#bindings.filter((b) => usable(b.command));
+    const bindings = this.#bindings.filter((b) => usable(b.command) && !(held && b.package && !held(b.command)));
     const decision = decide(bindings, sequence, inText);
     if (decision.kind === 'none') {
       if (this.#pending.length === 0) return { kind: 'pass' };
       // A key that does not continue the sequence gives it up and counts on its own.
       this.#pending = [];
-      return this.press(chord, inText, now, usable);
+      return this.press(chord, inText, now, usable, held);
+    }
+    const kept = decision.kind === 'wait' ? decision.longer.some((b) => held?.(b.command) ?? true) : held?.(bindings[decision.index]!.command) ?? true;
+    if (!kept) {
+      this.#pending = [];
+      return { kind: 'pass' };
     }
     if (decision.kind === 'wait') {
       this.#pending = sequence;

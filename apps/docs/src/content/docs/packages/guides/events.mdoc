@@ -1,11 +1,11 @@
 ---
 title: "Hear and change what happens"
-description: "Listen for what happens in cadflow, and let a command, a closing tab or a change to the model go ahead, change it or stop it."
+description: "Listen for what happens in cadflow, and let a command or a change to the model go ahead, change it or stop it."
 sidebar:
   order: 6
 ---
 
-An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Three happen just before something: a command is about to run, a tab is about to close, and a package is about to change the model. A handler for one of those can let it go ahead, change it, or stop it, whether another package or cadflow itself started it.
+An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Two happen just before something: a command is about to run, and a package is about to change the model. A handler for one of those can let it go ahead, change it, or stop it, whether another package or cadflow itself started it.
 
 ## Listen for an event
 
@@ -34,7 +34,7 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 |---|---|---|---|
 | `command.running` | Before | A key, the shell or an outside program asked for a command | `command`, `args`, `source` |
 | `command.finished` | After | That command finished | the same, with `result`, `error` or `stoppedBy` |
-| `tab.closing` | Before | The person or a program asked to close the tab | `tab` |
+| `tab.closing` | After | The person or a program closed the tab | `tab` |
 | `place.changed` | After | The person moved to another kind of tab, such as from a Part Studio to an Assembly | `place`, `previous` |
 | `document.opened` | After | A tab finished opening a document | `documentId`, `inThisTab` |
 | `document.closed` | After | Another tab left a document | `documentId`, `inThisTab` |
@@ -76,7 +76,7 @@ A command needs none of this: cadflow runs it only in its places, once the docum
 
 ## Wrap another package's command
 
-Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. The commands that manage packages, such as `packages.turnOff`, skip `command.running`, so no package can keep itself or another on, and so does **Stop what is running**, `app.stop`, so no package can hold it. Your package hears their `command.finished`. The chain runs in the active tab, in the tab an outside program or a package's code named, which may be out of sight, or, for a command for an Onshape document that package page code ran, in that code's tab, and only when that tab is an Onshape document where packages run. A command run while a web page, one of a package's own tabs or no tab is on screen, such as an `app` command, runs without it: no package hears its `command.running` or its `command.finished`, so none can change or stop it.
+Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. The commands that answer a change an outside program asked for, and choose what programs may do in a document, are the exception: only you run them, and no package hears them, as `command.running` or `command.finished`, nor holds them. The commands that manage packages, such as `packages.turnOff`, skip `command.running`, so no package can keep itself or another on. So do **Stop what is running**, `app.stop`, so no package can hold it, and `tabs.close`, `tabs.reopen` and `app.quit`, so none can keep the person from closing a tab or cadflow. Your package still hears their `command.finished`; when the tab on screen closes, its own packages hear it as it goes. The chain runs in the active tab, in the tab an outside program or a package's code named, which may be out of sight, or, for a command for an Onshape document that package page code ran, in that code's tab, and only when that tab is an Onshape document where packages run. A command run while a web page, one of a package's own tabs or no tab is on screen, such as an `app` command, runs without it: no package hears its `command.running` or its `command.finished`, so none can change or stop it.
 
 You need only the command's id. The **Keys** screen and a command's page in the palette show it, as does `cadflow call commands.list`. One of cadflow's own commands that must be given something, such as `packages.turnOff`, is in neither, only in `commands.list`, with its `takes`.
 
@@ -115,7 +115,7 @@ cadflow.events.on('command.running', { command: 'acme.turn' }, (event, next) => 
 
 If the command fails, `await next()` throws its error, with its `code`. Catch it to answer something else, or let it through.
 
-`tab.closing` works the same way: stop it, and the tab stays open. So does `model.changing`, which [Change or stop another package's step](/packages/guides/steps/#change-or-stop-another-packages-step) describes.
+`model.changing` works the same way, which [Change or stop another package's step](/packages/guides/steps/#change-or-stop-another-packages-step) describes.
 
 ## The order handlers run in
 
