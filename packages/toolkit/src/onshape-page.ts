@@ -500,6 +500,14 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       function look() {
         if (!waiting.has(wait)) return;
         try {
+          // Opening another workspace makes a new document, whose tabs have the same ids.
+          let open: unknown = null;
+          try {
+            open = use('documentModel');
+          } catch {
+            // No document is open.
+          }
+          if (open !== document) return leave();
           // No tab at all is Onshape between two tabs.
           const active = document.getActiveElement();
           if (active == null || get(active, 'elementId') !== elementId) leave();

@@ -841,6 +841,17 @@ describe('onshapePage', () => {
     expect([...heard.values()].every((fns) => fns.size === 0)).toBe(true);
   });
 
+  it('ends a wait for the view to draw when Onshape opens another workspace, whose tabs have the same ids', async () => {
+    const { root, events, model } = page();
+    drawnAt(root, 'm0');
+    const toolkit = onshapePage(root);
+    const answer = toolkit.drawn('view.fit');
+    const Model = root.btTs.ui.model.document.Model as { getOpenDocumentModel: () => unknown };
+    Model.getOpenDocumentModel = () => ({ ...model });
+    events.fire('NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED');
+    await expect(answer).rejects.toMatchObject({ code: 'wrong-place' });
+  });
+
   it("goes on waiting for the tab on screen when every caller's effects end, as they do a moment after a new tab shows", async () => {
     const { root, turned, events } = page();
     drawnAt(root, 'm0');

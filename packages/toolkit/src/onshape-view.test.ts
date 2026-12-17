@@ -412,6 +412,18 @@ describe('view.highlight', () => {
     expect(shown()).toEqual([]);
   });
 
+  it("keeps a highlight that waited for the view when every caller's effects end before it lands, as a moment after a new tab shows", async () => {
+    let draw = () => {};
+    const { view, shown, known } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
+    const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    await Promise.resolve();
+    view.call('view.endEffects', {});
+    known.add('JKL');
+    draw();
+    expect(await answer).toEqual({ value: undefined });
+    expect(shown()).toEqual(['COMMENT JKL']);
+  });
+
   it('refuses an item the view does not show once it shows the model as it is, without waiting again', async () => {
     let draw = () => {};
     const { view, shown } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));

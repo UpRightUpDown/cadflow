@@ -418,9 +418,12 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   }
   async function showNamedView(args: Any): Promise<void> {
     if (typeof args.name !== 'string') throw new RangeError('Give showNamedView the name of one of the named views, as namedViews() lists them.');
+    const tab = elementNow();
     const views = await namedViews();
     const view = Object.hasOwn(views, args.name) ? views[args.name]! : undefined;
     if (!view) throw fail('not-found', `This tab has no named view ${args.name}. Its named views are ${Object.keys(views).join(', ') || 'none'}.`);
+    // A named view is one tab's, so it never turns another tab that showed while it was read.
+    if (elementNow() !== tab) throw fail('wrong-place', 'The tab on screen changed before Onshape drew it, so view.showNamedView did nothing.');
     await untilDrawn('view.showNamedView');
     await stopped();
     const viewer = use('viewCamera') as Viewer;
@@ -980,10 +983,9 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
 
   // A function that shows something on the tab on screen looks again for an item not shown yet, once
   // the view shows the model as it is. A caller's calls made meanwhile wait their turn, so they land
-  // in the order they were made, its end of effects too; an end of every caller's effects waits for
-  // every caller's, and every caller's later calls wait for it. A caller that stops ends its wait.
+  // in the order they were made. An end of effects never waits: a caller's calls made before it
+  // refuse once they come to their turn, and a call for the tab gone refuses as it looks again.
   const pending = new Map<string, Promise<unknown>>();
-  const ahead = (owner: string) => (owner === '' ? [...pending.values()] : [pending.get(owner), pending.get('')].filter((run) => run !== undefined));
   const queue = (owner: string, run: Promise<unknown>) => {
     pending.set(owner, run);
     const done = () => {
@@ -992,13 +994,12 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     run.then(done, done);
     return run;
   };
-  const after = (owner: string, run: () => unknown) => queue(owner, Promise.all(ahead(owner).map((before) => before.catch(() => undefined))).then(run));
+  // How many times each caller's effects have ended.
+  const ends = new Map<string, number>();
   world.endsEffects((owner) => {
-    const end = () => {
-      sameTab();
-      return endEffects(owner);
-    };
-    return ahead(owner).length > 0 ? after(owner, end) : end();
+    ends.set(owner, (ends.get(owner) ?? 0) + 1);
+    sameTab();
+    return endEffects(owner);
   });
   const onTab = (name: string, fn: Fn) => (given: Any) => {
     const owner = typeof given.owner === 'string' ? given.owner : '';
@@ -1007,9 +1008,11 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       return fn.run(given, owner);
     };
     const tab = elementNow();
-    // A call made for one tab never lands in another.
+    const ended = ends.get(owner);
+    // A call made for one tab never lands in another, nor after its caller's effects end.
     const here = () => {
       if (elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
+      if (ends.get(owner) !== ended) throw fail('wrong-place', `Its effects ended before Onshape showed the items, so ${name} showed nothing.`);
     };
     // An item the view has not drawn yet, such as a part a change just made, shows once it has.
     const later = async (): Promise<unknown> => {
@@ -1023,7 +1026,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       here();
       return attempt();
     };
-    if (ahead(owner).length > 0) return after(owner, later);
+    const before = pending.get(owner);
+    if (before) return queue(owner, before.catch(() => undefined).then(later));
     try {
       return attempt();
     } catch (error) {

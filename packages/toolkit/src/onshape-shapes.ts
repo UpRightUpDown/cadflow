@@ -197,7 +197,9 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   // The shapes of each call that added them, a group, by id, with whose it is: an interface element
   // for its meshes, and for each occurrence a copy draws an occurrence of its own, on its tab.
   type Copy = { name: string; id: number; node: Node; of: number; look: Built['look']; viewer: Viewer };
-  type Group = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
+  // `shaped` and `moved` are the turns of the update that last changed its shapes and of the call that
+  // last placed it, so an update that waited for the view never undoes a later one.
+  type Group = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[]; shaped: number; moved: number };
   const groups = new Map<string, Group>();
   let made = 0;
   let shownIn: { element: unknown; workspace: unknown; viewer: unknown } | null = null;
@@ -263,9 +265,8 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       return untilDrawn(name, owner).then(run);
     }
   };
-  // The newest update of each group: an update that waited for the view gives way to a later one.
-  const updates = new Map<string, number>();
-  let updated = 0;
+  // Each update and move of shapes in the order they were asked for.
+  let turns = 0;
 
   const empty = (node: Node) => {
     for (const child of (node.children ?? []).slice()) child.remove();
@@ -415,7 +416,6 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     const group = groups.get(id);
     if (!group) return;
     groups.delete(id);
-    updates.delete(id);
     // Each part goes by itself: what one leaves behind must not keep the rest.
     try {
       group.element?.remove();
@@ -519,7 +519,7 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         shownOrLater('view.addShapes', owner, () => {
           const { shapes, frame } = planned(args);
           const id = `shapes${++made}`;
-          const group: Group = { owner, shapes, frame, element: null, copies: [] };
+          const group: Group = { owner, shapes, frame, element: null, copies: [], shaped: 0, moved: 0 };
           groups.set(id, group);
           try {
             show(group, use('scene') as Scene);
@@ -534,15 +534,15 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       places,
       needs: ['scene'],
       run: (args, owner) => {
-        const turn = ++updated;
-        if (typeof args.id === 'string') updates.set(args.id, turn);
+        const turn = ++turns;
         return shownOrLater('view.updateShapes', owner, () => {
           const group = owned(args, owner);
-          if (updates.get(group.id) !== turn) return;
-          const before = { shapes: group.shapes, frame: group.frame };
+          if (group.shaped > turn) return;
+          const before = { shapes: group.shapes, frame: group.frame, shaped: group.shaped, moved: group.moved };
           const next = planned(args);
-          // Without a frame it stays where it is.
-          Object.assign(group, { shapes: next.shapes, frame: args.frame === undefined ? group.frame : next.frame });
+          // Without a frame, or moved since it was asked for, it stays where it is.
+          const placed = args.frame !== undefined && group.moved < turn;
+          Object.assign(group, { shapes: next.shapes, frame: placed ? next.frame : group.frame, shaped: turn, moved: placed ? turn : group.moved });
           try {
             show(group, use('scene') as Scene);
           } catch (error) {
@@ -573,7 +573,7 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         const before = group.frame;
         try {
           placeAt(frame);
-          group.frame = frame;
+          Object.assign(group, { frame, moved: ++turns });
         } catch (error) {
           // Back where it was, or gone: never part of it in each place.
           try {
