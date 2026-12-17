@@ -848,7 +848,7 @@ describe('Tabs in spaces and panes', () => {
     const root = { kind: 'split' as const, id: 10, axis: 'x' as const, ratio: 0.5, first: pane(11, 1), second: { kind: 'split' as const, id: 12, axis: 'x' as const, ratio: 0.5, first: pane(13, 3), second: pane(14, 5) } };
     strip.restore([1, 3, 5].map((id) => ({ id, url: `https://example.com/${id}`, title: '' })), { spaces: [{ id: 1, name: 'Space 1', root, focus: 13, zoom: null }], current: 1, sidebar: true });
     page(strip, 3)!.webContents.focus();
-    await strip.close(3);
+    strip.close(3);
     // Chromium hands the keyboard to tab 1's page as tab 3's goes; the pane beside tab 3's still takes over.
     expect(strip.activeId).toBe(5);
     expect(keyboard).toBe(page(strip, 5));
@@ -945,10 +945,10 @@ describe('Tabs in spaces and panes', () => {
 
   it('reopens a closed tab at its place in its pane while the pane stands, else in the focused pane', async () => {
     const strip = restored();
-    await strip.close(1);
+    strip.close(1);
     const back = await strip.reopen();
     expect(currentSpace(strip.layoutState).root).toMatchObject({ first: { id: 11, tabs: [back.id, 2] } });
-    await strip.close(3);
+    strip.close(3);
     const again = await strip.reopen();
     expect(currentSpace(strip.layoutState).root).toMatchObject({ kind: 'pane', tabs: [back.id, 2, again.id] });
   });

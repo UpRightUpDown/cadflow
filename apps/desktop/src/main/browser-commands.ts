@@ -69,8 +69,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   };
   // Within a group of macOS's menu bar, as in the palette, commands keep the order they are added in.
   const add = commands.register.bind(commands);
-  // Closing, reloading and going back or forward act on the tab on screen when they were asked
-  // for, even if a package's chain ran long and the person switched tabs meanwhile.
+  // Reloading and going back or forward act on the tab on screen when they were asked for, even if
+  // a package's chain ran long and the person switched tabs meanwhile. Closing, with no chain, too.
   const asked = () => tabs().focusedId;
   const still = (id: unknown): number => {
     if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
