@@ -429,7 +429,7 @@ describe('a command that picks edges', () => {
     const run = vi.fn<(args: Record<string, unknown>) => unknown>();
     commands.register({ ...spec, run });
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: '1 mm' } }) }));
-    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'edges' }] });
+    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges' }] });
     expect(run).not.toHaveBeenCalled();
   });
 });
