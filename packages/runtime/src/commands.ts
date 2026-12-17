@@ -230,9 +230,9 @@ export class Commands {
   }
 
   async #run(id: string, options: RunOptions): Promise<Outcome> {
-    const found = this.#specs.get(id);
-    if (!found) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-    if (found.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${found.title.charAt(0).toLowerCase()}${found.title.slice(1)}, from a key or the palette.`);
+    const spec = this.#specs.get(id);
+    if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+    if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
     const done = { command: id, source: options.source };
     const refuse = (error: OperationError) => {
       // Not offered to the chain, but a button that asked for it hears why.
@@ -240,10 +240,10 @@ export class Commands {
       return error;
     };
     // A command that does not act in a tab is refused one, rather than run somewhere else.
-    if (options.tab !== undefined && !found.inTab) throw refuse(new OperationError('not-in-tab', `${found.title} does not run in a tab, so it cannot be given one.`));
+    if (options.tab !== undefined && !spec.inTab) throw refuse(new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`));
     const tab = options.tab === undefined ? {} : { tab: options.tab };
     const asked: Asked = { args: options.args ?? {}, ...tab };
-    const ready = options.source === 'outside' ? found.ready?.(asked) : null;
+    const ready = options.source === 'outside' ? spec.ready?.(asked) : null;
     if (ready) {
       try {
         await ready;
@@ -251,10 +251,10 @@ export class Commands {
         this.#tell({ ...done, error: failureOf(error, id) }, error);
         throw error;
       }
+      // Its package may have reloaded or stopped during that wait: the call starts over with what
+      // the command is now.
+      return this.#run(id, options);
     }
-    // Its package may have reloaded during that wait: the call runs the version that started. One
-    // that is gone, as when its package was turned off, still says why it cannot run.
-    const spec = this.#specs.get(id) ?? found;
     if (!(spec.available?.(asked) ?? true)) {
       const { code, message } = whyNot(spec, asked);
       throw refuse(new OperationError(code, message));

@@ -1356,10 +1356,11 @@ describe('Packages calling each other', () => {
     expect(unstarted.last('call')).toBeUndefined();
     active = 3;
 
-    // A package turned off while its command waits answers as one that does not run.
+    // A package turned off while its command waits takes the command with it.
     const off = commands.run('acme.views.turn', { source: 'outside' });
     packages.turnOff('acme.views');
-    await expect(off).rejects.toMatchObject({ code: 'package-off' });
+    await expect(off).rejects.toMatchObject({ code: 'command-not-found' });
+    expect(packages.describeCommand('acme.views.turn')).toMatchObject({ unavailable: { code: 'package-off' } });
     expect(reloading.last('run')).toBeUndefined();
   });
 
@@ -1379,6 +1380,33 @@ describe('Packages calling each other', () => {
     await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
     await expect(turned).resolves.toEqual({ value: 'turned' });
+  });
+
+  it('refuses a call that named a tab once the command it waited for runs in the app instead', async () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const turned = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
+    const files = join(folder, 'packages', 'views');
+    writeFileSync(join(files, 'host.js'), '// host');
+    writeFileSync(join(files, 'manifest.json'), JSON.stringify({ ...views, host: 'host.js', commands: [{ ...views.commands[0], places: ['app'] }] }));
+    packages.load();
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    await expect(turned).rejects.toMatchObject({ code: 'not-in-tab' });
+  });
+
+  it('does not find a command whose manifest broke while an outside call waited for it to start', async () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const turned = commands.run('acme.views.turn', { source: 'outside' });
+    writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": "acme.views" }');
+    packages.load();
+    await expect(turned).rejects.toMatchObject({ code: 'command-not-found' });
+    // What commands.run and a run answer from then on.
+    expect(packages.unusableOwner('acme.views.turn')).toMatchObject({ code: 'package-off' });
   });
 
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
