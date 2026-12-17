@@ -30,6 +30,7 @@ import { browserSettings } from './browser-settings.ts';
 import { commandLine } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
+import { pickInDialog } from './host-pick.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { registerRuns } from './runs.ts';
@@ -66,10 +67,9 @@ const testRun = (() => {
 // start never does.
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
-// DevTools reach every page, the Onshape session among them, so an installed cadflow opens them
-// only for a test run that asks, to drive its pages through them. A run from source is a developer's.
-const devTools = !app.isPackaged || testRun.devTools === true;
-const ignoredSwitches = devTools ? [] : ['remote-debugging-port', 'remote-debugging-pipe'].filter((name) => app.commandLine.hasSwitch(name));
+// DevTools reach every page, the Onshape session among them, so an installed cadflow never opens
+// them, whoever started it. A run from source is a developer's.
+const ignoredSwitches = app.isPackaged ? ['remote-debugging-port', 'remote-debugging-pipe'].filter((name) => app.commandLine.hasSwitch(name)) : [];
 for (const name of ignoredSwitches) app.commandLine.removeSwitch(name);
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front, unless it is an unseen run, which only ends.
@@ -111,7 +111,7 @@ app.on('quit', () => {
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 if (held instanceof Error) log.write('warn', 'cadflow', `cadflow could not hold the user folder, so another cadflow could open it too: ${held.message}`);
-for (const name of ignoredSwitches) log.write('warn', 'cadflow', `--${name} was ignored: an installed cadflow opens DevTools only for a test run that asks for them.`);
+for (const name of ignoredSwitches) log.write('warn', 'cadflow', `--${name} was ignored: an installed cadflow never opens DevTools.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
@@ -159,18 +159,7 @@ const packages = new Packages({
     // runs the host runtime in host.js under Node's permission model.
     spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
-    // The dialog names the package that asks, since the person decides what it may reach.
-    pick: async ({ package: name, save, title, filters }) => {
-      if (testRun.picks) return testRun.picks.shift() ?? null;
-      const window = (shell ?? openWindow()).window;
-      const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
-      if (save) {
-        const picked = await dialog.showSaveDialog(window, { title: shown, filters });
-        return picked.canceled ? null : (picked.filePath ?? null);
-      }
-      const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
-      return picked.canceled ? null : (picked.filePaths[0] ?? null);
-    },
+    pick: pickInDialog(dialog, () => (shell ?? openWindow()).window),
   },
   // A change an outside program asked for waits in its tab for the person's answer.
   ask: (request, ended) => approvals.ask(request, ended),
@@ -236,7 +225,6 @@ const updates = new Updates({
   log,
   onChange: () => push(),
   packaged: app.isPackaged,
-  testFeed: testRun.updateFeed ?? null,
   configDir: app.getPath('userData'),
   platform: process.platform,
   version: app.getVersion(),

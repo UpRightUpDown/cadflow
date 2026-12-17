@@ -35,10 +35,10 @@ Packages from GitHub are tested against a server on this computer that answers l
 
 Hosts are tested with no sign-in by the `hosts` scenario, which drives a package's host through its command in the app place and `functions.call`.
 
-- The run's `picks` answer each file dialog a host asks for with the next path, as the `host-files-progress` scenario does, since nothing outside can click in a system dialog.
+- A host's file dialog (`files.pick`) waits on the person, and nothing outside can answer a system dialog, so scenarios leave it out. Unit tests give the dialog a stand-in: `host-pick.test.ts` for the dialog the main process shows, and the hosts tests for what a host may do with the file it gets.
 - In unit tests, `host-fake.ts` runs the real host runtime in the test's own process.
 - `host-process.test.ts` runs Electron's binary as Node with a host's real flags and code that has all of Node, as code that got out of the `vm` context would, to show the permission model refuses what the grant does not give.
-- Point a scenario at a packaged build with `CADFLOW_APP` to check hosts start from `app.asar`.
+- `scripts/start-packaged.ts` checks that hosts start from `app.asar`: it starts each packaged app through its own launcher and runs a package host in it. Scenarios run from source, since each one starts with DevTools, which an installed cadflow never opens.
 
 ### Speed
 

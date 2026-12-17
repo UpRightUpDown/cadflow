@@ -28,7 +28,11 @@ async function mcp(method: string, params: Record<string, unknown>) {
   return answer.result;
 }
 
-const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage);
+// A run that cannot reach the overlay still closes its app.
+const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage).catch(async (error: unknown) => {
+  await app.quit().catch(() => undefined);
+  throw error;
+});
 try {
   const mark = await logMark(client);
   await onOnshape(

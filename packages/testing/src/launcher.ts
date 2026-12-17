@@ -56,12 +56,12 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `onshape`, the address of an Onshape
  * document, signs it in on the shared test session and checks it there (see onshape-session.ts).
- * DevTools is on, for what outside control does not offer (see devtools.ts). `packages` copies example packages into the user folder and
- * `files` writes files there. `test` is what the run asks of the app, such as answers for its file
- * dialogs (see @cadflow/contracts/test-run). `env` adds to this process's environment, and `args`
- * go to the app. The shell is pictured in `theme`, else the theme the test run names, else dark.
- * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
- * pictures show the shell as a person has it after the tour.
+ * DevTools is on from source, for what outside control does not offer (see devtools.ts). `packages`
+ * copies example packages into the user folder and `files` writes files there. `test` is what the
+ * run asks of the app, such as a stand-in for GitHub (see @cadflow/contracts/test-run). `env` adds
+ * to this process's environment, and `args` go to the app. The shell is pictured in `theme`, else
+ * the theme the test run names, else dark. A fresh user folder shows the first-run tour; it is
+ * ended at once unless `tour` is true, so pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
   options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},

@@ -1,12 +1,11 @@
-// A package's host uses a file the person picked, shows how far it has got, and stops when asked,
-// with no Onshape sign-in. Acme import's host reads a parts list picked in its dialog and saves an
-// upper-case copy where the person says, but is refused another file by its path and a change to
-// the list it only opened. Its count shows a note at the bottom of the page, named for the package,
-// with a bar; Stop what is running, from outside control, stops it and the note goes.
-// Turning the package off mid-count takes the note away too. The system dialog cannot be driven
-// from outside, so the run answers it with the paths a person would pick (test.picks).
+// A package's host is refused a file it was not given, shows how far it has got, and stops when
+// asked, with no Onshape sign-in. Acme import's host is refused a file by its path. Its count shows
+// a note at the bottom of the page, named for the package, with a bar; Stop what is running, from
+// outside control, stops it and the note goes. Turning the package off mid-count takes the note away
+// too. Its commands that pick a file wait on the person in the system's dialog, which nothing outside
+// can answer, so the run leaves them out; host-pick.test.ts and hosts.test.ts cover the pick.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -16,36 +15,22 @@ import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const folder = mkdtempSync(join(tmpdir(), 'cadflow-picked-'));
-const list = join(folder, 'parts.csv');
-writeFileSync(list, 'bolt,4\nnut,8\n');
-const copy = join(folder, 'copy.csv');
-const other = join(folder, 'other.csv');
+const other = join(mkdtempSync(join(tmpdir(), 'cadflow-not-picked-')), 'other.csv');
 writeFileSync(other, 'not picked');
 
 const app = await launchApp({
   packages: ['acme.import'],
   files: { 'packages.json': '{ "on": ["acme.import"], "outside": ["acme.import"] }\n' },
-  test: { picks: [list, copy] },
 });
 const { client } = app;
-const run = async (id: string) => (await client.call(commandsRun, { id })).result;
 const cancelAvailable = async () => (await client.call(commandsList, {})).commands.find((c) => c.id === 'app.stop')?.available;
 
 try {
   await client.call(tabsOpen, { url: 'https://example.com/' });
 
-  assert.deepEqual(await run('acme.import.open'), { picked: true, name: 'parts.csv', lines: 2 });
-  saw('opened parts.csv through its dialog and read it');
-  assert.deepEqual(await run('acme.import.save'), { saved: true, name: 'copy.csv', text: 'BOLT,4\nNUT,8\n' });
-  assert.equal(readFileSync(copy, 'utf8'), 'BOLT,4\nNUT,8\n');
-  saw('saved an upper-case copy where the person said');
-
   const reached = (await client.call(functionsCall, { id: 'acme.import.reach', args: { path: other } })).result as Record<string, { ok: boolean; code?: string; message?: string }>;
-  assert.deepEqual([reached.byPath?.code, reached.changeOpened?.code], ['not-allowed', 'not-allowed'], JSON.stringify(reached));
-  assert.equal(readFileSync(list, 'utf8'), 'bolt,4\nnut,8\n');
+  assert.equal(reached.byPath?.code, 'not-allowed', JSON.stringify(reached));
   saw(`refused another file by its path: ${reached.byPath?.message}`);
-  saw(`refused a change to the list it only opened: ${reached.changeOpened?.message}`);
 
   // Waits for the count's log line, but fails at once if the count ends first.
   const untilCounted = (line: string, from: number, run: Promise<unknown>) =>
