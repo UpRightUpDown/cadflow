@@ -16,8 +16,6 @@ export const testRun = z.strictObject({
   theme: z.enum(['light', 'dark']).optional(),
   /** Answers each file dialog a host asks for with the next path, since nothing outside can click in a system dialog. */
   picks: z.array(z.string()).optional(),
-  /** Seconds a host may sit idle before it stops. */
-  hostIdle: z.number().positive().optional(),
   /** A server that answers like GitHub's API, for getting packages without publishing them. */
   github: onThisComputer.optional(),
   /** An update feed. An update from it downloads and is checked, but is never installed. */

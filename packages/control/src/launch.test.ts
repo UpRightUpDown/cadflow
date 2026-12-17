@@ -57,6 +57,6 @@ describe('launch', () => {
   });
 
   it('gives the app what a test run asks for in one variable', () => {
-    expect(JSON.parse(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u', test: { picks: ['/tmp/a.txt'], hostIdle: 3 } }).CADFLOW_TEST_RUN ?? '')).toEqual({ picks: ['/tmp/a.txt'], hostIdle: 3 });
+    expect(JSON.parse(childEnv({ CADFLOW_APP: 'cadflow.exe' }, { userFolder: 'u', test: { picks: ['/tmp/a.txt'], theme: 'dark' } }).CADFLOW_TEST_RUN ?? '')).toEqual({ picks: ['/tmp/a.txt'], theme: 'dark' });
   });
 });

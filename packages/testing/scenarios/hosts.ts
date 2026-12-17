@@ -4,7 +4,8 @@
 // folder. It runs as the app's executable in Node mode under Node's permission model, and it is
 // refused a file outside its grant, an address and a program it did not name. Killing
 // its process fails nothing but its own call: the app carries on, one notice names the package, and
-// the next call starts it again. With nothing to do it stops by itself, and starts on the next call.
+// the next call starts it again. Stopping when idle is checked in packages/runtime/src/hosts.test.ts:
+// a scenario would need an idle limit so short that a slow machine stops the host between steps.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -18,8 +19,6 @@ import { saw } from '../src/evidence.ts';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { quietStart } from '../src/onshape-session.ts';
-
-const idleSeconds = 3;
 
 // The package is picked from a folder of its own, and its parts list sits in another.
 const source = mkdtempSync(join(tmpdir(), 'cadflow-acme-parts-'));
@@ -35,7 +34,6 @@ const app = await launchApp({
     // The person lets outside programs call Acme parts, by hand.
     'packages.json': '{ "on": [], "outside": ["acme.parts"] }\n',
   },
-  test: { hostIdle: idleSeconds },
 });
 const { client, call } = app;
 const host = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.host;
@@ -105,23 +103,17 @@ try {
   saw(`its process runs under Node's permission model: ${[...new Set(line.match(/--permission|--allow-[\w-]+/g))].join(' ')}`);
 
   // Killing its process: the call it was on fails, the app carries on, and the next call starts it.
-  let mark = await logMark(client);
+  const mark = await logMark(client);
   process.kill(before!.pid!);
   saw(`${await logLine(client, 'Its host quit unexpectedly', mark)}`);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('host-stopped');
   assert.ok((await client.call(tabsList, {})).tabs.length > 0);
   assert.equal(((await call('acme.parts.list')) as unknown[]).length, 3);
-  assert.notEqual((await host())?.pid, before!.pid);
+  const after = await host();
+  assert.equal(after?.state, 'running');
+  assert.notEqual(after?.pid, before!.pid);
   saw('the app carried on, and the next call started a new host');
-
-  // With nothing to do, it stops by itself, and starts again on the next call.
-  mark = await logMark(client);
-  saw(`${await logLine(client, 'Its host stopped: it had nothing to do', mark)}`);
-  assert.deepEqual(await host(), { state: 'stopped' });
-  assert.equal(((await call('acme.parts.list')) as unknown[]).length, 3);
-  assert.equal((await host())?.state, 'running');
-  saw(`stopped after ${idleSeconds} s idle, and started again on the next call`);
   assert.equal(existsSync(join(source, 'data')), false);
 } finally {
   await app.quit();
