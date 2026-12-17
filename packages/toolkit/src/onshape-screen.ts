@@ -60,9 +60,17 @@ export interface OnshapeScreen {
   dialogPlace(dialog: string, id: string, after: string | null): boolean;
   /** The host `dialogPlace` moved is gone: it is not put back. */
   dialogForget(id: string): void;
-  /** The z-index for cadflow's layer over the page: just under Onshape's feature dialogs, so one is never covered. */
-  layer(): number;
+  /**
+   * Puts cadflow's layer for packages' interfaces last in the fixed box Onshape draws the document
+   * in, a stacking context, with no z-index, so it covers what Onshape leaves at that box's base, the
+   * model among it, and nothing Onshape raises: dialogs, menus and popups stay over it. On a page
+   * with no document, or when the box is not in the shape cadflow expects, it stays where it is.
+   */
+  layer(): void;
 }
+
+// The area Onshape draws the document in, inside the splitter that holds its user panel.
+const documentArea = '.document-and-user-splitter-container > .document-content-container';
 
 export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const { root: any, use } = world;
@@ -71,9 +79,11 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     getBoundingClientRect(): Rect;
     querySelector(selector: string): El | null;
     querySelectorAll(selector: string): Iterable<El>;
+    closest(selector: string): El | null;
     parentElement: El | null;
     append(...nodes: El[]): void;
     remove(): void;
+    isConnected?: boolean;
     getAttribute(name: string): string | null;
     setAttribute(name: string, value: string): void;
     addEventListener(type: string, fn: (event: { key?: string; preventDefault(): void; stopPropagation(): void }) => void): void;
@@ -110,11 +120,26 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     return found as Any;
   };
 
+  // cadflow's layer, which page-dom.ts makes, and the box it was last put in.
+  let layerElement: El | null = null;
+  let layerBox: El | null = null;
+
   // Each piece is one thing found in Onshape's page, with the shape it must have.
   const pieces: Record<string, Piece> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
-    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
+    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element(documentArea) },
+    // The box Onshape draws the document in. Fixed, so a stacking context: its dialogs and raised
+    // controls stack inside it, and its menus, lists and tooltips over it from the body.
+    documentBox: {
+      places: ['onshape', 'partStudio', 'assembly'],
+      find: () => {
+        const box = element(documentArea)().closest('osx-row.os-content-container');
+        const style = box && (any.getComputedStyle as (element: El) => { position: string })(box);
+        if (!box || style?.position !== 'fixed') throw shapeless();
+        return box;
+      },
+    },
     // The viewer's camera, which says where a point in the model falls on the canvas.
     camera: {
       places: ['partStudio', 'assembly'],
@@ -647,7 +672,16 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dialog: () => dialogs.current(),
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
     dialogForget: (id) => dialogs.forget(id),
-    layer: () => dialogs.level() - 1,
+    layer() {
+      if (!layerElement?.isConnected) layerElement = doc.querySelector('[data-cadflow-screens]');
+      // Already in its box, so nothing is read on this frame. Onshape taking the layer out, or a
+      // new document, has it placed again.
+      if (!layerElement || (layerBox?.isConnected && layerElement.parentElement === layerBox)) return;
+      const box = safely(() => use('documentBox') as El, null);
+      if (!box) return;
+      layerBox = box;
+      if (layerElement.parentElement !== box) box.append(layerElement);
+    },
   };
 }
 

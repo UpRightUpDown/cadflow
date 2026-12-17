@@ -36,11 +36,8 @@ export interface PageDom {
   /** Adds a host element in a slot and answers the value of its `data-cadflow-screen`. */
   host(slot: Slot): string;
   remove(id: string): void;
-  /**
-   * Places the slots: the view's rectangle, or the window when there is none, where the document
-   * starts, for the side column, and the z-index of the layer that holds them, or null before the toolkit says.
-   */
-  layout(view: Rect | null, top: number, layer: number | null): void;
+  /** Places the slots: the view's rectangle, or the window when there is none, and where the document starts, for the side column. */
+  layout(view: Rect | null, top: number): void;
   /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
   at(id: string, x: number, y: number, shown: boolean): void;
   /** Puts a floating panel's host where the person left it in the view, or back in its corner's stack. */
@@ -508,7 +505,10 @@ export class PageScreen {
     const kit = this.#kit();
     const rects = kit?.rects() ?? { view: null, document: null };
     this.#view = rects.view;
-    this.#dom.layout(rects.view, rects.document?.top ?? 0, kit?.layer() ?? null);
+    // Laid out first: a layer Onshape took away comes back to the page, and the toolkit then puts
+    // it where it stacks, in the same refresh.
+    this.#dom.layout(rects.view, rects.document?.top ?? 0);
+    kit?.layer();
     const pinned = [...this.#hosts].filter(([, host]) => host.slot === 'point' || host.slot === 'pointer');
     if (pinned.length === 0) return;
     const origin = rects.view ?? { left: 0, top: 0 };
