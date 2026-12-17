@@ -1421,7 +1421,9 @@ export interface Commands {
    * or else the document in the focused pane of cadflow's main window: while your own tab is the
    * one in that pane there is none, even with a document on screen in another pane, and the call
    * fails with `not-available`. A command that works anywhere takes no tab and runs in its
-   * package's host. Packages hear of it in the active tab, wherever your code runs.
+   * package's host. Packages hear of it in the active tab, wherever your code runs. A call your
+   * code makes for an outside program waits until the command's package has started in the tab
+   * and Onshape has opened the document; one made for the person runs at once or fails.
    *
    * Use a command for an action, something the person could ask for themselves. To ask another
    * package for data, call one of its functions with `functions.call`.
@@ -1429,7 +1431,7 @@ export interface Commands {
    * @throws command-not-found Your package declares no command with that id.
    * @throws not-needed The command is another package's, and your manifest's `needs` does not list it.
    * @throws protected The command is one no package may run: cadflow's own, or one only the person runs.
-   * @throws package-off The package the command belongs to is off, or went off before it ran.
+   * @throws package-off The package the command belongs to is off, or stopped before the command finished. What the command did before that stays done.
    * @throws cycle Your package's earlier call of the command from the same Onshape tab, or from your host for the same tab, is still running, as when commands run each other in a loop. Calls from your own tab are never refused this way.
    * @throws revoked Your package was turned off or reloaded before the command ran.
    * @throws invalid-args The arguments do not fit the command, or `tab` is not a tab's id or was given from page code. The message names each that is wrong.
@@ -1437,13 +1439,13 @@ export interface Commands {
    * @throws invalid-result The command's code answered something its manifest does not allow.
    * @throws wrong-place The command does not work in the tab it would run in. The message names where it works.
    * @throws not-in-tab You named a tab for a command that works anywhere.
-   * @throws not-available There is no tab for it to run in, or its package's host is off.
-   * @throws target-changed The tab loaded again, or moved to another element, while the command waited to run.
+   * @throws not-available There is no tab for it to run in, or its package's host is off. Or, for a call made for the person, the document has not opened or the command's package has not started there; for any call, that package failed to start there or waits for another package, or another tab came on screen while a call that named no tab waited.
+   * @throws target-changed The tab loaded again, or moved to another element, while the command's chain ran.
    * @throws command-changed The command changed while it waited to run, as when its package reloads.
    * @throws refused You refused a change it would make for an outside program.
    * @throws canceled A package's handler stopped the command's step of changes, or the person ran Stop what is running. The message names which.
    * @throws off From page code: your package was turned off or stopped while it waited.
-   * @throws failed The command's code failed. The message says why.
+   * @throws failed The command's code failed, or its tab closed, loaded again or crashed before it finished. The message says why.
    * @example
    * // The manifest: "needs": [{ "id": "acme.edges", "commands": ["acme.edges.short"] }]
    * const { result, stoppedBy } = await cadflow.commands.run('acme.edges.short', { under: 2 });

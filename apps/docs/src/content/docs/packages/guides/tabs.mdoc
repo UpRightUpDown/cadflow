@@ -66,7 +66,7 @@ Your page gets a small `cadflow`:
 - `cadflow.notify(text)` shows a notice in cadflow's shell.
 - `cadflow.log(...parts)` writes a line to cadflow's log.
 
-A call that fails throws an error with a `code`, as in page code. If your package stopped while the tab was open, `cadflow.settings.get` and `cadflow.functions.call` throw `package-off`, and `cadflow.commands.run` throws `revoked`. From `commands.run`, `package-off` means the other package is off.
+A call that fails throws an error with a `code`, as in page code. If your package stopped while the tab was open, `cadflow.settings.read` and `cadflow.functions.call` throw `package-off`, and `cadflow.commands.run` throws `revoked`. From `commands.run`, `package-off` means the other package is off.
 
 ```ts
 const parts = await cadflow.functions.call('acme.parts', {});

@@ -298,9 +298,11 @@ describe('Packages', () => {
     expect(packages.pages.topRow()).toEqual([expect.objectContaining({ package: 'acme.views' })]);
     packages.turnOff('acme.views');
     packages.turnOn('acme.views');
-    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    // Turned on again, it runs as new code, under a revision of its own.
+    const again = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: again });
     expect(packages.pages.topRow()).toEqual([]);
-    packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined' });
+    packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision: again, message: 'x is not defined' });
     expect(packages.pages.failure('acme.views')).toBeDefined();
     packages.turnOff('acme.views');
     packages.turnOn('acme.views');
@@ -2616,6 +2618,47 @@ describe("a package running another package's command", () => {
     // Once it ended, it runs again.
     const again = ask(5, 'shop.short', { under: 2 });
     packages.pages.receive(1, { type: 'result', call: (await vi.waitUntil(() => runs()[2])).call, value: [1] });
+    expect(await again).toMatchObject({ value: { result: [1] } });
+  });
+
+  it("waits with a program's call until the command's package starts in the tab, refusing the same call again meanwhile, then runs it for the caller", async () => {
+    const { ask, runs, packages, revision } = running();
+    packages.reload('shop');
+    const asked = ask(1, 'shop.short', { under: 2 }, { outside: ['p1'] });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(runs()).toEqual([]);
+    expect(await ask(2, 'shop.short', { under: 2 }, { outside: ['p1'] })).toMatchObject({ error: { code: 'cycle' } });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: revision('shop') });
+    const run = await vi.waitUntil(() => runs()[0]);
+    expect(run).toMatchObject({ command: 'shop.short', from: 'scout' });
+    packages.pages.receive(1, { type: 'result', call: run.call, value: [0.3] });
+    expect(await asked).toMatchObject({ value: { result: [0.3] } });
+  });
+
+  it("refuses a program's call that waited for the command's package once either package goes off meanwhile", async () => {
+    for (const [off, code] of [['scout', 'revoked'], ['shop', 'package-off']] as const) {
+      const { ask, runs, packages, revision } = running();
+      packages.reload('shop');
+      const asked = ask(1, 'shop.short', { under: 2 }, { outside: ['p1'] });
+      await new Promise((resolve) => setTimeout(resolve));
+      const started = revision('shop');
+      packages.turnOff(off);
+      packages.pages.receive(1, { type: 'started', package: 'shop', revision: started });
+      expect(await asked).toMatchObject({ error: { code } });
+      expect(runs()).toEqual([]);
+    }
+  });
+
+  it('runs a command again for a caller turned off and on while its earlier call of it still runs', async () => {
+    const { ask, runs, packages, revision } = running();
+    void ask(1, 'shop.short', { under: 2 });
+    await vi.waitUntil(() => runs()[0]);
+    packages.turnOff('scout');
+    packages.turnOn('scout');
+    packages.pages.receive(1, { type: 'started', package: 'scout', revision: revision('scout') });
+    const again = ask(2, 'shop.short', { under: 2 });
+    const run = await vi.waitUntil(() => runs()[1]);
+    packages.pages.receive(1, { type: 'result', call: run.call, value: [1] });
     expect(await again).toMatchObject({ value: { result: [1] } });
   });
 

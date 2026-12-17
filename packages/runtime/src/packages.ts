@@ -1161,7 +1161,8 @@ ${code}
     // shortcut: the same package asking twice at once from one place is refused too; a page's
     // calls cannot be traced back to the handler that made them, so it cannot tell the two apart.
     // No handler runs in a package's own tab, so commands running each other never pass through it: it has no key.
-    const running = 'page' in at ? `${id} ${caller} page ${at.page}` : at.from === 'host' ? `${id} ${caller} host ${at.tab ?? 'on screen'}` : undefined;
+    // With the caller's revision, so a call left running by code since turned off or reloaded holds back none of its new code's.
+    const running = 'page' in at ? `${id} ${caller} ${revision} page ${at.page}` : at.from === 'host' ? `${id} ${caller} ${revision} host ${at.tab ?? 'on screen'}` : undefined;
     if (running !== undefined && this.#packageRuns.has(running)) {
       return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`);
     }
@@ -1185,8 +1186,8 @@ ${code}
     } catch (error) {
       // The command never ran, whatever a handler that caught the refusal answered.
       if (revoked) return { error: failureOf(revoked, id) };
-      // Its package went off while its chain ran.
-      if (error instanceof OperationError && error.code === 'command-not-found') return failure('package-off', `${callee.title} cannot run: its package went off while it waited.`);
+      // Its package went off, or no longer offers it, while it waited.
+      if (error instanceof OperationError && error.code === 'command-not-found') return failure('package-off', `${callee.title} cannot run: its package went off or no longer offers it.`);
       return { error: failureOf(error, id) };
     } finally {
       if (running !== undefined) this.#packageRuns.delete(running);

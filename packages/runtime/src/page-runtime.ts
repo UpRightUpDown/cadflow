@@ -334,6 +334,7 @@ const bootstrap = `(() => {
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   const service = (request) => Promise.resolve().then(() => raw.service(request)).then(unwrap);
+  const tabOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in your package's own tab, not in page code."), { code: 'not-available' }));
   // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
