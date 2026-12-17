@@ -69,7 +69,6 @@ try {
   await app.windowShot('initech-report');
 
   // Acme's own before-event goes through the same chain and filters as cadflow's.
-  await app.untilModelDrawn('acme.views');
   await client.call(settingsSet, { id: 'initech.report.noRight', value: true });
   mark = await logMark(client);
   assert.deepEqual(await run('acme.views.turn', { view: 'right' }), { view: 'top' });

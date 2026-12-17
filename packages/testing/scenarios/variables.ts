@@ -14,7 +14,6 @@ import { settingsSet } from '@cadflow/contracts/shell';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.variables', 'acme.pairs', 'globex.limits'],
@@ -28,12 +27,6 @@ type Variable = { name: string; type: string; expression: string; feature: strin
 type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string>; features: number };
 const listed = async () => (await run('acme.variables.list')) as Listed;
 const expressions = async () => (await listed()).variables.map((v) => `#${v.name} = ${v.expression}`);
-// Waits for something Onshape shows a moment after it is asked.
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
-  let last: T | undefined;
-  const shown = await poll(() => `${what}; last read ${JSON.stringify(last)}`, async () => ((last = await read()), done(last) && { value: last }), 15_000);
-  return shown.value;
-}
 // The Part Studio's tab, where the run's variable is.
 let partStudio: number | null = null;
 let partStudioChanged = false;
@@ -109,12 +102,8 @@ try {
     if (partStudioChanged && partStudio !== null) {
       await client.call(tabsSwitch, { id: partStudio });
       // Deleting #width is part of what this run checks.
-      const left = await until(
-        async () => (await run('acme.variables.unwidth', { depth: '25 mm' }).catch(() => null)) as { variables: Variable[] } | null,
-        (now) => now !== null && now.variables.length === 0,
-        'Acme variables deleting #width',
-      );
-      console.log(`  left: ${JSON.stringify(left?.variables)}`);
+      const left = (await run('acme.variables.unwidth', { depth: '25 mm' })) as { variables: Variable[] };
+      assert.deepEqual(left.variables, [], 'Acme variables deleted #width.');
     }
   } finally {
     await app.quit();

@@ -10,7 +10,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { documentIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -162,12 +161,7 @@ try {
   const away = (await change('partStudio', [{ part: 'Names part', name: 'Names part from afar' }], { tab: studio })) as { code: string; message: string };
   assert.equal(away.code, 'wrong-place');
   assert.match(away.message, /not on screen/);
-  const reopened = await logMark(client);
   await open(document);
-  // view.setCamera does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', reopened);
-  // A tab just opened lists no parts until Onshape has drawn its model.
-  await app.untilModelDrawn('acme.views');
   named(await parts(), 'Names part');
   saw(`a step for ${studio} from the Assembly: ${away.code}: ${away.message}`);
 } finally {

@@ -40,9 +40,6 @@ const seqOf = async (text: string, after: number) => (await client.call(logsRead
 try {
   let mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  // view.setCamera does not wait for Onshape to open the document, as a change does.
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-  await app.untilModelDrawn('acme.views');
   // Globex hears the place change as Onshape opens the Part Studio, and the document open.
   saw(`logged: ${await logLine(client, 'to partStudio.', mark)}`);
   saw(`logged: ${await logLine(client, 'globex.watch: A document opened in this tab', mark)}`);

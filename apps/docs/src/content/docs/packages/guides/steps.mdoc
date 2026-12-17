@@ -31,7 +31,7 @@ While any step runs, cadflow's bars say how far it has got, and the person can s
 
 ## Name the tab a step is for
 
-A step changes only the tab on screen. To be sure it lands in the tab you mean, give it the `tab` of a Part Studio, Assembly or Variable Studio, by the name its tab shows or its id. If another tab is on screen when the step starts, `change` throws `wrong-place` and changes nothing. This command remembers the first Part Studio it runs in, and from then on draws a circle there only:
+A step changes only the tab on screen. To be sure it lands in the tab you mean, give it the `tab` of a Part Studio, Assembly or Variable Studio, by the name its tab shows or its id. If another tab is on screen when the step starts, `change` throws `wrong-place` and changes nothing. No `model.changing` handler hears of it, and nobody is asked to approve it. This command remembers the first Part Studio it runs in, and from then on draws a circle there only:
 
 ```ts
 let home = '';

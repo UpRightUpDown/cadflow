@@ -4545,30 +4545,36 @@ export function changesKit(world: PageWorld): void {
     return run;
   }
 
-  function change(kind: Kind): ToolkitFunction {
+  // Where a step goes, looked at when it is asked for, before any package hears of it, and again as
+  // it runs. A step changes only the tab on screen. A tab given by its name or id must be that one: a
+  // step never shows another tab, and never lands in the one on screen in its place.
+  function aim(kind: Kind, { tab, elementId, workspaceId }: { tab?: unknown; elementId?: unknown; workspaceId?: unknown }): { elementId: string; workspaceId: string } {
     const name = `${kind}.change`;
     const where = kind === 'assembly' ? 'an Assembly' : `a ${tabName[kind]}`;
+    if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
+    if (typeof tab === 'string') {
+      const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === tabType[kind]);
+      const tabId = oneNamed(tab, tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })), [tabName[kind], `${tabName[kind]}s`], 'This document');
+      if (tabId !== elementId) throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
+    }
+    if (placeNow() !== kind) {
+      world.need(name, ['documentModel', 'activeElement']);
+      throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
+    }
+    // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
+    if (typeof elementId !== 'string') throw fail('wrong-place', `${name} works only in ${where}, and none was on screen when it was asked for.`);
+    // And to the workspace open then: another workspace has its tabs by the same ids.
+    if (typeof workspaceId !== 'string') throw fail('wrong-place', `${name} works only in an open workspace, and none was open when it was asked for.`);
+    return { elementId, workspaceId };
+  }
+
+  function change(kind: Kind): ToolkitFunction {
     return {
       document: true,
       needs: (args) => [...needs[kind], ...extrasFor(kind, args.plan)],
       run(args) {
-        const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[] | PlannedStudioChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
-        if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
-        // A step changes only the tab on screen. A tab given by its name or id must be that one: a
-        // step never shows another tab, and never lands in the one on screen in its place.
-        if (typeof tab === 'string') {
-          const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === tabType[kind]);
-          const tabId = oneNamed(tab, tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })), [tabName[kind], `${tabName[kind]}s`], 'This document');
-          if (tabId !== elementId) throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
-        }
-        if (placeNow() !== kind) {
-          world.need(name, ['documentModel', 'activeElement']);
-          throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
-        }
-        // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
-        if (typeof elementId !== 'string') throw fail('wrong-place', `${name} works only in ${where}, and none was on screen when it was asked for.`);
-        // And to the workspace open then: another workspace has its tabs by the same ids.
-        if (typeof workspaceId !== 'string') throw fail('wrong-place', `${name} works only in an open workspace, and none was open when it was asked for.`);
+        const { plan, by, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[] | PlannedStudioChange[]; by?: unknown; progress?: unknown; more?: unknown };
+        const { elementId, workspaceId } = aim(kind, args);
         const run = queue.then(async () => {
           running = true;
           stopAsked = false;
@@ -4608,6 +4614,18 @@ export function changesKit(world: PageWorld): void {
       'partStudio.change': change('partStudio'),
       'assembly.change': change('assembly'),
       'variableStudio.change': change('variableStudio'),
+      // The runtime's look at where a step goes, before the model.changing chain and any ask.
+      'step.aim': {
+        own: true,
+        document: true,
+        needs: [],
+        run({ change, ...where }) {
+          const kind = kinds.find((k) => `${k}.change` === change);
+          if (!kind) throw fail('invalid-args', `step.aim takes ${kinds.map((k) => `${k}.change`).join(', ')}, not ${String(change)}.`);
+          aim(kind, where);
+          return null;
+        },
+      },
       'step.stop': {
         own: true,
         needs: [],
