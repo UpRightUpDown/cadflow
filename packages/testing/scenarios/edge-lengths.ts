@@ -9,9 +9,9 @@
 // the panel, the command and the outside report agree.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { settingsSet } from '@cadflow/contracts/shell';
-import { findPage, waitFor } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -33,7 +33,7 @@ const lengthsOf = (read: Read) => read.edges.map((e) => ('length' in e ? e.lengt
 
 try {
   const mark = await logMark(client);
-  await client.call(tabsOpen, { url: app.document });
+  const studioTab = (await client.call(tabsOpen, { url: app.document })).tab.id;
   await logLine(client, 'acme.edges: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   // The panel's text and buttons, read through the closed shadow roots cadflow's screens are drawn
@@ -47,19 +47,25 @@ try {
     return Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node));
   };
   const panelSays = (text: string) =>
-    waitFor(`the panel to say "${text}"`, async () => (await screens()).some((host) => textOf(host).includes(text)), 20_000).catch(async (error: Error) => {
+    poll(`the panel to say "${text}"`, async () => (await screens()).some((host) => textOf(host).includes(text)), 20_000).catch(async (error: Error) => {
       throw new Error(`${error.message} It says: ${(await screens()).map(textOf).join(' | ')}`);
     });
   // Presses the button with this text with real input, where a person's pointer would.
   const press = async (text: string) => {
     const buttonOf = (node: DomNode): DomNode | undefined =>
       node.nodeName === 'BUTTON' && textOf(node).trim() === text ? node : [...(node.shadowRoots ?? []), ...(node.children ?? [])].map(buttonOf).find(Boolean);
-    const button = await waitFor(`the ${text} button`, async () => (await screens()).map(buttonOf).find(Boolean), 20_000);
+    const button = await poll(`the ${text} button`, async () => (await screens()).map(buttonOf).find(Boolean), 20_000);
     const { model } = (await page.send('DOM.getBoxModel', { backendNodeId: button.backendNodeId })) as { model: { content: number[] } };
     const [x1, y1, , , x3, y3] = model.content as [number, number, number, number, number, number];
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: (x1 + x3) / 2, y: (y1 + y3) / 2, button: 'left', clickCount: 1 });
   };
-  const before = new Set(((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).map((p) => p.id));
+  // Onshape fills the part list a moment after the tab opens; the branch has its Part 1 already.
+  const before = new Set(
+    await poll("the branch's parts in the Part Studio's list", async () => {
+      const ids = ((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).map((p) => p.id);
+      return ids.length > 0 ? ids : undefined;
+    }, 20_000),
+  );
 
   // A 0.31 x 1.9 mm block 0.5 mm high, a 2 x 5 mm block 3 mm high, and a round boss, away from the box.
   const built = (await evaluate(`return await cadflow.partStudio.change([
@@ -230,15 +236,10 @@ try {
 
   // In another tab, the Part Studio's observation is the wrong target: nothing is read in its place.
   const partStudio = atDefault;
-  await client.call(tabsOpen, { url: app.assembly });
+  const assemblyTab = (await client.call(tabsOpen, { url: app.assembly })).tab.id;
   await logLine(client, 'acme.edges: Started in a tab', mark);
   await poll('the Assembly on screen', async () => ((await call('cadflow.model.observation').catch(() => null)) as Observation | null)?.place === 'assembly', 20_000);
-  // A tab that has just opened answers not-available until Onshape has loaded what Measure sends.
-  const elsewhere = await poll('Measure in the Assembly', async () => {
-    const code = await codeOf(call('cadflow.model.edgeLengths', { edges, observation: partStudio }));
-    return code === 'not-available' ? undefined : code;
-  }, 30_000);
-  assert.equal(elsewhere, 'wrong-target');
+  assert.equal(await codeOf(call('cadflow.model.edgeLengths', { edges, observation: partStudio })), 'wrong-target');
   // The blocks as an instance: the same edges, by the instance's path.
   const wide = made.find((p) => geometry.find((g) => g.part === p)!.edges.some((e) => e.id === e2.id))!;
   await evaluate(`return await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: '${wide.name}', ref: 'w' } }]);`);
@@ -248,8 +249,13 @@ try {
   assert.deepEqual(lengthsOf(inAssembly), [2, 'not-found']);
   assert.equal(inAssembly.observation.place, 'assembly');
   // The Assembly's own version stays when its Part Studio changes; the document's moves, so what
-  // the Assembly was observed at is stale.
-  await call('cadflow.partStudio.change', { changes: [{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [310, 0] }] } }], tab: atDefault.elementId });
+  // the Assembly was observed at is stale. A step changes only the tab on screen, so the Part
+  // Studio's tab comes to the front for the edit.
+  await client.call(tabsSwitch, { id: studioTab });
+  await call('cadflow.partStudio.change', { changes: [{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [310, 0] }] } }] });
+  await client.call(tabsSwitch, { id: assemblyTab });
+  // The Assembly's page hears of an edit made in another tab only when Onshape tells it.
+  await poll("the Part Studio's edit in the Assembly's tab", async () => (await observe()).microversion !== inAssembly.observation.microversion, 20_000);
   const instanceEdge = [{ id: e2.id, path: [instance.id] }];
   assert.equal(await codeOf(call('cadflow.model.edgeLengths', { edges: instanceEdge, observation: inAssembly.observation })), 'stale');
   assert.deepEqual(lengthsOf((await call('cadflow.model.edgeLengths', { edges: instanceEdge })) as Read), [2]);
