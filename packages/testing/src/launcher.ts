@@ -15,6 +15,9 @@ import { startSignedIn } from './onshape-session.ts';
 import { poll, Stop } from './poll.ts';
 import { deleteBranch, makeBranch, startVersion } from './scratch-branch.ts';
 
+// The scratch document's addresses name tabs in a workspace: deleting the run's branch works from them.
+const workspaceTab = (url: string) => workspaceIdOf(url) !== null && elementIdOf(url) !== null;
+
 interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
   client: ControlClient;
@@ -187,9 +190,8 @@ export async function launchOnshape(
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
-  const workspaceTab = (url: string) => workspaceIdOf(url) !== null && elementIdOf(url) !== null;
   if (!workspaceTab(document) || !workspaceTab(assembly) || documentIdOf(document) !== documentIdOf(assembly)) {
-    throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be the addresses of two tabs of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.');
+    throw new Error(`CADFLOW_SCENARIO_DOCUMENT (${document}) and CADFLOW_SCENARIO_ASSEMBLY (${assembly}) must be the addresses of two tabs in a workspace of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.`);
   }
   const app = await launchApp({ ...options, onshape: document });
   const name = `scenario ${basename(app.run)}`;
