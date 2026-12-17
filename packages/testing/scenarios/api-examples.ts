@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { acmeManifest } from '@cadflow/api/acme.ts';
 import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { elementAddress } from '@cadflow/toolkit/onshape-address';
+import { elementAddress, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { findPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
@@ -134,7 +134,7 @@ let skipped = 0;
 // run takes things out, only in its own. This answers the workspace the tab on screen is in.
 const inOwnWorkspace = async () => {
   const landed = (await client.call(commandsRun, { id: 'acme.workspace' })).result as string;
-  assert.ok(document.includes(`/w/${landed}/`), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
+  assert.equal(landed, workspaceIdOf(document), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
   return landed;
 };
 try {
