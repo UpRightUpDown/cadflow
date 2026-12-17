@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acmeManifest, manifest } from '@cadflow/contracts/package';
+import { manifest } from '@cadflow/contracts/package';
 import { Settings, type SettingDefinition } from './settings.ts';
 import { memorySecrets } from './secrets-fake.ts';
 
@@ -259,11 +259,12 @@ describe('Settings', () => {
         [{ type: 'list' }, ['']],
       ];
       const fine: Record<string, unknown> = { boolean: false, choice: 'iso', choices: [], number: 0, text: '', key: '', color: '#000000', list: [] };
+      const acme = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' };
       for (const [shape, value] of cases) {
         const declared = { id: 'acme.s', title: 'S', ...shape };
-        const asDefault = manifest.safeParse({ ...acmeManifest, settings: [{ ...declared, default: value }] }).success;
+        const asDefault = manifest.safeParse({ ...acme, settings: [{ ...declared, default: value }] }).success;
         const { settings } = settingsIn();
-        const setting = manifest.parse({ ...acmeManifest, settings: [{ ...declared, default: fine[(shape as { type: string }).type] }] }).settings[0]!;
+        const setting = manifest.parse({ ...acme, settings: [{ ...declared, default: fine[(shape as { type: string }).type] }] }).settings[0]!;
         settings.define([{ ...setting, group: 'Acme', package: 'acme' }]);
         let asValue = true;
         try {

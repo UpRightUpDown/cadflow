@@ -5,8 +5,8 @@ name: docs
 on:
   push:
     branches: [main]
-    # The site makes its package reference from cadflow.d.ts, the contracts and the docs scripts.
-    paths: ['apps/docs/**', 'packages/api/cadflow.d.ts', 'packages/contracts/src/**', 'scripts/docs.ts', 'scripts/api-*.ts', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml']
+    # The site makes its package reference from packages/api, the contracts and the docs scripts.
+    paths: ['apps/docs/**', 'packages/api/**', 'packages/contracts/src/**', 'scripts/docs.ts', 'scripts/api-*.ts', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:
