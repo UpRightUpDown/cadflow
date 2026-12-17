@@ -29,7 +29,7 @@ The command reads files and writes the new folder. It runs nothing: it does not 
 
 `--name` sets the name the Packages screen shows. It is the original's name with "(copy)" after it otherwise.
 
-The id must be new. `cadflow copy` refuses the original's id, the id of a package in your user folder, and an id that starts with either, such as `acme.edges.mine`, because cadflow turns off both packages whose ids start the same way. It also refuses an id that a removed package left settings, key bindings or a data folder under, which the copy would otherwise get.
+The id must be new. `cadflow copy` refuses the original's id, the id of a package in your user folder, and an id that starts with either, such as `acme.edges.mine`, because cadflow turns off both packages whose ids start the same way. It also refuses an id that still has settings, a place in `packages.json`, key bindings or a data folder, as a package deleted or removed earlier can leave, which the copy would otherwise get.
 
 ## What the copy holds
 

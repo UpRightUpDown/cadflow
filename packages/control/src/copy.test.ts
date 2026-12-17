@@ -128,11 +128,13 @@ describe('copySource', () => {
     expect(() => copySource({ from, to, id: 'cadflow.mine', userFolder })).toThrow(/cannot be a package id/);
     expect(() => copySource({ from, to, id: 'shop', userFolder })).toThrow(/is the id of the package in packages\/acme\.other/);
     expect(() => copySource({ from, to, id: 'shop.mine', userFolder })).toThrow(/start the same way/);
-    // An id a removed package left settings, keys or data under is not new either.
+    // Removal leaves a package's key bindings and data folder, and a folder that went without a
+    // removal leaves its settings and place in packages.json: an id with any of them is not new.
     for (const [file, text] of [
       ['settings.json', '{ "gone.color": "red" }'],
       ['keys.json', '[{ "keys": "Alt+G", "command": "gone.run" }]'],
-      ['packages.json', '{ "kept": { "gone": ["gone.color"] } }'],
+      ['packages.json', '{ "on": ["gone"] }'],
+      ['packages.json', '{ "outside": ["gone"] }'],
       ['data/gone/notes.txt', 'kept'],
     ] as const) {
       const folder = temp('user');

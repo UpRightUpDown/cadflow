@@ -255,8 +255,10 @@ function installedIds(userFolder: string): { id: string; where: string }[] {
 
 const nests = (a: string, b: string) => a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 
-// What the user folder still keeps for an id no package has now, as after a removal that kept its
-// settings: a package that took the id would get them. Read as text; nothing is decrypted.
+// What the user folder still keeps for an id no package has now, which a package that took the id
+// would get. Removal leaves the person's key bindings and its host's data folder, and a folder
+// deleted or moved without a removal leaves its settings and its place in packages.json too.
+// Read as text; nothing is decrypted.
 function leftFor(id: string, userFolder: string): string | null {
   const read = (file: string): unknown => {
     try {
@@ -270,11 +272,9 @@ function leftFor(id: string, userFolder: string): string | null {
   if (typeof settings === 'object' && settings !== null && Object.keys(settings).some(owns)) return 'settings.json has its settings';
   const keys = read('keys.json');
   if (Array.isArray(keys) && keys.some((k: { command?: unknown }) => typeof k?.command === 'string' && owns(k.command.replace(/^-/, '')))) return 'keys.json binds its commands';
-  const packages = read('packages.json') as { on?: unknown; outside?: unknown; kept?: unknown } | undefined;
+  const packages = read('packages.json') as { on?: unknown; outside?: unknown } | undefined;
   const listed = (list: unknown) => Array.isArray(list) && list.some(owns);
-  if (listed(packages?.on) || listed(packages?.outside) || (typeof packages?.kept === 'object' && packages.kept !== null && Object.keys(packages.kept).some(owns))) {
-    return 'packages.json lists it';
-  }
+  if (listed(packages?.on) || listed(packages?.outside)) return 'packages.json lists it';
   if (existsSync(join(userFolder, 'data', id))) return `data/${id} holds its files`;
   return null;
 }
