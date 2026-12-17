@@ -2352,7 +2352,7 @@ export interface VariableStudioTools {
    * ]);
    * await cadflow.variableStudio.change([{ set: 'depth', expression: '#tilt / 1 deg * 2 mm' }]);
    * cadflow.log((await cadflow.variableStudio.variables()).map((v) => `#${v.name} = ${v.expression}`).join(', '));
-   * await cadflow.variableStudio.change(added.map((name) => ({ delete: name })));
+   * await cadflow.variableStudio.change(added.toReversed().map((name) => ({ delete: name })));
    */
   change(changes: VariableStudioChange[] | ((step: Step<VariableStudioChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 }
