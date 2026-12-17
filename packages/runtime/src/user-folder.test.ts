@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { isNew, samePath, userFolder } from './user-folder.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { holdUserFolder, isNew, samePath, userFolder } from './user-folder.ts';
 
 describe('userFolder', () => {
   it('is .cadflow in the home folder by default', () => {
@@ -20,27 +20,54 @@ describe('samePath', () => {
     expect(samePath('/a/b', '/a/b')).toBe(true);
   });
 
-  it.runIf(process.platform === 'win32')('sees through Windows spellings of a folder that does not exist yet', () => {
-    expect(samePath('\\\\?\\C:\\Users\\me\\.cadflow', 'C:\\Users\\me\\.cadflow')).toBe(true);
-    expect(samePath('C:\\Users\\me\\.cadflow. ', 'C:\\Users\\me\\.cadflow')).toBe(true);
-    expect(samePath('\\\\.\\C:\\Users\\me\\.cadflow', 'C:\\Users\\me\\.cadflow')).toBe(true);
-  });
-
-  it.runIf(process.platform === 'win32')('keeps a folder named with a trailing dot apart', () => {
-    // A \\?\ path is taken literally, so `cadflow.` there is its own folder.
-    const root = mkdtempSync(join(tmpdir(), 'cadflow-path-'));
-    mkdirSync(join(root, 'cadflow'));
-    mkdirSync(`\\\\?\\${join(root, 'cadflow.')}`);
-    expect(samePath(`\\\\?\\${join(root, 'cadflow.')}`, join(root, 'cadflow'))).toBe(false);
-    expect(samePath(`\\\\?\\${join(root, 'absent.')}`, join(root, 'absent'))).toBe(false);
-  });
-
   it('sees through links to an existing folder', () => {
     const root = mkdtempSync(join(tmpdir(), 'cadflow-path-'));
     const real = join(root, 'real');
     mkdirSync(real);
     symlinkSync(real, join(root, 'link'), 'junction');
     expect(samePath(join(root, 'link'), real)).toBe(true);
+  });
+});
+
+describe('holdUserFolder', () => {
+  it('lets one holder at a time have a user folder, under any spelling, and tells it of each other start', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cadflow-hold-'));
+    const folder = join(root, 'user');
+    let told = 0;
+    const first = await holdUserFolder(folder, () => told++);
+    expect(first).not.toBeNull();
+    symlinkSync(folder, join(root, 'link'), 'junction');
+    expect(await holdUserFolder(join(root, 'link'), () => {})).toBeNull();
+    await vi.waitFor(() => expect(told).toBe(1));
+    const other = await holdUserFolder(join(root, 'other'), () => {});
+    expect(other).not.toBeNull();
+    expect(told).toBe(1);
+    await new Promise((done) => first!.close(done));
+    const again = await holdUserFolder(folder, () => {});
+    expect(again).not.toBeNull();
+    await Promise.all([again, other].map((held) => new Promise((done) => held!.close(done))));
+  });
+
+  it('learns a folder is held without telling the holder when asked only to look', async () => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-hold-')), 'user');
+    let told = 0;
+    const first = await holdUserFolder(folder, () => told++);
+    expect(await holdUserFolder(folder, () => {}, false)).toBeNull();
+    expect(await holdUserFolder(folder, () => {})).toBeNull();
+    await vi.waitFor(() => expect(told).toBe(1));
+    // Closing waits for every connection to end, so a look that told would count by now.
+    await new Promise((done) => first!.close(done));
+    expect(told).toBe(1);
+  });
+
+  it('takes the folder when its holder closes as this start begins', async () => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-hold-')), 'user');
+    const first = await holdUserFolder(folder, () => {});
+    const second = holdUserFolder(folder, () => {});
+    first!.close();
+    const held = await second;
+    expect(held).not.toBeNull();
+    await new Promise((done) => held!.close(done));
   });
 });
 

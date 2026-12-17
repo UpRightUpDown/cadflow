@@ -35,7 +35,7 @@ The secrets you give packages, such as an API key, stay on the computer too, enc
 If a file has a mistake, cadflow still starts. It skips what it cannot read, uses the rest, and shows the file and line at the right of the address bar and on the **Settings** or **Keys** screen. The line is also written to the log.
 
 {% aside type="note" title="Saving at the same moment" %}
-If you save a file by hand at the very moment cadflow saves the same file, one of the two saves can be lost. Two copies of cadflow that share the folder take turns. If cadflow stops in the instant it is saving, it can leave a file named `.settings.json.lock`, `.keys.json.lock` or `.packages.json.lock` behind. The next save says so and names the file to delete.
+If you save a file by hand at the very moment cadflow saves the same file, one of the two saves can be lost. On one computer, one cadflow at a time opens the folder: starting another on it brings the first to the front.
 {% /aside %}
 
 ## `settings.json`

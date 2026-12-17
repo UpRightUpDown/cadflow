@@ -43,20 +43,4 @@ describe('JsoncFile.update', () => {
     new JsoncFile(join(folder, 'settings.json'), '{\n}\n').update(() => ({ path: ['a'], value: 1 }));
     expect(readdirSync(folder)).toEqual(['settings.json']);
   });
-
-  it('waits a short while for another cadflow saving the file, then names the lock to delete if none is', () => {
-    // Whatever the lock holds, even nothing, as a crash between creating and filling it would leave.
-    for (const held of ['', JSON.stringify({ pid: 1, host: 'elsewhere' })]) {
-      const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
-      const lock = join(folder, '.settings.json.lock');
-      writeFileSync(lock, held);
-      const file = new JsoncFile(join(folder, 'settings.json'), '{\n}\n', { lockWait: 50 });
-      const started = Date.now();
-      expect(() => file.update(() => ({ path: ['a'], value: 1 }))).toThrow(
-        `Another cadflow is saving settings.json. If no other cadflow is open, delete ${lock}.`,
-      );
-      expect(Date.now() - started).toBeLessThan(1000);
-      expect(readdirSync(folder)).toEqual(['.settings.json.lock']);
-    }
-  });
 });

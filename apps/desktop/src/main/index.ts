@@ -23,7 +23,7 @@ import { Packages } from '@cadflow/runtime/packages';
 import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
-import { isNew, userFolder } from '@cadflow/runtime/user-folder';
+import { holdUserFolder, isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { keepAwake } from './awake.ts';
@@ -49,9 +49,25 @@ app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPa
 // The installer's shortcuts carry this id, so a pinned shortcut and the window share one taskbar button; a run from source has no shortcut.
 if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.upright.cadflow');
 
+// What a test run asks of the app. This is the only place the app reads it; the code that acts on
+// a value gets it from here. `cadflow launch` checks it before it starts the app, so a value that
+// does not fit gets here only from a hand-made start, whose terminal shows why it stopped.
+const testRun = (() => {
+  try {
+    return readTestRun(process.env);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    app.exit(1);
+    return process.exit(1);
+  }
+})();
+// A run a test or an agent started keeps its window off screen (see ShellWindow); a person's own
+// start never does.
+let unseen = testRun.hidden === true;
+if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 // One cadflow per profile: a second start would share its cookies and session file. It hands
-// over to the first, which comes to the front.
-if (!app.requestSingleInstanceLock()) {
+// over to the first, which comes to the front, unless it is an unseen run, which only ends.
+if (!app.requestSingleInstanceLock({ hidden: unseen })) {
   // Nothing has started yet, so this run ends here, before it opens the log or the user folder.
   app.exit(0);
   process.exit(0);
@@ -65,26 +81,29 @@ registerPackageTabScheme();
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
 const firstRun = isNew(folder);
+// One cadflow per user folder, whatever profile each runs on: two would save the same files over
+// each other. A second start ends here before it reads the folder; a person's hands over to the
+// first, which comes to the front as it does for one on the same profile, and an unseen run's only
+// looks, so a test never takes over a person's window. If the hold itself fails, cadflow runs.
+const held = await holdUserFolder(
+  folder,
+  () => {
+    if (started && !quitting) bringForward();
+  },
+  !unseen,
+).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+if (held === null) {
+  console.error(`cadflow is already open on the user folder ${folder}${unseen ? '.' : ', so it came to the front.'}`);
+  app.exit(0);
+  process.exit(0);
+}
+// Closed on a normal quit, so macOS, where the hold is a file, leaves none behind.
+app.on('quit', () => {
+  if (!(held instanceof Error)) held.close();
+});
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
-// What a test run asks of the app. This is the only place the app reads it; the code that acts on
-// a value gets it from here. `cadflow launch` checks it before it starts the app, so a value that
-// does not fit gets here only from a hand-made start, whose terminal shows why it stopped.
-const testRun = (() => {
-  try {
-    return readTestRun(process.env);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(message);
-    log.write('error', 'cadflow', message);
-    app.exit(1);
-    return process.exit(1);
-  }
-})();
-// A run a test or an agent started keeps its window off screen (see ShellWindow); a person's own
-// start never does.
-let unseen = testRun.hidden === true;
-if (testRun.theme) nativeTheme.themeSource = testRun.theme;
+if (held instanceof Error) log.write('warn', 'cadflow', `cadflow could not hold the user folder, so another cadflow could open it too: ${held.message}`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
@@ -585,8 +604,8 @@ void app.whenReady().then(async () => {
 
 // A start that comes before the first window brings nothing forward: the window comes up as its
 // own start asked, on screen or off.
-app.on('second-instance', () => {
-  if (started) bringForward();
+app.on('second-instance', (_event, _argv, _directory, start) => {
+  if (started && !quitting && !(start as { hidden?: boolean } | null)?.hidden) bringForward();
 });
 
 function bringForward(): void {
