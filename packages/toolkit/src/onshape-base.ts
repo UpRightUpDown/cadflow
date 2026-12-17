@@ -289,7 +289,7 @@ export function pageWorld(root: unknown = globalThis) {
       // The configurations of the document's tabs, as Onshape's AngularJS service keeps them: the
       // instance btTs holds, which changing a configuration goes through too.
       configurations: {
-        places: ['partStudio'],
+        places: ['partStudio', 'assembly'],
         find: () => {
           const service = (btTs()?.injector as Any | undefined)?.ConfigurationsService;
           if (service == null) throw new Missing('Not found.');

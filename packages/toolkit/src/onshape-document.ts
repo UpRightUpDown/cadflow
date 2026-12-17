@@ -3,6 +3,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
+import type { EdgeRef, Observation } from '@cadflow/contracts/geometry';
 import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, sendToOnshape, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
 export function documentKit(world: PageWorld): void {
@@ -313,9 +314,9 @@ export function documentKit(world: PageWorld): void {
     return found;
   };
   // One call to Onshape, bounded: an unanswered call would hold every later step in the tab.
-  const bounded = (start: () => unknown, what: string): Promise<unknown> =>
+  const bounded = (start: () => unknown, what: string, within = answerWithin): Promise<unknown> =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(fail('failed', `Onshape did not answer in time. ${what}`)), answerWithin);
+      const timer = setTimeout(() => reject(fail('failed', `Onshape did not answer in time. ${what}`)), within);
       let answer: Promise<unknown>;
       try {
         answer = Promise.resolve(start());
@@ -328,7 +329,7 @@ export function documentKit(world: PageWorld): void {
         (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
       );
     });
-  const ask = (connection: unknown, message: object, what: string): Promise<unknown> => bounded(() => sendToOnshape(connection, 'callAndPromise', message), what);
+  const ask = (connection: unknown, message: object, what: string, within?: number): Promise<unknown> => bounded(() => sendToOnshape(connection, 'callAndPromise', message), what, within);
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
     if (!tab || tab.get('elementType') !== 1) throw fail('wrong-place', 'This works only in an Assembly, and the tab on screen is not one.');
@@ -661,6 +662,148 @@ export function documentKit(world: PageWorld): void {
     return measure(connection, elementId, queries, given.map((e) => `${e.id} of ${e.path.join(' > ')}`).join(', '));
   }
 
+  // The model on screen as a read is made against it: its tab, workspace and configuration, and the
+  // document's microversion. Every change in the workspace moves that one, in any tab and by anyone;
+  // the tab's own does not move when a tab it uses changes, as an Assembly's Part Studio. An undo
+  // gives it either its old id back or a new one; the same id is the same model either way. A
+  // configuration switch shows other geometry and moves neither, so it is observed.
+  async function observe(): Promise<Observation> {
+    const tab = tabOnScreen();
+    return { ...tab, configuration: await configurationOf(tab) };
+  }
+  // The tab is read apart from its configuration, so a read against another tab is wrong-target
+  // even where that tab's configuration cannot be read.
+  function tabOnScreen(): Omit<Observation, 'configuration'> {
+    const model = use('documentModel') as Model;
+    const element = use('activeElement') as { get(key: string): unknown };
+    const type = element.get('elementType');
+    if (type !== 0 && type !== 1) throw fail('wrong-place', 'A read of the model works only in a Part Studio or an Assembly, and the tab on screen is neither.');
+    const [documentId, workspaceId, elementId] = [model.get('documentId'), model.get('workspaceId'), element.get('elementId')];
+    if (typeof workspaceId !== 'string' || workspaceId === '') throw fail('wrong-place', 'A read of the model works only in a workspace, and the tab shows a version.');
+    const version = model.get('microversionId');
+    const microversion = typeof version === 'string' ? version : (version as { theId?: unknown } | undefined)?.theId;
+    if (typeof documentId !== 'string' || typeof elementId !== 'string' || typeof microversion !== 'string') throw shapeless();
+    return { documentId, workspaceId, elementId, place: type === 0 ? 'partStudio' : 'assembly', microversion };
+  }
+  const configurationOf = (tab: Omit<Observation, 'configuration'>): Promise<string> | string => (tab.place === 'partStudio' ? partStudioConfiguration() : assemblyConfiguration(tab.elementId));
+  // Every input's value, defaults filled in, as partStudio.configuration reads them: Onshape's own
+  // record of the values may leave out one at its default, which would make one configuration two.
+  async function partStudioConfiguration(): Promise<string> {
+    const read = await world.call('partStudio.configuration', {});
+    if ('error' in read) throw fail(read.error.code, read.error.message);
+    const { values } = read.value as { values: Record<string, unknown> };
+    const sorted = Object.entries(values).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return sorted.length === 0 ? '' : JSON.stringify(Object.fromEntries(sorted));
+  }
+  // An Assembly's own inputs are not read yet, so a configured Assembly is never observed.
+  function assemblyConfiguration(elementId: string): string {
+    const service = use('configurations') as { getElementConfiguration(id: string): { configurationParameters?: unknown } | undefined };
+    const inputs = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
+    if (!Array.isArray(inputs)) throw shapeless();
+    if (inputs.length > 0) throw fail('not-available', 'cadflow cannot yet tell which configuration an Assembly shows, so it reads no configured Assembly.');
+    return '';
+  }
+  /** Refuses a read whose observation the tab on screen no longer shows: another tab is `wrong-target`, another model or configuration `stale`. */
+  async function stillObserved(asked: Observation): Promise<void> {
+    let now: Omit<Observation, 'configuration'>;
+    try {
+      now = tabOnScreen();
+    } catch (error) {
+      // A tab that is not a Part Studio or an Assembly in a workspace is another tab; anything else
+      // that fails is cadflow's, and says so.
+      if (error instanceof Failure && error.code === 'wrong-place') throw fail('wrong-target', 'The tab on screen is no longer the Part Studio or Assembly this read was made against, so cadflow reads nothing else in its place.');
+      throw error;
+    }
+    if (now.documentId !== asked.documentId || now.workspaceId !== asked.workspaceId || now.elementId !== asked.elementId || now.place !== asked.place)
+      throw fail('wrong-target', 'The tab on screen is not the one this read was made against, so cadflow reads nothing else in its place.');
+    if (now.microversion !== asked.microversion) throw fail('stale', 'The model changed since this read was made against it. Read it again.');
+    if ((await configurationOf(now)) !== asked.configuration) throw fail('stale', 'Another configuration shows since this read was made against it. Read it again.');
+  }
+  // These hold to the contract's schemas by hand: Zod in Onshape's world would leave its globals
+  // on the page's window. A test checks them against the schemas.
+  const isRefId = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 200;
+  const observationOf = (value: unknown): Observation => {
+    const o = value as Partial<Record<keyof Observation, unknown>> | null;
+    const fields = ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'];
+    if (typeof o !== 'object' || o === null || Array.isArray(o) || Object.keys(o).some((key) => !fields.includes(key)) || !isRefId(o.documentId) || !isRefId(o.workspaceId) || !isRefId(o.elementId) || typeof o.configuration !== 'string' || !isRefId(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
+      throw new RangeError('Give the observation as model.observation answers it.');
+    return { documentId: o.documentId, workspaceId: o.workspaceId, elementId: o.elementId, place: o.place, configuration: o.configuration, microversion: o.microversion };
+  };
+
+  // A read measures at most this many edges, within this long; the rest answer `limit`, so a big
+  // selection never holds the tab's connection for minutes, and never passes for complete.
+  const mostEdges = 100;
+  const edgesWithin = 30_000;
+  type EdgeLength = { edge: EdgeRef; length: { value: number; unit: 'mm' } } | { edge: EdgeRef; error: { code: 'not-an-edge' | 'not-found' | 'limit' | 'failed'; message: string } };
+  const refsOf = (value: unknown): EdgeRef[] => {
+    if (!Array.isArray(value)) throw new RangeError('Give the edges as a list, each as { id } or, in an Assembly, { path, id }.');
+    // Edges past what one read measures each still answer `limit`, so the list itself is bounded too.
+    if (value.length > 10_000) throw new RangeError('Give at most 10,000 edges; one read measures the first 100.');
+    return value.map((given) => {
+      const { id: edgeId, path } = (typeof given === 'object' && given !== null && !Array.isArray(given) ? given : {}) as { id?: unknown; path?: unknown };
+      if (!isRefId(edgeId) || (path !== undefined && (!Array.isArray(path) || path.length === 0 || path.length > 50 || !path.every(isRefId)))) throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');
+      return path === undefined ? { id: edgeId } : { id: edgeId, path: path as string[] };
+    });
+  };
+  // Each edge is measured on its own, as Measure lists one edge's length; with more selected it
+  // lists distances between them instead. Onshape answers nothing for an id it cannot find.
+  async function edgeLengths(edges: EdgeRef[], observation: Observation): Promise<{ observation: Observation; edges: EdgeLength[]; complete: boolean }> {
+    // The tab is checked before anything else, so a read of another tab is always `wrong-target`,
+    // even where Measure is not to be had, as in a Drawing or a tab still loading.
+    await stillObserved(observation);
+    world.need('model.edgeLengths', ['measure']);
+    const connection = use('measure');
+    const deadline = Date.now() + edgesWithin;
+    const answers: EdgeLength[] = [];
+    for (const [i, edge] of edges.entries()) {
+      const left = deadline - Date.now();
+      if (i >= mostEdges || left <= 0) {
+        answers.push({ edge, error: { code: 'limit', message: i >= mostEdges ? `A read measures at most ${mostEdges} edges.` : 'The read ran out of time before this edge.' } });
+        continue;
+      }
+      const assembly = observation.place === 'assembly';
+      if (assembly !== (edge.path !== undefined)) {
+        answers.push({ edge, error: { code: 'not-found', message: assembly ? 'In an Assembly, name the edge with the path of its instance.' : 'A Part Studio has no instances: name the edge by its id alone.' } });
+        continue;
+      }
+      const query = assembly
+        ? Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: edge.path, deterministicIds: [edge.id] })
+        : Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [edge.id] });
+      const message = Object.assign(new (messageClass('ui.GBTUiMeasureCall'))(), { elementId: observation.elementId, viewerId: '', entityQueries: [query] });
+      message.measurementReference = null;
+      message.customOriginCoordinateSystem = null;
+      let answer: { error?: unknown; measurements?: { measurementType: number; value: number }[] };
+      try {
+        answer = ((await ask(connection, message, 'Read the edges again.', Math.min(answerWithin, left))) ?? {}) as typeof answer;
+      } catch (error) {
+        await stillObserved(observation);
+        answers.push({ edge, error: { code: 'failed', message: error instanceof Error ? error.message : String(error) } });
+        continue;
+      }
+      // An answer that came after the model changed may be of the new model, so the read stops.
+      await stillObserved(observation);
+      const measured = answer.measurements ?? [];
+      const found = measured.find((m) => m.measurementType === 10 && Number.isFinite(m.value));
+      if (found) answers.push({ edge, length: { value: mm(found.value), unit: 'mm' } });
+      else if (answer.error == null && measured.length === 0) answers.push({ edge, error: { code: 'failed', message: `Onshape gave no answer for ${edge.id}.` } });
+      else if (answer.error !== 0 || measured.length > 0) answers.push({ edge, error: { code: 'not-an-edge', message: `${edge.id} is not an edge: Onshape measures no length of it.` } });
+      else answers.push({ edge, error: { code: 'not-found', message: `Onshape has no edge ${edge.id}${assembly ? ` on ${edge.path!.join(' > ')}` : ''}.` } });
+    }
+    return { observation, edges: answers, complete: answers.every((a) => 'length' in a) };
+  }
+  // The edges among what is selected, measured against the model as it was when asked; what else
+  // is selected is listed, never dropped unsaid.
+  async function selectedEdgeLengths(): Promise<unknown> {
+    const observation = await observe();
+    // The selection is read right after the model is observed; only its description waits.
+    const read = await world.call('selection.items', {});
+    if ('error' in read) throw fail(read.error.code, read.error.message);
+    const items = read.value as { kind: string; id: string; path?: string[] }[];
+    const edges = items.filter((item) => item.kind === 'edge').map(({ id, path }) => (path ? { id, path } : { id }));
+    const skipped = items.filter((item) => item.kind !== 'edge').map(({ id, kind }) => ({ id, kind }));
+    return { ...(await edgeLengths(edges, observation)), skipped };
+  }
+
   // Onshape gives each quantity as its value then the least and most it may be, and the inertia as
   // nine values about the centroid then the least and most of each. With densities and a part with
   // no material, it has no mass and its centroid is nonsense, so the centroid is then asked for
@@ -722,6 +865,16 @@ export function documentKit(world: PageWorld): void {
     'document.name': { needs: ['documentModel', 'documentProperties'], run: documentName },
     'partStudio.measure': { needs: ['documentModel', 'measure'], run: measurePartStudio },
     'assembly.measure': { needs: ['documentModel', 'measure'], run: measureAssembly },
+    'model.observation': { places: ['partStudio', 'assembly'], needs: ['documentModel', 'activeElement', 'configurations'], run: observe },
+    // No places: the observation it is given says which tab, and another tab is wrong-target.
+    'model.edgeLengths': {
+      needs: ['documentModel', 'activeElement'],
+      run: async (args) => {
+        const edges = refsOf(args.edges);
+        return edgeLengths(edges, args.observation === undefined ? await observe() : observationOf(args.observation));
+      },
+    },
+    'selection.edgeLengths': { places: ['partStudio', 'assembly'], needs: ['documentModel', 'activeElement', 'configurations', 'measure', 'selected'], run: selectedEdgeLengths },
     'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },

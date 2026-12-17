@@ -1151,7 +1151,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.
-      // A stopped watch tells nothing more, even what it queued; nor does a told dialog that has gone.
+      // A stopped watch tells nothing more, even what it queued, but for a change to the model it
+      // heard before the stop; nor does a told dialog that has gone.
       let last: string | undefined;
       let watching = true;
       const tell = (data: unknown, still = () => true) => {
@@ -1169,16 +1170,41 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
       };
       try {
         if (kind === 'model') {
-          const element = use('modelVersion') as { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+          type Emitter = { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+          const element = use('modelVersion') as Emitter;
+          const document = use('documentModel') as Emitter;
           const elementId = String(get(element, 'elementId'));
-          const changed = () => {
-            last = undefined;
-            tell({ elementId });
+          // Onshape fires several of these for one change of the model: those within 50 ms of the
+          // first make one change. Later ones make another, which costs a reader one more read.
+          let gathering: ReturnType<typeof setTimeout> | undefined;
+          const report = () => {
+            gathering = undefined;
+            try {
+              fn({ elementId });
+            } catch {
+              // The watcher's failure is its own.
+            }
           };
-          element.on('change:microversionId', changed);
+          const changed = () => {
+            gathering ??= setTimeout(report, 50);
+          };
+          // The tab's own edits and undos, a configuration switch, which Onshape loads as a new model
+          // without a new microversion, and a change to another tab, which this one may use, as an
+          // Assembly uses its Part Studios: what moves the observation a read of the model names.
+          const heard: [Emitter, string][] = [[element, 'change:microversionId'], [element, 'change:bulkModelUpdate'], [document, 'change:microversionId']];
+          // Both are checked first, so a watch never starts half heard and cannot be stopped.
+          if (!heard.every(([emitter]) => typeof emitter?.on === 'function' && typeof emitter.off === 'function')) return null;
+          for (const [emitter, event] of heard) emitter.on(event, changed);
           return () => {
+            if (!watching) return;
             watching = false;
-            element.off('change:microversionId', changed);
+            for (const [emitter, event] of heard) emitter.off(event, changed);
+            // A change heard before the stop is still told, as a watch stops and starts again on
+            // every switch of tab, and the change would fall between the two.
+            if (gathering === undefined) return;
+            clearTimeout(gathering);
+            gathering = undefined;
+            setTimeout(report, 0);
           };
         }
         if (kind === 'dialog') {

@@ -15,6 +15,7 @@ import { codeUrl, framesOf, guardCode } from './package-code.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
+import { lengthsCode } from './lengths.ts';
 import { styleRefusal, worldPolicy } from './world-policy.ts';
 
 /** What code run for an outside program gave: its value as JSON text, what it threw, or why cadflow could not finish it. */
@@ -179,8 +180,8 @@ const bootstrap = `(() => {
   const added = new Set();
   let adds = 0;
   const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
-  const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
-  const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
+  const held = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
+  const prune = () => { for (const entry of added) if (!held(entry)) added.delete(entry); };
   proto.addEventListener = function (type, listener, options) {
     if (stopped) return;
     if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
@@ -192,13 +193,13 @@ const bootstrap = `(() => {
   };
   proto.removeEventListener = function (type, listener, options) {
     for (const entry of added) {
-      const found = live(entry);
+      const found = held(entry);
       if (!found) added.delete(entry);
       else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
     }
     return remove.call(this, type, listener, options);
   };
-  track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
+  track(() => { for (const entry of added) { const found = held(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
   const Original = g.MutationObserver;
   const made = new Set();
   // Tracked only while it observes.
@@ -365,6 +366,74 @@ const bootstrap = `(() => {
     let on = true;
     return () => { if (on) { on = false; raw.off(id); } };
   };
+  const lengths = ${lengthsCode};
+  // A read kept up to date while started: it runs once, then again after each of the events, one
+  // read at a time. Events during a read make one more read after it, and the reply they made
+  // stale is dropped, never told. Stopped, it hears nothing and tells nothing, and its listeners
+  // go, so the toolkit stops watching Onshape when nothing else listens. It stops with the package.
+  const live = (read, onState, options) => {
+    fnOnly(read, 'live');
+    fnOnly(onState, 'live');
+    const named = options && options.events !== undefined ? options.events : ['selection.changed', 'model.changed', 'place.changed', 'setting.changed'];
+    if (!Array.isArray(named) || named.length === 0 || named.some((name) => typeof name !== 'string')) { const error = new TypeError('Give live its events as a list of event names.'); error.code = 'invalid-args'; throw error; }
+    const events = [...named];
+    let stops = null;
+    let version = 0;
+    let reading = false;
+    let state = Object.freeze({ status: 'stopped' });
+    let holding = null;
+    // A failing onState is the package's own error, reported as any it leaves uncaught. A state
+    // told before a stop is not passed on after it, even when it starts again.
+    const tell = (next) => { state = Object.freeze(next); const told = state; const session = stops; void Promise.resolve().then(() => { if (stops === session) onState(told); }); };
+    const run = () => {
+      if (!stops || reading) return;
+      reading = true;
+      const asked = version;
+      // The last answer stays while the next is read, so what shows it need not blank.
+      if (state.status !== 'reading') tell(state.status === 'ready' ? { status: 'reading', value: state.value } : { status: 'reading' });
+      // A read stopped or changed in the turn it began is never made: the read after it is.
+      Promise.resolve().then(() => (stops && asked === version ? read() : undefined)).then(
+        (value) => ({ status: 'ready', value }),
+        (error) => ({ status: 'failed', error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
+      ).then((outcome) => {
+        reading = false;
+        if (!stops) return;
+        if (asked !== version) return run();
+        // A read sees the model or tab move before its event is told, as the toolkit gathers a
+        // change's events for 50 ms first. That event reads again; only if none comes is it told.
+        if (outcome.status === 'failed' && (outcome.error.code === 'stale' || outcome.error.code === 'wrong-target')) {
+          holding = setTimeout(() => { holding = null; if (stops && asked === version) tell(outcome); }, 150);
+          return;
+        }
+        tell(outcome);
+      });
+    };
+    const changed = () => { version++; clearTimeout(holding); holding = null; run(); };
+    const stop = () => {
+      if (!stops) return;
+      const ending = stops;
+      stops = null;
+      version++;
+      clearTimeout(holding);
+      holding = null;
+      for (const end of ending) { try { end(); } catch {} }
+      state = Object.freeze({ status: 'stopped' });
+    };
+    return Object.freeze({
+      start: () => {
+        if (stops || stopped) return;
+        stops = [];
+        stops.push(track(stop));
+        try { for (const name of events) stops.push(on(name, changed)); } catch (error) { stop(); throw error; }
+        // A read from before a quick stop still runs; this one follows it.
+        if (reading) tell({ status: 'reading' });
+        changed();
+      },
+      stop,
+      refresh: () => { if (stops) changed(); },
+      get state() { return state; },
+    });
+  };
   // cadflow's screen library ran first in this world and left the function that makes cadflow.screen.
   const makeScreen = globalThis.__cadflowScreen;
   delete globalThis.__cadflowScreen;
@@ -438,7 +507,13 @@ const bootstrap = `(() => {
       write: hostOnly('files.write'),
     }),
     functions,
+    lengths,
+    live,
     log: (...parts) => { raw.log(words(parts), 'info'); },
+    model: Object.freeze({
+      edgeLengths: (edges, options) => toolkit('model.edgeLengths', options && options.observation !== undefined ? { edges, observation: options.observation } : { edges }),
+      observation: () => toolkit('model.observation'),
+    }),
     net: Object.freeze({
       fetch: hostOnly('net.fetch'),
     }),
@@ -474,6 +549,7 @@ const bootstrap = `(() => {
       set: (id, value) => service({ name: 'secrets.set', id: String(id), value }),
     }),
     selection: Object.freeze({
+      edgeLengths: () => toolkit('selection.edgeLengths'),
       items: () => toolkit('selection.items'),
       pointer: () => toolkit('selection.pointer'),
       set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }),
@@ -605,6 +681,8 @@ const leavesModel = new Set([
   'assembly.measure',
   'assembly.massProperties',
   'assembly.export',
+  'model.observation',
+  'model.edgeLengths',
   'onshape.commands',
 ]);
 // The view and the selection are the person's to look at, never the model.
