@@ -36,6 +36,7 @@ function setUp(options: { paired?: Map<string, Access>; tabs?: number[] } = {}) 
     allowed: (owner, access) => owner === '' || (paired.has(owner) && ['read', 'act', 'full'].indexOf(paired.get(owner)!) >= ['read', 'act', 'full'].indexOf(access)),
     log: (message) => logged.push(message),
     tabOpen: (tab) => tabs.has(tab),
+    off: (id) => (id.startsWith('acme.off') ? { code: 'package-off', message: 'Acme off is turned off.' } : undefined),
     now: () => clock,
   });
   return {
@@ -131,6 +132,24 @@ describe('Runs', () => {
     expect(ran).toEqual([]);
   });
 
+  it('says a command whose package is off is off, when asked for and when it goes off in its chain, as commands.run does', async () => {
+    const { runs, commands, chains, hold } = setUp();
+    expect(() => runs.start({ id: 'acme.off.go' }, person)).toThrow(expect.objectContaining({ code: 'package-off', message: 'Acme off is turned off.' }));
+    hold();
+    const remove = commands.register({ id: 'acme.off.soon', title: 'Soon off', run: () => 'ran' });
+    const { run } = runs.start({ id: 'acme.off.soon' }, person);
+    remove();
+    chains[0]!.fail(await chains[0]!.proceed().catch((error: unknown) => error));
+    expect(await runs.get(run.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'package-off' } });
+  });
+
+  it("keeps the fields of a typed command's refusal, as commands.run gives them", async () => {
+    const { runs, commands } = setUp();
+    commands.register({ id: 'acme.typed', title: 'Typed', args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] }, run: () => 'ran' });
+    const { run } = runs.start({ id: 'acme.typed' }, person);
+    expect(await runs.get(run.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] } });
+  });
+
   it('keeps a joined request answering after its tab closed', () => {
     const { runs, tabs } = setUp();
     const { run } = runs.start({ id: 'acme.slow', tab: 2, requestId: 'r1', start: runs.started }, program('p1'));
@@ -194,6 +213,20 @@ describe('Runs', () => {
     // Read access cannot read what act access asked for.
     await expect(runs.get(run.id, program('p1', 'read'))).rejects.toMatchObject({ code: 'not-allowed' });
     expect(runs.list(program('p1', 'read'))).toEqual([]);
+    paired.set('p1', 'act');
+    expect(await runs.get(run.id, program('p1'))).toMatchObject({ status: 'failed', error: { code: 'not-allowed' } });
+  });
+
+  it("keeps a run's lost access as its failure when a handler answers what its command's result does not allow", async () => {
+    const { commands, runs, ran, chains, hold, paired } = setUp();
+    commands.register({ id: 'acme.count', title: 'Count', result: { type: 'number' }, run: () => (ran.push({ args: {}, tab: undefined, programs: [] }), 1) });
+    hold();
+    const { run } = runs.start({ id: 'acme.count' }, program('p1'));
+    paired.delete('p1');
+    await expect(chains[0]!.proceed()).rejects.toMatchObject({ code: 'not-allowed' });
+    chains[0]!.answer({ value: 'swallowed' });
+    await settle();
+    expect(ran).toEqual([]);
     paired.set('p1', 'act');
     expect(await runs.get(run.id, program('p1'))).toMatchObject({ status: 'failed', error: { code: 'not-allowed' } });
   });

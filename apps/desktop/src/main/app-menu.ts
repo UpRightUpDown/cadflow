@@ -79,8 +79,9 @@ export function menuTemplate(
     const submenu = filled.flatMap((section, index) => (index === 0 ? section : [{ type: 'separator' as const }, ...section]));
     return { label, ...(role ? { role } : {}), submenu };
   });
+  // A menu item gives no arguments, so a command that must be given some is not one, as in the palette.
   const byPackage = Map.groupBy(
-    commands.filter((command) => command.package !== undefined),
+    commands.filter((command) => command.package !== undefined && !command.takes),
     (command) => command.package!,
   );
   if (byPackage.size > 0) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
+import type { FieldProblem } from '@cadflow/contracts/value-type';
 import { callAnswer, commandsRun, shellEvent, shellState, type PreviewBounds, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import type { JsonObject } from '@cadflow/contracts/page';
 
@@ -20,9 +21,12 @@ declare global {
 
 export class CallError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** For arguments that do not fit: what is wrong with each field, for a form to show beside it. */
+  readonly fields: readonly FieldProblem[];
+  constructor(code: string, message: string, fields: readonly FieldProblem[] = []) {
     super(message);
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -32,7 +36,7 @@ export const failureMessage = (failure: unknown) => (failure instanceof CallErro
 /** Runs an operation, the same one outside control runs, and answers its checked result. */
 export async function call<D extends OperationDefinition>(definition: D, args: ArgsOf<D>): Promise<ResultOf<D>> {
   const answer = callAnswer.parse(await window.cadflow.call(definition.name, args));
-  if ('error' in answer) throw new CallError(answer.error.code, answer.error.message);
+  if ('error' in answer) throw new CallError(answer.error.code, answer.error.message, answer.error.fields);
   return definition.result.parse(answer.result) as ResultOf<D>;
 }
 

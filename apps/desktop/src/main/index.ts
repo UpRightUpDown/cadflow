@@ -506,7 +506,7 @@ packages.ownTabs = {
   closeAll: (id) => shell?.tabs.closeWhere((url) => readPackageTabUrl(url)?.id === id),
 };
 registerBrowserOperations(operations, browser);
-registerRuns(operations, { commands, programs, log, tabOpen });
+registerRuns(operations, { commands, programs, log, tabOpen, off: (id) => packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id) });
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
 operations.handle(shellNotify, ({ text }) => {
@@ -578,7 +578,7 @@ ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswe
   } catch (error) {
     const failure = error instanceof OperationError ? error : new OperationError('internal', 'Failed inside cadflow.');
     if (failure.code === 'internal') log.write('error', 'cadflow', `${parsed.data.name} failed: ${String(failure.cause ?? error)}`);
-    return { error: { code: failure.code, message: failure.message } };
+    return { error: { code: failure.code, message: failure.message, ...(failure.fields ? { fields: [...failure.fields] } : {}) } };
   }
 });
 

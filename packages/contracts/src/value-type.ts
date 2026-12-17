@@ -18,7 +18,7 @@ export interface ValueType {
   required?: string[] | undefined;
 }
 
-const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
+export const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
 
 export const valueType: z.ZodType<ValueType> = z
   .object({
@@ -86,11 +86,29 @@ function validatorOf(type: ValueType): z.ZodType {
   return schema;
 }
 
+/** What is wrong with each field of a value that does not fit, as an error carries it. */
+export const fieldProblems = z
+  .array(z.object({ path: z.string().describe('Where the field is, dotted, such as edges.2, or empty for the whole value'), message: z.string() }))
+  .describe('What is wrong with each field');
+export type FieldProblem = z.infer<typeof fieldProblems>[number];
+
+/** Checks a value against a value type, and answers what is wrong with each field, or nothing. */
+export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
+  const checked = validatorOf(type).safeParse(value);
+  if (checked.success) return [];
+  // A field it does not take is a problem of that field, so a form can point at it.
+  return checked.error.issues.flatMap((issue) =>
+    issue.code === 'unrecognized_keys' ? issue.keys.map((key) => ({ path: [...issue.path, key].join('.'), message: 'It takes no field of this name' })) : [{ path: issue.path.join('.'), message: issue.message }],
+  );
+}
+
+/** Words for the problems problemsWith found. */
+export const fieldsText = (problems: readonly FieldProblem[]) => problems.map(({ path, message }) => `${path || 'the value'}: ${message}`).join('; ');
+
 /** Checks a value against a value type, and answers what is wrong with it in words, or null. */
 export function problemWith(type: ValueType, value: unknown): string | null {
-  const checked = validatorOf(type).safeParse(value);
-  if (checked.success) return null;
-  return checked.error.issues.map((issue) => `${issue.path.join('.') || 'the value'}: ${issue.message}`).join('; ');
+  const problems = problemsWith(type, value);
+  return problems.length === 0 ? null : fieldsText(problems);
 }
 
 const quote = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));

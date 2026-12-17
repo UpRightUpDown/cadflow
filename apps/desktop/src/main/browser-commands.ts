@@ -273,8 +273,11 @@ export function sayFailures(commands: Commands, report: { log: (text: string) =>
     // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
     // can run, so this was a second click or a race.
     if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
-    // Screens such as Packages show failures inline. A drop or a divider drag has no screen.
-    if (event.source === 'shell' && commands.takes(event.command) && !event.command.startsWith('layout.')) return;
+    // The shell gives one of cadflow's commands what it must be given only from a screen that waits
+    // for the answer and shows its failure there, as the Packages screen does; a drop or a divider
+    // drag has no screen. A package's button that gives too little is the package's mistake, so the
+    // person hears it.
+    if (event.source === 'shell' && commands.takes(event.command) && reservedIds.includes(event.command.split('.')[0]!) && !event.command.startsWith('layout.')) return;
     report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
     report.warn(event.error.message);
   });

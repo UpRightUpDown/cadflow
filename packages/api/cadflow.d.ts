@@ -1360,8 +1360,11 @@ export interface Commands {
    * person presses the command's key or picks it in the palette, or when an outside program runs
    * it: page code in the tab on screen, or the tab an outside program named, host code in your
    * host. The code gets the command's arguments: those an outside program gave, as changed by any
-   * package on the way, or an empty object. What the code returns, as JSON, is the command's
-   * answer to outside control. If it throws, the command fails with the error's message. A command
+   * package on the way, or an empty object. When the manifest gives the command `args`, cadflow
+   * fills in its `defaults` and checks the arguments first, so the code gets only arguments that
+   * fit. What the code returns, as JSON, is the command's answer to outside control; when the
+   * manifest gives a `result`, an answer that does not fit fails the command with
+   * `invalid-result`. If it throws, the command fails with the error's message. A command
    * in page code has no time limit. It ends when its code returns or throws, when its tab closes
    * or loads again, when your package stops, or when the person runs Stop what is running, which
    * fails it with `canceled`: cadflow does not stop its code then, and drops what it returns
@@ -1395,10 +1398,17 @@ export interface Commands {
    * @places tab
    * @throws command-not-found Your package declares no command with that id.
    * @throws stopped A package stopped the command before it ran.
-   * @throws not-available You called it outside your package's own tab, or the command does not work where it would run.
+   * @throws not-available You called it outside your package's own tab, or the command cannot run now, as when no document is open where it would run.
+   * @throws wrong-place The command does not work in the kind of tab it would run in.
+   * @throws missing-args A required argument was not given and has no default. The message names it.
+   * @throws invalid-args The arguments do not fit the command's `args`. The message names each field.
+   * @throws invalid-result The command, or a package wrapping it, answered something its `result` does not allow.
+   * @throws command-changed Your package reloaded while the command waited to run, so it did not run.
+   * @throws canceled A package's handler stopped the command's step of changes, or the person ran Stop what is running. The message names which.
+   * @throws target-changed The tab loaded again or moved to another element after you called it, so the command did not run.
+   * @throws refused The person refused a change the command made. What it did before that stays done.
    * @throws package-off Your package stopped while the tab was open.
    * @throws failed The command's code failed. The message says why.
-   * @throws canceled The person ran Stop what is running before the command finished.
    * @example
    * const answer = await cadflow.commands.run('acme.count');
    * cadflow.log('acme.count answered', answer);

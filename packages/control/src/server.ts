@@ -174,6 +174,7 @@ function reply(response: ServerResponse, status: number, message: string): void 
 const codeOf: Record<string, number> = {
   'unknown-operation': rpcCodes.unknownOperation,
   'invalid-args': rpcCodes.invalidArgs,
+  'missing-args': rpcCodes.invalidArgs,
   'not-allowed': rpcCodes.notAllowed,
   internal: rpcCodes.internal,
 };
@@ -245,7 +246,7 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
         answer({
           jsonrpc: '2.0',
           id,
-          error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code } },
+          error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code, ...(failure.fields ? { fields: [...failure.fields] } : {}) } },
         });
       },
     );

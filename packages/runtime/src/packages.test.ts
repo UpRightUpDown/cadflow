@@ -469,7 +469,20 @@ describe('Packages', () => {
     const refused = commands.run('acme.views.turn', { source: 'outside' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
     await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the active tab.' });
+    // A document whose kind cadflow cannot tell yet is not the wrong place.
+    packages.pages.receive(1, { type: 'place', place: 'none' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available', message: 'Count features cannot run yet: the document in the active tab has not opened.' });
+    // Nor is one whose document model is there while its tab is still opening.
+    packages.pages.receive(1, { type: 'place', place: 'onshape' });
+    packages.pages.receive(1, { type: 'opening', waits: true });
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
+    packages.pages.receive(1, { type: 'opening', waits: false });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place' });
+    // A tab whose kind is known is the wrong place, however long its features take to load.
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    packages.pages.receive(1, { type: 'opening', waits: true });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'wrong-place' });
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
@@ -480,6 +493,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'hello' });
     const listed = (id: string) => commands.list([]).find((c) => c.id === id);
     expect(listed('acme.panels.side.show')).toMatchObject({ title: 'Show Acme', package: 'acme.panels', available: false });
+    expect(packages.describeCommand('acme.panels.side.show')?.unavailable).toEqual({ code: 'not-available', message: 'Show Acme cannot run yet: Acme views has not started in the active tab.' });
     expect(commands.suggested()).toContainEqual({ command: 'acme.panels.side.show', keys: 'Alt+A', package: 'acme.panels' });
     // The page counts them as the package's commands, for its toolbar, menu and top row.
     expect(tab.last('packages')!.packages[0]!.commands).toEqual([
@@ -490,6 +504,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     expect(listed('acme.panels.side.show')?.available).toBe(true);
     expect(listed('acme.panels.side.close')).toMatchObject({ title: 'Close Acme', available: false });
+    expect(packages.describeCommand('acme.panels.side.close')?.unavailable).toEqual({ code: 'not-available', message: 'Close Acme cannot run: the panel is not open.' });
 
     const shown = commands.run('acme.panels.side.show', { source: 'outside' });
     expect(tab.last('run')).toMatchObject({ package: 'acme.panels', command: 'acme.panels.side.show' });
@@ -648,6 +663,9 @@ describe('Packages', () => {
       // A tab with no page yet, and one whose page is gone, are no page: never the tab on screen.
       await expect(commands.run('acme.views.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({ code: 'not-available' });
       await expect(commands.run('acme.views.turn', { source: 'outside', tab: 103 })).rejects.toMatchObject({ code: 'not-available' });
+      // Why it cannot run is the tab named's: a Part Studio command in an Assembly there is in the wrong place.
+      packages.pages.receive(1, { type: 'place', place: 'assembly' });
+      await expect(commands.run('acme.views.count', { source: 'outside', tab: 101 })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the tab named.' });
     });
 
     it('keeps the tab named awake until the command finishes, though a handler answered without waiting for it', async () => {
@@ -1341,11 +1359,57 @@ describe('Packages calling each other', () => {
     expect(unstarted.last('call')).toBeUndefined();
     active = 3;
 
-    // A package turned off while its command waits answers as one that does not run.
+    // A package turned off while its command waits takes the command with it.
     const off = commands.run('acme.views.turn', { source: 'outside' });
     packages.turnOff('acme.views');
-    await expect(off).rejects.toMatchObject({ code: 'not-available' });
+    await expect(off).rejects.toMatchObject({ code: 'command-not-found' });
+    expect(packages.describeCommand('acme.views.turn')).toMatchObject({ unavailable: { code: 'package-off' } });
     expect(reloading.last('run')).toBeUndefined();
+  });
+
+  it('runs the version of a command its package reloaded to while an outside call waited for it to start', async () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const revision = () => tab.last('packages')!.packages.find((p) => p.id === 'acme.views')!.revision;
+    const before = revision();
+    const turned = commands.run('acme.views.turn', { source: 'outside' });
+    writeFileSync(join(folder, 'packages', 'views', 'page.js'), 'cadflow.log("again");');
+    packages.load();
+    expect(revision()).not.toBe(before);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: revision() });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+    await expect(turned).resolves.toEqual({ value: 'turned' });
+  });
+
+  it('refuses a call that named a tab once the command it waited for runs in the app instead', async () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const turned = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
+    const files = join(folder, 'packages', 'views');
+    writeFileSync(join(files, 'host.js'), '// host');
+    writeFileSync(join(files, 'manifest.json'), JSON.stringify({ ...views, host: 'host.js', commands: [{ ...views.commands[0], places: ['app'] }] }));
+    packages.load();
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    await expect(turned).rejects.toMatchObject({ code: 'not-in-tab' });
+  });
+
+  it('does not find a command whose manifest broke while an outside call waited for it to start', async () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const turned = commands.run('acme.views.turn', { source: 'outside' });
+    writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": "acme.views" }');
+    packages.load();
+    await expect(turned).rejects.toMatchObject({ code: 'command-not-found' });
+    // What commands.run and a run answer from then on.
+    expect(packages.unusableOwner('acme.views.turn')).toMatchObject({ code: 'package-off' });
   });
 
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
@@ -2283,5 +2347,157 @@ describe("packages asking cadflow for its services", () => {
     const { packages } = running();
     packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'Done.' });
     expect(packages.notice).toEqual({ text: 'Acme switches: Done.', tone: 'info' });
+  });
+});
+
+describe("a package's typed command", () => {
+  const shop = {
+    id: 'shop',
+    name: 'Shop',
+    version: '1.2.0',
+    developer: 'Shop',
+    page: 'page.js',
+    commands: [
+      {
+        id: 'shop.short',
+        title: 'Find short edges',
+        places: ['partStudio'],
+        args: { type: 'object', properties: { under: { type: 'number', minimum: 0 }, strict: { type: 'boolean' } }, required: ['under', 'strict'] },
+        defaults: { strict: true },
+        result: { type: 'array', items: { type: 'number' } },
+      },
+    ],
+    panels: [{ id: 'shop.side', title: 'Shop', place: 'side' }],
+  };
+
+  it('belongs to a package that cannot be used, when its id starts with that package', () => {
+    const { packages } = setUp();
+    expect(packages.unusableOwner('acme.broken.go')).toEqual({ code: 'package-off', message: expect.stringMatching(/^acme\.broken\.go cannot run: acme\.broken cannot be used\. .+/) });
+    expect(packages.unusableOwner('acme.views.none')).toBeUndefined();
+    expect(packages.unusableOwner('globex.go')).toBeUndefined();
+  });
+
+  it('belongs to a usable package before a broken one whose id starts the same way', () => {
+    // A broken manifest declares no id, so nothing refuses a usable package nested in its id.
+    const { packages } = setUp({ more: { fine: { ...shop, id: 'acme.broken.fine', name: 'Fine', commands: [], panels: [] } } });
+    expect(packages.list().find((p) => p.id === 'acme.broken.fine')?.problem).toBeUndefined();
+    expect(packages.unusableOwner('acme.broken.fine.none')).toBeUndefined();
+  });
+
+  it('is described from its manifest while its package is off, which starts nothing', () => {
+    const { packages } = setUp({ more: { shop } });
+    expect(packages.describeCommand('shop.short')).toEqual({
+      id: 'shop.short',
+      title: 'Find short edges',
+      keys: [],
+      available: false,
+      unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' },
+      package: { id: 'shop', name: 'Shop', version: '1.2.0', state: 'off', reaches: expect.any(Array) },
+      places: ['partStudio'],
+      args: shop.commands[0]!.args,
+      defaults: { strict: true },
+      result: shop.commands[0]!.result,
+      takes: 'under',
+      access: 'act',
+      person: false,
+      chained: true,
+    });
+    expect(packages.describeCommand('shop.side.show')).toMatchObject({ title: 'Show Shop', places: ['onshape'], unavailable: { code: 'package-off' } });
+    expect(packages.describeCommand('shop.none')).toBeUndefined();
+    expect(packages.hosts.tasks()).toEqual([]);
+  });
+
+  it('runs in the tab with its defaults filled in and its answer checked, and says why it cannot run elsewhere', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'not-available', message: 'Find short edges cannot run yet: Shop has not started in the active tab.' }, package: { state: 'on' } });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: { code: 'wrong-place' } });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'wrong-place' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: true });
+    expect(packages.describeCommand('shop.short')).not.toHaveProperty('unavailable');
+
+    await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'under' }] });
+    const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    expect(tab.last('run')).toMatchObject({ command: 'shop.short', args: { under: 2, strict: true } });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: [0.31, 0.5, 1.9] });
+    await expect(ran).resolves.toEqual({ value: [0.31, 0.5, 1.9] });
+
+    const wrong = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: ['0.31'] });
+    await expect(wrong).rejects.toMatchObject({ code: 'invalid-result', fields: [{ path: '0' }] });
+
+    const canceled = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'canceled', message: 'Stopped before the first change.' });
+    await expect(canceled).rejects.toMatchObject({ code: 'canceled', message: 'Shop: Stopped before the first change.' });
+  });
+
+  it("tells its packages only an answer it may give, when the chain replaced the command's", async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'listening', listeners: ['command.running', 'command.finished'].map((name) => ({ name, filter: null })) });
+    const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    const chain = tab.last('chain')!;
+    packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: [0.31] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: 'none short' });
+    await expect(ran).rejects.toMatchObject({ code: 'invalid-result' });
+    expect(tab.last('event')).toMatchObject({ name: 'command.finished', event: { command: 'shop.short', error: { code: 'invalid-result' } } });
+    expect(tab.last('event')!.event).not.toHaveProperty('result');
+  });
+
+  it('does not run a version that came back while its chain ran', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision: tab.last('packages')!.packages.find((p) => p.id === 'shop')!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
+    const ran = commands.run('shop.short', { args: { under: 2 }, source: 'outside' });
+    const chain = tab.last('chain')!;
+    // Turning it off and on again registers it anew while its chain still waits in the tab.
+    packages.turnOff('shop');
+    packages.turnOn('shop');
+    packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const proceeded = tab.last('proceeded')!;
+    expect(proceeded.error).toMatchObject({ code: 'command-changed' });
+    packages.pages.receive(1, { type: 'chained', chain: chain.chain, error: proceeded.error });
+    await expect(ran).rejects.toMatchObject({ code: 'command-changed' });
+    expect(tab.sent.filter((m) => m.type === 'run')).toEqual([]);
+  });
+
+  it('says it failed only in the tab where it failed', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["shop"] }', more: { shop } });
+    const first = page(packages, 1);
+    page(packages, 2);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    for (const id of [1, 2]) packages.pages.receive(id, { type: 'hello' });
+    const revision = first.last('packages')!.packages.find((p) => p.id === 'shop')!.revision;
+    packages.pages.receive(1, { type: 'started', package: 'shop', revision });
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    packages.pages.receive(2, { type: 'failed', package: 'shop', revision, message: 'x is not defined' });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'wrong-place' } });
+    active = 2;
+    expect(packages.describeCommand('shop.short')).toMatchObject({ unavailable: { code: 'not-available', message: 'Find short edges cannot run: Shop failed as it started in the active tab.' } });
+  });
+
+  it('says its package waits, rather than blaming the tab, while a package it requires is off', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views", "shop"] }', more: { shop: { ...shop, needs: [{ id: 'acme.views' }] } } });
+    packages.turnOff('acme.views');
+    const why = { code: 'not-available', message: 'Find short edges cannot run: Shop waits for a package it requires.' };
+    expect(packages.describeCommand('shop.short')).toMatchObject({ available: false, unavailable: why, package: { state: 'waiting' } });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject(why);
   });
 });

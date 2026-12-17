@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { outsideEventNames, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Problem } from '@cadflow/contracts/operations';
-import type { Place, toolkitCheck } from '@cadflow/contracts/package';
+import { placeNames, type Place, type toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -10,6 +10,7 @@ import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './ch
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { failureOf, OperationError } from './operations.ts';
+import { keptCommandCodes } from './commands.ts';
 import { failureLine, isFault, loggedError, type Located, type PackageLog } from './package-log.ts';
 
 /** A place in a package's source, as an error names it: `at` for its log, `file` and `line` for its problem. */
@@ -414,7 +415,7 @@ export class PackagePages {
    * named, where its packages' handlers are, then tells that tab it finished. With no handler
    * there, or `unchained`, the command just runs.
    */
-  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained = false, pageId?: number): Promise<Outcome> {
+  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, { unchained = false, settle = (outcome: Outcome) => outcome, pageId }: { unchained?: boolean; settle?: (outcome: Outcome) => Outcome; pageId?: number } = {}): Promise<Outcome> {
     const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
@@ -422,7 +423,8 @@ export class PackagePages {
       return isJsonObject(args) ? { ...event, args } : event;
     };
     try {
-      const outcome = unchained ? { value: await final(event) } : await this.before(page?.link.id ?? null, 'command.running', event, final, accept);
+      // Its packages hear only an answer the command may give.
+      const outcome = settle(unchained ? { value: await final(event) } : await this.before(page?.link.id ?? null, 'command.running', event, final, accept));
       if (page) this.#tell(page, 'command.finished', { ...event, ...(outcome.value === undefined ? {} : { result: outcome.value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
       return outcome;
     } catch (error) {
@@ -701,9 +703,9 @@ export class PackagePages {
         this.#wake(id);
         this.#ended(pending);
         if (message.type === 'result') pending.resolve(message.value);
-        // A refusal stays one, so a program can tell the person's No from a fault.
+        // A refusal or a cancel stays one, so a program can tell the person's No or Stop from a fault.
         else if (pending.keepCode) pending.reject(new OperationError(message.code, message.message));
-        else pending.reject(new OperationError(message.code === 'refused' ? 'refused' : 'failed', `${pending.name}: ${message.message}`));
+        else pending.reject(new OperationError(keptCommandCodes.includes(message.code) ? message.code : 'failed', `${pending.name}: ${message.message}`));
         return;
       }
       case 'log':
@@ -881,13 +883,26 @@ export class PackagePages {
     this.#onChange();
   }
 
-  /** Whether a package's command can run in a page, the tab on screen unless named. */
+  /** Whether a package's command can run in a page, the active tab unless named. */
   canRun(pkg: string, places: readonly Place[], pageId?: number): boolean {
+    return this.whyNot(pkg, '', places, pageId) === undefined;
+  }
+
+  /** Why a package's command cannot run in a page, the active tab unless named, or nothing when it can. */
+  whyNot(pkg: string, title: string, places: readonly Place[], pageId?: number): { code: string; message: string } | undefined {
     const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
-    if (!page || !isOnshapeDocument(page.link.url())) return false;
+    const where = pageId === undefined ? 'the active tab' : 'the tab named';
+    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and ${pageId === undefined ? 'the active tab is not one' : 'the tab named is not one, or has no page yet'}.` };
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
-    if (revision === undefined || page.started.get(pkg) !== revision) return false;
-    return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
+    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in ${where}.` };
+    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in ${where}.` };
+    // Until the document opens, or with no btTs, cadflow cannot tell its kind, and no tab is told it is the wrong place.
+    const opening = { code: 'not-available', message: `${title} cannot run yet: the document in ${where} has not opened.` };
+    if (page.place === 'none') return opening;
+    const inPlace = places.includes('onshape') || places.includes(page.place as Place);
+    // The document model comes a while before its tab, which reads as 'onshape' until then.
+    if (!inPlace && page.place === 'onshape' && this.#opening.has(page.link.id)) return opening;
+    return inPlace ? undefined : { code: 'wrong-place', message: `${title} works in ${places.map((at) => placeNames[at]).join(', ')}, not in ${where}.` };
   }
 
   /** Whether a package's panel is open in a page, the tab on screen unless named. */

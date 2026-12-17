@@ -16,6 +16,7 @@ import {
   type Tab,
 } from '@cadflow/contracts/operations';
 import {
+  commandsDescribe,
   commandsList,
   commandsRun,
   keysAdd,
@@ -134,6 +135,11 @@ export function registerBrowserOperations(
     if (id !== undefined && !tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
   };
   operations.handle(commandsList, ({ tab }) => (openTab(tab), { commands: commands.list(keymap.bindings, tab) }));
+  operations.handle(commandsDescribe, ({ id }) => {
+    const command = packages.describeCommand(id);
+    if (!command) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+    return { command };
+  });
   operations.handle(commandsRun, async ({ id, args, tab }, caller) => {
     // A command that does what an operation does needs that operation's access, however it is asked.
     const needed = commands.access(id);
@@ -148,9 +154,15 @@ export function registerBrowserOperations(
       if (program !== undefined && !programs.allows(program, needed)) throw (refused = new OperationError('not-allowed', `The program no longer has ${needed} access, so ${id} did not start.`));
     };
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), starting, ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
+      // The refusal stands over what the chain did next, such as an answer its result does not allow.
+      if (refused) throw refused;
+      // A command whose package is installed but not on, or went off while its chain ran, says so.
+      // So does one whose package cannot be used, whose manifest cadflow could not read.
+      const off = error instanceof OperationError && error.code === 'command-not-found' ? (packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id)) : undefined;
+      if (off?.code === 'package-off') throw new OperationError('package-off', off.message, { cause: error });
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
-      if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;
+      if (!(error instanceof OperationError) || error.code in commandsRun.errors) throw error;
       throw new OperationError('failed', error.message, { cause: error });
     });
     if (refused && !stoppedBy) throw refused;

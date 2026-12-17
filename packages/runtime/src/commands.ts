@@ -1,6 +1,7 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
 import type { Access } from '@cadflow/contracts/operation';
 import type { Binding, CommandInfo, MenuPlace } from '@cadflow/contracts/shell';
+import { fieldsText, problemsWith, type FieldProblem, type ValueType } from '@cadflow/contracts/value-type';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
@@ -16,6 +17,8 @@ interface CommandSpec {
   keys?: string[];
   /** Whether it can run now, as asked: in the tab named, or else the tab on screen. A command that cannot is hidden from the palette. */
   available?: (asked: Asked) => boolean;
+  /** Why it cannot run now, asked only when it cannot. Without it, the reason is not-available. */
+  unavailable?: (asked: Asked) => Unavailable | undefined;
   /**
    * What an outside program's run waits for, however long that takes, as a package's command waits
    * for its package to start in the tab it was asked for, which may have just opened. Null when
@@ -45,17 +48,30 @@ interface CommandSpec {
   accepts?: string;
   /** The access an outside program needs to run it. Act when not given. */
   access?: Access;
+  /** The arguments it takes. Without them, any object, unchecked. */
+  args?: ValueType;
+  /** A value for each field of args a caller may leave out. */
+  defaults?: Readonly<Record<string, string | number | boolean>>;
+  /** What it answers. Without it, any JSON, unchecked. */
+  result?: ValueType;
   /** Where it sits in macOS's menu bar, for one of cadflow's own. */
   menu?: MenuPlace;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
 }
 
+/** Why a command cannot run now: its code, such as wrong-place, and words for the person. */
+interface Unavailable {
+  code: string;
+  message: string;
+}
+
 /**
  * Runs a command's event through its chain, ending with `final`, which runs the command.
- * Packages set it; without one a command just runs.
+ * Packages set it; without one a command just runs. `settle` checks what the chain ended with, and
+ * throws for an answer the command may not give, so a chain tells its packages only a checked answer.
  */
-type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, how: { unchained: boolean; tab?: number }) => Promise<Outcome>;
+type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, options: { unchained: boolean; settle: (outcome: Outcome) => Outcome; tab?: number }) => Promise<Outcome>;
 
 /** How a command was asked for, before its chain: its arguments, and the tab a caller named, never one taken from what is on screen. */
 export interface Asked {
@@ -73,6 +89,24 @@ interface RunOptions {
   starting?: () => void;
 }
 
+/** What commands.describe tells of a registered command, before the owner's own details. */
+interface CommandDescription {
+  id: string;
+  title: string;
+  keys: string[];
+  available: boolean;
+  unavailable?: Unavailable;
+  package?: string;
+  takes?: string;
+  accepts?: string;
+  args?: ValueType;
+  defaults?: Record<string, string | number | boolean>;
+  result?: ValueType;
+  access: Access;
+  person: boolean;
+  chained: boolean;
+}
+
 /** A command that ran, was stopped or failed: who asked, without what it was given or gave back. */
 export interface CommandFinished {
   command: string;
@@ -87,7 +121,7 @@ type FinishedListener = (event: CommandFinished, error?: unknown) => void;
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
   readonly #specs = new Map<string, CommandSpec>();
-  #chain: CommandChain = async (event, final) => ({ value: await final(event) });
+  #chain: CommandChain = async (event, final, { settle }) => settle({ value: await final(event) });
   readonly #finished = new Set<FinishedListener>();
 
   setChain(chain: CommandChain): void {
@@ -150,6 +184,30 @@ export class Commands {
     }));
   }
 
+  /** A command by id, as commands.describe tells it, without running anything. */
+  describe(id: string, bindings: readonly Binding[]): CommandDescription | undefined {
+    const spec = this.#specs.get(id);
+    if (!spec) return undefined;
+    const available = spec.available?.({ args: {} }) ?? true;
+    return {
+      id,
+      title: spec.title,
+      // A preset's keys run the command with other arguments, as in list.
+      keys: bindings.filter((b) => b.command === id && b.runs && !b.args).map((b) => b.keys),
+      available,
+      ...(available ? {} : { unavailable: whyNot(spec, { args: {} }) }),
+      ...(spec.package ? { package: spec.package } : {}),
+      ...(spec.takes ? { takes: spec.takes } : {}),
+      ...(spec.accepts ? { accepts: spec.accepts } : {}),
+      ...(spec.args ? { args: spec.args } : {}),
+      ...(spec.defaults ? { defaults: { ...spec.defaults } } : {}),
+      ...(spec.result ? { result: spec.result } : {}),
+      access: spec.access ?? 'act',
+      person: spec.person === true,
+      chained: !spec.person && !spec.unchained,
+    };
+  }
+
   /** The access an outside program needs to run a command. */
   access(id: string): Access {
     return this.#specs.get(id)?.access ?? 'act';
@@ -176,9 +234,15 @@ export class Commands {
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
     const done = { command: id, source: options.source };
+    const refuse = (error: OperationError) => {
+      // Not offered to the chain, but a button that asked for it hears why.
+      this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
+      return error;
+    };
     // A command that does not act in a tab is refused one, rather than run somewhere else.
-    if (options.tab !== undefined && !spec.inTab) throw new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`);
-    const asked: Asked = { args: options.args ?? {}, ...(options.tab === undefined ? {} : { tab: options.tab }) };
+    if (options.tab !== undefined && !spec.inTab) throw refuse(new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`));
+    const tab = options.tab === undefined ? {} : { tab: options.tab };
+    const asked: Asked = { args: options.args ?? {}, ...tab };
     const ready = options.source === 'outside' ? spec.ready?.(asked) : null;
     if (ready) {
       try {
@@ -187,27 +251,45 @@ export class Commands {
         this.#tell({ ...done, error: failureOf(error, id) }, error);
         throw error;
       }
+      // Its package may have reloaded or stopped during that wait: the call starts over with what
+      // the command is now.
+      return this.#run(id, options);
     }
     if (!(spec.available?.(asked) ?? true)) {
-      // Not offered to the chain, but a button that asked for it hears why.
-      const error = new OperationError('not-available', `${spec.title} cannot run ${options.tab === undefined ? 'now' : 'in that tab now'}.`);
-      this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
-      throw error;
+      const { code, message } = whyNot(spec, asked);
+      throw refuse(new OperationError(code, message));
     }
-    const event: CommandEvent = { command: id, args: asked.args, source: options.source };
-    const captured = spec.capture?.(asked);
-    // The command may have gone while the chain ran, as when a handler turned its package off. A
-    // tab's answer ends the chain, so the command runs for whoever asked for it, not for that answer.
+    let args: JsonObject;
+    try {
+      args = checkedArgs(spec, asked.args, false);
+    } catch (error) {
+      throw refuse(error as OperationError);
+    }
+    const event: CommandEvent = { command: id, args, source: options.source };
+    const captured = spec.capture?.({ args, ...tab });
+    // The command may have gone while the chain ran, as when a handler turned its package off, or
+    // come back as another version, as when its package reloaded: then it does not run, since the
+    // caller asked for this one. A tab's answer ends the chain, so the command runs for whoever
+    // asked for it, not for that answer.
     const final = forTheSameCaller(async (passed: CommandEvent) => {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+      if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
+      const checked = checkedArgs(spec, passed.args, true);
       options.starting?.();
-      return await now.run(passed.args, captured);
+      const value = await spec.run(checked, captured);
+      return checkedResult(spec, value, spec.package ?? 'cadflow');
     });
+    // A handler can stop the command and answer for it, or answer for it once it ran.
+    const settle = (outcome: Outcome): Outcome => {
+      if (outcome.stoppedBy !== undefined && outcome.value === undefined) return outcome;
+      return { ...outcome, value: checkedResult(spec, outcome.value, outcome.stoppedBy ?? 'A package in its chain') };
+    };
     try {
       // No package's handler stands between the person and a command only they run, as Allow; nor
       // between anyone and one that manages packages, which a package must not stop or redirect.
-      const outcome = spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, ...(options.tab === undefined ? {} : { tab: options.tab }) });
+      // The answer is checked again here, whatever the chain did with it.
+      const outcome = settle(spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle, ...tab }));
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {
@@ -219,4 +301,37 @@ export class Commands {
   #tell(event: CommandFinished, error?: unknown): void {
     for (const listener of this.#finished) listener(event, error);
   }
+}
+
+/** The codes a command's own code can end with that reach its caller as they are; any other is failed. */
+export const keptCommandCodes: readonly string[] = ['refused', 'canceled'];
+
+const whyNot = (spec: CommandSpec, asked: Asked): Unavailable => spec.unavailable?.(asked) ?? { code: 'not-available', message: `${spec.title} cannot run ${asked.tab === undefined ? 'now' : 'in that tab now'}.` };
+
+/**
+ * A typed command's arguments with its defaults filled in, or the error that names each field that
+ * is missing or does not fit. An untyped command's arguments pass as they are.
+ */
+function checkedArgs(spec: CommandSpec, given: JsonObject, chained: boolean): JsonObject {
+  if (!spec.args) return given;
+  const args: JsonObject = { ...given };
+  // Own fields only: a name such as constructor is a field like any other, not Object's.
+  const left = (name: string) => !Object.hasOwn(args, name) || args[name] === undefined;
+  for (const [name, value] of Object.entries(spec.defaults ?? {})) if (left(name)) args[name] = value;
+  const missing: FieldProblem[] = (spec.args.required ?? []).filter(left).map((name) => ({ path: name, message: 'Give a value for it' }));
+  // Only the caller leaves a field out; a package in its chain that drops one passed on arguments that do not fit.
+  if (missing.length > 0 && !chained) throw new OperationError('missing-args', `${spec.title} needs ${missing.map((m) => m.path).join(', ')}.`, { fields: missing });
+  const wrong = [...missing, ...problemsWith(spec.args, args).filter((p) => !missing.some((m) => m.path === p.path))];
+  const which = chained ? 'the arguments a package in its chain passed on' : 'these arguments';
+  if (wrong.length > 0) throw new OperationError('invalid-args', `${spec.title} cannot take ${which}: ${fieldsText(wrong)}.`, { fields: wrong });
+  return args;
+}
+
+/** A typed command's answer as checked, with an answer of nothing as null; who gave it is named if it does not fit. */
+function checkedResult(spec: CommandSpec, value: unknown, who: string): unknown {
+  if (!spec.result) return value;
+  const checked = value === undefined ? null : value;
+  const wrong = problemsWith(spec.result, checked);
+  if (wrong.length > 0) throw new OperationError('invalid-result', `${who} answered ${spec.id} with something its manifest does not allow: ${fieldsText(wrong)}.`, { fields: wrong });
+  return checked;
 }

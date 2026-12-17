@@ -3,11 +3,11 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { problemText, type Problem } from '@cadflow/contracts/operations';
 import { parse } from 'jsonc-parser';
-import { isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource, type Place } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
-import type { SettingValue } from '@cadflow/contracts/shell';
+import type { CommandDescription, SettingValue } from '@cadflow/contracts/shell';
 import type { Asked, Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
@@ -15,7 +15,7 @@ import { failureOf, OperationError } from './operations.ts';
 import { mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { Hosts, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
 import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
-import { problemWith } from '@cadflow/contracts/value-type';
+import { problemWith, type ValueType } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog, type Located } from './package-log.ts';
@@ -273,7 +273,7 @@ export class Packages {
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
-    options.commands.setChain((event, final, { unchained, tab }) => this.pages.command(event, final, unchained, this.#pageOf(tab)));
+    options.commands.setChain((event, final, { tab, ...how }) => this.pages.command(event, final, { ...how, pageId: this.#pageOf(tab) }));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.
@@ -517,6 +517,57 @@ export class Packages {
 
   get notice(): { text: string; tone: 'info' | 'warning' } | null {
     return this.pages.notice;
+  }
+
+  /**
+   * Why a command no package declares may still be a package's: one installed whose id starts it
+   * cannot be used, as when its manifest has a mistake, so what it declares is not known.
+   */
+  unusableOwner(id: string): { code: 'package-off'; message: string } | undefined {
+    // The package with the longest id that starts it owns it, which may be a usable one nested in a broken one's id.
+    const owner = this.#installed.filter((p) => id.startsWith(`${p.id}.`)).sort((a, b) => b.id.length - a.id.length)[0];
+    if (!owner || (owner.entry.manifest && !owner.problem)) return undefined;
+    const why = owner.problem?.message ?? owner.entry.problems[0]?.message ?? 'its manifest has a mistake';
+    return { code: 'package-off', message: `${id} cannot run: ${owner.id} cannot be used. ${why}` };
+  }
+
+  /**
+   * A command by id, as commands.describe tells it: from the command registry while its package
+   * runs, and from the package's checked manifest while it is off. Nothing of the package runs.
+   */
+  describeCommand(id: string): CommandDescription | undefined {
+    const registered = this.#commands.describe(id, this.#keymap.bindings);
+    const owner = this.#installed.find((p) => p.entry.manifest && declaredCommands(p.entry.manifest).some((c) => c.id === id));
+    if (!owner) {
+      if (!registered) return undefined;
+      // cadflow's own, or a package's whose manifest is gone since: the registry is all there is.
+      const { package: _owner, ...rest } = registered;
+      return rest;
+    }
+    const m = owner.entry.manifest!;
+    const declared = declaredCommands(m).find((c) => c.id === id)!;
+    const info = this.#info(owner);
+    const own = {
+      package: { id: owner.id, name: m.name, version: m.version, state: info.state, reaches: info.reaches },
+      places: declared.places,
+      ...(declared.args ? { args: declared.args } : {}),
+      ...(declared.defaults ? { defaults: { ...declared.defaults } } : {}),
+      ...(declared.result ? { result: declared.result } : {}),
+      ...(takes(declared) ? { takes: takes(declared) } : {}),
+    };
+    // Registered under this package's name, so not another package's or cadflow's command of the same id.
+    if (registered?.package === owner.id) return { ...registered, ...own };
+    return {
+      id,
+      title: declared.title,
+      keys: [],
+      available: false,
+      unavailable: this.#notRunning(owner, declared.title) ?? { code: 'not-available', message: `${declared.title} cannot run yet: ${m.name} has not started.` },
+      ...own,
+      access: 'act',
+      person: false,
+      chained: true,
+    };
   }
 
   /**
@@ -1181,12 +1232,21 @@ ${code}
             title: c.title,
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
+            ...(c.args ? { args: c.args } : {}),
+            ...(c.defaults ? { defaults: c.defaults } : {}),
+            ...(c.result ? { result: c.result } : {}),
+            ...(takes(c) ? { takes: takes(c) } : {}),
             // A command in the app place runs in the package's host, with or without a tab.
             ...(c.places.includes('app')
-              ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)) }
+              ? {
+                  available: () => this.#active.has(p.id) && this.hosts.usable(p.id),
+                  unavailable: () => this.#notRunning(p, c.title) ?? { code: 'not-available', message: `${c.title} cannot run: ${this.hosts.state(p.id)?.problem ?? `${m.name}'s host is off.`}` },
+                  run: (args: JsonObject) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args)),
+                }
               : {
                   inTab: true,
                   available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, this.#pageOf(tab)),
+                  unavailable: ({ tab }: Asked) => this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, c.places, this.#pageOf(tab)),
                   ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
                   capture: (asked: Asked) => this.#aim(asked),
                   run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
@@ -1204,6 +1264,8 @@ ${code}
             ...(c.keys ? { keys: c.keys } : {}),
             inTab: true,
             available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
+            unavailable: ({ tab }: Asked) =>
+              this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape'], this.#pageOf(tab)) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
             ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
             capture: (asked: Asked) => this.#aim(asked),
             run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
@@ -1216,8 +1278,8 @@ ${code}
         const url = packageTabUrl(p.id, page);
         removes.push(
           open
-            ? this.#commands.register({ id, title, package: p.id, available: () => on() && this.ownTabs.isOpen(url), run: () => this.ownTabs.close(url) })
-            : this.#commands.register({ id, title, package: p.id, ...(keys ? { keys } : {}), available: on, run: () => this.ownTabs.show(url) }),
+            ? this.#commands.register({ id, title, package: p.id, available: () => on() && this.ownTabs.isOpen(url), unavailable: () => this.#notRunning(p, title) ?? { code: 'not-available', message: `${title} cannot run: the tab is not open.` }, run: () => this.ownTabs.close(url) })
+            : this.#commands.register({ id, title, package: p.id, ...(keys ? { keys } : {}), available: on, unavailable: () => this.#notRunning(p, title), run: () => this.ownTabs.show(url) }),
         );
       }
       p.removeCommands = removes;
@@ -1306,6 +1368,24 @@ ${code}
     return `It needs ${name}, ${why}. It runs once ${name} does.`;
   }
 
+  #stateOf(p: Installed): PackageInfo['state'] {
+    const m = p.entry.manifest;
+    if (!m || p.problem) return 'invalid';
+    if (!this.#on.includes(p.id)) return 'off';
+    if (!this.#active.has(p.id) && this.#waitingFor(p.id, m.needs)) return 'waiting';
+    return this.pages.failure(p.id) ? 'failed' : 'on';
+  }
+
+  /**
+   * Why a package's command cannot run anywhere: package-off for one turned off or that cannot be
+   * used, not-available for one that waits for another. A failure is a tab's, so the tab says it.
+   */
+  #notRunning(p: Installed, title: string): { code: string; message: string } | undefined {
+    const state = this.#stateOf(p);
+    if (state === 'on' || state === 'failed') return undefined;
+    return { code: state === 'waiting' ? 'not-available' : 'package-off', message: `${title} cannot run: ${p.entry.manifest?.name ?? p.id} ${offWords[state]}.` };
+  }
+
   #info(p: Installed): PackageInfo {
     const m = p.entry.manifest;
     const on = this.#on.includes(p.id);
@@ -1321,7 +1401,7 @@ ${code}
       description: m?.description ?? '',
       folder: p.entry.where,
       on,
-      state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
+      state: this.#stateOf(p),
       // Waiting is about other packages, not a file of this one.
       ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: problemText(problem) } : {}),
       commands: [
@@ -1345,6 +1425,29 @@ ${code}
       ...(this.refusedUpdate(p.id) ? { refused: this.refusedUpdate(p.id) } : {}),
     };
   }
+}
+
+// Why a package's declared command is not in the registry, by the package's state.
+const offWords: Record<'off' | 'waiting' | 'invalid', string> = {
+  off: 'is turned off',
+  waiting: 'waits for a package it requires',
+  invalid: 'cannot be used: its manifest has a mistake',
+};
+
+/** A typed command's required arguments that have no default, which the palette and keys cannot give. */
+const takes = (c: Manifest['commands'][number]): string | undefined => {
+  const needed = (c.args?.required ?? []).filter((name) => !c.defaults || !Object.hasOwn(c.defaults, name));
+  return needed.length > 0 ? needed.join(', ') : undefined;
+};
+
+/** Every command a manifest adds: its own, and the show and close commands of its panels and tabs, each with where it works. */
+function declaredCommands(m: Manifest): { id: string; title: string; places: Place[]; args?: ValueType; defaults?: Record<string, string | number | boolean>; result?: ValueType }[] {
+  return [
+    ...m.commands,
+    ...panelCommandsOf(m).map((c) => ({ id: c.id, title: c.title, places: ['onshape' as const] })),
+    // A tab opens from anywhere.
+    ...tabCommandsOf(m).map((c) => ({ id: c.id, title: c.title, places: ['app' as const] })),
+  ];
 }
 
 /** The command that shows each of the package's own tabs and the one that closes it, which runs only while it is open. */

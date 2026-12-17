@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { layout } from './layout.ts';
 import { problem, screenshot, tab, tabId, tabNotFound } from './operations.ts';
-import { packageInfo, settingType } from './package.ts';
+import { packageInfo, packageState, place, settingType } from './package.ts';
 import { topRowItem } from './page.ts';
 import { approvalInfo, pairingInfo, programInfo } from './programs.ts';
+import { fieldProblems, valueType } from './value-type.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
@@ -171,7 +172,7 @@ export type ShellCall = z.infer<typeof shellCall>;
 /** What the main process answers on `channels.call`. */
 export const callAnswer = z.union([
   z.object({ result: z.unknown() }),
-  z.object({ error: z.object({ code: z.string(), message: z.string() }) }),
+  z.object({ error: z.object({ code: z.string(), message: z.string(), fields: fieldProblems.optional() }) }),
 ]);
 export type CallAnswer = z.infer<typeof callAnswer>;
 
@@ -184,6 +185,44 @@ export const commandsList = defineOperation({
   args: z.object({ tab: tabId.optional().describe('Answer available for this tab. Only a command that acts in a tab, such as a package\'s command in Onshape, can run in a tab named') }),
   result: z.object({ commands: z.array(commandInfo) }),
   errors: tabNotFound,
+});
+
+const commandDescription = z.object({
+  id: z.string().describe('Such as acme.count'),
+  title: z.string(),
+  keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
+  available: z.boolean().describe('Whether it can run now, in the active tab'),
+  unavailable: z
+    .object({
+      code: z.string().describe('package-off: its package is not on. wrong-place: the active tab is not one of its places. not-available: anything else, such as no document in the active tab or a host that is off'),
+      message: z.string().describe('Why, in words for the person'),
+    })
+    .optional()
+    .describe('Why it cannot run now, when it cannot. commands.run fails with the same code'),
+  package: z
+    .object({ id: z.string(), name: z.string(), version: z.string(), state: packageState, reaches: z.array(z.string()).describe('What the package asks to reach, in plain words') })
+    .optional()
+    .describe("The package it comes from. None for cadflow's own"),
+  places: z.array(place).optional().describe("For a package's command: where it works"),
+  args: valueType.optional().describe('The arguments it takes. Without it, it takes any object, unchecked'),
+  defaults: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('The value of each argument a caller may leave out'),
+  result: valueType.optional().describe('What it answers. Without it, any JSON'),
+  takes: z.string().optional().describe('What it must be given, which the palette and keys cannot give, so they do not offer it: words for one of cadflow\'s own commands, the required arguments without a default for a package\'s'),
+  accepts: z.string().optional().describe("What it may also be given, such as a tab's id as id. Without it, it acts on what is on screen"),
+  access: z.enum(['read', 'act', 'full']).describe('The access an outside program needs to run it'),
+  person: z.boolean().describe('Only the person runs it, from a key or the palette'),
+  chained: z.boolean().describe("Whether packages' command.running handlers run before it, and can change its arguments or stop it"),
+});
+export type CommandDescription = z.infer<typeof commandDescription>;
+
+export const commandsDescribe = defineOperation({
+  name: 'commands.describe',
+  description:
+    "Describe one command: who it belongs to, where it works, the arguments it takes with their defaults, what it answers, the access it needs, and why it cannot run now. It describes a package's command while the package is off, from its manifest, and never starts a package or runs its code.",
+  access: 'read',
+  args: z.object({ id: z.string() }),
+  result: z.object({ command: commandDescription }),
+  errors: commandNotFound,
 });
 
 export const commandsRun = defineOperation({
@@ -200,7 +239,25 @@ export const commandsRun = defineOperation({
     result: z.json().optional().describe('What the command gave back, if anything'),
     stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
   }),
-  errors: { ...commandNotFound, ...tabNotFound, 'space-not-found': 'No space has that id.', 'node-not-found': 'No pane or split has that id.', 'invalid-args': 'The arguments do not fit the command.', 'not-available': 'The command cannot run now, or not in the place on screen or the tab named. A tab has its page once it is first shown.', 'not-in-tab': 'The command does not run in a tab, so it cannot be given one.', 'target-changed': "The tab loaded again or moved to another element after the command was asked for, so its code did not run.", 'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.", refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.', failed: 'The command ran and failed. The message says why.', 'package-off': "The command's package stopped before the command finished.", canceled: 'The person ran Stop what is running before the command finished.' },
+  errors: {
+    ...commandNotFound,
+    ...tabNotFound,
+    'package-off': "The command's package is installed but turned off, cannot be used because its manifest has a mistake, or stopped before the command finished.",
+    'wrong-place': 'The active tab, or the tab named, is not one of the places the command works in.',
+    'space-not-found': 'No space has that id.',
+    'node-not-found': 'No pane or split has that id.',
+    'not-available': 'The command cannot run now, as when no document is in the active tab or the tab named, its package failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
+    'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
+    'target-changed': "The tab loaded again or moved to another element after the command was asked for, so its code did not run.",
+    'missing-args': 'A required argument was not given and has no default. The error names each field.',
+    'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
+    'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",
+    'command-changed': 'The command changed while it waited to run, as when its package reloaded, so it did not run. Run it again.',
+    canceled: "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
+    'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
+    refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
+    failed: 'The command ran and failed. The message says why.',
+  },
 });
 
 export const settingsList = defineOperation({

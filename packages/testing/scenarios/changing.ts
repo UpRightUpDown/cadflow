@@ -106,8 +106,9 @@ try {
   saw(`logged: ${await logLine(client, 'globex.limits: Set the depth of the extrudes acme.blocks adds to 10 mm.', changed)}`);
   await app.screenshot('block-shallow');
   await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
+  // Stopped by a package, not failed: the message names the package.
   await assert.rejects(run('acme.blocks.deepen'), (error: { code: string; message: string }) => {
-    assert.equal(error.code, 'failed');
+    assert.equal(error.code, 'canceled');
     assert.match(error.message, /globex\.limits stopped this change/);
     saw(`stopped: ${error.message}`);
     return true;

@@ -149,7 +149,7 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.lift', value: '' });
   await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
   await assert.rejects(run('acme.pairs.hinge', lifted), (error: { code: string; message: string }) => {
-    assert.equal(error.code, 'failed');
+    assert.equal(error.code, 'canceled');
     assert.match(error.message, /globex\.limits stopped this change/);
     saw(`stopped: ${error.message}`);
     return true;
