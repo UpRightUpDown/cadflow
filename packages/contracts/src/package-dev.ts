@@ -65,10 +65,11 @@ export const packagesEval = defineOperation({
   errors: {
     ...packageNotFound,
     ...tabNotFound,
-    'package-off': 'The package is off, or did not start in the tab.',
+    'package-off': 'The package is off, did not start in the tab, or stopped before the code finished.',
     'not-available': 'No tab is open, or the tab has no page yet or is not an Onshape document.',
     'invalid-args': 'The code does not parse. The message says where.',
-    failed: 'Its answer could not be turned into JSON, the package stopped first, or it did not finish within 60 seconds.',
+    failed: 'Its answer could not be turned into JSON, or the tab closed, loaded again or stopped working first.',
+    canceled: 'The person ran Stop what is running before it finished.',
   },
 });
 /** What code run by `packages.eval` gave: what it returned, or what it threw. */

@@ -256,8 +256,6 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unask'), ask: z.number().int() }),
   // Whether the page waits for Onshape to open the document, holding the calls that need it.
   z.object({ type: z.literal('opening'), waits: z.boolean() }),
-  // The package that holds the keyboard and pointer in this tab, as for a pick or a question, or null once none does.
-  z.object({ type: z.literal('input'), package: packageField.nullable() }),
   // The panels of a package open in this tab, after each one opens or closes.
   z.object({ type: z.literal('panels'), package: packageField, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.

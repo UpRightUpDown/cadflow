@@ -688,7 +688,7 @@ export function startPage(host: PageHost): void {
   // Onshape opening the document, however long it takes, as the self-test and the calls of the
   // document wait for it. It has its own timer: Onshape changes the address soon after it loads, and
   // watching the place then must not end the wait. Leaving the documents ends it with why. The main
-  // process hears of it, so a call into the page does not run out its time while it waits.
+  // process hears of it, so it does not take the document for open meanwhile.
   let opening: { done: Promise<void>; leave: (why: string) => void } | null = null;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];

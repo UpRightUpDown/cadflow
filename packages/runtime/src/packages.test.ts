@@ -840,26 +840,21 @@ describe('Packages', () => {
       }
     });
 
-    it("counts an entry a tab's package clicks for the programs the tab says are at work there, after cadflow stopped waiting on them", async () => {
-      vi.useFakeTimers();
-      try {
-        const { packages, tab } = listening(['command.running']);
-        // The package's page code clicks its own entry, and the chain that sets off says whose it is.
-        const clicked = (outside?: string[]) => {
-          packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn', ...(outside ? { outside } : {}) });
-          const chain = tab.last('chain')!;
-          packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: null });
-          return chain;
-        };
-        const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
-        await vi.advanceTimersByTimeAsync(61_000);
-        expect(await waited).toMatchObject({ code: 'failed' });
-        // The function still runs in the tab, which says so.
-        expect(clicked(['p1'])).toMatchObject({ outside: ['p1'] });
-        expect(clicked()).not.toHaveProperty('outside');
-      } finally {
-        vi.useRealTimers();
-      }
+    it("counts an entry a tab's package clicks for the programs the tab says are at work there, after the person stopped the call", async () => {
+      const { packages, tab } = listening(['command.running']);
+      // The package's page code clicks its own entry, and the chain that sets off says whose it is.
+      const clicked = (outside?: string[]) => {
+        packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn', ...(outside ? { outside } : {}) });
+        const chain = tab.last('chain')!;
+        packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: null });
+        return chain;
+      };
+      const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
+      expect(packages.pages.stopCall(packages.pages.newestCall(1)!)).toBe(true);
+      expect(await waited).toMatchObject({ code: 'canceled' });
+      // The function still runs in the tab, which says so.
+      expect(clicked(['p1'])).toMatchObject({ outside: ['p1'] });
+      expect(clicked()).not.toHaveProperty('outside');
     });
 
     it('names, in one notice, a package whose handler was skipped, and logs which event', () => {
@@ -1707,6 +1702,22 @@ describe('Packages with hosts', () => {
     expect(await counting).toEqual({ result: 'canceled' });
   });
 
+  // Canceling the task lets the package's own code end the command it serves; ending a call leaves its code running.
+  it('cancels a host task before it ends a call in the tab on screen', async () => {
+    const { packages, commands } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const call = packages.pages.callFunction('cadflow.document.info', {}).catch((error: unknown) => error);
+    const counting = packages.callFunction('acme.parts.read', { file: 'count' });
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await counting).toEqual({ result: 'canceled' });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await call).toMatchObject({ code: 'canceled' });
+  });
+
   it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
     const outside = join(mkdtempSync(join(tmpdir(), 'cadflow-picked-')), 'bolts.csv');
     writeFileSync(outside, 'bolt,9');
@@ -2004,78 +2015,6 @@ describe('changes outside programs ask for', () => {
     await vi.waitFor(() => expect(tab.last('answered')).toMatchObject({ ask: 1, allowed: false }));
   });
 
-  it("lets a tab's calls wait as long as the person takes, then counts their time again", async () => {
-    vi.useFakeTimers();
-    try {
-      let answer: (value: { allowed: boolean }) => void = () => {};
-      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
-      ready(packages);
-      const call = onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {}));
-      const failed = call.catch((error: unknown) => error);
-      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Add a Variable Studio'] });
-      await vi.advanceTimersByTimeAsync(120_000);
-      let settled = false;
-      void failed.then(() => (settled = true));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(settled).toBe(false);
-      answer({ allowed: true });
-      await vi.advanceTimersByTimeAsync(61_000);
-      expect(await failed).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("lets a program's calls in other tabs wait while its change waits for the person, and no one else's", async () => {
-    vi.useFakeTimers();
-    try {
-      const { packages } = setUp({ ask: () => new Promise(() => {}) });
-      ready(packages);
-      page(packages, 2);
-      packages.pages.receive(2, { type: 'hello' });
-      // The program's call in tab 1 went through a host to tab 2, where its change waits.
-      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
-      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
-      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
-      const person = failure(packages.pages.callFunction('cadflow.document.addVariableStudio', {}));
-      packages.pages.receive(2, { type: 'ask', ask: 1, programs: ['p1'], what: ['Add a Variable Studio'] });
-      await vi.advanceTimersByTimeAsync(61_000);
-      expect(await other).toMatchObject({ code: 'failed' });
-      expect(await person).toMatchObject({ code: 'failed' });
-      let settled = false;
-      void program.then(() => (settled = true));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(settled).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("lets another program's call in the tab run out its time, and gives a held call only the time it had left", async () => {
-    vi.useFakeTimers();
-    try {
-      let answer: (value: { allowed: boolean }) => void = () => {};
-      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
-      ready(packages);
-      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
-      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.addVariableStudio', {})));
-      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.info', {})));
-      await vi.advanceTimersByTimeAsync(40_000);
-      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Add a Variable Studio'] });
-      await vi.advanceTimersByTimeAsync(21_000);
-      expect(await other).toMatchObject({ code: 'failed' });
-      answer({ allowed: true });
-      let settled = false;
-      void program.then(() => (settled = true));
-      await vi.advanceTimersByTimeAsync(19_000);
-      expect(settled).toBe(false);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(await program).toMatchObject({ code: 'failed' });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   // A package's page code can click its own toolbar entry while it works for a program.
   it("counts a command a tab's package runs from its own entry for the program whose call runs in the tab", async () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
@@ -2117,7 +2056,7 @@ describe('changes outside programs ask for', () => {
   });
 });
 
-describe('time a command waits on the person', () => {
+describe('how long a call into a tab runs', () => {
   const failure = (call: Promise<unknown>) => call.then((value) => ({ value }), (error: unknown) => error);
   const settled = async (outcome: Promise<unknown>) => {
     let done = false;
@@ -2127,6 +2066,7 @@ describe('time a command waits on the person', () => {
   };
   const ready = (packages: Packages) => {
     const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
     packages.pages.receive(1, { type: 'hello' });
     return tab;
   };
@@ -2134,45 +2074,58 @@ describe('time a command waits on the person', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('lets a command wait as long as the person takes on a pick or question its package asks, then answer', async () => {
+  it('lets a command run as long as it takes, then answers', async () => {
     const { packages } = setUp();
     const tab = ready(packages);
     const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
-    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(await settled(run)).toBe(false);
-    packages.pages.receive(1, { type: 'input', package: null });
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'Replace bolts' });
     expect(await run).toEqual({ value: 'Replace bolts' });
   });
 
-  it('gives a command only the time it had left once the person answered', async () => {
-    const { packages } = setUp();
+  it('ends the newest call in the tab on screen with canceled when the person runs Stop, from the palette, a key or outside control', async () => {
+    const { packages, commands } = setUp();
     ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    await vi.advanceTimersByTimeAsync(10_000);
-    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
-    await vi.advanceTimersByTimeAsync(120_000);
-    packages.pages.receive(1, { type: 'input', package: null });
-    await vi.advanceTimersByTimeAsync(49_000);
-    expect(await settled(run)).toBe(false);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+    expect(commands.available('app.stop')).toBe(false);
+    const calls = ['shell', 'key', 'outside'].map(() => failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1))));
+    expect(commands.available('app.stop')).toBe(true);
+    for (const [i, source] of (['shell', 'key', 'outside'] as const).entries()) {
+      await commands.run('app.stop', { source });
+      expect(await calls[2 - i]).toMatchObject({ code: 'canceled', message: 'Acme views: Stop what is running ended it before it finished.' });
+      for (const waiting of calls.slice(0, 2 - i)) expect(await settled(waiting)).toBe(false);
+    }
+    expect(commands.available('app.stop')).toBe(false);
+    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
   });
 
-  it('lets a command wait as long as its tab waits for Onshape to open the document, then gives it the time it had left', async () => {
-    const { packages } = setUp();
-    ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    await vi.advanceTimersByTimeAsync(10_000);
-    packages.pages.receive(1, { type: 'opening', waits: true });
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(await settled(run)).toBe(false);
-    packages.pages.receive(1, { type: 'opening', waits: false });
-    await vi.advanceTimersByTimeAsync(49_000);
-    expect(await settled(run)).toBe(false);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
+  it('stops only a call running in the tab on screen, and drops what the page answers for it later', async () => {
+    const { packages, commands } = setUp();
+    const tab = ready(packages);
+    page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    const elsewhere = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(2)));
+    expect(commands.available('app.stop')).toBe(false);
+    const here = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await here).toMatchObject({ code: 'canceled' });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'late' });
+    expect(await settled(elsewhere)).toBe(false);
+  });
+
+  it('stops the call it found when asked, not one that started while its chain ran', async () => {
+    const { packages, commands } = setUp();
+    const tab = ready(packages);
+    const first = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    let second: Promise<unknown> = Promise.resolve();
+    commands.setChain((event, final) => {
+      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'done' });
+      second = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+      return packages.pages.command(event, final);
+    });
+    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
+    expect(await first).toEqual({ value: 'done' });
+    expect(await settled(second)).toBe(false);
   });
 
   it("fails a command with failed when its tab's process goes, also while the tab waits for Onshape", async () => {
@@ -2202,25 +2155,6 @@ describe('time a command waits on the person', () => {
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(1, { type: 'checks', checks: [] });
     expect(packages.pages.opened(1)).toBe(true);
-  });
-
-  it('still fails a command that hangs on its own at 60 seconds, also while another package holds the keyboard and pointer', async () => {
-    const { packages } = setUp();
-    ready(packages);
-    const hung = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    packages.pages.receive(1, { type: 'input', package: 'acme.other' });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(await hung).toMatchObject({ code: 'failed', message: expect.stringContaining('did not finish within 60 seconds') });
-  });
-
-  it('forgets what a tab held once it loads again', async () => {
-    const { packages } = setUp();
-    ready(packages);
-    packages.pages.receive(1, { type: 'input', package: 'acme.views' });
-    packages.pages.receive(1, { type: 'hello' });
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(await run).toMatchObject({ code: 'failed' });
   });
 });
 

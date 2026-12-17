@@ -1361,11 +1361,10 @@ export interface Commands {
    * it: page code in the tab on screen, or the tab an outside program named, host code in your host. The code gets the command's arguments: those an outside program gave,
    * as changed by any package on the way, or an empty object. What the code returns, as JSON, is
    * the command's answer to outside control. If it throws, the command fails with the error's
-   * message. A command in page code that has not answered within 60 seconds fails too: cadflow
-   * does not stop its code, and drops what it returns later. Time spent waiting on the person
-   * does not count: while your package holds the keyboard and pointer, as `screen.pick`,
-   * `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while
-   * the person decides on an outside program's change. Handing over the same id again replaces
+   * message. A command in page code has no time limit. It ends when its code returns or throws,
+   * when its tab closes or loads again, when your package stops, or when the person runs Stop what
+   * is running, which fails it with `canceled`: cadflow does not stop its code then, and drops what
+   * it returns later. Handing over the same id again replaces
    * the code. A command that is not in the manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
@@ -1857,15 +1856,15 @@ export interface Functions {
    * A function in page code runs in this tab, and one in host code in its package's host. From
    * your own tab's page, a function in page code runs in the Onshape document on screen in
    * cadflow's main window, and a function of `cadflow` is not available. A function in page code
-   * that host code or your own tab calls fails with `failed` if it has not answered within 60
-   * seconds, not counting the time its tab waits for Onshape to open the document.
+   * has no time limit: it runs until it answers, its tab ends, its package stops, or the person
+   * runs Stop what is running, which fails the call with `canceled`.
    * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in the tab on screen.
    * @throws not-needed The calling package's manifest does not list the package in `needs`.
    * @throws function-not-found The package, or cadflow, offers no function with that id.
    * @throws invalid-args The arguments do not fit the function's manifest. The message names the field.
    * @throws no-handler The package runs, but its code has not handed cadflow the function.
-   * @throws failed The function failed, answered something its manifest does not allow, or did not finish in time.
+   * @throws failed The function failed, or answered something its manifest does not allow.
    * @throws host-stopped The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
    * @throws host-off The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
    * @throws not-available The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.
@@ -2182,7 +2181,7 @@ export interface DocumentTools {
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the file was sent. Nothing was imported.
    * @throws rejected Onshape refused the file or could not translate it. The message is Onshape's own. A file it could not translate keeps its tab, as Onshape leaves it.
-   * @throws failed Onshape did not finish in time, its new tabs did not reach the page in time, or it took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
+   * @throws failed Onshape did not finish in time, or its new tabs did not reach the page in time. Onshape may still finish: its notifications say when.
    * @throws not-available Onshape's page has changed and cadflow cannot import. Onshape's own Import may still work.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -2605,7 +2604,7 @@ export interface PartStudioTools {
    * @throws too-large The file is larger than 50 MB.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-   * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+   * @throws failed Onshape did not make the file in time. A file Onshape makes later is in its notifications, to download there.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { name, data } = await cadflow.partStudio.export({ format: 'stl', units: 'millimeter' });
@@ -2862,7 +2861,7 @@ export interface AssemblyTools {
    * @throws too-large The file is larger than 50 MB.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-   * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+   * @throws failed Onshape did not make the file in time. A file Onshape makes later is in its notifications, to download there.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { name } = await cadflow.assembly.export({ format: 'step' });

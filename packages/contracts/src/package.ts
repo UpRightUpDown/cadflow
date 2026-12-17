@@ -320,7 +320,7 @@ export const callErrors = {
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
   'not-available': "The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
-  failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
+  failed: 'The function failed, or answered something its manifest does not allow.',
 };
 /** The errors cadflow also gives a call from a package's code. */
 export const packageCallErrors = {
@@ -699,7 +699,7 @@ export const functionsCall = defineOperation({
     result: z.json().optional().describe('What it answered, if it answered anything'),
     error: callFailure
       .optional()
-      .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
+      .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one, or canceled if the person ran Stop what is running before it answered"),
   }),
   errors: {
     ...outsideCallErrors,
