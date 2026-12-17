@@ -96,7 +96,7 @@ export const runsList = defineOperation({
 export const runsCancel = defineOperation({
   name: 'runs.cancel',
   description:
-    "Cancel one of your runs. One still starting is canceled at once, and its command's own code never runs, though packages' handlers in its chain may already have acted. One whose code runs cannot be stopped: it answers canceled false and goes on to its real outcome.",
+    "Cancel one of your runs. One still starting is canceled at once, and its command's own code never runs, though packages' handlers in its chain may already have acted. One whose code runs cannot be stopped: it answers canceled false and goes on to its real outcome. That includes waiting for Onshape to open the tab's document, which closing the tab ends.",
   access: 'act',
   args: z.object({ id: runId }),
   result: z.object({ run: runInfo, canceled: z.boolean() }),
