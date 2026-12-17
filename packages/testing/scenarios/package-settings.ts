@@ -94,6 +94,19 @@ for (const theme of ['light', 'dark'] as const) {
       await app.windowShot('color-picker-closed');
       saw(`${theme}: a drag in the picker kept ${dragged} when it let go; a key step showed ${stepped} and kept nothing until Enter closed the picker`);
 
+      // The hue slider goes the same way: a drag sends when it lets go, a key step when the picker closes.
+      await press(overlay, '[aria-label="Pick a color"]');
+      await drag(overlay, '[aria-label="Hue"]', { x: 60, y: 0 });
+      await poll('the hue drag kept', async () => (await setting('highlight'))?.value === (await hex()) && (await hex()) !== stepped);
+      const hued = await hex();
+      await key(overlay, 'ArrowRight', { shift: true });
+      await poll('the hue key step shown in the hex box', async () => (await hex()) !== hued);
+      assert.equal((await setting('highlight'))?.value, hued);
+      const turned = await hex();
+      await key(overlay, 'Enter');
+      await poll('the hue key step kept once the picker closed', async () => (await setting('highlight'))?.value === turned);
+      saw(`${theme}: a hue drag kept ${hued} when it let go; a hue key step showed ${turned} and kept nothing until Enter closed the picker`);
+
       const box = '[id="acme.settings.prefixes"]';
       const refused = async (text: string, message: string, shot: string) => {
         const before = (await setting('prefixes'))?.value;

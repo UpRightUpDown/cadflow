@@ -70,7 +70,7 @@ describe('ColorField', () => {
 });
 
 describe('the color picker', () => {
-  const closed = (value: string): Picker => ({ open: false, hsv: hexToHsv(value), sent: null });
+  const closed = (value: string): Picker => ({ open: false, hsv: hexToHsv(value), moved: false, pending: null });
   // Runs the person's actions against a screen that keeps `value` as it is, and answers what was sent.
   const run = (value: string, actions: PickerAction[], from = closed(value)) => {
     let picker = from;
@@ -101,6 +101,13 @@ describe('the color picker', () => {
   it('keeps its own color while open, whatever value comes from outside', () => {
     const { picker } = run('#e0792f', [{ type: 'open' }, { type: 'move', to: green }]);
     expect(shownColor(settled(picker, '#000000'), '#000000')).toBe('#2f9e6a');
+  });
+
+  it('never undoes a change from outside when it closes with nothing new', () => {
+    const untouched = run('#e0792f', [{ type: 'open' }]).picker;
+    expect(run('#000000', [{ type: 'close' }], untouched).sent).toEqual([]);
+    const sent = run('#e0792f', [{ type: 'open' }, { type: 'let go', to: green }]).picker;
+    expect(run('#3366cc', [{ type: 'close' }], sent).sent).toEqual([]);
   });
 
   it('shows the color it sent until the screen answers, then whatever value says', () => {

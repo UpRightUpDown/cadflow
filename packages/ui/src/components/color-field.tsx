@@ -42,47 +42,50 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
 const hues = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
 
 /**
- * The picker's own state: whether it is open, the color it works on, and the color it sent last,
- * which shows until `value` moves on from the one it was sent from.
+ * The picker's own state: whether it is open, the color it works on, whether that moved since it
+ * opened or last sent, and the color it sent that `value` has not answered yet, which shows until
+ * `value` moves on from the one it was sent from.
  */
-export type Picker = { open: boolean; hsv: Hsv; sent: { from: string; color: string } | null };
+export type Picker = { open: boolean; hsv: Hsv; moved: boolean; pending: { from: string; color: string } | null };
 
 /** Something the person does: open the picker, move its color, let go of a drag, close it, or type a hex. */
 export type PickerAction = { type: 'open' } | { type: 'move'; to: Hsv } | { type: 'let go'; to: Hsv } | { type: 'close' } | { type: 'type'; color: string };
 
-const kept = (picker: Picker, value: string) => (picker.sent?.from === value ? picker.sent.color : value);
+const kept = (picker: Picker, value: string) => (picker.pending?.from === value ? picker.pending.color : value);
 
-/** The picker once `value` has moved on from where its sent color left it: answered or overtaken, that color goes. */
-export const settled = (picker: Picker, value: string): Picker => (picker.sent && picker.sent.from !== value ? { ...picker, sent: null } : picker);
+/** The picker once `value` has moved on from where its pending color left it: answered or overtaken, that color goes. */
+export const settled = (picker: Picker, value: string): Picker => (picker.pending && picker.pending.from !== value ? { ...picker, pending: null } : picker);
 
 /** The color the field shows: the picker's own while it is open, and `value` from outside while it is closed. */
 export const shownColor = (picker: Picker, value: string) => (picker.open ? hsvToHex(picker.hsv) : kept(picker, value));
 
 /**
- * The picker after `action`, and the color to send, if any. Moving only shows a color; letting go,
- * closing and typing send it, once, and only when it differs from the one kept.
+ * The picker after `action`, and the color to send, if any. Moving only shows a color; letting go
+ * and typing send it, and so does closing after a move, once, and only when it differs from the
+ * one kept. A picker closed untouched sends nothing, so it never undoes a change from outside.
  */
 export function pick(picker: Picker, action: PickerAction, value: string): { picker: Picker; send: string | null } {
   if (action.type === 'open') {
     // A gray keeps the hue it was dragged from, so the picker keeps its color while that still matches.
     const from = parseColor(kept(picker, value));
-    return { picker: { ...picker, open: true, hsv: hsvToHex(picker.hsv) === from ? picker.hsv : hexToHsv(from ?? '') }, send: null };
+    return { picker: { ...picker, open: true, moved: false, hsv: hsvToHex(picker.hsv) === from ? picker.hsv : hexToHsv(from ?? '') }, send: null };
   }
-  if (action.type === 'move') return { picker: picker.open ? { ...picker, hsv: action.to } : picker, send: null };
+  if (action.type === 'move') return { picker: picker.open ? { ...picker, hsv: action.to, moved: true } : picker, send: null };
   const hsv = action.type === 'type' ? hexToHsv(action.color) : action.type === 'let go' && picker.open ? action.to : picker.hsv;
-  const next = { ...picker, hsv, open: picker.open && action.type !== 'close' };
+  const next = { ...picker, hsv, moved: false, open: picker.open && action.type !== 'close' };
   // A drag let go of after the picker closed, while it fades out, sends nothing.
   if (!picker.open && action.type !== 'type') return { picker: next, send: null };
+  if (action.type === 'close' && !picker.moved) return { picker: next, send: null };
   const color = hsvToHex(hsv);
   if (color === parseColor(kept(picker, value))) return { picker: next, send: null };
-  return { picker: { ...next, sent: { from: value, color } }, send: color };
+  return { picker: { ...next, pending: { from: value, color } }, send: color };
 }
 
 /**
  * A color: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
  * can be typed. While the picker is open it shows its own color as it moves, and sends it when a
- * drag lets go, on Enter, or when the picker closes; `value` from outside shows only while it is
- * closed. A typed hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes
+ * drag lets go, on Enter, or when the picker closes, by Esc too; `value` from outside shows only
+ * while it is closed. A typed hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes
  * on the hex box.
  */
 export function ColorField({
@@ -102,7 +105,7 @@ export function ColorField({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
-  const [state, setPicker] = useState<Picker>(() => ({ open: false, hsv: hexToHsv(value), sent: null }));
+  const [state, setPicker] = useState<Picker>(() => ({ open: false, hsv: hexToHsv(value), moved: false, pending: null }));
   const picker = settled(state, value);
   if (picker !== state) setPicker(picker);
   const [byPointer, setByPointer] = useState(false);
@@ -153,8 +156,10 @@ export function ColorField({
             onPointerDown={() => {
               if (!open) setByPointer(true);
             }}
-            onKeyDown={() => {
+            onKeyDown={(event) => {
               if (!open) setByPointer(false);
+              // Enter held down closes the picker; its repeats would open it again from here.
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
             }}
             className="inline-flex size-7 shrink-0 rounded-md border border-input p-0.5 outline-none hover-fade hover:border-muted-foreground/50 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
           >
@@ -172,7 +177,7 @@ export function ColorField({
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return;
               event.preventDefault();
-              act({ type: 'close' });
+              if (!event.repeat) act({ type: 'close' });
             }}
             className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg raised p-3 outline-none data-[pointer=true]:animate-tooltip-in"
           >
