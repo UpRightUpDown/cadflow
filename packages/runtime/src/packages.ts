@@ -189,7 +189,7 @@ export class Packages {
   /** Where packages' own tabs open and close, by the address of their page. The desktop app sets it. */
   ownTabs: {
     show: (url: string) => Promise<unknown>;
-    close: (url: string) => Promise<void>;
+    close: (url: string) => void;
     isOpen: (url: string) => boolean;
     /** Closes every tab of a package that stopped running, without asking its pages. */
     closeAll: (id: string) => void;

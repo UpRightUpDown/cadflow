@@ -401,7 +401,10 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       }
     } else if (command === 'quit') {
       const connected = await connect();
-      await connected.call(appQuit, {});
+      // The person can close the window while this asks: cadflow closed all the same.
+      await connected.call(appQuit, {}).catch((error: unknown) => {
+        if (!(error instanceof ControlError && error.code === 'closed')) throw error;
+      });
       await connected.closed;
       print({}, 'cadflow closed.\n');
     } else if (command === 'docs') {

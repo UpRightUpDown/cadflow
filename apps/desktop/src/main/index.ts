@@ -497,9 +497,9 @@ const warnPerson = (text: string) => {
 sayFailures(commands, { log: (text) => log.write('warn', 'cadflow', text), warn: warnPerson });
 packages.ownTabs = {
   show: (url) => browser.shell().tabs.show(url),
-  close: async (url) => {
+  close: (url) => {
     const id = shell?.tabs.find(url);
-    if (id !== undefined) await shell!.tabs.close(id);
+    if (id !== undefined) shell!.tabs.close(id);
   },
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
   closeAll: (id) => shell?.tabs.closeWhere((url) => readPackageTabUrl(url)?.id === id),

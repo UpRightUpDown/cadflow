@@ -112,7 +112,7 @@ try {
   const tab = (await client.call(tabsList, {})).tabs.find((t) => t.active)!;
   assert.deepEqual(await client.call(tabsClose, { id: tab.id }), {});
   assert.ok(!(await client.call(tabsList, {})).tabs.some((t) => t.id === tab.id));
-  saw(`logged: ${await logLine(client, `globex.watch: Tab ${tab.id} is closing`, mark)}`);
+  saw(`logged: ${await logLine(client, `globex.watch: Tab ${tab.id} is closing`, mark, 10_000)}`);
   saw('the document tab closed');
 } finally {
   await app.quit();

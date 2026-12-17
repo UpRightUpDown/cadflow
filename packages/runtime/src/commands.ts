@@ -39,7 +39,8 @@ interface CommandSpec {
   person?: boolean;
   /**
    * Runs with no command.running chain, so no package can stop it or change what it acts on, as a
-   * package must not keep itself on or hold Stop what is running. Packages still hear command.finished.
+   * package must not keep itself on, hold Stop what is running, or stand between the person and
+   * their way back, closing a tab, reopening one or quitting. Packages still hear command.finished.
    */
   unchained?: boolean;
   /** What it must be given. The palette and keys do not offer one of cadflow's own commands that takes something; for a package's, the palette asks and a key needs a preset. */
@@ -305,7 +306,7 @@ export class Commands {
     };
     try {
       // No package's handler stands between the person and a command only they run, as Allow; nor
-      // between anyone and one that manages packages, which a package must not stop or redirect.
+      // between anyone and an unchained one, which a package must not stop or redirect.
       // The answer is checked again here, whatever the chain did with it.
       const outcome = settle(spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle, ...tab }));
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done, undefined, options.shown);
