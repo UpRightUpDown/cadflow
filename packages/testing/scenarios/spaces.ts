@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { currentSpace, panes } from '@cadflow/contracts/layout';
 import { layoutGet, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
-import { findPage, waitFor } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 import { html, serveSite } from '../src/site.ts';
 
 const site = await serveSite({
@@ -24,7 +26,7 @@ try {
     const notes = (await app.client.call(tabsList, {})).tabs[0]!.id;
     const page = await findPage(join(app.run, 'profile'), 'notes', (url) => url === site.origin + '/notes');
     try {
-      await waitFor('the offset field', () => page.read<boolean>("!!document.querySelector('input')"));
+      await poll('the offset field', () => page.read<boolean>("!!document.querySelector('input')"));
       await page.read("document.querySelector('input').value = '12.5'");
       await app.runCommand('layout.rename', { name: 'Gearbox' });
       const dimensions = await open('/dimensions');
@@ -44,7 +46,7 @@ try {
       // The shell draws once its state arrives: wait for a row for each tab before the picture.
       const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
       try {
-        await waitFor('a sidebar row for each tab', () => shell.read<boolean>("document.querySelectorAll('[data-row]').length === 4"));
+        await poll('a sidebar row for each tab', () => shell.read<boolean>("document.querySelectorAll('[data-row]').length === 4"));
       } finally {
         shell.close();
       }
@@ -66,7 +68,7 @@ try {
       await app.runCommand('layout.select', { space: before.id });
       assert.deepEqual((await get()).root, before.root);
       assert.equal(await page.read("document.querySelector('input').value"), '12.5');
-      console.log('  switched references, framed a pane and returned from another space with the unsaved offset intact');
+      saw('switched references, framed a pane and returned from another space with the unsaved offset intact');
     } finally {
       page.close();
     }
@@ -86,7 +88,7 @@ try {
     const path = (id: number) => new URL(tabs.find((tab) => tab.id === id)!.url).pathname;
     assert.deepEqual(panes(space.root).map((p) => p.tabs.map(path)), [['/notes'], ['/dimensions', '/fits'], ['/list']]);
     assert.deepEqual(tabs.filter((t) => t.active).map((t) => path(t.id)), ['/notes']);
-    console.log('  restarted with the same spaces, split ratio, tab groups and focused page');
+    saw('restarted with the same spaces, split ratio, tab groups and focused page');
   } finally {
     await again.quit();
   }
