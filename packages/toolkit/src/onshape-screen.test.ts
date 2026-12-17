@@ -26,6 +26,7 @@ function page() {
   const watchers: (() => void)[] = [];
   const resized: string[] = [];
   const root = {
+    addEventListener: () => {},
     document: { querySelector: (selector: string) => (selector.includes('document-content-container') ? state.current : null), querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
     MutationObserver: class {
       readonly #fn: () => void;
@@ -93,7 +94,7 @@ describe('onshapeScreen.makeRoom, other styles', () => {
 // cannot find.
 describe('onshapeScreen without btTs', () => {
   it('says which piece is missing', async () => {
-    const screen = onshapeScreen({ document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
+    const screen = onshapeScreen({ addEventListener: () => {}, document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
     expect(await screen.geometry('x')).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the hover') } });
     expect(screen.pointAt(1, 1)).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the pointDepth') } });
   });
@@ -281,6 +282,7 @@ describe('onshapeScreen.geometry', () => {
     };
     const viewer = { getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => (id === 20 ? { transform } : null) }) };
     const root = {
+      addEventListener: () => {},
       document: { querySelector: () => null, querySelectorAll: () => [], body: null, documentElement: {} },
       btTs: { selectionMgr: { getPreselectionList: () => ({ models: [model] }) }, graphics: { viewer: { getActiveViewer: () => viewer } } },
     };
@@ -384,6 +386,7 @@ function stacked({ document = true, held = true } = {}) {
   const area = box('area', content, { position: 'absolute' });
   const layer = box('layer', html, { position: 'fixed' });
   const root = {
+    addEventListener: () => {},
     document: {
       querySelector: (selector: string) => (selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null),
       querySelectorAll: () => [],

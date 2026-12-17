@@ -66,6 +66,7 @@ function page() {
   };
   let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters?: { getParameterId: () => string }[] } | null = null;
   const root = {
+    addEventListener: () => {},
     document: {
       body: wrap(body),
       documentElement: wrap(body),

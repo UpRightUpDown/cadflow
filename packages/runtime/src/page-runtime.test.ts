@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { createContext, runInContext } from 'node:vm';
+import { runInContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageMessage, type JsonObject, type MainToPage, type PageMessage, type PagePackage } from '@cadflow/contracts/page';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeToolkit, type OnshapePage } from '@cadflow/toolkit/onshape-toolkit';
 import { startPage, type PageHost } from './page-runtime.ts';
+import { fakeWorld } from './world-fake.ts';
 
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
 const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
@@ -27,7 +28,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 });
 
 // How the toolkit says each of its functions is sent, from the toolkit itself.
-const calls = onshapeToolkit({}).toolkit.calls;
+const calls = onshapeToolkit({ addEventListener: () => {} }).toolkit.calls;
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
@@ -45,7 +46,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     }),
     world: async (id, name, api, scripts, policy) => {
       if (worldsWait) await worldsWait();
-      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
+      const context = fakeWorld(api);
       worlds.push({ id, name, policy, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
@@ -208,7 +209,7 @@ describe('startPage', () => {
       onMessage: (fn) => (listener = fn),
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
       world: async (_id, _name, api, scripts) => {
-        context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
+        context = fakeWorld(api, { EventTarget: Target });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
       run: async () => {},
@@ -235,7 +236,7 @@ describe('startPage', () => {
       onMessage: (fn) => (listener = fn),
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
       world: async (_id, _name, api, scripts) => {
-        context = createContext({ __cadflowRaw: api, Element });
+        context = fakeWorld(api, { Element });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
       run: async () => {},
@@ -281,7 +282,7 @@ describe('startPage', () => {
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
-        const context = createContext({ __cadflowRaw: api });
+        const context = fakeWorld(api);
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
         return Promise.resolve();
       },
@@ -351,7 +352,7 @@ describe('startPage', () => {
         onMessage: (fn) => (listener = fn),
         toolkit: () => ({ toolkit: { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
         world: async (_id, _name, api, scripts) => {
-          context = createContext({ __cadflowRaw: api, console: devtools, addEventListener: (type: string, fn: (event: object) => void) => heard.set(type, [...(heard.get(type) ?? []), fn]), WeakRef });
+          context = fakeWorld(api, { console: devtools, addEventListener: (type: string, fn: (event: object) => void) => heard.set(type, [...(heard.get(type) ?? []), fn]) });
           for (const { code, url } of scripts) runInContext(code, context, { filename: url });
         },
         run: async () => {},
@@ -952,6 +953,35 @@ describe('startPage', () => {
       expect(watching.at(-1)).toBe('stop model');
       told.get('model')?.({ elementId: 'e2' });
       expect(page.of('watched')).toHaveLength(2);
+    });
+
+    it('tells packages what is under the pointer at most once a frame, and only when it changed', async () => {
+      const frames: (() => void)[] = [];
+      vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
+      const frame = () => frames.splice(0).forEach((fn) => fn());
+      let point: (data: unknown) => void = () => {};
+      const page = tab({
+        watch: (kind, fn) => {
+          if (kind === 'pointer') point = fn;
+          return () => {};
+        },
+      });
+      try {
+        await page.send(packages([pkg('acme.a', "cadflow.events.on('pointer.moved', (e) => cadflow.log('over', String(e.over)));")]));
+        await vi.waitFor(() => expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'pointer.moved', filter: null }]));
+        point({ over: 'JHK' });
+        point({ over: 'JHD' });
+        expect(frames).toHaveLength(1);
+        frame();
+        point({ over: 'JHD' });
+        frame();
+        point({ over: null });
+        frame();
+        await page.settle();
+        expect(page.of('log').map((m) => m.message)).toEqual(['over JHD', 'over null']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('watches the model of the new tab when the person moves to another tab of the same kind', async () => {
