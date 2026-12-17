@@ -6,10 +6,6 @@ import type { DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-scree
 import { sideWidth } from '@cadflow/runtime/page-screen';
 
 const attribute = 'data-cadflow-screen';
-// Under Onshape's dialogs, which sit at 1002, so a feature dialog is never covered.
-const layer = '1001';
-// A row in one of Onshape's dialogs, spaced as Onshape spaces its own.
-const dialogRow: Partial<CSSStyleDeclaration> = { display: 'block', padding: '4px 8px' };
 
 function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLElement {
   Object.assign(element.style, style);
@@ -24,7 +20,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
   const slots = {} as Record<Slot | 'view', HTMLElement>;
   function ensure(): void {
     if (root?.isConnected) return;
-    root = box(document.createElement('div'), { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: layer, contain: 'layout style' });
+    root = box(document.createElement('div'), { position: 'fixed', inset: '0', pointerEvents: 'none', contain: 'layout style' });
     root.setAttribute('data-cadflow-screens', '');
     slots.side = box(make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }), { position: 'fixed' });
     slots.view = make({ overflow: 'hidden' });
@@ -130,7 +126,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
         pointerEvents: 'auto',
         ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}),
         ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}),
-        ...(slot === 'dialog' ? dialogRow : {}),
+        // A row in a dialog: the host's stylesheet resets `display` to `inline`, so it is set here.
+        ...(slot === 'dialog' ? { display: 'block' } : {}),
       });
       element.setAttribute(attribute, id);
       element.setAttribute('data-theme', theme);
@@ -145,8 +142,9 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       element?.remove();
       hosts.delete(id);
     },
-    layout(view, top) {
+    layout(view, top, layer) {
       if (!root) return;
+      root.style.zIndex = layer === null ? '' : String(layer);
       const area = view ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       Object.assign(slots.view.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` });
       slots.side.style.top = `${top}px`;

@@ -36,6 +36,8 @@ export interface Dialogs {
   place(dialog: string, id: string, after: string | null): boolean;
   /** Stops putting `id` back in its dialog when Onshape makes the rows anew: cadflow took it away. */
   forget(id: string): void;
+  /** The z-index Onshape's feature dialogs stack at over the page, read from the open one. */
+  level(): number;
   /** `checkedNames`, for the screen's stylesheets. */
   names: typeof checkedNames;
 }
@@ -49,6 +51,11 @@ const labelSelector = ':is(.os-param-label, .os-param-checkbox-label, .os-param-
 // Onshape shows a dialog empty and draws its rows a moment later: a dialog that has not taken its
 // shape this long after its feature opened is not one cadflow knows.
 const settles = 3000;
+// A dialog is in the page only while open, so until one opens its level cannot be read: Onshape's
+// dialogs stack at this one.
+const knownLevel = 1002;
+// The padding of a row cadflow puts in a dialog, as Onshape spaces its own rows' contents.
+const rowPadding = '4px 8px';
 const id = /^[A-Za-z0-9_]{1,100}$/;
 
 const names: Record<string, (argument: string | undefined) => string | null> = {
@@ -82,13 +89,16 @@ export function dialogsKit(world: PageWorld): Dialogs {
     querySelectorAll(selector: string): Iterable<El>;
     getAttribute(name: string): string | null;
     nextElementSibling: El | null;
+    parentElement: El | null;
+    style: Record<string, string>;
     after(...nodes: El[]): void;
     isConnected: boolean;
     contains(other: El): boolean;
   }
   type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown; parameters?: { getParameterId: () => unknown }[] };
   type Controller = { getActiveFeatureController: () => { featureModel?: Feature } | null };
-  const doc = any.document as unknown as { querySelector(selector: string): El | null; documentElement: El };
+  const doc = any.document as unknown as { querySelector(selector: string): El | null; documentElement: El; body: El | null };
+  const computed = (element: El) => (any.getComputedStyle as (element: El) => Record<string, string>)(element);
 
   add({ pieces: {
     // What says which feature the open dialog edits. The dialog itself is in the page only while
@@ -208,10 +218,24 @@ export function dialogsKit(world: PageWorld): Dialogs {
     const rows = [...dialog.querySelectorAll(rowSelector)];
     let target = (after === null ? undefined : rows.find((row) => row.getAttribute('data-parameter-id') === after)) ?? rows.at(-1);
     if (!target) return false;
+    made.style.padding = rowPadding;
     // Rows put after the same row before stay above, in the order they were put.
     while (target.nextElementSibling?.getAttribute('data-cadflow-screen') != null) target = target.nextElementSibling;
     target.after(made);
     return true;
+  }
+
+  // The level a dialog stacks at against the rest of the page is its outermost positioned box's
+  // z-index. Read for each dialog Onshape makes, once it says, and kept for when none is open.
+  let level = knownLevel;
+  let levelOf: El | null = null;
+  function stackedAt(dialog: El): number | null {
+    let found: number | null = null;
+    for (let at: El | null = dialog; at && at !== doc.body && at !== doc.documentElement; at = at.parentElement) {
+      const style = computed(at);
+      if (style.position !== 'static' && /^-?\d+$/.test(style.zIndex ?? '')) found = Number(style.zIndex);
+    }
+    return found;
   }
 
   let observer: { observe(target: El, options: object): void; disconnect(): void } | null = null;
@@ -253,6 +277,15 @@ export function dialogsKit(world: PageWorld): Dialogs {
       return true;
     },
     forget: (host) => void placed.delete(host),
+    level() {
+      const now = doc.querySelector(dialogSelector);
+      const read = now && now !== levelOf ? stackedAt(now) : null;
+      if (read !== null) {
+        levelOf = now;
+        level = read;
+      }
+      return level;
+    },
     names: checkedNames,
   };
 }

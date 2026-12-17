@@ -10,9 +10,12 @@ interface Node {
   children: Node[];
   parent: Node | null;
   classes: string[];
+  /** What the page's computed style says of it, and what cadflow set on it. */
+  computed: Record<string, string>;
+  style: Record<string, string>;
 }
 function page() {
-  const node = (classes: string[] = [], attributes: Record<string, string> = {}): Node => ({ attributes, children: [], parent: null, classes });
+  const node = (classes: string[] = [], attributes: Record<string, string> = {}, computed: Record<string, string> = {}): Node => ({ attributes, children: [], parent: null, classes, computed, style: {} });
   const body = node();
   const head = node();
   const all = (from: Node): Node[] => from.children.flatMap((child) => [child, ...all(child)]);
@@ -46,6 +49,10 @@ function page() {
       return found ? wrap(found) : null;
     },
     querySelectorAll: (selector: string) => all(target).filter((n) => matches(n, selector)).map(wrap),
+    get parentElement() {
+      return target.parent ? wrap(target.parent) : null;
+    },
+    style: target.style,
     get nextElementSibling() {
       const siblings = target.parent?.children ?? [];
       const next = siblings[siblings.indexOf(target) + 1];
@@ -83,7 +90,9 @@ function page() {
   };
   let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters?: { getParameterId: () => string }[] } | null = null;
   const root = {
+    getComputedStyle: ({ node: target }: { node: Node }) => ({ position: 'static', zIndex: 'auto', ...target.computed }),
     document: {
+      body: wrap(body),
       documentElement: wrap(body),
       head: wrap(head),
       querySelector: (selector: string) => (wrap(body) as { querySelector: (s: string) => unknown }).querySelector(selector) ?? (wrap(head) as { querySelector: (s: string) => unknown }).querySelector(selector),
@@ -102,15 +111,21 @@ function page() {
     btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) }) } } } } },
   };
   let dialog: Node | null = null;
+  // Where Onshape puts each dialog it makes, at its z-index.
+  const holder = node([], {}, { position: 'fixed', zIndex: '1002' });
+  holder.parent = body;
+  body.children.push(holder);
+  // The dialog stacks inside it, at a level of its own that counts only within it.
+  let positioned: Record<string, string> = { position: 'relative', zIndex: '1' };
   return {
     root,
     changed,
     /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows, a title and labels, which `shape` can leave out. */
     open(type: string, id: string, parameters: string[] | null) {
       feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}) };
-      dialog = node([], { id: 'feature-dialog', 'feature-type': type });
-      dialog.parent = body;
-      body.children.push(dialog);
+      dialog = node([], { id: 'feature-dialog', 'feature-type': type }, { ...positioned });
+      dialog.parent = holder;
+      holder.children.push(dialog);
       change();
     },
     draw(parameters: string[], shape: { title?: boolean; labels?: boolean } = {}) {
@@ -135,6 +150,15 @@ function page() {
     parameters(parameters: string[]) {
       feature!.parameters = parameters.map((p) => ({ getParameterId: () => p }));
     },
+    /** Onshape restyles its dialogs, as a release might: where they stack, or, with null, not yet. */
+    restyle(zIndex: string | null) {
+      holder.computed.position = zIndex === null ? 'static' : 'fixed';
+      holder.computed.zIndex = zIndex ?? 'auto';
+      positioned = zIndex === null ? {} : { position: 'relative', zIndex: '1' };
+      if (dialog) dialog.computed = { ...positioned };
+    },
+    /** The padding cadflow gave one of its hosts. */
+    padding: (id: string) => all(body).find((n) => n.attributes['data-cadflow-screen'] === id)?.style.padding,
     /** Onshape's active feature becomes another, while the dialog in the page stays as it was. */
     switchTo(type: string, id: string) {
       feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, parameters: [] };
@@ -319,6 +343,31 @@ describe('dialogsKit', () => {
     shown.draw(['depth']);
     vi.advanceTimersByTime(3000);
     expect(lost.map((check) => check.message)).toEqual(["The extrude feature opened, but its feature's parameters were not found."]);
+  });
+
+  it("spaces cadflow's row as Onshape spaces its own", () => {
+    const shown = page();
+    const dialogs = dialogsKit(pageWorld(shown.root));
+    dialogs.watch(() => {});
+    shown.open('extrude', 'F9', ['depth']);
+    shown.draw(['depth']);
+    shown.host('a');
+    dialogs.place('dialog-1', 'a', 'depth');
+    expect(shown.padding('a')).toBe('4px 8px');
+  });
+
+  it('reads the level Onshape stacks its dialogs at from each one that opens, and keeps it while none is', () => {
+    const shown = page();
+    const dialogs = dialogsKit(pageWorld(shown.root));
+    expect(dialogs.level()).toBe(1002);
+    shown.restyle(null);
+    // Until a dialog opens, nothing in the page says; a dialog not yet placed says nothing either.
+    shown.open('extrude', 'F9', ['depth']);
+    expect(dialogs.level()).toBe(1002);
+    shown.restyle('2000');
+    expect(dialogs.level()).toBe(2000);
+    shown.close();
+    expect(dialogs.level()).toBe(2000);
   });
 
   it("puts cadflow's rows after the row named, or the last row, below rows put there before, and not in a dialog that has gone", () => {

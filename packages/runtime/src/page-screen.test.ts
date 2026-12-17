@@ -36,6 +36,8 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const watched: string[] = [];
   // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
   const floats = new Map<string, PanelPlace | null>();
+  // The z-index the layer took at each layout.
+  const layers: (number | null)[] = [];
   let next = 1;
   const dom: PageDom = {
     host: (slot) => {
@@ -44,7 +46,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return id;
     },
     remove: (id) => hosts.delete(id),
-    layout: () => {},
+    layout: (_view, _top, layer) => void layers.push(layer),
     at: () => {},
     float: (id, box) => floats.set(id, box),
     theme: () => {},
@@ -85,12 +87,13 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return true;
     },
     dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
+    layer: () => 1001,
   };
   const working: { programs: string[] } = { programs: [] };
   const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched, working };
+  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched, working, layers };
 }
 
 describe('PageScreen', () => {
@@ -179,6 +182,12 @@ describe('PageScreen', () => {
     });
     return { raw, declared, shown: () => host !== null };
   }
+
+  it('stacks its layer where the toolkit says', () => {
+    const { screen, layers } = page();
+    screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.float' });
+    expect(layers.at(-1)).toBe(1001);
+  });
 
   it('shows and closes a declared panel by its commands, as its own code and close button do, and says which are open', () => {
     const { screen, hosts, sent } = page();
@@ -434,15 +443,18 @@ describe('PageScreen, Esc', () => {
 });
 
 describe('PageScreen, council round 1', () => {
-  it('makes room for a side panel once the toolkit is ready, when it was not as the panel showed', () => {
+  it('makes room for a side panel and stacks its layer once the toolkit is ready, when it was not as the panel showed', () => {
     const rooms: number[] = [];
+    const layers: (number | null)[] = [];
     let kit: OnshapeScreen | null = null;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: (_view: unknown, _top: number, layer: number | null) => void layers.push(layer), at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
-    kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
+    kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, layer: () => 1001, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
+    expect(layers.at(-1)).toBeNull();
     screen.toolkitReady();
     expect(rooms).toEqual([320]);
+    expect(layers.at(-1)).toBe(1001);
   });
 
   it('ends a hold when the interface fails, so a pick or question waiting on the person ends too', () => {
@@ -456,7 +468,7 @@ describe('PageScreen, council round 1', () => {
 
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, hovered: () => null } as unknown as OnshapeScreen;
+    const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, hovered: () => null, layer: () => 1001 } as unknown as OnshapeScreen;
     const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.take(() => {})).toMatchObject({ error: { code: 'wrong-place' } });
@@ -467,7 +479,7 @@ describe('PageScreen, council round 1', () => {
     let element = 'ps1';
     const shown: boolean[] = [];
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, hovered: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
+    const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, hovered: () => null, layer: () => 1001, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
     const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];
     const a = screen.raw(pkg('acme.a'), () => true);
