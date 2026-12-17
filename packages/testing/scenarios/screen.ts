@@ -57,7 +57,8 @@ try {
   await logLine(client, 'acme.measure: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   block = (await run('acme.blocks.add')) as { block: string; sketch: string };
-  await evaluate('acme.measure', "await cadflow.view.turnTo('front'); await cadflow.view.turnTo('isometric'); await cadflow.view.fit(); return null;");
+  await app.untilModelDrawn('acme.measure');
+  await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
 
   // The panel beside the document, and the document making room for it, shown and closed by its
   // commands; closing by command runs the package's onClose as the close button does.

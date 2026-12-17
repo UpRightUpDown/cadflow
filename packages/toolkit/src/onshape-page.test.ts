@@ -803,6 +803,14 @@ describe('onshapePage', () => {
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  it('asks Onshape to turn even when the canvas already shows that view', async () => {
+    const { root, turned } = page();
+    const toolkit = onshapePage(root);
+    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
+    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: undefined });
+    expect(turned).toEqual(['XZ', 'XZ']);
+  });
+
   it('says so when Onshape never shows the view it was asked for, rather than claim it did', async () => {
     const toolkit = onshapePage(page().root);
     await expect(toolkit.call('view.turnTo', { view: 'dimetric' })).resolves.toEqual({

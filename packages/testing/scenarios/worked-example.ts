@@ -57,8 +57,8 @@ try {
     { sketch: { on: { plane: 'top' }, ref: 'outline', entities: [{ rectangle: 'r', from: [900, 900], to: [1100, 1100] }] } },
     { add: { type: 'extrude', name: 'Block to round', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '100 mm' } } },
   ]); return null;`);
-  // view.turnTo cannot tell when it is asked for the view already shown, so turn away first.
-  await evaluate("await cadflow.view.turnTo('front'); await cadflow.view.turnTo('top'); await cadflow.view.fit(); return null;");
+  await app.untilModelDrawn(id);
+  await evaluate("await cadflow.view.turnTo('top'); await cadflow.view.fit(); return null;");
 
   // Where the top face's middle is on the page: where cadflow pins a label to it. A point label
   // stands centered above its point, with the bottom of its dot 4 pixels below the point.

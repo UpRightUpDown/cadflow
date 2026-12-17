@@ -51,7 +51,7 @@ try {
       return { x: Math.round(box.left + box.width / 2), y: Math.round(box.bottom - 4) };`,
     )) as { x: number; y: number };
 
-  for (const view of ['front', 'isometric']) await evaluate('acme.measure', `try { await cadflow.view.turnTo('${view}'); } catch {} return null;`);
+  await app.untilModelDrawn('acme.measure');
   const parts = (await evaluate('acme.measure', 'return await cadflow.partStudio.parts();')) as { id: string; name: string }[];
   const features = (await evaluate('acme.measure', 'return (await cadflow.partStudio.features()).length;')) as number;
   assert.ok(parts.length > 0, 'The scratch document has no part.');

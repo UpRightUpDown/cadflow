@@ -69,7 +69,8 @@ try {
     { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'outline', from: [80, 0], to: [120, 20] }] } },
     { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
   ]); return null;`);
-  await evaluate("for (const view of ['front', 'isometric']) { try { await cadflow.view.turnTo(view); } catch {} } await cadflow.view.fit(); return null;");
+  await app.untilModelDrawn('acme.notes');
+  await evaluate('await cadflow.view.fit(); return null;');
   // The block's part shows in the list a moment after the change.
   const parts = (await evaluate(`for (const until = Date.now() + 20_000; ; await new Promise((r) => setTimeout(r, 250))) {
     const ids = (await cadflow.partStudio.parts()).map((p) => p.id);
@@ -187,7 +188,8 @@ try {
   await logLine(client, 'acme.notes: Started in a tab', inAssembly);
   await logLine(client, 'toolkit: The self-test found everything', inAssembly);
   const pair = (await run('acme.pairs.add')) as { base: string; top: string };
-  await evaluate("for (const view of ['front', 'isometric']) { try { await cadflow.view.turnTo(view); } catch {} } await cadflow.view.fit(); return null;");
+  await app.untilModelDrawn('acme.notes');
+  await evaluate('await cadflow.view.fit(); return null;');
   assert.deepEqual(await run('acme.notes.mark', { question: [pair.top], change: [pair.base] }), { question: 1, change: 1 });
   await drawn();
   await app.screenshot('assembly-marks');

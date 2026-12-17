@@ -11,6 +11,7 @@ import { startWithDevtools } from './devtools.ts';
 import { evidenceFolder, keepPicture, keepRecording } from './evidence.ts';
 import { encodeGif, readPng } from './gif.ts';
 import { startSignedIn } from './onshape-session.ts';
+import { poll, Stop } from './poll.ts';
 import { deleteBranch, inWorkspace, makeBranch, parseAddress } from './scratch-branch.ts';
 
 interface LaunchedApp {
@@ -25,6 +26,11 @@ interface LaunchedApp {
   call(id: string, args?: Record<string, unknown>): Promise<unknown>;
   /** Waits for two frames of the page, read in package `id`'s world, so what was just drawn is in the next picture. */
   drawn(id: string): Promise<void>;
+  /**
+   * Sets the camera with package `id`, trying until Onshape has drawn the model in the tab on
+   * screen, and answers the camera it shows. Use it before a scenario's first view turn.
+   */
+  untilModelDrawn(id: string, camera?: Record<string, unknown>): Promise<unknown>;
   /** Saves a picture of the tab on screen, or of the tab with that id, named for the theme, and prints its path. */
   screenshot(name: string, tab?: number): Promise<void>;
   /** Saves a picture of the whole window, shell and all, named for the theme, and prints its path. */
@@ -87,6 +93,12 @@ export async function launchApp(
     keepPicture(file);
   };
 
+  const evaluate: LaunchedApp['evaluate'] = async (id, code, tab) => {
+    const answer = await client.call(packagesEval, { id, code, ...(tab === undefined ? {} : { tab }) });
+    if (answer.error) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
+    return answer.result;
+  };
+
   return {
     run,
     client,
@@ -95,11 +107,7 @@ export async function launchApp(
     async runCommand(id, args) {
       return (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
     },
-    async evaluate(id, code, tab) {
-      const answer = await client.call(packagesEval, { id, code, ...(tab === undefined ? {} : { tab }) });
-      if (answer.error) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
-      return answer.result;
-    },
+    evaluate,
     async call(id, args = {}) {
       const answer = await client.call(functionsCall, { id, args: args as Record<string, never> });
       if (answer.error) throw Object.assign(new Error(`${id}: ${answer.error.message}`), { code: answer.error.code });
@@ -107,6 +115,16 @@ export async function launchApp(
     },
     async drawn(id) {
       await client.call(packagesEval, { id, code: 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;' });
+    },
+    async untilModelDrawn(id, camera = { eye: [150, -250, 120], direction: [-0.45, 0.75, -0.48], up: [0, 0, 1], perspective: false, height: 200 }) {
+      // The self-test can finish before Onshape has drawn the model, and the view turns only once it
+      // has: until then a turn fails with failed, as it tells a package to try again.
+      const code = `return await cadflow.view.setCamera(${JSON.stringify(camera)});`;
+      return poll('the view to turn once Onshape draws the model', () =>
+        evaluate(id, code).catch((error: Error & { code?: string }) => {
+          throw error.code === 'failed' ? error : new Stop(error.message);
+        }),
+      30_000);
     },
     async screenshot(name, tab) {
       save(name, (await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab })).png);

@@ -40,7 +40,6 @@ const manifest = {
   commands: [
     ...acmeManifest.commands,
     ...more.map((id) => ({ id, title: id, places: placesOf(examples.find((example) => handledBy(example.code).includes(id))!) })),
-    { id: 'acme.settle', title: 'Settle the view', places: ['partStudio'] },
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
@@ -52,9 +51,6 @@ const manifest = {
   ],
   tabs: [{ id: 'acme.examples', title: 'Examples', page: 'tabs/examples.html' }],
 };
-// Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is asked
-// for that same view first, so the run first turns to two views, either of which may be that one.
-const settle = "cadflow.commands.handle('acme.settle', async () => { for (const view of ['front', 'right']) { try { await cadflow.view.turnTo(view); } catch {} } });";
 // Examples that change the model may leave things behind: the run takes out what it added, and
 // leaves what was there before, such as the part the Assembly inserts.
 const tidy = `cadflow.commands.handle('acme.features', async () => (await cadflow.partStudio.features()).map((f) => f.id));
@@ -77,7 +73,7 @@ cadflow.commands.handle('acme.assemblyTidy', async (args) => {
   return ids;
 });`;
 const handler = (example: (typeof examples)[number], index: number) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`;
-const page = [settle, tidy, ...examples.flatMap((example, index) => (example.host || example.tab ? [] : [handler(example, index)]))].join('\n\n');
+const page = [tidy, ...examples.flatMap((example, index) => (example.host || example.tab ? [] : [handler(example, index)]))].join('\n\n');
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
@@ -115,7 +111,7 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  await client.call(commandsRun, { id: 'acme.settle' });
+  await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
 
   // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.

@@ -73,10 +73,8 @@ try {
   saw(`logged: ${await logLine(client, 'acme.views: initech.report asked for the count', mark)}`);
   await app.windowShot('initech-report');
 
-  // Acme's own before-event goes through the same chain and filters as cadflow's. Onshape opens a
-  // document at the view it was left at, and view.turnTo cannot tell when it is asked for that same
-  // view first, so the run first turns to two views, either of which may be it.
-  for (const view of ['front', 'isometric']) await run('acme.views.turn', { view }).catch(() => {});
+  // Acme's own before-event goes through the same chain and filters as cadflow's.
+  await app.untilModelDrawn('acme.views');
   await client.call(settingsSet, { id: 'initech.report.noRight', value: true });
   mark = await logMark(client);
   assert.deepEqual(await run('acme.views.turn', { view: 'right' }), { view: 'top' });

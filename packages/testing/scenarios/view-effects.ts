@@ -22,8 +22,8 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.measure: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  // Only to frame the pictures: a turn Onshape does not make while the model still loads is no failure.
-  await evaluate('acme.measure', "for (const view of ['front', 'isometric']) { try { await cadflow.view.turnTo(view); } catch {} } await cadflow.view.fit(); return null;");
+  await app.untilModelDrawn('acme.measure');
+  await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   const parts = (await evaluate('acme.measure', 'return (await cadflow.partStudio.parts()).map((p) => p.id);')) as string[];
   assert.ok(parts.length > 0, 'The scratch document has no part.');
   const items = JSON.stringify(parts);

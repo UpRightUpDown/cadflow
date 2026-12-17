@@ -54,6 +54,7 @@ try {
   const counted = await client.call(commandsRun, { id: 'acme.views.count' });
   saw(`acme.views.count: ${JSON.stringify(counted.result)}`);
   assert.equal(typeof (counted.result as { features?: unknown }).features, 'number');
+  await app.untilModelDrawn('acme.views');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.views.turn' })).result, { view: 'isometric' });
   await app.screenshot('turned-isometric');
 
