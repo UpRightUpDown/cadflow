@@ -657,6 +657,14 @@ export class Packages {
   }
 
   async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    // A tab just opened may not have loaded cadflow's code yet, and the call waits for it. It is
+    // for that tab, so it does not go to another one switched to meanwhile.
+    const tab = this.pages.activeId();
+    const loading = this.pages.loaded(tab);
+    if (loading) {
+      await loading;
+      if (this.pages.activeId() !== tab) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    }
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);

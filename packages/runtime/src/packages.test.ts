@@ -1217,6 +1217,43 @@ describe('Packages calling each other', () => {
     await expect(versions).resolves.toEqual({ error: { code: 'not-allowed', message: 'The person cannot open that document, or it does not exist.' } });
   });
 
+  it("holds a call into a tab just opened until its page has loaded cadflow's code, and fails it if the tab closes, crashes or leaves the screen first", async () => {
+    const { packages } = setUp({ packagesJson: '{ "on": [] }' });
+    const tab = page(packages, 1);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    const info = packages.callFunction('cadflow.document.info', {});
+    await Promise.resolve();
+    expect(tab.sent).toEqual([]);
+    packages.pages.receive(1, { type: 'hello' });
+    // The page is told its packages first, so its toolkit is there when the call comes.
+    await vi.waitFor(() => expect(tab.sent.map((m) => m.type).slice(-2)).toEqual(['packages', 'call']));
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });
+    await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
+
+    page(packages, 2);
+    active = 2;
+    const closed = packages.callFunction('cadflow.document.info', {}, 2);
+    packages.pages.detach(2);
+    await expect(closed).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab closed before the command finished.' });
+
+    page(packages, 3);
+    active = 3;
+    const crashed = packages.callFunction('cadflow.document.info', {});
+    packages.pages.gone(3);
+    await expect(crashed).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab stopped working before the command finished.' });
+
+    const left = page(packages, 4);
+    const other = page(packages, 5);
+    active = 4;
+    const switched = packages.callFunction('cadflow.document.info', {});
+    active = 5;
+    packages.pages.receive(4, { type: 'hello' });
+    await expect(switched).rejects.toMatchObject({ code: 'not-on-screen' });
+    expect(left.last('call')).toBeUndefined();
+    expect(other.sent).toEqual([]);
+  });
+
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
     const { packages, folder } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
