@@ -38,7 +38,7 @@ Hosts are tested with no sign-in by the `hosts` scenario, which drives a package
 - A host's file dialog (`files.pick`) waits on the person, and nothing outside can answer a system dialog, so scenarios leave it out. Unit tests give the dialog a stand-in: `host-pick.test.ts` for the dialog the main process shows, and the hosts tests for what a host may do with the file it gets.
 - In unit tests, `host-fake.ts` runs the real host runtime in the test's own process.
 - `host-process.test.ts` runs Electron's binary as Node with a host's real flags and code that has all of Node, as code that got out of the `vm` context would, to show the permission model refuses what the grant does not give.
-- Point a scenario at a packaged build with `CADFLOW_APP` to check hosts start from `app.asar`. An installed cadflow never opens DevTools, so only scenarios that use outside control and pictures run against one; those that read a page or send real input run from source.
+- `scripts/start-packaged.ts` checks that hosts start from `app.asar`: it starts each packaged app through its own launcher and runs a package host in it. Scenarios run from source, since each one starts with DevTools, which an installed cadflow never opens.
 
 ### Speed
 
@@ -65,7 +65,7 @@ A live run needs the Onshape test account and its scratch document, which a main
 
 `npm run live -- --user-folder <empty folder> --url <scratch document>` starts the built app signed in on the shared session and opens the document, to look at something by hand or with `npx cadflow`. It works in the scratch document's main workspace, which everyone's runs share, so a live check only looks. A check that changes the document is a scenario, which gets a branch of its own.
 
-Outside control sends no pointer or keys. A scenario that checks hover, clicks, keys or focus sends them to the app's own pages as real input through DevTools, with `packages/testing/src/input.ts`. It runs from source, as an installed cadflow never opens DevTools.
+Outside control sends no pointer or keys. A scenario that checks hover, clicks, keys or focus sends them to the app's own pages as real input through DevTools, with `packages/testing/src/input.ts`.
 
 ### Signing in
 

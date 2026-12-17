@@ -43,7 +43,7 @@ Once electron-builder and electron-updater ask for the fixed versions themselves
 
 The packaging turns on Electron's cookie-encryption fuse, so Chromium encrypts cookies, the Onshape session among them, with the system's key store: DPAPI on Windows, the Keychain on macOS, libsecret or KWallet on Linux. Where Linux has no secret store, Chromium falls back to a fixed key, which hides nothing but is no worse than plain text.
 
-Electron has no such switch for a run from source (`npm run dev`, and `cadflow launch` and the scenarios unless `CADFLOW_APP` names an installed cadflow), so those keep cookies in plain text.
+Electron has no such switch for a run from source (`npm run dev`, the scenarios, and `cadflow launch` unless `CADFLOW_APP` names an installed cadflow), so those keep cookies in plain text.
 
 ## Installed builds keep only the fuses they use
 

@@ -32,7 +32,7 @@ Run `npx cadflow screenshot --out <file>.png`, then open the file with your imag
 
 ## Hover, keys and focus
 
-Outside control sends no pointer or keys. To check them, write a scenario (below): start the app with `launchApp()`, get the page with `findPage` from `packages/testing/src/devtools.ts`, and send real input with `move`, `press`, `drag`, `key` and `typeText` from `packages/testing/src/input.ts`. A target is a point or a selector, found inside closed shadow roots too. The window stays off screen, as every launch's does. Such a scenario runs from source: an installed cadflow (`CADFLOW_APP`) never opens DevTools.
+Outside control sends no pointer or keys. To check them, write a scenario (below): start the app with `launchApp()`, get the page with `findPage` from `packages/testing/src/devtools.ts`, and send real input with `move`, `press`, `drag`, `key` and `typeText` from `packages/testing/src/input.ts`. A target is a point or a selector, found inside closed shadow roots too. The window stays off screen, as every launch's does. Every scenario runs from source: an installed cadflow (`CADFLOW_APP`) never opens DevTools.
 
 ## Close it
 
