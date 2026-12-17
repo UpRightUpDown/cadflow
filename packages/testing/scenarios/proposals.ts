@@ -15,6 +15,7 @@ import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
 import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -72,14 +73,14 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const features = () => run('acme.rounds.features') as Promise<string[]>;
   const start = await poll('the scratch Part Studio to show its features', async () => { const shown = await features(); return shown.length > 0 && shown; }, 20_000);
-  console.log(`  the branch starts with: ${start.join(', ')}`);
+  saw(`the branch starts with: ${start.join(', ')}`);
   const { edges, face } = (await run('acme.rounds.edges')) as { edges: string[]; face: string };
   const radius = { value: 2, unit: 'mm' };
 
   // Refused before anything is kept.
   const notEdge = (await run('acme.rounds.propose', { edges: [edges[0], face], radius })) as Answer<Proposal>;
   assert.equal(notEdge.error?.code, 'invalid-args', JSON.stringify(notEdge));
-  console.log(`  a face among the edges: ${notEdge.error?.message}`);
+  saw(`a face among the edges: ${notEdge.error?.message}`);
   const zero = (await run('acme.rounds.propose', { edges, radius: { value: 0, unit: 'mm' } })) as Answer<Proposal>;
   assert.equal(zero.error?.code, 'invalid-args', JSON.stringify(zero));
   assert.deepEqual((await client.call(proposalsList, {})).proposals, []);
@@ -87,7 +88,7 @@ try {
   // The person's proposal.
   const mine = (await run('acme.rounds.propose', { edges, radius })) as Answer<Proposal>;
   assert.ok(mine.ok, JSON.stringify(mine));
-  console.log(`  the person proposed: ${mine.ok.title}, ${mine.ok.state}`);
+  saw(`the person proposed: ${mine.ok.title}, ${mine.ok.state}`);
 
   // A paired program's proposal, made by running the package's command.
   const { port } = readControlFile(userFolder)!;
@@ -95,7 +96,7 @@ try {
   await client.call(commandsRun, { id: 'screen.close' });
   const theirs = (await program.call(commandsRun, { id: 'acme.rounds.propose', args: { edges: [edges[0]!], radius } })).result as Answer<Proposal>;
   assert.ok(theirs.ok, JSON.stringify(theirs));
-  console.log(`  the program proposed: ${theirs.ok.title}`);
+  saw(`the program proposed: ${theirs.ok.title}`);
 
   // Each sees what it may: the control file's token both, the program only its own.
   assert.deepEqual((await client.call(proposalsList, {})).proposals.map((p) => p.id), [theirs.ok.id, mine.ok.id]);
@@ -110,7 +111,7 @@ try {
   // Apply is refused as unsupported while it matches, and sends nothing.
   const unsupported = await program.call(proposalsApply, { id: theirs.ok.id }).then(() => null, (error: unknown) => error as ControlError);
   assert.equal(unsupported?.code, 'unsupported');
-  console.log(`  apply while it matches: ${unsupported?.code}: ${unsupported?.message}`);
+  saw(`apply while it matches: ${unsupported?.code}: ${unsupported?.message}`);
   assert.deepEqual(await features(), start, 'A refused apply adds no feature.');
   // Checking reads the model's version again: it is the one the proposal was made against.
   assert.equal((await program.call(proposalsCheck, { id: theirs.ok.id })).proposal.state, 'proposed');
@@ -119,7 +120,7 @@ try {
   // With another tab on screen, the proposal is checked in its own tab, which is hidden.
   await client.call(tabsOpen, { url: app.assembly });
   assert.equal((await program.call(proposalsCheck, { id: theirs.ok.id })).proposal.state, 'proposed');
-  console.log('  checked while its tab is hidden: proposed');
+  saw('checked while its tab is hidden: proposed');
   await client.call(tabsSwitch, { id: partStudio.id });
 
   // The person edits the model: both proposals go stale, and apply refuses as stale.
@@ -127,7 +128,7 @@ try {
   assert.ok(deepened.ok, JSON.stringify(deepened));
   const { proposal: stale } = await program.call(proposalsCheck, { id: theirs.ok.id });
   assert.equal(stale.state, 'stale');
-  console.log(`  after an edit: ${stale.state}: ${stale.reason}`);
+  saw(`after an edit: ${stale.state}: ${stale.reason}`);
   assert.equal(await refusal(program.call(proposalsApply, { id: theirs.ok.id })), 'stale');
   assert.equal((await client.call(proposalsCheck, { id: mine.ok.id })).proposal.state, 'stale');
   assert.deepEqual(await features(), start, 'Nothing applied a fillet.');
@@ -135,7 +136,7 @@ try {
   // Discarding is kept and said.
   const { proposal: discarded } = await client.call(proposalsDiscard, { id: mine.ok.id });
   assert.equal(discarded.state, 'discarded');
-  console.log(`  discarded: ${discarded.reason}`);
+  saw(`discarded: ${discarded.reason}`);
   await app.screenshot('stale-nothing-changed');
 
   // A proposal made now goes stale as its package goes off, though it is back on before the check.
@@ -145,7 +146,7 @@ try {
   await client.call(packagesTurnOn, { id: 'acme.rounds' });
   const { proposal: off } = await client.call(proposalsCheck, { id: fresh.ok.id });
   assert.equal(off.state, 'stale');
-  console.log(`  after turning the package off and on: ${off.state}: ${off.reason}`);
+  saw(`after turning the package off and on: ${off.state}: ${off.reason}`);
 } finally {
   program?.close();
   await app.quit();
