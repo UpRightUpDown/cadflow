@@ -386,6 +386,7 @@ function stacked({ document = true, held = true } = {}) {
   const area = box('area', content, { position: 'absolute' });
   const layer = box('layer', html, { position: 'fixed' });
   const root = {
+    addEventListener: () => {},
     document: {
       querySelector: (selector: string) => (selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null),
       querySelectorAll: () => [],
