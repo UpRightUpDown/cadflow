@@ -59,6 +59,36 @@ function typeProblems(examples: Example[], acme: Manifest): string[] {
   }
 }
 
+/**
+ * Type-checks each ts example marked module as a source file of a package written in TypeScript,
+ * with "cadflow" resolved to the authoring module, as a project `cadflow new` makes resolves it.
+ */
+function moduleProblems(examples: Example[]): string[] {
+  if (examples.length === 0) return [];
+  const dir = mkdtempSync(join(tmpdir(), 'cadflow-modules-'));
+  try {
+    copyFileSync(join(root, 'packages/api/cadflow.d.ts'), join(dir, 'cadflow.d.ts'));
+    copyFileSync(join(root, 'packages/api/package.ts'), join(dir, 'package.ts'));
+    for (const [index, example] of examples.entries()) writeFileSync(join(dir, `module${index}.ts`), example.code);
+    const config = {
+      compilerOptions: { target: 'es2024', lib: ['es2024', 'dom'], module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [], allowImportingTsExtensions: true, paths: { cadflow: ['./package.ts'] } },
+      files: ['cadflow.d.ts', ...examples.map((_, index) => `module${index}.ts`)],
+    };
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
+    const result = spawnSync(process.execPath, [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
+    if (result.status === 0) return [];
+    return `${result.stdout ?? ''}${result.stderr ?? ''}`
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => {
+        const at = /module(\d+)\.ts\((\d+),\d+\): (.*)$/.exec(line);
+        return at ? `${examples[Number(at[1])]!.where}, example line ${at[2]}: ${at[3]}` : line;
+      });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function exampleProblems(examples: Example[]): string[] {
   const problems: string[] = [];
   // A mistyped language or mark would leave its block unchecked, so only known ones pass. sh blocks
@@ -70,11 +100,11 @@ function exampleProblems(examples: Example[]): string[] {
     if (!languages.includes(example.lang)) {
       const named = example.lang === '' ? 'This block names no language' : `"${example.lang}" is not a language the check knows`;
       problems.push(`${example.where}: ${named}. Name the block ts, json, jsonc or sh.`);
-    } else if (example.schema !== undefined && !(isJson(example) && marks.includes(example.schema)) && !(example.lang === 'ts' && example.schema === 'host')) {
-      problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, a ts block host, or leave the mark out.`);
+    } else if (example.schema !== undefined && !(isJson(example) && marks.includes(example.schema)) && !(example.lang === 'ts' && (example.schema === 'host' || example.schema === 'module'))) {
+      problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, a ts block host or module, or leave the mark out.`);
     }
   }
-  const code = examples.filter((e) => e.lang === 'ts');
+  const code = examples.filter((e) => e.lang === 'ts' && e.schema !== 'module');
   // The panels and settings an example may name: acme's, and those of a manifest its guide shows.
   const named = [
     { kind: 'panel', calls: /\.screen\.panel\(/g, ids: /\.screen\.panel\(\s*'([^']+)'/g },
@@ -145,9 +175,11 @@ function exampleProblems(examples: Example[]): string[] {
     const checked = manifest.safeParse(example);
     if (!checked.success) problems.push(`packages/contracts/src/package.ts: an example cadflow would refuse: ${checked.error.message}`);
   }
+  // A package's source file imports the "cadflow" module, not acme, so it is checked either way.
+  const modules = moduleProblems(examples.filter((e) => e.lang === 'ts' && e.schema === 'module'));
   // acme's types are made from its manifest, so the examples are type-checked only once it is one.
-  if (!acme.success) return [...problems, `packages/api/acme.ts: cadflow would refuse acme's manifest: ${acme.error.message}`];
-  return [...problems, ...typeProblems(code, acme.data)];
+  if (!acme.success) return [...problems, ...modules, `packages/api/acme.ts: cadflow would refuse acme's manifest: ${acme.error.message}`];
+  return [...problems, ...typeProblems(code, acme.data), ...modules];
 }
 
 const sources = readSources();

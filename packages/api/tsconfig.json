@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": [], "skipLibCheck": false },
-  "include": ["cadflow.d.ts", "acme.ts", "fetch.check.ts", "settings.check.ts"]
+  "include": ["cadflow.d.ts", "acme.ts", "package.ts", "*.check.ts"]
 }

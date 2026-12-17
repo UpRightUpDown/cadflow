@@ -1,0 +1,120 @@
+---
+title: "Copy and change a package"
+description: "Make a package of your own from another package's TypeScript source, change it, and bring in the original's later changes without losing yours."
+sidebar:
+  order: 17
+---
+
+When a package almost does what you need, copy its source and change the copy. The copy is a package of its own, with its own id, so the original keeps working as it did: the same commands, keys, settings and access, for you and for any program that calls it. This guide copies a package `acme.edges` to `mine.edges` and changes one rule.
+
+## Before you begin
+
+- You have the original's TypeScript source: a folder whose `package.json` has a `cadflow` field, as [Write a package in TypeScript](/packages/guides/typescript/) makes. An installed package is built code, not source, so it cannot be copied.
+- You may change and share that source. The copy keeps the original's `license`, and `cadflow copy` says when there is none.
+
+## Make the copy
+
+To copy the package, run `cadflow copy` with the original's folder, a new folder and a new id:
+
+```sh
+cadflow copy ./acme-edges ./mine-edges --id mine.edges
+```
+
+The command reads files and writes the new folder. It runs nothing: it does not build the copy, install it or turn it on. It prints what it did:
+
+- The original's commands as they are called in the copy, such as `acme.edges.short-edges` as `mine.edges.short-edges`, when the original has been built.
+- What the copy asks to reach, from `cadflow.asks`.
+- Each file it left behind, and why.
+- Each line of the source that still names `acme.edges`. A call there reaches the original, not the copy. Change it if the copy should call itself.
+
+`--name` sets the name the Packages screen shows. It is the original's name with "(copy)" after it otherwise.
+
+The id must be new. `cadflow copy` refuses the original's id, the id of a package in your user folder, and an id that starts with either, such as `acme.edges.mine`, because cadflow turns off both packages whose ids start the same way. It also refuses an id that still has settings, a place in `packages.json`, key bindings or a data folder, as a package deleted or removed earlier can leave, which the copy would otherwise get.
+
+## What the copy holds
+
+The copy holds the original's source folder, the folder `cadflow.source` names, and the project files beside it. When `cadflow.source` names a file at the top of the project, every folder counts as source. The project files are `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, and the README, license, notice and changelog.
+
+The copy also holds what else the build may read: every TypeScript file of the project, wherever it is, and its TypeScript settings: `tsconfig.json` and the files it extends. So code the source imports from another folder, such as `lib/limit.ts`, comes with it.
+
+It leaves behind:
+
+- `dist`, `.cadflow` and `node_modules`, which a build and `npm install` make again.
+- Hidden files, such as `.env`, key files such as `id_rsa`, and data files named like a credential, such as `secrets.json`, or in a folder named like one, such as `auth/session.json`. Code in such a folder is copied.
+- Links. A link is never followed, so the copy cannot pick up files from elsewhere on your computer.
+- Every other file of the project.
+
+In `package.json`, the copy gets its new `name` and `displayName`, and loses the original's `author`, so the Packages screen does not name the original's developer for code they did not write. `cadflow.copiedFrom` records the original's id, version, developer and license. `package-lock.json` gets the new name too.
+
+`.cadflow-copy` holds where the original is and the original's files as you copied them, so a later merge can tell your changes from the original's. Keep it in git with the rest of the copy, so a clone of the copy can still merge. Git leaves out where the original is, which is a folder on your computer, so a clone names the original with `--from`. A build never reads `.cadflow-copy`.
+
+## What the copy does not get
+
+A package's settings, secrets, data folder, keys and access belong to its id, so the copy starts with none of the original's:
+
+- Its settings start at their defaults, and its secrets are empty.
+- It is off until you turn it on.
+- Outside programs cannot call its functions or hear its events until you allow them on the Packages screen.
+- It suggests no keys, even where the original's source does, so a key you use for the original keeps running the original. `cadflow build` says which keys it left out. To give the copy a key, bind it on the Keys screen.
+
+## Build and try the copy
+
+Read the source before you build it. Building runs its code on your computer, and `npm install` runs the scripts in its `package.json`.
+
+To try the copy, do the following:
+
+{% steps %}
+1. In the copy's folder, run `npm install`.
+2. Change what you came to change, such as a rule that finds edges shorter than a limit, to find edges as long as it too.
+3. Run `cadflow build .`. It checks the copy and writes `dist`.
+4. Run `cadflow dev .`. cadflow loads the copy and turns it on, beside the original.
+{% /steps %}
+
+## Take the original's changes
+
+When the original changes, `cadflow merge` shows what changed since you copied it, beside what you changed. It writes nothing:
+
+```sh
+cadflow merge ./mine-edges
+```
+
+It lists each file the original changed:
+
+| Kind | Meaning |
+|---|---|
+| `take` | The original changed it and you did not. The merge takes the original's file. |
+| `merge` | You both changed it, in different lines. The merge keeps your lines and takes the original's. In `package.json`, the lines are its fields. |
+| `same` | You both made the same change. |
+| `conflict` | You both changed the same lines, or lines next to each other, or one of you deleted a file the other changed. The merge leaves your file as it is. A changed file that is not text is a conflict too, so you never take code you could not read. So is a file the original adds where your copy has something the merge does not count as your source, and a file whose name differs from another's only in case, which Windows and macOS treat as one file. |
+
+In `package.json`, the copy's `name`, `displayName`, `version`, `author` and `cadflow.copiedFrom` are its own, as are the name and version in `package-lock.json`, so the merge never changes them. The review shows the original's version change on its first line, and the merge records it in `cadflow.copiedFrom`.
+
+It also shows each change as a diff, the files only you changed, and what the original asks to reach that it did not before. Read that before you take the change. It ends with a review id.
+
+To take the changes, run `cadflow merge` again with that id:
+
+```sh
+cadflow merge ./mine-edges --apply 3f9c2a1b7d04
+```
+
+The merge refuses when the copy or the original changed after the review, so you take only what you read. It keeps each file of yours it changes, as it was, in `.cadflow-copy/before`, until a later merge changes your files again. Build the copy again afterward.
+
+If the original has moved, give its folder with `--from`. The merge refuses a folder whose `package.json` names a package other than the one you copied.
+
+## Resolve a conflict
+
+A file in conflict stays as you had it. The original's version of it is in `.cadflow-copy/incoming`, unless the original deleted it. Other files the merge took may rely on the original's version, so build the copy to check.
+
+To resolve a conflict, do the following:
+
+{% steps %}
+1. Compare your file with the original's in `.cadflow-copy/incoming`, and change your file as you want it.
+2. Run `cadflow merge ./mine-edges` for a new review id.
+3. Run `cadflow merge ./mine-edges --apply <review id> --resolved src/rules.ts`. The merge keeps your file, as you made it, and counts the original's change as taken. That includes a file you made the same as the original's.
+{% /steps %}
+
+Until you name a conflict resolved, each review shows it again.
+
+## A built package
+
+A built package has no source to copy. For one, `cadflow copy` prints the arguments and answer of each of its commands instead, so a package you start with `cadflow new` can take and give the same.
